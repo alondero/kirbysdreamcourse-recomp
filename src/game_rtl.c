@@ -255,7 +255,7 @@ static bool GameSnapshotsAllowed(void)
 static void GameHardwareReset(void)
 {
     GameSessionReset();
-    KdcRegionalReset(KdcDevEnabled() || KdcPracticeBootsCustomCourse());
+    KdcRegionalReset(KdcDevEnabled() || KdcPracticeCurrentView()->active);
 }
 
 #ifdef KDC_EXPERIMENTAL_STATE

@@ -9,7 +9,7 @@ int KdcParseRegionalArgs(int *argc, char **argv);
 const char *KdcPrepareRegionalScenes(const uint8_t *data, size_t size, const char *path);
 void KdcRegionalInstallHooks(void);
 void KdcRegionalBeforeFrame(uint32_t *inputs);
-void KdcRegionalReset(bool boot_to_course);
+void KdcRegionalReset(bool keep_gameplay_rom);
 void KdcRegionalStateLoaded(void);
 /* Restore the live palette and OAM immediately after drawing the field. */
 bool KdcRegionalApplyTitleArt(struct Ppu *ppu);

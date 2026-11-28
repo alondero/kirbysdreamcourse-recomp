@@ -128,12 +128,15 @@ off to the Japanese mode menu.
 
 To check that the Japanese title artwork stays behind the USA mode menu and
 that **1P VS CPU → More Courses** loads the selected hole, run the mixed
-course regression after building:
+course regression after building. The Practice regression also verifies that
+**Choose a Hole** reopens the picker and exiting restores the ordinary save.
 
 ```powershell
 $env:KDC_TEST_COURSE_PACK = '1'
 $env:KDC_TEST_JAPAN_ROM = 'C:/path/to/Kirby Bowl (Japan).sfc'
 python -m unittest discover -s tests -p test_course_pack.py -k japanese -v
+$env:KDC_TEST_PRACTICE = '1'
+python -m unittest discover -s tests -p test_practice.py -k choose_a_hole -v
 ```
 
 The pinned reference can run each edition individually. Use the source scene's

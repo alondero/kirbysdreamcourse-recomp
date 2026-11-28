@@ -366,10 +366,14 @@ void KdcRegionalBeforeFrame(uint32_t *inputs)
     } else if (phase == TITLE && seen == ENTER_ATTRACT) {
         if (KdcActiveRegion() != intro) ok = ChangeScene(intro, SEEK_ATTRACT);
         phase = ATTRACT;
-    } else if ((phase == GAME || phase == ATTRACT) && seen == ENTER_TITLE &&
-               !(KdcUseUsEnhancements() && KdcPracticeCurrentView()->title_background)) {
-        if (KdcActiveRegion() != title) ok = ChangeScene(title, SEEK_TITLE);
-        phase = TITLE;
+    } else if ((phase == GAME || phase == ATTRACT) && seen == ENTER_TITLE) {
+        const KdcPracticeView *practice = KdcPracticeCurrentView();
+        /* Keep the gameplay ROM behind its pickers and through the title
+         * menu callback that closes a reset CPU or custom 2P session. */
+        if (!KdcUseUsEnhancements() || (!practice->active && !practice->title_background)) {
+            if (KdcActiveRegion() != title) ok = ChangeScene(title, SEEK_TITLE);
+            phase = TITLE;
+        }
     }
     if (ok) {
         if (start_frames) {
@@ -384,11 +388,11 @@ void KdcRegionalBeforeFrame(uint32_t *inputs)
     snesrecomp_desktop_cart_changed();
 }
 
-void KdcRegionalReset(bool boot_to_course)
+void KdcRegionalReset(bool keep_gameplay_rom)
 {
-    /* Practice and custom 2P use the reset vector to load a chosen hole.
-     * Keep their pending boot hooks on the gameplay cartridge. */
-    phase = boot_to_course ? GAME : BOOT;
+    /* Pending hole loads and active sessions need their gameplay ROM's
+     * boot hooks, including a reset that reopens the Practice picker. */
+    phase = keep_gameplay_rom ? GAME : BOOT;
     event = NO_EVENT;
     start_frames = 0;
 }

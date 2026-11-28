@@ -22,7 +22,6 @@ const KdcPracticeView *KdcPracticeCurrentView(void);
 void KdcPracticeInitialize(void);
 bool KdcPracticeFrame(uint32_t *inputs);
 bool KdcPracticeSnapshotsAllowed(void);
-bool KdcPracticeBootsCustomCourse(void);
 void KdcPracticeReset(void);
 void KdcPracticeStateLoaded(void);
 void KdcPracticeCaptureFont(const struct Ppu *ppu);

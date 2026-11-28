@@ -105,7 +105,8 @@ class PracticeRuntimeTest(unittest.TestCase):
                     self.assertEqual(files['replayed.wram.bin'][0xd852], 10)
                     self.assertEqual(files['ordinary.sram.bin'], files['saves/save.srm'])
 
-    def run_case(self, script, bounce='1', executable=None, observe=False, frames=5000, extra_env=None):
+    def run_case(self, script, bounce='1', executable=None, observe=False, frames=5000, extra_env=None,
+                 extra_args=()):
         with tempfile.TemporaryDirectory(prefix='practice-', dir=self.root / 'local') as directory:
             case = Path(directory)
             host = case / self.executable.name
@@ -130,7 +131,7 @@ class PracticeRuntimeTest(unittest.TestCase):
             if extra_env:
                 env.update(extra_env)
             result = subprocess.run([str(host), '--no-launcher', '--rom', str(self.rom),
-                                     '--script', str(case / 'input.script')],
+                                     '--script', str(case / 'input.script'), *extra_args],
                                     env=env, capture_output=True, text=True, errors='replace', timeout=150)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('script quit', result.stderr)
@@ -180,6 +181,26 @@ class PracticeRuntimeTest(unittest.TestCase):
         self.assertIn('Practice: returned to ordinary title', log)
         self.assertEqual(files['ordinary.sram.bin'], files['exited.sram.bin'])
         self.assertEqual(files['ordinary.sram.bin'], files['saves/save.srm'])
+
+    def test_choose_a_hole_with_japanese_title(self):
+        japan_rom = os.environ.get('KDC_TEST_JAPAN_ROM')
+        if not japan_rom:
+            self.skipTest('Set KDC_TEST_JAPAN_ROM to the supported Kirby Bowl ROM')
+        script = self.entry() + self.select() + 'wait 600\ndump first\n'
+        script += self.tap('start') + self.tap('down') * 2 + self.tap('a') + 'wait 360\n'
+        script += self.select(last=True) + 'wait 600\ndump changed\n'
+        script += self.tap('start') + self.tap('down') * 3 + self.tap('a')
+        script += 'wait 600\ndump exited\n' + self.tap('start') + 'wait 120\ndump reopened\n'
+        files, log = self.run_case(script, extra_args=[
+            '--companion-rom', str(Path(japan_rom).resolve(strict=True)), '--title-region', 'japan'])
+        self.check_map(files, 'first', 0, 0)
+        self.check_map(files, 'changed', 63, 0)
+        self.assertIn('Practice: returned to ordinary title', log)
+        japan_title_timer = int.from_bytes(files['exited.wram.bin'][0xea84:0xea86], 'little')
+        self.assertIn(japan_title_timer, range(800, 1200))
+        self.assertEqual(files['ordinary.sram.bin'], files['reopened.sram.bin'])
+        self.assertEqual(files['ordinary.sram.bin'], files['saves/save.srm'])
+        self.assertIn('saves/practice/save.srm', files)
 
     def test_ordinary_boot_unchanged(self):
         baseline = os.environ.get('KDC_PRACTICE_BASELINE')
