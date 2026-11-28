@@ -71,7 +71,7 @@ static bool IsCourseSelect(const Ppu *ppu)
            !(ppu->bgmode & 0x70);
 }
 
-static bool IsTitle(const Ppu *ppu)
+bool KdcIsTitle(const Ppu *ppu)
 {
     return PPU_mode(ppu) == 1 && ppu->bgXsc[0] == 0x40 &&
            ppu->bgXsc[1] == 0x48 && ppu->bgXsc[2] == 0x58 &&
@@ -188,7 +188,7 @@ static uint16_t CourseTile(int layer, int screen_x, uint32_t scrolled_y,
          * contain the bounded score panel, which must stay centered. */
         return PpuRenderVram(source->ppu)[0x5000 + ((scrolled_y >> 3) & 31) * 32];
     }
-    if (layer == 1 && (IsTitle(source->ppu) || IsCourseIntro(source->ppu))) {
+    if (layer == 1 && (KdcIsTitle(source->ppu) || IsCourseIntro(source->ppu))) {
         if (PPU_mosaicEnabled(source->ppu, layer) && PPU_mosaicSize(source->ppu) > 1)
             return native_tile;
         return MenuTile(source->ppu, screen_x, scrolled_y, scroll_x);

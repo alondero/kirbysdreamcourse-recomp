@@ -2,12 +2,15 @@
 
 #include "beam_frame_driver.h"
 #include "common_rtl.h"
+#include "course_view.h"
 #include "cpu_state.h"
 #include "dev_start.h"
 #include "game_rtl.h"
 #include "host_main.h"
 #include "host_paths.h"
+#include "practice.h"
 #include "snes/interp_bridge.h"
+#include "snes/ppu.h"
 #include "snes_overlay_draw.h"
 #include "snesrecomp_rom_identity.h"
 
@@ -47,6 +50,109 @@ static unsigned start_frames;
 static bool mixed;
 static uint8_t primary_sram[8192];
 static uint8_t *companion;
+
+/* Both title layouts share the same VRAM addresses. The front of BG3's map
+ * and character bank belongs to the gameplay ROM's menus and font. */
+typedef struct {
+    uint16_t colors[0x80], kirby_colors[0x20];
+    uint16_t oam[0x100];
+    uint8_t high_oam[0x20];
+} TitlePaletteAndObjects;
+
+static TitlePaletteAndObjects borrowed_art, live_art;
+static uint16_t borrowed_vram[0x5c00], title_render_vram[0x8000];
+static const uint16_t *live_render_vram;
+static bool have_title_art;
+
+static void CopyTitleVram(uint16_t *dst, const uint16_t *src)
+{
+    memcpy(dst, src, 0x4000 * sizeof(*dst));                    /* BG1/BG2 tiles */
+    memcpy(dst + 0x4000, src + 0x4000, 0x400 * sizeof(*dst));   /* BG1 logo map */
+    memcpy(dst + 0x4800, src + 0x4800, 0x400 * sizeof(*dst));   /* BG2 scenery map */
+    memcpy(dst + 0x5680, src + 0x5680, 0x100 * sizeof(*dst));   /* BG3 copyright tiles */
+    memcpy(dst + 0x5ac0, src + 0x5ac0, 0x140 * sizeof(*dst));   /* BG3 copyright rows */
+}
+
+static void CaptureTitlePaletteAndObjects(TitlePaletteAndObjects *art, const Ppu *ppu)
+{
+    memcpy(art->colors, ppu->cgram, sizeof(art->colors));
+    memcpy(art->kirby_colors, ppu->cgram + 0xc0, sizeof(art->kirby_colors));
+    memcpy(art->oam, ppu->oam, sizeof(art->oam));
+    memcpy(art->high_oam, ppu->highOam, sizeof(art->high_oam));
+}
+
+/* Kirby Bowl draws Kirby in priority-2 objects using OBJ palettes 4/5
+ * and the second OBJ character bank. The menu cursor has priority 3. */
+static bool IsTitleKirby(const uint16_t *oam, unsigned slot)
+{
+    unsigned attr = oam[2 * slot + 1] >> 8;
+    return (attr & 0x3d) == 0x29;
+}
+
+static void CopyTitleCursor(Ppu *ppu, const uint16_t *vram)
+{
+    /* The first four OAM slots can draw the cursor as one 16px object or
+     * four 8px objects. Its tiles overlap the other edition's BG banks.
+     * These four 2x2 tile blocks are free in both title layouts. */
+    static const unsigned cursor_tiles[] = {0x1e6, 0x1e8, 0x1ea, 0x1ec};
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        uint16_t *obj = &ppu->oam[2 * slot + 1];
+        if ((*obj & 0x3000) != 0x3000) continue;
+        unsigned tile = *obj & 0x1ff;
+        unsigned width = ((ppu->highOam[0] >> (2 * slot)) & 2) ? 2 : 1;
+        for (unsigned y = 0; y < width; ++y) {
+            for (unsigned x = 0; x < width; ++x) {
+                unsigned src = (tile & ~0xfu) + y * 16 + ((tile + x) & 0xf);
+                unsigned dst = cursor_tiles[slot] + y * 16 + x;
+                memcpy(title_render_vram + dst * 16, vram + src * 16, 16 * sizeof(*vram));
+            }
+        }
+        *obj = (*obj & ~0x1ffu) | cursor_tiles[slot];
+    }
+}
+
+bool KdcRegionalApplyTitleArt(Ppu *ppu)
+{
+    if (!mixed || KdcRegionalBorrowed() || !have_title_art || !KdcIsTitle(ppu) || ppu->obsel)
+        return false;
+
+    const uint16_t *vram = PpuRenderVram(ppu);
+    live_render_vram = ppu->renderVram;
+    memcpy(title_render_vram, vram, sizeof(title_render_vram));
+    CopyTitleVram(title_render_vram, borrowed_vram);
+    ppu->renderVram = title_render_vram;
+    CaptureTitlePaletteAndObjects(&live_art, ppu);
+    memcpy(ppu->cgram, borrowed_art.colors, sizeof(borrowed_art.colors));
+    if (primary == KDC_ROM_JAPAN) {
+        for (unsigned slot = 0; slot < 128; ++slot)
+            if (IsTitleKirby(ppu->oam, slot))
+                ppu->oam[2 * slot] = (ppu->oam[2 * slot] & 0xff) | 0xe000;
+    } else {
+        /* Preserve the pose seen at handoff using the borrowed OBJ tiles.
+         * Leave the running menu's cursor in its own slots. */
+        memcpy(ppu->cgram + 0xc0, borrowed_art.kirby_colors, sizeof(borrowed_art.kirby_colors));
+        unsigned dst = 116;
+        for (unsigned slot = 0; slot < 128 && dst < 128; ++slot) {
+            if (!IsTitleKirby(borrowed_art.oam, slot)) continue;
+            memcpy(ppu->oam + 2 * dst, borrowed_art.oam + 2 * slot, 2 * sizeof(ppu->oam[0]));
+            unsigned shift = 2 * (dst % 4);
+            unsigned high = (borrowed_art.high_oam[slot / 4] >> (2 * (slot % 4))) & 3;
+            ppu->highOam[dst / 4] = (ppu->highOam[dst / 4] & ~(3u << shift)) | (high << shift);
+            ++dst;
+        }
+    }
+    CopyTitleCursor(ppu, vram);
+    return true;
+}
+
+void KdcRegionalRestoreTitleArt(Ppu *ppu)
+{
+    ppu->renderVram = live_render_vram;
+    memcpy(ppu->cgram, live_art.colors, sizeof(live_art.colors));
+    memcpy(ppu->cgram + 0xc0, live_art.kirby_colors, sizeof(live_art.kirby_colors));
+    memcpy(ppu->oam, live_art.oam, sizeof(live_art.oam));
+    memcpy(ppu->highOam, live_art.high_oam, sizeof(live_art.high_oam));
+}
 
 static KdcRomRegion ParseChoice(const char *value)
 {
@@ -119,6 +225,7 @@ const char *KdcPrepareRegionalScenes(const uint8_t *data, size_t size, const cha
     intro = settings.intro ? settings.intro : primary;
     phase = BOOT;
     event = NO_EVENT;
+    have_title_art = false;
     mixed = !KdcDevEnabled() && (title != primary || intro != primary);
     if (!mixed && !overrides.companion[0]) return NULL;
 
@@ -247,6 +354,11 @@ void KdcRegionalBeforeFrame(uint32_t *inputs)
         phase = TITLE;
     } else if (phase == TITLE && seen == START_GAME) {
         if (KdcRegionalBorrowed()) {
+            have_title_art = KdcIsTitle(g_ppu) && !g_ppu->obsel;
+            if (have_title_art) {
+                CopyTitleVram(borrowed_vram, g_ppu->vram);
+                CaptureTitlePaletteAndObjects(&borrowed_art, g_ppu);
+            }
             ok = ChangeScene(primary, SEEK_TITLE);
             if (ok) start_frames = 2;
         }
@@ -255,8 +367,13 @@ void KdcRegionalBeforeFrame(uint32_t *inputs)
         if (KdcActiveRegion() != intro) ok = ChangeScene(intro, SEEK_ATTRACT);
         phase = ATTRACT;
     } else if ((phase == GAME || phase == ATTRACT) && seen == ENTER_TITLE) {
-        if (KdcActiveRegion() != title) ok = ChangeScene(title, SEEK_TITLE);
-        phase = TITLE;
+        const KdcPracticeView *practice = KdcPracticeCurrentView();
+        /* Keep the gameplay ROM behind its pickers and through the title
+         * menu callback that closes a reset CPU or custom 2P session. */
+        if (!KdcUseUsEnhancements() || (!practice->active && !practice->title_background)) {
+            if (KdcActiveRegion() != title) ok = ChangeScene(title, SEEK_TITLE);
+            phase = TITLE;
+        }
     }
     if (ok) {
         if (start_frames) {
@@ -271,9 +388,11 @@ void KdcRegionalBeforeFrame(uint32_t *inputs)
     snesrecomp_desktop_cart_changed();
 }
 
-void KdcRegionalReset(void)
+void KdcRegionalReset(bool keep_gameplay_rom)
 {
-    phase = BOOT;
+    /* Pending hole loads and active sessions need their gameplay ROM's
+     * boot hooks, including a reset that reopens the Practice picker. */
+    phase = keep_gameplay_rom ? GAME : BOOT;
     event = NO_EVENT;
     start_frames = 0;
 }

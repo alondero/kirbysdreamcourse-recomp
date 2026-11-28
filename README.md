@@ -53,8 +53,8 @@ launcher and enable it. Choose the other ROM under **Companion ROM** on desktop,
 or import both ROMs on Android. Set **Title screen** and **Idle intro** separately.
 For example, choose **USA** for the title and **Japan** for the intro. Wait on the
 title screen to see the Japanese story cutscene. Press Start on the title to
-play the edition selected in the launcher. **Selected game ROM** follows that
-edition for the scene.
+open the gameplay edition's mode menu over the chosen title artwork.
+**Selected game ROM** follows the edition selected in the launcher.
 
 On Windows you can make the same choices for one session from PowerShell.
 

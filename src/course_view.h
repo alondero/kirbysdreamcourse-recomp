@@ -8,6 +8,7 @@
 struct Ppu;
 /* Live gameplay, excluding the finale and scorecards. */
 bool KdcIsCourse(const struct Ppu *ppu);
+bool KdcIsTitle(const struct Ppu *ppu);
 void KdcPrepareCourseView(struct Ppu *ppu, const uint8_t *ram, int extra);
 /* Course select: continue the scrolling sky into the side margins of the
  * course-label scanlines. rom is the verified 1 MiB USA image (NULL
