@@ -1,13 +1,23 @@
 ﻿# Kirby's Dream Course Recompiled
 
-Pre-release Windows, Linux and Android builds of Kirby's Dream Course (USA), using [SNESRecomp](https://github.com/RetroPortingToolKit/snesrecomp) with an interpreter fallback. You must provide your own ROM. This source repository does not include the ROM, extracted game assets, generated game source, saves or recordings. Binary release packages contain the compiled executable, runtime dependencies and notices; they require your matching ROM at runtime.
+Pre-release Windows, Linux and Android builds for Kirby's Dream Course (USA) and Kirby Bowl (Japan), using [SNESRecomp](https://github.com/RetroPortingToolKit/snesrecomp). You supply your own ROM. Binary packages contain the compiled program, runtime dependencies and notices.
 
-The supported image is the **headerless, 1 MiB USA ROM**, SHA-256 `0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b`. The build and launcher verify its hash. Do not share the ROM, extracted game assets or generated source.
+The launcher verifies the SHA-256 of either supported headerless image.
+
+| Edition | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Kirby's Dream Course (USA) | 1,048,576 | `0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b` |
+| Kirby Bowl (Japan) | 1,310,720 | `6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a` |
+
+Source builds generate native code from the USA ROM. Kirby Bowl runs through the
+interpreter with its original presentation. USA-specific enhancements apply
+when playing the USA edition. Keep ROMs, extracted game assets, generated
+source, saves and recordings local.
 
 ## Binary releases
 
-Extract `kirbysdreamcourse-recomp-windows-x64.zip`, place your matching
-`Kirby's Dream Course (USA).sfc` beside `KirbyDreamCourseRecomp.exe`, and launch
+Extract `kirbysdreamcourse-recomp-windows-x64.zip`, place either supported ROM
+beside `KirbyDreamCourseRecomp.exe`, and launch
 the EXE. Keep its DLLs, `assets/` and `licenses/` directories in place. Binary
 packages do not require a compiler or a code-generation step. The older
 `*-source-*.zip` releases require the source-build steps below.
@@ -32,11 +42,36 @@ via `ROM_ASSETS_REPO` and `ROM_ASSETS_PAT`, verifies the ROM hash, generates and
 compiles on each platform's runner, and uploads the desktop ZIPs and Android APK. See
 [release setup](docs/release.md) for configuration, dry runs and validation.
 
+## Mix the regional scenes
+
+Choose either ROM in the startup launcher. This selects the gameplay edition
+and its saves. USA progress lives in `saves/save.srm` and Japanese progress
+lives in `saves/japan/save.srm`.
+
+With both ROMs available, open **Mods → Regional scenes** in the startup
+launcher and enable it. Choose the other ROM under **Companion ROM** on desktop,
+or import both ROMs on Android. Set **Title screen** and **Idle intro** separately.
+For example, choose **USA** for the title and **Japan** for the intro. Wait on the
+title screen to see the Japanese story cutscene. Press Start on the title to
+play the edition selected in the launcher. **Selected game ROM** follows that
+edition for the scene.
+
+On Windows you can make the same choices for one session from PowerShell.
+
+```powershell
+./tools/play.ps1 -CompanionRom 'C:/path/to/Kirby Bowl (Japan).sfc' -TitleRegion usa -IntroRegion japan
+```
+
+The executable also accepts `--companion-rom PATH --title-region usa --intro-region japan`.
+Scene choices accept `default`, `usa` and `japan`. Each edition runs its own scenes
+and music from the verified ROM. Cartridge handoffs may briefly pause on a
+transition.
+
 ## Build and play on Windows
 
 Install Git, Python 3.11 or newer, Rust/Cargo, CMake 3.20 or newer, Ninja, and a 64-bit MinGW GCC/G++ toolchain; put them on PATH. CMake downloads the pinned SDL 3.4.10 source if an SDL3 package is not installed, plus the pinned recomp-ui launcher. Setup also needs network access to fetch the pinned SNESRecomp revision.
 
-Place your ROM at the project root as `Kirby's Dream Course (USA).sfc`, or pass its path with `-Rom`. In PowerShell, from the repository root:
+Place the USA ROM at the project root as `Kirby's Dream Course (USA).sfc`, or pass its path to setup with `-Rom`. In PowerShell, from the repository root:
 
 ```powershell
 ./tools/setup.ps1

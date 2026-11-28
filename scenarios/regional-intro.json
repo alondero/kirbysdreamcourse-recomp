@@ -1,0 +1,8 @@
+{
+  "frames": 1735,
+  "checks": [
+    {"label": "Attract sequence active", "frame": 1734, "offset": "0x00c2", "equals": 1},
+    {"label": "Kirby Bowl title timer expired", "frame": 1734, "offset": "0xea84", "equals": 65535},
+    {"label": "Kirby Bowl story selected", "frame": 1734, "offset": "0x6a68", "equals": 0}
+  ]
+}

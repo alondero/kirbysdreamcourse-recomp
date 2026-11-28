@@ -17,6 +17,7 @@ import org.libsdl.app.SDLActivity;
 
 public class GameActivity extends SDLActivity implements InputManager.InputDeviceListener {
     static final String SHOW_LAUNCHER = "show_launcher";
+    static final String ROM_FILE = "rom_file";
     private TouchController controls;
     private FrameLayout menuOverlay;
     private InputManager inputs;
@@ -24,7 +25,9 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
 
     @Override protected String[] getLibraries() { return new String[]{"main"}; }
     @Override protected String[] getArguments() {
-        String rom = new File(getFilesDir(), ImportActivity.ROM).getAbsolutePath();
+        String edition = getIntent().getStringExtra(ROM_FILE);
+        String rom = new File(getFilesDir(), ImportActivity.JAPAN_ROM.equals(edition)
+                ? ImportActivity.JAPAN_ROM : ImportActivity.USA_ROM).getAbsolutePath();
         if (getIntent().getBooleanExtra(SHOW_LAUNCHER, false)) return new String[]{"--launcher", rom};
         return new String[]{rom};
     }

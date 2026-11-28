@@ -8,6 +8,7 @@
 #include "course_pack.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
+#include "rom_region.h"
 #include "recomp_launcher.h"
 #include "common/sha256.h"
 
@@ -39,6 +40,7 @@ typedef struct {
     bool pack_available, pack_selected;
     int pending_transitions;
     int pending_extra_courses;
+    KdcRegionSettings saved_regions, pending_regions;
     const char *expected_rom_hash;
     const char *last_error;
 } KdcLauncherSettingsState;
@@ -199,10 +201,70 @@ static int FeatureCount(void *ctx)
 {
     (void)ctx;
 #ifdef __ANDROID__
-    return 6;
-#else
     return 7;
+#else
+    return 8;
 #endif
+}
+
+static int IsRegionalScenes(const char *package, const char *feature)
+{
+    return package && feature && !strcmp(package, "kdc.presentation") &&
+           !strcmp(feature, "regional-scenes");
+}
+
+static const char *const region_values[] = {"default", "usa", "japan"};
+static const char *const region_labels[] = {"Selected game ROM", "USA", "Japan"};
+
+KdcRegionSettings KdcReadRegionSettings(void)
+{
+    KdcRegionSettings settings = {0};
+    FILE *file = fopen("kdc-regions.cfg", "rb");
+    if (!file) return settings;
+    char line[64];
+    int enabled, title, intro;
+    if (fgets(line, sizeof(line), file) &&
+        sscanf(line, "%d %d %d", &enabled, &title, &intro) == 3 &&
+        (enabled == 0 || enabled == 1) &&
+        title >= KDC_ROM_UNKNOWN && title <= KDC_ROM_JAPAN &&
+        intro >= KDC_ROM_UNKNOWN && intro <= KDC_ROM_JAPAN) {
+        settings.enabled = enabled != 0;
+        settings.title = (KdcRomRegion)title;
+        settings.intro = (KdcRomRegion)intro;
+        if (fgets(settings.companion, sizeof(settings.companion), file)) {
+            size_t len = strcspn(settings.companion, "\r\n");
+            if (len == sizeof(settings.companion) - 1 && fgetc(file) != EOF) len = 0;
+            settings.companion[len] = '\0';
+        }
+    }
+    fclose(file);
+    return settings;
+}
+
+static bool SaveRegionSettings(const KdcRegionSettings *settings)
+{
+#ifdef _WIN32
+    wchar_t temporary[MAX_PATH];
+    if (!GetTempFileNameW(L".", L"krg", 0, temporary)) return false;
+    FILE *file = _wfopen(temporary, L"wb");
+#else
+    char temporary[] = "kdc-regions.cfg.XXXXXX";
+    const int fd = mkstemp(temporary);
+    if (fd < 0) return false;
+    FILE *file = fdopen(fd, "wb");
+    if (!file) close(fd);
+#endif
+    bool ok = file && fprintf(file, "%d %d %d\n%s", settings->enabled, settings->title,
+                              settings->intro, settings->companion) > 0;
+    if (file && fclose(file) != 0) ok = false;
+#ifdef _WIN32
+    if (ok) ok = MoveFileExW(temporary, L"kdc-regions.cfg", MOVEFILE_REPLACE_EXISTING) != 0;
+    if (!ok) DeleteFileW(temporary);
+#else
+    if (ok) ok = rename(temporary, "kdc-regions.cfg") == 0;
+    if (!ok) remove(temporary);
+#endif
+    return ok;
 }
 
 static int IsOrbit(const char *package, const char *feature)
@@ -247,6 +309,9 @@ static const char *HdPackStatus(const KdcLauncherSettingsState *state)
 static int GetResourceCount(void *ctx, const char *package, const char *feature)
 {
     (void)ctx;
+#ifndef __ANDROID__
+    if (IsRegionalScenes(package, feature)) return 1;
+#endif
     return IsHdPack(package, feature);
 }
 
@@ -254,6 +319,19 @@ static int GetResource(void *ctx, const char *package, const char *feature,
                        int index, RecompLauncherCModResource *out)
 {
     const KdcLauncherSettingsState *state = ctx;
+    if (IsRegionalScenes(package, feature) && index == 0 && out) {
+        const char *path = state->pending_regions.companion;
+        *out = (RecompLauncherCModResource){0};
+        snprintf(out->id, sizeof(out->id), "companion-rom");
+        snprintf(out->label, sizeof(out->label), "Companion ROM");
+        snprintf(out->file_patterns, sizeof(out->file_patterns), "*.sfc");
+        snprintf(out->file_description, sizeof(out->file_description), "Headerless SNES ROMs");
+        snprintf(out->path, sizeof(out->path), "%s", path);
+        out->verified = *path && !KdcValidateRomPath(path, state->expected_rom_hash);
+        snprintf(out->status, sizeof(out->status), "%s", out->verified ? "ROM verified." :
+                 (*path ? "ROM unavailable or invalid." : "Choose the ROM from the other region."));
+        return 1;
+    }
     if (!IsHdPack(package, feature) || index != 0 || !out) return 0;
     *out = (RecompLauncherCModResource){0};
     snprintf(out->id, sizeof(out->id), "pack");
@@ -273,6 +351,17 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
                            const char *resource, const char *path)
 {
     KdcLauncherSettingsState *state = ctx;
+    if (IsRegionalScenes(package, feature) && resource && !strcmp(resource, "companion-rom") && path) {
+        char *destination = state->pending_regions.companion;
+        if (strlen(path) >= sizeof(state->pending_regions.companion) || strpbrk(path, "\r\n")) {
+            state->last_error = "The companion ROM path cannot be saved.";
+            return 0;
+        }
+        state->last_error = *path ? KdcValidateRomPath(path, state->expected_rom_hash) : NULL;
+        if (state->last_error) return 0;
+        strcpy(destination, path);
+        return 1;
+    }
     if (!IsHdPack(package, feature) || !resource || strcmp(resource, "pack") || !path) return 0;
     if (strlen(path) >= sizeof(state->pending_pack.path)) {
         state->last_error = "The HD interface pack path is too long.";
@@ -297,7 +386,7 @@ static int GetPackage(void *ctx, int index, RecompLauncherCModPackage *out)
     out->enabled = state->pending_widescreen || state->pending_orbit ||
                    state->pending_high_refresh || state->pending_hd ||
                    state->pending_transitions || state->pending_extra_courses ||
-                   (state->pending_pack.enabled && state->pack_available);
+                   (state->pending_pack.enabled && state->pack_available) || state->pending_regions.enabled;
     return 1;
 }
 
@@ -319,7 +408,16 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
     out->enabled = state->pending_widescreen;
     out->option_count = 2;
     out->channel = RECOMP_MOD_CHANNEL_STABLE;
-    if (index == 1) {
+    if (index == FeatureCount(ctx) - 1) {
+        snprintf(out->id, sizeof(out->id), "regional-scenes");
+        snprintf(out->name, sizeof(out->name), "Regional scenes");
+        snprintf(out->group, sizeof(out->group), "Game editions");
+        snprintf(out->description, sizeof(out->description),
+                 "Use both verified ROMs to choose a title screen and idle intro. "
+                 "The main ROM controls gameplay and saves. Applies on the next launch.");
+        out->enabled = state->pending_regions.enabled;
+        out->option_count = 2;
+    } else if (index == 1) {
         snprintf(out->id, sizeof(out->id), "orbit");
         snprintf(out->name, sizeof(out->name), "Orbit camera");
         snprintf(out->description, sizeof(out->description),
@@ -381,6 +479,10 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
 static int EnableFeature(void *ctx, const char *package, const char *feature, int enabled)
 {
     KdcLauncherSettingsState *state = ctx;
+    if (IsRegionalScenes(package, feature)) {
+        state->pending_regions.enabled = enabled != 0;
+        return 1;
+    }
     if (IsExtraCourses(package, feature)) {
         state->pending_extra_courses = enabled != 0;
         return 1;
@@ -414,6 +516,20 @@ static int GetOption(void *ctx, const char *package, const char *feature,
                      int index, RecompLauncherCModOption *out)
 {
     const KdcLauncherSettingsState *state = ctx;
+    if (IsRegionalScenes(package, feature) && (index == 0 || index == 1) && out) {
+        *out = (RecompLauncherCModOption){0};
+        KdcRomRegion selected = index ? state->pending_regions.intro : state->pending_regions.title;
+        snprintf(out->id, sizeof(out->id), "%s", index ? "intro" : "title");
+        snprintf(out->label, sizeof(out->label), "%s", index ? "Idle intro" : "Title screen");
+        if (index)
+            snprintf(out->description, sizeof(out->description),
+                     "Japan opens with the story cutscene. USA plays the gameplay demo.");
+        snprintf(out->value, sizeof(out->value), "%s", region_values[selected]);
+        snprintf(out->default_value, sizeof(out->default_value), "%s", region_values[0]);
+        out->type = RECOMP_MOD_OPTION_CHOICE;
+        out->choice_count = 3;
+        return 1;
+    }
     if (IsHighRefresh(package, feature) && index == 0 && out) {
         *out = (RecompLauncherCModOption){0};
         snprintf(out->id, sizeof(out->id), "fps");
@@ -451,6 +567,13 @@ static int GetChoice(void *ctx, const char *package, const char *feature,
                      const char *option, int index, RecompLauncherCModChoice *out)
 {
     (void)ctx;
+    if (IsRegionalScenes(package, feature) && option &&
+        (!strcmp(option, "title") || !strcmp(option, "intro")) && out && index >= 0 && index < 3) {
+        *out = (RecompLauncherCModChoice){0};
+        snprintf(out->value, sizeof(out->value), "%s", region_values[index]);
+        snprintf(out->label, sizeof(out->label), "%s", region_labels[index]);
+        return 1;
+    }
     if (IsFeature(package, feature) && option && !strcmp(option, "hud") && out && index >= 0 && index < 2) {
         *out = (RecompLauncherCModChoice){0};
         snprintf(out->value, sizeof(out->value), "%s", index ? "edges" : "centered");
@@ -476,6 +599,15 @@ static int SetOption(void *ctx, const char *package, const char *feature,
                      const char *option, const char *value)
 {
     KdcLauncherSettingsState *state = ctx;
+    if (IsRegionalScenes(package, feature) && option && value) {
+        KdcRomRegion *selection;
+        if (!strcmp(option, "title")) selection = &state->pending_regions.title;
+        else if (!strcmp(option, "intro")) selection = &state->pending_regions.intro;
+        else return 0;
+        for (int i = 0; i < 3; ++i)
+            if (!strcmp(value, region_values[i])) { *selection = (KdcRomRegion)i; return 1; }
+        return 0;
+    }
     if (IsFeature(package, feature) && option && value && !strcmp(option, "hud")) {
         if (strcmp(value, "centered") && strcmp(value, "edges")) return 0;
         state->pending_hud = !strcmp(value, "edges");
@@ -573,9 +705,7 @@ const char *KdcValidateRomPath(const char *rom, const char *expected_rom_hash)
 {
     /* Require the exact raw image at both launcher commit and host startup,
      * including paths that bypass the shared picker's normalized checks. */
-    const size_t rom_size = 1048576;
-    const char *refusal = "The ROM must be the unmodified headerless 1 MiB Kirby's Dream Course "
-                          "USA image. The file is unavailable, or its size or SHA-256 does not match.";
+    const char *refusal = "Choose a supported headerless Kirby's Dream Course (USA) or Kirby Bowl (Japan) ROM.";
     FILE *file = rom && *rom ? fopen(rom, "rb") : NULL;
     if (!file) return refusal;
 
@@ -588,13 +718,17 @@ const char *KdcValidateRomPath(const char *rom, const char *expected_rom_hash)
     } cache;
     RomFileStamp stamp;
     RomPathChar *canonical = NULL;
-    if (ReadRomFileStamp(file, &stamp) && stamp.size == rom_size) {
-#ifdef _WIN32
-        canonical = CanonicalRomPath(file);
-#else
-        canonical = realpath(rom, NULL);
-#endif
+    if (!ReadRomFileStamp(file, &stamp) ||
+        (stamp.size != KDC_USA_ROM_SIZE && stamp.size != KDC_JAPAN_ROM_SIZE)) {
+        fclose(file);
+        return refusal;
     }
+    const size_t rom_size = (size_t)stamp.size;
+#ifdef _WIN32
+    canonical = CanonicalRomPath(file);
+#else
+    canonical = realpath(rom, NULL);
+#endif
     char hash_hex[65] = {0};
     if (canonical && cache.path && SameRomPath(cache.path, canonical) &&
         SameRomFileStamp(&cache.stamp, &stamp)) {
@@ -620,7 +754,8 @@ const char *KdcValidateRomPath(const char *rom, const char *expected_rom_hash)
     }
     free(canonical);
     fclose(file);
-    return *hash_hex && expected_rom_hash && !strcmp(hash_hex, expected_rom_hash) ? NULL : refusal;
+    const char *expected = rom_size == KDC_JAPAN_ROM_SIZE ? KDC_JAPAN_ROM_SHA256 : expected_rom_hash;
+    return *hash_hex && expected && !strcmp(hash_hex, expected) ? NULL : refusal;
 }
 
 static int Commit(void *ctx, const char *rom)
@@ -632,6 +767,16 @@ static int Commit(void *ctx, const char *rom)
          * its transient UI status is no longer visible after the close. */
         fprintf(stderr, "Launcher feature settings were not applied: %s\n", state->last_error);
         return 0;
+    }
+    const KdcRegionSettings *regions = &state->pending_regions;
+    if (state->saved_regions.enabled != regions->enabled ||
+        state->saved_regions.title != regions->title || state->saved_regions.intro != regions->intro ||
+        strcmp(state->saved_regions.companion, regions->companion)) {
+        if (!SaveRegionSettings(regions)) {
+            state->last_error = "Could not save regional scene settings.";
+            return 0;
+        }
+        state->saved_regions = *regions;
     }
     if (state->pending_aspect != KdcWidescreenAspect()) {
         FILE *file = fopen("kdc-widescreen.cfg", "w");
@@ -777,6 +922,8 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
         .pending_extra_courses = KdcExtraCoursesEnabled(),
         .expected_rom_hash = rom_sha256,
     };
+    state.saved_regions = KdcReadRegionSettings();
+    state.pending_regions = state.saved_regions;
 #ifndef __ANDROID__
     state.saved_pack = KdcHdPackReadSettings();
     state.pending_pack = state.saved_pack;

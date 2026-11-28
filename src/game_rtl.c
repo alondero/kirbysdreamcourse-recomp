@@ -56,6 +56,7 @@
 #include "practice.h"
 #include "cpu_opponent.h"
 #include "cpu_label.h"
+#include "regional_scenes.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,11 +73,8 @@ static void observe_bounce(uint32_t pc, int m, int x)
     fprintf(bounce_log, "%d %06x %d %d\n", snes_frame_counter, pc, m, x);
 }
 
-static void initialize_bounce_log(void)
+static void InitializeUsaHooks(void)
 {
-    static int initialized;
-    if (initialized) return;
-    initialized = 1;
     /* Kirby's Dream Course (USA) polls NMI-updated WRAM flags instead of
      * executing WAI: $004D (incremented in NMI $80:81B5) and $0026 (cleared
      * when NMI drains the VRAM DMA queue). Declaring these pure wait PCs lets
@@ -96,6 +94,24 @@ static void initialize_bounce_log(void)
     KdcPracticeInitialize();
     KdcCpuInitialize();
     KdcTransitionsInitialize();
+}
+
+static void ConfigureRegionHooks(void)
+{
+    static KdcRomRegion installed;
+    if (installed == KdcActiveRegion()) return;
+    installed = KdcActiveRegion();
+    interp_bridge_set_pre_opcode_hook(0, NULL);
+    interp_bridge_clear_idle_polls();
+    if (KdcUseUsEnhancements()) InitializeUsaHooks();
+    KdcRegionalInstallHooks();
+}
+
+static void InitializeFrameLogs(void)
+{
+    static bool initialized;
+    if (initialized) return;
+    initialized = true;
     const char *apu_path = getenv("KDC_APU_STATE_LOG");
     if (apu_path && *apu_path) {
         apu_state_log = fopen(apu_path, "w");
@@ -133,15 +149,20 @@ static bool PlannerRollback(void) { return RtlIsRollbackLoad() && KdcCpuPlanning
 void GameRunOneFrame(void)
 {
     static uint32_t last_pack_gen;
-    initialize_bounce_log();
+    if (!KdcRegionalSeeking()) InitializeFrameLogs();
+    ConfigureRegionHooks();
     snes_beam_frame_driver_run_frame();
-    if (KdcCoursePackGeneration() != last_pack_gen) {
+    if (KdcRegionalSeeking()) return;
+    const bool usa = KdcUseUsEnhancements();
+    if (usa && KdcCoursePackGeneration() != last_pack_gen) {
         last_pack_gen = KdcCoursePackGeneration();
         KdcOrbitReset();
         KdcResetSprites(g_snes ? g_snes->ppu : NULL);
     }
-    KdcTransitionsFrame();
-    LabelCpuSeat();
+    if (usa) {
+        KdcTransitionsFrame();
+        LabelCpuSeat();
+    }
     if (apu_state_log && g_snes && g_snes->apu) {
         RtlApuLock();
         Apu *apu = g_snes->apu;
@@ -161,6 +182,11 @@ void GameRunOneFrame(void)
 
 void GameDrawPpuFrame(void)
 {
+    if (!KdcUseUsEnhancements()) {
+        PpuSetExtraSpace(g_snes->ppu, 0);
+        snes_beam_frame_driver_draw_ppu_frame();
+        return;
+    }
     static int state_dump_checked, state_dump_enabled;
     if (!state_dump_checked) {
         state_dump_checked = 1;
@@ -204,10 +230,29 @@ void GameSessionReset(void)
      * re-enters the boot path twice in one process. */
     snes_beam_frame_driver_reset();
     WsShadowReset();
+    if (!KdcUseUsEnhancements()) return;
     KdcResetSprites(g_snes ? g_snes->ppu : NULL);
     KdcDevReset();
     KdcPracticeReset();
     KdcTransitionsReset();
+}
+
+static bool GameFrameBegin(uint32_t *inputs)
+{
+    KdcRegionalBeforeFrame(inputs);
+    return !KdcUseUsEnhancements() || KdcPracticeFrame(inputs);
+}
+
+static bool GameSnapshotsAllowed(void)
+{
+    return !KdcRegionalBorrowed() &&
+           (!KdcUseUsEnhancements() || KdcPracticeSnapshotsAllowed());
+}
+
+static void GameHardwareReset(void)
+{
+    KdcRegionalReset();
+    GameSessionReset();
 }
 
 #ifdef KDC_EXPERIMENTAL_STATE
@@ -230,7 +275,7 @@ static uint32_t saved_late_nmi_state[4];
 static uint32_t saved_ppu2_bus_state[5];
 #endif
 
-static const char *GameSnapshotIdentity(void)
+static const char *GameSnapshotProfile(void)
 {
 #ifdef KDC_EXPERIMENTAL_APU_BOUNDARY_STATE
     return "kirby-apu-boundary-v1";
@@ -255,6 +300,16 @@ static const char *GameSnapshotIdentity(void)
 #else
     return "kirby-execution-v1";
 #endif
+}
+
+static const char *GameSnapshotIdentity(void)
+{
+    const char *profile = GameSnapshotProfile();
+    if (KdcActiveRegion() == KDC_ROM_USA) return profile;
+    /* Preserve the runner's 31-character limit for every snapshot profile. */
+    static char japan[32];
+    snprintf(japan, sizeof(japan), "bowl%s", profile + sizeof("kirby") - 1);
+    return japan;
 }
 
 static bool GameSnapshotPreflight(const void *data, size_t size)
@@ -437,7 +492,8 @@ static void GameLoadExtra(struct SaveLoadInfo *sli, uint32_t version)
 static void GameStateLoaded(uint32_t version)
 {
     (void)version;
-    if (!PlannerRollback()) {
+    if (!RtlIsRollbackLoad()) KdcRegionalStateLoaded();
+    if (KdcActiveRegion() == KDC_ROM_USA && !PlannerRollback()) {
         KdcDevStateLoaded();
         KdcPracticeStateLoaded();
         KdcTransitionsReset();
@@ -481,10 +537,16 @@ static void GameStateLoaded(uint32_t version)
     saved_beam_valid = false;
 }
 #else
+static const char *GameSnapshotIdentity(void)
+{
+    return KdcActiveRegion() == KDC_ROM_JAPAN ? "jp-kirby-legacy-v1" : NULL;
+}
+
 static void GameStateLoaded(uint32_t version)
 {
     (void)version;
-    if (!PlannerRollback()) {
+    if (!RtlIsRollbackLoad()) KdcRegionalStateLoaded();
+    if (KdcActiveRegion() == KDC_ROM_USA && !PlannerRollback()) {
         KdcDevStateLoaded();
         KdcPracticeStateLoaded();
         KdcTransitionsReset();
@@ -496,18 +558,18 @@ static void GameStateLoaded(uint32_t version)
 const RtlGameInfo kGameInfo = {
     .title = "kirbydreamcourse",
     .initialize = NULL,
-    .frame_begin = KdcPracticeFrame,
-    .snapshot_allowed = KdcPracticeSnapshotsAllowed,
+    .frame_begin = GameFrameBegin,
+    .snapshot_allowed = GameSnapshotsAllowed,
     .run_frame = &GameRunOneFrame,
     .draw_ppu_frame = &GameDrawPpuFrame,
     .save_name_prefix = "save",
+    .snapshot_guard_identity = &GameSnapshotIdentity,
 #ifdef KDC_EXPERIMENTAL_STATE
     .state_save_extra = &GameSaveExtra,
     .state_load_extra = &GameLoadExtra,
-    .snapshot_guard_identity = &GameSnapshotIdentity,
     .snapshot_preflight = &GameSnapshotPreflight,
 #endif
     .on_state_loaded = &GameStateLoaded,
     .session_reset = &GameSessionReset,
-    .hardware_reset = &GameSessionReset,
+    .hardware_reset = &GameHardwareReset,
 };

@@ -44,6 +44,7 @@
 #include "course_orbit_raster.h"
 #endif
 #include "practice.h"
+#include "regional_scenes.h"
 #include "widescreen.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,17 +57,36 @@
 #endif
 #include "desktop/sdl_compat.h"
 #include "config.h"
-#if defined(__linux__) && !defined(__ANDROID__)
 #include "recomp_launcher.h"
 
-static char window_icon_path[1024];
-
-static void ConfigureLinuxLauncher(struct RecompLauncherCGameInfo *info)
+static const char *LauncherSavePath(const char *sha256)
 {
-    KdcConfigureLauncher(info);
-    info->window_icon_path = window_icon_path;
+    if (!strcmp(sha256, KDC_JAPAN_ROM_SHA256)) {
+        if (!SDL_CreateDirectory("saves/japan")) return NULL;
+        return "saves/japan/save.srm";
+    }
+    if (!strcmp(sha256, SNESRECOMP_ROM_EXPECTED_SHA256)) {
+        if (!SDL_CreateDirectory("saves")) return NULL;
+        return "saves/save.srm";
+    }
+    return NULL;
 }
 
+#if defined(__linux__) && !defined(__ANDROID__)
+static char window_icon_path[1024];
+#endif
+
+static void ConfigureLauncher(struct RecompLauncherCGameInfo *info)
+{
+    KdcConfigureLauncher(info);
+    info->region = NULL; /* The verified cartridge supplies the edition label. */
+    if (!info->in_session) info->sram_path_for_rom = LauncherSavePath;
+#if defined(__linux__) && !defined(__ANDROID__)
+    info->window_icon_path = window_icon_path;
+#endif
+}
+
+#if defined(__linux__) && !defined(__ANDROID__)
 static bool SDLCALL SetLinuxWindowIcon(void *unused, SDL_Event *event)
 {
     (void)unused;
@@ -109,7 +129,7 @@ static void PrepareWideFrame(int drawable_w, int drawable_h, int *width, int *he
 {
     *height = 224;
     *width = 256;
-    if (!g_config.widescreen) return;
+    if (!g_config.widescreen || !KdcUseUsEnhancements()) return;
     int extra = PpuWsExtraOverride();
     if (extra >= 0) {
         *width += 2 * extra;
@@ -134,12 +154,30 @@ static const char *ValidateRomPath(const char *path)
     return KdcValidateRomPath(path, SNESRECOMP_ROM_EXPECTED_SHA256);
 }
 
+static int AllowRomPlugins(void)
+{
+    return KdcActiveRegion() == KDC_ROM_USA && !KdcRegionalMixEnabled();
+}
+
+static int PrepareNetplay(int from_lobby, char *reason, size_t size)
+{
+    (void)from_lobby;
+    if (AllowRomPlugins()) return 1;
+    snprintf(reason, size, "Netplay requires the USA ROM with regional scene mixing disabled.");
+    return 0;
+}
+
 static void OnRomLoaded(const uint8_t *rom, size_t size)
 {
 #if defined(__linux__) && !defined(__ANDROID__)
     /* SDL video is initialized and the host is about to create its game window. */
     SDL_AddEventWatch(SetLinuxWindowIcon, NULL);
 #endif
+    if (KdcActiveRegion() == KDC_ROM_JAPAN) {
+        RtlSetSaveRoot("saves/japan");
+        RtlSetQuickSaveRoot(NULL);
+        return;
+    }
     if (KdcHdEnabled()) KdcHdPackPrewarm();
     KdcCoursePackSetRom(rom, size);
     if (KdcDevUsesCoursePack()) {
@@ -152,6 +190,7 @@ static void OnRomLoaded(const uint8_t *rom, size_t size)
 
 static void BeforePresentationFrame(void)
 {
+    if (!KdcUseUsEnhancements()) return;
     if (!snesrecomp_host_frame_is_live()) return;
     KdcOrbitConfigure(KdcHighRefreshEnabled(), KdcOrbitEnabled());
     if (KdcOrbitEnabled()) KdcOrbitBeforeFrame();
@@ -162,17 +201,30 @@ static void BeforePresentationFrame(void)
 static void CapturePresentation(const uint8_t *field, unsigned frame)
 {
     (void)field;
+    if (!KdcUseUsEnhancements()) return;
     KdcOrbitCapture(frame, snesrecomp_desktop_frame_width(), snesrecomp_desktop_frame_height());
 }
 
 static double PresentationHz(double refresh)
 {
-    return KdcHighRefreshEnabled() ? snes_host_presentation_hz(KdcPresentationFps(), refresh) : 0;
+    return KdcUseUsEnhancements() && KdcHighRefreshEnabled() ?
+        snes_host_presentation_hz(KdcPresentationFps(), refresh) : 0;
+}
+
+static int FrameSpeed(void)
+{
+    return KdcUseUsEnhancements() ? KdcTransitionsSpeed() : 1;
+}
+
+static unsigned HdScale(void)
+{
+    return KdcUseUsEnhancements() ? KdcHdScale() : 0;
 }
 
 static int DrawFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
                      int width, int height, double alpha)
 {
+    if (!KdcUseUsEnhancements()) return 0;
     int drawn = KdcOrbitDraw(dst, pitch, field, width, height, alpha);
     if (!KdcPracticeVisible()) return drawn;
     if (!drawn) RtlWidescreenPresent(dst, pitch, field, width, height);
@@ -205,6 +257,7 @@ static int OrbitGpuEnabled(void)
 
 static struct PpuHdGpuFrame *BeginGpuHd(unsigned width, unsigned height, unsigned scale)
 {
+    if (!KdcUseUsEnhancements()) return NULL;
     static int normal_gpu = -1;
     if (normal_gpu < 0) {
         const char *normal = getenv("KDC_HD_GPU");
@@ -225,6 +278,12 @@ static unsigned DrawGpuHdFrame(const uint8_t *field, int width, int height,
 }
 #endif
 
+static const SnesRomRevision kJapaneseRevision = {
+    .label = "Kirby Bowl (Japan)",
+    .sha256_hex = KDC_JAPAN_ROM_SHA256,
+    .crc32_hex = "2a24fc9b",
+};
+
 static const SnesDesktopHostGame kGameHost = {
     .display_name        = "Kirby's Dream Course",
     .window_title        = "Kirby's Dream Course",
@@ -232,7 +291,11 @@ static const SnesDesktopHostGame kGameHost = {
     .rom_file            = SNESRECOMP_ROM_FILE,
     .expected_sha256_hex = SNESRECOMP_ROM_EXPECTED_SHA256,
     .expected_crc32_hex  = SNESRECOMP_ROM_EXPECTED_CRC32,
-    .rom_help           = "Use the unmodified headerless 1 MiB USA image; copier headers are not accepted.",
+    .alternate_sha256_hex = KDC_JAPAN_ROM_SHA256,
+    .alternate_rom_file  = KDC_JAPAN_ROM_FILE,
+    .rom_revisions       = &kJapaneseRevision,
+    .num_rom_revisions   = 1,
+    .rom_help           = "Use an unmodified headerless Kirby's Dream Course (USA) or Kirby Bowl (Japan) ROM.",
     .game_id             = SNESRECOMP_ROM_GAME_ID,
     .build_version       = SNES_GAME_VERSION,
     .game_info           = &kGameInfo,
@@ -245,22 +308,21 @@ static const SnesDesktopHostGame kGameHost = {
 #endif
     .launcher_with_rom  = 1,
     .validate_rom_path  = ValidateRomPath,
+    .prepare_rom       = KdcPrepareRegionalScenes,
+    .allow_rom_plugins = AllowRomPlugins,
+    .prepare_netplay   = PrepareNetplay,
     .on_rom_loaded      = OnRomLoaded,
     .display_aspect_supported = 1,
     .mods_provider      = LauncherSettings,
-#if defined(__linux__) && !defined(__ANDROID__)
-    .configure_launcher = ConfigureLinuxLauncher,
-#else
-    .configure_launcher = KdcConfigureLauncher,
-#endif
+    .configure_launcher = ConfigureLauncher,
     .prepare_frame       = PrepareWideFrame,
     .before_run_frame    = BeforePresentationFrame,
     .end_sim_frame       = CapturePresentation,
     .presentation_hz     = PresentationHz,
-    .frame_speed         = KdcTransitionsSpeed,
+    .frame_speed         = FrameSpeed,
     .on_reset            = KdcOrbitReset,
     .draw_frame          = DrawFrame,
-    .hd_scale            = KdcHdScale,
+    .hd_scale            = HdScale,
     .draw_hd_frame       = DrawHdFrame,
 #ifndef __ANDROID__
     .begin_gpu_hd       = BeginGpuHd,
@@ -326,6 +388,7 @@ int main(int argc, char **argv)
 #endif
     int dev = KdcDevParseArgs(&argc, argv);
     if (dev) return dev < 0 ? 2 : 0;
+    if (!KdcParseRegionalArgs(&argc, argv)) return 2;
     int result = snesrecomp_desktop_main(&kGameHost, argc, argv);
 #ifdef __ANDROID__
     /* SDL_main returns to Java rather than exiting through the C runtime. */

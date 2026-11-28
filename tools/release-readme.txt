@@ -1,13 +1,17 @@
 Kirby's Dream Course Recomp - pre-release Windows x64 build
 
 1. Extract the ZIP into its own writable directory.
-2. Put your headerless Kirby's Dream Course (USA).sfc next to
-   KirbyDreamCourseRecomp.exe.
+2. Put your headerless Kirby's Dream Course (USA).sfc or Kirby Bowl (Japan).sfc
+   next to KirbyDreamCourseRecomp.exe.
 3. Double-click KirbyDreamCourseRecomp.exe. Keep assets/ and licenses/ in place.
 
-Supported ROM: 1,048,576 bytes, SHA-256
+USA ROM (1,048,576 bytes), SHA-256
 0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b
-The ROM is not included. No compiler or local code generation is required.
+Japan ROM (1,310,720 bytes), SHA-256
+6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a
+Supply your own ROM. This build runs without a compiler or code generation.
+With both ROMs, choose the title and idle intro under Mods > Regional scenes.
+Japan gameplay uses the interpreter and saves to saves/japan/save.srm.
 
 Player one defaults to keyboard: arrows, X for A, Z for B, Return for Start,
 Right Shift for Select. Configure controllers and player two in the launcher.

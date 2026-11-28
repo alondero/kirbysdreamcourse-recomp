@@ -44,9 +44,9 @@ if(NOT KDC_OBJECT_PROVIDER_API)
     message(FATAL_ERROR "Apply patches/snesrecomp-extra-object-provider.patch; tools/setup.ps1 includes it")
 endif()
 file(STRINGS "${SNESRECOMP_ROOT}/runner/src/desktop/host_main.h" KDC_LAUNCHER_ROM_API
-    REGEX "validate_rom_path" LIMIT_COUNT 1)
+    REGEX "alternate_sha256_hex" LIMIT_COUNT 1)
 if(NOT KDC_LAUNCHER_ROM_API)
-    message(FATAL_ERROR "Apply patches/snesrecomp-launcher-with-rom.patch; tools/setup.ps1 includes it")
+    message(FATAL_ERROR "Apply patches/snesrecomp-regional-roms.patch; tools/setup.ps1 includes it")
 endif()
 file(STRINGS "${SNESRECOMP_ROOT}/runner/src/snes/ppu.h" KDC_HD_TILES_API
     REGEX "PpuSetHdTilePolicy" LIMIT_COUNT 1)
@@ -136,7 +136,8 @@ target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
     src/course_camera.c src/course_geometry.c src/course_orbit.c src/course_camera_host.c src/course_hud.c
     src/course_sprite_view.c src/cpu_opponent.c src/cpu_preview.c src/cpu_label.c
     src/hd_scaler.c src/hd_tile_source.c src/hd_textures.c src/hd_pack.c src/course_checker.c
-    src/course_terrain.c src/hd_image.c src/host_parallel.c src/transitions.c)
+    src/course_terrain.c src/hd_image.c src/host_parallel.c src/transitions.c
+    src/rom_region.c src/regional_scenes.c)
 snesrecomp_rom_identity(KirbyDreamCourseRecomp ${CMAKE_SOURCE_DIR}/rom_identity.txt)
 set(KDC_GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated" CACHE PATH "Local generated game code")
 set(KDC_FUNCTIONS_DIR "${CMAKE_SOURCE_DIR}/recomp" CACHE PATH "Local generated function declarations")
@@ -325,7 +326,7 @@ if(NOT UI_GIT_RESULT EQUAL 0 OR NOT KDC_RECOMP_UI_HEAD STREQUAL KDC_RECOMP_UI_RE
 endif()
 # Built-in providers hide external package management. Android borrows the SDLActivity window.
 set(KDC_UI_PATCHES recomp-ui-builtin-settings.patch recomp-ui-resource-status.patch
-    recomp-ui-resource-clear-status.patch)
+    recomp-ui-resource-clear-status.patch recomp-ui-regional-saves.patch)
 if(ANDROID)
     list(APPEND KDC_UI_PATCHES recomp-ui-android-launcher.patch)
 endif()

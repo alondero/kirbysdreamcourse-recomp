@@ -25,6 +25,7 @@ kdc-camera.cfg
 kdc-presentation.cfg
 kdc-transitions.cfg
 kdc-courses.cfg
+kdc-regions.cfg
 __pycache__/
 
 # Local development and generated content
