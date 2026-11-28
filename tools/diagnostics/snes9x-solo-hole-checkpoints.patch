@@ -1,0 +1,198 @@
+diff --git a/cpuexec.cpp b/cpuexec.cpp
+index 0494810..67a09e4 100644
+--- a/cpuexec.cpp
++++ b/cpuexec.cpp
+@@ -21,0 +22,119 @@
++#include "kdc_hole_probe.h"
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++
++bool KdcHoleActive;
++static FILE *hole_trace, *hole_memory;
++static unsigned hole_frame, hole_pc;
++static bool hole_in_opcode, hole_finished;
++
++static FILE *HoleOpen(const char *path)
++{
++    FILE *file = fopen(path, "wb");
++    if (!file)
++        abort();
++    return file;
++}
++
++static void HoleRecord(unsigned kind, unsigned addr, unsigned a, unsigned b,
++                       unsigned c, unsigned d, unsigned e)
++{
++    const uint32_t record[] = {kind, hole_frame, addr, a, b, c, d, e};
++    if (fwrite(record, sizeof(record), 1, hole_trace) != 1)
++        abort();
++}
++
++static void HoleSnapshot()
++{
++    if (fwrite(Memory.RAM, 0x20000, 1, hole_memory) != 1 ||
++        fwrite(Memory.SRAM, 0x2000, 1, hole_memory) != 1)
++        abort();
++}
++
++void KdcHoleFrame()
++{
++    if (++hole_frame == 1)
++    {
++        const char *trace = getenv("KDC_HOLE_TRACE");
++        const char *memory = getenv("KDC_HOLE_MEMORY");
++        if (trace && *trace && memory && *memory)
++        {
++            hole_trace = HoleOpen(trace);
++            hole_memory = HoleOpen(memory);
++        }
++    }
++}
++
++void KdcHoleClose()
++{
++    if (hole_trace && fclose(hole_trace))
++        abort();
++    if (hole_memory && fclose(hole_memory))
++        abort();
++    hole_trace = hole_memory = nullptr;
++    hole_frame = hole_pc = 0;
++    hole_in_opcode = hole_finished = KdcHoleActive = false;
++}
++
++static void HoleOpcode(unsigned opcode)
++{
++    const unsigned pc = Registers.PBPC & 0xffffff;
++    const unsigned canonical = pc & 0x7fffff;
++    if (!KdcHoleActive)
++    {
++        if (!hole_trace || hole_finished || canonical != 0x00f48c ||
++            Memory.RAM[0x17ff] || Memory.RAM[0x1800] ||
++            Memory.RAM[0xeab9] || Memory.RAM[0xeaba] ||
++            Memory.RAM[0x6a5a] || Memory.RAM[0x6a5b] ||
++            Memory.RAM[0x6a5e] || Memory.RAM[0x6a5f] ||
++            Memory.RAM[0xabb2] || Memory.RAM[0xabb3])
++            return;
++        KdcHoleActive = true;
++        HoleSnapshot();
++    }
++
++    const unsigned status =
++        (Registers.P.W & ~(Negative | Overflow | Zero | Carry)) |
++        CheckNegative() | (CheckOverflow() ? Overflow : 0) |
++        (CheckZero() ? Zero : 0) | (CheckCarry() ? Carry : 0);
++    HoleRecord('I', pc, opcode | (ICPU.S9xOpLengths[opcode] << 8),
++               Registers.A.W | (unsigned(Registers.X.W) << 16),
++               Registers.Y.W | (unsigned(Registers.S.W) << 16),
++               Registers.D.W | (unsigned(Registers.DB) << 16), status);
++    hole_pc = pc;
++    if (canonical == 0x01a680 &&
++        Memory.RAM[0x6a5e] == 1 && !Memory.RAM[0x6a5f] &&
++        Memory.RAM[0xabb2] == 1 && !Memory.RAM[0xabb3])
++    {
++        HoleSnapshot();
++        KdcHoleActive = false;
++        hole_finished = true;
++    }
++}
++
++void KdcHoleAccess(char kind, unsigned address, unsigned width, unsigned value)
++{
++    address &= 0xffffff;
++    const unsigned bank = address >> 16;
++    const unsigned offset = address & 0xffff;
++    const bool wram = bank == 0x7e || bank == 0x7f ||
++                      (!(bank & 0x40) && offset < 0x2000);
++    const unsigned block = address >> MEMMAP_SHIFT;
++    const uint8 *mapping = kind == 'W' ? Memory.WriteMap[block] : Memory.Map[block];
++    const bool sram = (pint) mapping == CMemory::MAP_LOROM_SRAM;
++    const bool hardware = !(bank & 0x40) &&
++                         ((offset >= 0x2137 && offset <= 0x213f) ||
++                          (offset >= 0x4202 && offset <= 0x4206) ||
++                          (offset >= 0x4212 && offset <= 0x421f));
++    if (wram || sram || hardware)
++    {
++        const unsigned sram_offset = ((address & 0xff0000) >> 1 | (offset & 0x7fff)) &
++                                     Memory.SRAMMask;
++        HoleRecord(kind, address, width, value,
++                   hole_in_opcode ? hole_pc : 0, !!CPU.InDMAorHDMA,
++                   sram ? sram_offset + 1 : 0);
++    }
++}
++
++
+@@ -170,0 +290 @@ void S9xMainLoop (void)
++		HoleOpcode(Op);
+@@ -171,0 +292 @@ void S9xMainLoop (void)
++		hole_in_opcode = true;
+@@ -172,0 +294 @@ void S9xMainLoop (void)
++		hole_in_opcode = false;
+diff --git a/getset.h b/getset.h
+index bd3b365..53fe355 100644
+--- a/getset.h
++++ b/getset.h
+@@ -9,0 +10 @@
++#include "kdc_hole_probe.h"
+@@ -67,0 +69 @@ inline uint8 S9xGetByte (uint32 Address)
++		if (KdcHoleActive) KdcHoleAccess('R', Address, 1, byte);
+@@ -75,0 +78 @@ inline uint8 S9xGetByte (uint32 Address)
++			if (KdcHoleActive) KdcHoleAccess('R', Address, 1, byte);
+@@ -83,0 +87 @@ inline uint8 S9xGetByte (uint32 Address)
++			if (KdcHoleActive) KdcHoleAccess('R', Address, 1, byte);
+@@ -92,0 +97 @@ inline uint8 S9xGetByte (uint32 Address)
++			if (KdcHoleActive) KdcHoleAccess('R', Address, 1, byte);
+@@ -206,0 +212 @@ inline uint16 S9xGetWord (uint32 Address, enum s9xwrap_t w = WRAP_NONE)
++		if (KdcHoleActive) KdcHoleAccess('R', Address, 2, word);
+@@ -216,0 +223 @@ inline uint16 S9xGetWord (uint32 Address, enum s9xwrap_t w = WRAP_NONE)
++			if (KdcHoleActive) KdcHoleAccess('R', Address, 2, word);
+@@ -229,0 +237 @@ inline uint16 S9xGetWord (uint32 Address, enum s9xwrap_t w = WRAP_NONE)
++			if (KdcHoleActive) KdcHoleAccess('R', Address, 2, word);
+@@ -248,0 +257 @@ inline uint16 S9xGetWord (uint32 Address, enum s9xwrap_t w = WRAP_NONE)
++			if (KdcHoleActive) KdcHoleAccess('R', Address, 2, word);
+@@ -344,0 +354 @@ inline void S9xSetByte (uint8 Byte, uint32 Address)
++	if (KdcHoleActive) KdcHoleAccess('W', Address, 1, Byte);
+@@ -489,0 +500 @@ inline void S9xSetWord (uint16 Word, uint32 Address, enum s9xwrap_t w = WRAP_NON
++	if (KdcHoleActive) KdcHoleAccess('W', Address, 2, Word);
+diff --git a/kdc_hole_probe.h b/kdc_hole_probe.h
+new file mode 100644
+index 0000000..85dc4e5
+--- /dev/null
++++ b/kdc_hole_probe.h
+@@ -0,0 +1,9 @@
++#ifndef KDC_HOLE_PROBE_H
++#define KDC_HOLE_PROBE_H
++
++extern bool KdcHoleActive;
++void KdcHoleFrame();
++void KdcHoleClose();
++void KdcHoleAccess(char kind, unsigned address, unsigned width, unsigned value);
++
++#endif
+diff --git a/libretro/libretro.cpp b/libretro/libretro.cpp
+index b7aaace..94cb97f 100644
+--- a/libretro/libretro.cpp
++++ b/libretro/libretro.cpp
+@@ -0,0 +1 @@
++#include "kdc_hole_probe.h"
+@@ -1690 +1691,3 @@ void retro_unload_game(void)
+-{}
++{
++    KdcHoleClose();
++}
+@@ -2250,0 +2254 @@ void retro_run()
++    KdcHoleFrame();
+diff --git a/ppu.cpp b/ppu.cpp
+index c51b92b..b96a001 100644
+--- a/ppu.cpp
++++ b/ppu.cpp
+@@ -1188,0 +1189 @@ uint8 S9xGetPPU (uint16 Address)
++					if (KdcHoleActive) KdcHoleAccess('R', 0x7e0000 + PPU.WRAM, 1, Memory.RAM[PPU.WRAM]);
+diff --git a/ppu.h b/ppu.h
+index e11feb4..cb68437 100644
+--- a/ppu.h
++++ b/ppu.h
+@@ -10,0 +11 @@
++#include "kdc_hole_probe.h"
+@@ -596,0 +598 @@ static inline void REGISTER_2180 (uint8 Byte)
++	if (KdcHoleActive) KdcHoleAccess('W', 0x7e0000 + PPU.WRAM, 1, Byte);

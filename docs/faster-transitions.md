@@ -196,6 +196,9 @@ two acknowledgement times; frame numbers and hashes will then differ.
 
 ## Remaining gates for guest skips and automatic acknowledgement
 
+[Solo hole checkpoints](solo-hole-checkpoints.md) records the #84 follow-up
+on guest score writers, progression boundaries and RNG for both timings.
+
 At the close of the PR #72 investigation, no guest score-table or RNG
 addresses had been established. The visible
 score before acknowledgement and equal SRAM do not qualify either field
