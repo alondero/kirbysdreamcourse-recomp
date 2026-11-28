@@ -1,0 +1,60 @@
+diff --git a/src/common/launcher_model.c b/src/common/launcher_model.c
+--- a/src/common/launcher_model.c
++++ b/src/common/launcher_model.c
+@@ -381,6 +381,7 @@
+         m->msu1_patch_path      = game->msu1_patch_path;
+         m->saves_supported      = game->sram_path != NULL;
+         m->sram_path            = game->sram_path;
++        m->sram_path_for_rom    = game->sram_path_for_rom;
+         m->has_solar_sensor     = game->has_solar_sensor != 0;
+     m->audio_frequency_locked = game->audio_frequency_locked != 0;
+     m->in_session           = game->in_session != 0;
+@@ -1639,6 +1640,11 @@
+                                                "It may have been moved or deleted."
+                                              : "This file is empty.");
+     }
++    if (m->sram_path_for_rom) {
++        m->sram_path = m->rom_verdict == LNG_ROM_VERIFIED
++            ? m->sram_path_for_rom(m->rom_sha256_hex) : NULL;
++        m->saves_supported = m->sram_path != NULL;
++    }
+     if (!m->rom_size[0]) safe_copy(m->rom_size, sizeof(m->rom_size), "--");
+ 
+     /* Keep the roster selection and the mounted path in agreement BEFORE the
+diff --git a/src/common/launcher_model.h b/src/common/launcher_model.h
+--- a/src/common/launcher_model.h
++++ b/src/common/launcher_model.h
+@@ -189,6 +189,7 @@
+     bool        msu1_patch_skipped;  // session-only "Play Unpatched" dismissal
+     bool        saves_supported;     // sram_path != NULL -> show the SAVES panel
+     const char* sram_path;           // borrowed; NULL when the game has no SRAM
++    const char* (*sram_path_for_rom)(const char* sha256_hex);
+ 
+     // ---- NES-style capabilities (borrowed from RecompLauncherCGameInfo) ----
+     bool        has_solar_sensor;    // Solar sensor panel in Settings
+diff --git a/src/recomp_launcher.h b/src/recomp_launcher.h
+--- a/src/recomp_launcher.h
++++ b/src/recomp_launcher.h
+@@ -1747,6 +1747,8 @@
+     const char*    msu1_note;          /* shown under MSU-1 settings (which patch) */
+     const char*    msu1_patch_path;
+     const char*    sram_path;          /* "saves/<title>.srm" (exe-anchored) for SAVES panel */
++    /* Optional path selection for verified cartridges with separate saves. */
++    const char* (*sram_path_for_rom)(const char* sha256_hex);
+     const char*    platform;           /* console subtitle under the title, e.g. "PLAYSTATION",
+                                           "SUPER NINTENDO". NULL => no subtitle. */
+     const char*    theme;              /* built-in theme name: "psx" for the PlayStation look,
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -2453,7 +2453,9 @@
+         // don't repeat it here. Otherwise show Region only when the host gave
+         // one — an empty value would render a bare "Region" label with nothing
+         // beside it, which reads as a bug.
+-        if (!disc_verdict && m->region[0])
++        if (!disc_verdict && m->rom_identified[0])
++            kv_row("Edition", m->rom_identified, th, false, false);
++        else if (!disc_verdict && m->region[0])
+             kv_row("Region", m->region, th, false, false);
+         kv_row("File",   m->rom_file, th, false, false);
+         ImGui::EndTable();

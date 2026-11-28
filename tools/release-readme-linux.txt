@@ -1,8 +1,8 @@
 Kirby's Dream Course Recomp - pre-release Linux x86-64 build
 
 1. Extract the ZIP into its own writable directory.
-2. Put your headerless Kirby's Dream Course (USA).sfc beside
-   KirbyDreamCourseRecomp.
+2. Put your headerless Kirby's Dream Course (USA).sfc or Kirby Bowl (Japan).sfc
+   beside KirbyDreamCourseRecomp.
 3. Run ./start.sh. If your extractor discarded executable permissions, run:
    chmod +x start.sh KirbyDreamCourseRecomp
    ./start.sh
@@ -14,10 +14,14 @@ actual required glibc symbol version and linked libraries. Steam Deck uses
 its system graphics/audio drivers; no Proton or SteamOS modifications needed.
 For a non-Steam shortcut select start.sh and set Start In to this directory.
 
-Supported ROM: 1,048,576 bytes, SHA-256
+USA ROM (1,048,576 bytes), SHA-256
 0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b
-The ROM is not included. Settings and saves live beside the executable;
-back them up before upgrading. Save-state compatibility is not qualified.
+Japan ROM (1,310,720 bytes), SHA-256
+6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a
+Supply your own ROM. Settings and saves live beside the executable.
+Back them up before upgrading. Save-state compatibility is not qualified.
+With both ROMs, choose the title and idle intro under Mods > Regional scenes.
+Japan gameplay uses the interpreter and saves to saves/japan/save.srm.
 
 Keyboard: arrows, X for A, Z for B, Return for Start, Right Shift for Select.
 Configure controllers/player two in the launcher. Ctrl+L or Select+L3 opens

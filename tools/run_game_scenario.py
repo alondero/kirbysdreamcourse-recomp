@@ -14,6 +14,7 @@ import tempfile
 import zlib
 
 from input_recording import host_script, validate_recording
+from reference_capture import JAPAN_ROM_SHA256
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -135,6 +136,12 @@ def stage_run(scenario, args, output, result):
 
     command = [str(host), '--no-launcher', '--rom', str(args.rom),
                '--framedump', str(output / 'frames')]
+    if args.companion_rom:
+        command += ['--companion-rom', str(args.companion_rom)]
+        result['companion_rom_sha256'] = digest(args.companion_rom)
+    for option, region in (('--title-region', args.title_region), ('--intro-region', args.intro_region)):
+        if region is not None:
+            command += [option, region]
     resolved = scenario.copy()
     dev_hole = scenario.get('dev_hole', '')
     if dev_hole:
@@ -157,7 +164,9 @@ def stage_run(scenario, args, output, result):
         managed['KDC_ORBIT_SPRITE_LOG'] = str(output / 'orbit-sprites.log')
 
     saves = output / 'saves'
-    if dev_hole.startswith(('pack:', 'pack-2p:')):
+    if result['rom_sha256'] == JAPAN_ROM_SHA256:
+        saves /= 'japan'
+    elif dev_hole.startswith(('pack:', 'pack-2p:')):
         saves /= 'custom'
     saves.mkdir(parents=True)
     sram = scenario['initial_sram'].read_bytes() if 'initial_sram' in scenario else bytes(8192)
@@ -295,6 +304,9 @@ def main():
     parser.add_argument('--exe', type=Path, default=ROOT / 'local/guarded-build' /
                         ('KirbyDreamCourseRecomp.exe' if os.name == 'nt' else 'KirbyDreamCourseRecomp'))
     parser.add_argument('--rom', type=Path)
+    parser.add_argument('--companion-rom', type=Path)
+    parser.add_argument('--title-region', choices=('default', 'usa', 'japan'))
+    parser.add_argument('--intro-region', choices=('default', 'usa', 'japan'))
     parser.add_argument('--fallback', action='store_true', help='use interpreter fallback')
     parser.add_argument('--windowed', action='store_true', help='use a desktop window and real-time pacing')
     parser.add_argument('--paced', action='store_true', help='use real-time pacing with dummy video')
@@ -312,8 +324,13 @@ def main():
         args.exe = args.exe.resolve(strict=True)
         args.rom = (args.rom or ROOT / identity['rom_file']).resolve(strict=True)
         rom_hash = digest(args.rom)
-        if rom_hash != identity['expected_sha256']:
-            raise ValueError('ROM SHA-256 mismatch; supply the supported USA image')
+        supported = {identity['expected_sha256'], JAPAN_ROM_SHA256}
+        if rom_hash not in supported:
+            raise ValueError('ROM SHA-256 mismatch; supply a supported USA or Japan image')
+        if args.companion_rom:
+            args.companion_rom = args.companion_rom.resolve(strict=True)
+            if digest(args.companion_rom) not in supported - {rom_hash}:
+                raise ValueError('companion ROM must be the supported image from the other region')
         scenario = load_scenario(args.scenario)
     except (OSError, ValueError) as error:
         parser.error(str(error))

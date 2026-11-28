@@ -1,6 +1,7 @@
 #include "launcher_settings.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
+#include "rom_region.h"
 #include "recomp_launcher.h"
 #include "common/sha256.h"
 
@@ -17,6 +18,7 @@
 static unsigned rom_hashes;
 static const char package_id[] = "kdc.presentation";
 static const char pack_id[] = "hd-interface-pack";
+static const char regions_id[] = "regional-scenes";
 static const char pack_path[] = "interface \xc3\xa9.pack";
 
 void __real_recompui_sha256_compute(const uint8_t *data, size_t size, uint8_t out[32]);
@@ -100,7 +102,7 @@ int main(int argc, char **argv)
     CHECK(!provider->feature_set_option(provider->ctx, "kdc.presentation", "widescreen", "hud", "unknown"));
     CHECK(provider->feature_set_option(provider->ctx, "kdc.presentation", "widescreen", "hud", "edges"));
     CHECK(!KdcHudEdges());
-    CHECK(provider->feature_count(provider->ctx) == 7);
+    CHECK(provider->feature_count(provider->ctx) == 8);
     CHECK(!KdcExtraCoursesEnabled());
     CHECK(provider->feature_get(provider->ctx, 5, &feature));
     CHECK(!strcmp(feature.id, "extra-courses") && !feature.enabled && !feature.option_count);
@@ -161,7 +163,13 @@ int main(int argc, char **argv)
     CHECK(provider->feature_resource_get(provider->ctx, package_id, pack_id, 0, &resource));
     CHECK(resource.verified && !strcmp(resource.path, pack_path));
     CHECK(!KdcHdPackAvailable());
-    CHECK(!provider->feature_get(provider->ctx, 7, &feature));
+    CHECK(provider->feature_get(provider->ctx, 7, &feature));
+    CHECK(!strcmp(feature.id, regions_id) && !feature.enabled && feature.option_count == 2);
+    CHECK(provider->feature_option_get(provider->ctx, package_id, regions_id, 0, &option));
+    CHECK(!strcmp(option.id, "title") && !strcmp(option.value, "default"));
+    CHECK(provider->feature_choice_get(provider->ctx, package_id, regions_id, "intro", 2, &choice));
+    CHECK(!strcmp(choice.value, "japan"));
+    CHECK(!provider->feature_get(provider->ctx, 8, &feature));
     CHECK(!provider->feature_get(provider->ctx, 0, NULL));
     CHECK(!provider->feature_enable(provider->ctx, "foreign", "widescreen", 1));
     CHECK(!provider->feature_enable(provider->ctx, NULL, NULL, 1));
@@ -196,6 +204,11 @@ int main(int argc, char **argv)
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "orbit", 0));
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "hd_textures", 1));
     CHECK(provider->feature_resource_set_path(provider->ctx, package_id, pack_id, "pack", pack_path));
+    CHECK(provider->feature_enable(provider->ctx, package_id, regions_id, 1));
+    CHECK(provider->feature_set_option(provider->ctx, package_id, regions_id, "title", "usa"));
+    CHECK(provider->feature_set_option(provider->ctx, package_id, regions_id, "intro", "japan"));
+    CHECK(!provider->feature_resource_set_path(provider->ctx, package_id, regions_id, "companion-rom", argv[4]));
+    CHECK(!KdcReadRegionSettings().enabled);
     CHECK(!provider->commit(provider->ctx, "missing.sfc"));
     CHECK(!KdcFasterTransitionsEnabled());
     CHECK(!KdcHdTexturesEnabled());
@@ -205,6 +218,9 @@ int main(int argc, char **argv)
     CHECK(!provider->commit(provider->ctx, argv[4])); /* same-size wrong hash */
     CHECK(!widescreen);
     CHECK(provider->commit(provider->ctx, rom));
+    KdcRegionSettings saved_regions = KdcReadRegionSettings();
+    CHECK(saved_regions.enabled && saved_regions.title == KDC_ROM_USA &&
+          saved_regions.intro == KDC_ROM_JAPAN && !saved_regions.companion[0]);
     CHECK(KdcHdPackAvailable());
     const unsigned hashes_after_commit = rom_hashes;
     CHECK(!KdcValidateRomPath("./synthetic.sfc", hash));

@@ -1,5 +1,8 @@
 param(
     [string]$Rom = "Kirby's Dream Course (USA).sfc",
+    [string]$CompanionRom = '',
+    [ValidateSet('default', 'usa', 'japan')][string]$TitleRegion = '',
+    [ValidateSet('default', 'usa', 'japan')][string]$IntroRegion = '',
     [string]$Executable = 'local/guarded-build/KirbyDreamCourseRecomp.exe',
     [switch]$Fallback,
     [switch]$NoLauncher,
@@ -26,9 +29,10 @@ if ($DevHoleList) {
     exit $list.ExitCode
 }
 $romPath = Resolve-ProjectPath $Rom
-$expected = '0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b'
-if ((Get-FileHash -LiteralPath $romPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) {
-    throw 'ROM SHA-256 mismatch; use the supported headerless USA image.'
+$romHashes = @('0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b',
+               '6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a')
+if ((Get-FileHash -LiteralPath $romPath -Algorithm SHA256).Hash -notin $romHashes) {
+    throw 'ROM SHA-256 mismatch; use a supported headerless USA or Japan image.'
 }
 $devCoursePackDir = ''
 if ($DevHole) {
@@ -82,6 +86,9 @@ try {
     Push-Location -LiteralPath $fallbackDir
     try {
         $hostArgs = @('--rom', $romPath)
+        if ($CompanionRom) { $hostArgs += @('--companion-rom', (Resolve-ProjectPath $CompanionRom)) }
+        if ($TitleRegion) { $hostArgs += @('--title-region', $TitleRegion.ToLowerInvariant()) }
+        if ($IntroRegion) { $hostArgs += @('--intro-region', $IntroRegion.ToLowerInvariant()) }
         if ($devCoursePackDir) { $hostArgs += @('--course-pack-dir', $devCoursePackDir) }
         if ($CoursePack) { $hostArgs += @('--course-pack', (Resolve-ProjectPath $CoursePack)) }
         if ($NoLauncher -or $Frames -gt 0 -or $DevHole) { $hostArgs += '--no-launcher' }

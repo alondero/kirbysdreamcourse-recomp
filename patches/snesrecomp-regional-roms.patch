@@ -1,0 +1,519 @@
+diff --git a/runner/src/common_cpu_infra.c b/runner/src/common_cpu_infra.c
+--- a/runner/src/common_cpu_infra.c
++++ b/runner/src/common_cpu_infra.c
+@@ -1069,6 +1069,29 @@
+   }
+ }
+ 
++void RtlSetRomCoverageIdentity(void) {
++  tier2_capture_set_entry_probe(cpu_dispatch_entry_reason);
++  tier2_capture_set_checkpoint_hook(rtl_write_tier2_coverage_manifest);
++  static int capture_exit_registered;
++  if (!capture_exit_registered) { atexit(rtl_write_tier2_coverage_manifest); capture_exit_registered = 1; }
++  Tier2CoverageReset(); /* seal the previous image before replacing identity */
++  uint8_t digest[32];
++  char hex[65];
++  /* Coverage is keyed to the generator's headerless input image, not
++   * the bus allocation (e.g. a 3 MiB ROM mirrored to 4 MiB). */
++  sha256_compute(g_rom, g_snes->cart->romImageSize, digest);
++  for (unsigned i = 0; i < 32; ++i) snprintf(hex + 2*i, 3, "%02x", digest[i]);
++  const SnesProgramModule *module = snes_program_module_active();
++  if (!module) module = snes_program_module_find("main");
++  static const char *mappers[] = {"unknown","lorom","hirom","superfx","cx4",
++                                 "dsp1","dsp1_hirom","sa1","sdd1"};
++  unsigned type = g_snes->cart->type;
++  tier2_capture_set_identity(hex, module ? module->id : "main",
++      module ? module->program_digest : "",
++      type < sizeof mappers/sizeof *mappers ? mappers[type] : "unknown");
++  tier2_capture_set_build_digest(module ? module->build_digest : "");
++}
++
+ Snes *SnesInit(const uint8 *data, int data_size) {
+ #if defined(SNESRECOMP_SETUP_HOST)
+   /* A setup host carries no recompiled code (runner.cmake,
+@@ -1110,28 +1133,7 @@
+       return NULL;
+     }
+     g_rom = g_snes->cart->rom;
+-    {
+-      tier2_capture_set_entry_probe(cpu_dispatch_entry_reason);
+-      tier2_capture_set_checkpoint_hook(rtl_write_tier2_coverage_manifest);
+-      static int capture_exit_registered;
+-      if (!capture_exit_registered) { atexit(rtl_write_tier2_coverage_manifest); capture_exit_registered = 1; }
+-      Tier2CoverageReset(); /* seal the previous image before replacing identity */
+-      uint8_t digest[32];
+-      char hex[65];
+-      /* Coverage is keyed to the generator's headerless input image, not
+-       * the bus allocation (e.g. a 3 MiB ROM mirrored to 4 MiB). */
+-      sha256_compute(g_rom, g_snes->cart->romImageSize, digest);
+-      for (unsigned i = 0; i < 32; ++i) snprintf(hex + 2*i, 3, "%02x", digest[i]);
+-      const SnesProgramModule *module = snes_program_module_active();
+-      if (!module) module = snes_program_module_find("main");
+-      static const char *mappers[] = {"unknown","lorom","hirom","superfx","cx4",
+-                                     "dsp1","dsp1_hirom","sa1","sdd1"};
+-      unsigned type = g_snes->cart->type;
+-      tier2_capture_set_identity(hex, module ? module->id : "main",
+-          module ? module->program_digest : "",
+-          type < sizeof mappers/sizeof *mappers ? mappers[type] : "unknown");
+-      tier2_capture_set_build_digest(module ? module->build_digest : "");
+-    }
++    RtlSetRomCoverageIdentity();
+ 
+     assert(g_rtl_game_info && "RtlRegisterGame must be called before SnesInit");
+ 
+diff --git a/runner/src/common_rtl.c b/runner/src/common_rtl.c
+--- a/runner/src/common_rtl.c
++++ b/runner/src/common_rtl.c
+@@ -273,6 +273,11 @@
+ static int16 g_audio_last_output_l;
+ static int16 g_audio_last_output_r;
+ static void rtl_sync_apu_frame_boundary(void);
++static int64_t s_apu_guest_frame_offset;
++
++static uint64_t rtl_apu_guest_frame(void) {
++  return (uint64_t)((int64_t)snes_frame_counter + s_apu_guest_frame_offset);
++}
+ 
+ static uint64_t rtl_apu_guest_cycle(void) {
+   if (g_extended_frame_timing)
+@@ -280,7 +285,7 @@
+   uint64_t within = g_cpu.master_cycles - g_apu_frame_start_master;
+   if (within >= RTL_MASTER_CYCLES_PER_FRAME)
+     within = RTL_MASTER_CYCLES_PER_FRAME - 1;
+-  return (uint64_t)snes_frame_counter * RTL_APU_CYCLES_PER_FRAME +
++  return rtl_apu_guest_frame() * RTL_APU_CYCLES_PER_FRAME +
+          within * RTL_APU_CYCLES_PER_FRAME /
+              RTL_MASTER_CYCLES_PER_FRAME;
+ }
+@@ -480,6 +485,7 @@
+  * state than a first run. */
+ void rtl_reset_host_pacing(void) {
+   snes_frame_counter = 0;
++  s_apu_guest_frame_offset = 0;
+   g_apu_frame_time_valid = false;
+   g_apu_frame_clock = (RtlApuFrameClock){0};
+   g_apu_frame_start_master = g_cpu.master_cycles;
+@@ -529,6 +535,30 @@
+   g_audio_last_output_r = 0;
+   if (g_spc_player) g_spc_player->initialize(g_spc_player);
+   RtlApuUnlock();
++}
++
++bool RtlReloadRom(const uint8_t *rom, int size) {
++  int host_frame = snes_frame_counter;
++  RtlApuLock();
++  if (!snes_loadRom(g_snes, rom, size)) {
++    RtlApuUnlock();
++    return false;
++  }
++  g_rom = g_snes->cart->rom;
++  g_sram = g_snes->cart->ram;
++  g_sram_size = g_snes->cart->ramSize;
++  RtlSetRomCoverageIdentity();
++  cpu_state_init(&g_cpu, g_ram);
++  snes_reset(g_snes, true);
++  rtl_reset_host_pacing();
++  snes_frame_counter = host_frame;
++  s_apu_guest_frame_offset = -(int64_t)host_frame;
++  g_snes->beamMasterLast = g_cpu.master_cycles;
++  SnesEnterNativeMode();
++  rtl_reset_audio_state();
++  ++s_state_generation;
++  RtlApuUnlock();
++  return true;
+ }
+ 
+ void RtlReset(int mode) {
+@@ -789,8 +819,8 @@
+           RtlGetMultitap(0), RtlGetMultitap(1), RtlPlayerCount());
+ }
+ 
+-bool RtlRunFrame(uint32 inputs) {
+-  if (g_rtl_game_info->frame_begin && !g_rtl_game_info->frame_begin(&inputs)) return false;
++static bool RunFrame(uint32 inputs, bool preroll) {
++  if (!preroll && g_rtl_game_info->frame_begin && !g_rtl_game_info->frame_begin(&inputs)) return false;
+ #ifdef SNES_COSIM
+   /* Co-sim (dev/diagnostics only): connect the coordinator once, before the
+    * first frame executes. Boot ran deterministically already; the co-sim
+@@ -835,6 +865,11 @@
+   // longjmp would dereference an uninitialized jmp_buf and crash.
+   if (setjmp(g_watchdog_jmp) == 0) {
+     g_rtl_game_info->run_frame();
++  }
++  if (preroll) {
++    ++s_apu_guest_frame_offset;
++    rtl_sync_apu_frame_boundary();
++    return true;
+   }
+ #ifdef SNES_COSIM
+   /* DETERMINISTIC AUDIO CONSUMER (SNES_COSIM_AUDIO=1). Production is paced by the
+@@ -964,6 +999,10 @@
+   if (g_rtl_game_info->frame_end) g_rtl_game_info->frame_end();
+   return false;
+ }
++
++bool RtlRunFrame(uint32 inputs) { return RunFrame(inputs, false); }
++
++void RtlRunPrerollFrame(void) { RunFrame(0, true); }
+ 
+ bool RtlSaveSnapshot(const char *filename) {
+   if (g_rtl_game_info && g_rtl_game_info->snapshot_allowed &&
+@@ -2256,7 +2295,7 @@
+       ? (getenv("SNESRECOMP_APU_BEAM_ELAPSED")
+          ? rtl_apu_clock_finish_elapsed(&g_apu_frame_clock, g_cpu.master_cycles)
+          : rtl_apu_clock_finish(&g_apu_frame_clock, g_cpu.master_cycles))
+-      : (uint64_t)snes_frame_counter * RTL_APU_CYCLES_PER_FRAME;
++      : rtl_apu_guest_frame() * RTL_APU_CYCLES_PER_FRAME;
+   /* An NMI-disabled loader can consume many video periods in one host
+    * iteration (SM's unpause restoration takes 42-44 on the original ROM).
+    * Publishing all of that PCM under one lock overflows the bounded FIFO,
+@@ -2773,13 +2812,20 @@
+   return 1;
+ }
+ 
++static const uint8_t *s_battery_image_override;
++
++void RtlSetBatteryImageOverride(const uint8_t *image) {
++  s_battery_image_override = image;
++}
++
+ int RtlTryWriteSram(void) {
+   if (!g_sram || g_sram_size <= 0)
+     return 1;
+   char path[128];
+   RtlEnsureSaveDir();
+   RtlSramFilePath(path, sizeof(path));
+-  return RtlWriteSramImage(path, g_sram, (size_t)g_sram_size);
++  const uint8_t *image = s_battery_image_override ? s_battery_image_override : g_sram;
++  return RtlWriteSramImage(path, image, (size_t)g_sram_size);
+ }
+ 
+ int RtlWriteSram(void) { return RtlTryWriteSram(); }
+diff --git a/runner/src/common_rtl.h b/runner/src/common_rtl.h
+--- a/runner/src/common_rtl.h
++++ b/runner/src/common_rtl.h
+@@ -311,6 +311,14 @@
+ bool RtlUploadSpcImageFromDp(CpuState *cpu);
+ bool RtlUploadSpcImageFromDpLive(CpuState *cpu);
+ bool RtlRunFrame(uint32 inputs);
++/* Replace the verified cartridge at a host frame boundary, preserving the
++ * host frame number. The caller reinitializes its title-specific state. */
++bool RtlReloadRom(const uint8_t *rom, int size);
++void RtlSetRomCoverageIdentity(void);
++/* Advance a hidden startup frame without consuming host input or captures. */
++void RtlRunPrerollFrame(void);
++/* When a temporary cartridge is active, persist the primary battery image. */
++void RtlSetBatteryImageOverride(const uint8_t *image);
+ void RtlReadSram();
+ /* Returns 1 when the battery file was durably replaced, 0 on any failure
+  * (the previous file is left in place). */
+diff --git a/runner/src/cpu_state.c b/runner/src/cpu_state.c
+--- a/runner/src/cpu_state.c
++++ b/runner/src/cpu_state.c
+@@ -1048,7 +1048,14 @@
+     return 0;
+ }
+ 
++static bool s_dispatch_enabled = true;
++
++void cpu_dispatch_set_enabled(bool enabled) {
++    s_dispatch_enabled = enabled;
++}
++
+ static const DispatchEntry *_cpu_dispatch_find(uint32 pc24) {
++    if (!s_dispatch_enabled) return NULL;
+     unsigned lo = 0;
+     unsigned hi = ACTIVE_DISPATCH_COUNT;
+     while (lo < hi) {
+diff --git a/runner/src/cpu_state.h b/runner/src/cpu_state.h
+--- a/runner/src/cpu_state.h
++++ b/runner/src/cpu_state.h
+@@ -642,6 +642,7 @@
+ 
+ /* Read-only exact-AOT probe used by interpreter bounce and RTS rewriting.
+  * A known LLE-only row intentionally returns false. */
++void cpu_dispatch_set_enabled(bool enabled);
+ int cpu_dispatch_has_entry(CpuState *cpu, uint32 pc24);
+ /* Capture-only inspection. Does not perform bus reads or update guard counters. */
+ const char *cpu_dispatch_entry_reason(uint32_t pc24, uint8_t mx);
+diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -211,19 +211,20 @@
+   return -1;
+ }
+ 
+-/* Decode the digests the build generated from rom_identity.txt. Returns 0
+- * when the identity carries none, which callers must read as "cannot verify"
+- * rather than "verified". */
+-static int DecodeRomIdentity(uint8_t sha_out[32], uint32_t *crc_out) {
+-  const char *sha = g_game->expected_sha256_hex;
+-  const char *crc = g_game->expected_crc32_hex;
+-  if (!sha || strlen(sha) != 64 || !crc || strlen(crc) != 8)
+-    return 0;
++static int DecodeSha256(const char *sha, uint8_t out[32]) {
++  if (!sha || strlen(sha) != 64) return 0;
+   for (int i = 0; i < 32; i++) {
+     int hi = HexNibble(sha[i * 2]), lo = HexNibble(sha[i * 2 + 1]);
+     if (hi < 0 || lo < 0) return 0;
+-    sha_out[i] = (uint8_t)((hi << 4) | lo);
+-  }
++    out[i] = (uint8_t)((hi << 4) | lo);
++  }
++  return 1;
++}
++
++static int DecodeRomIdentity(uint8_t sha_out[32], uint32_t *crc_out) {
++  const char *crc = g_game->expected_crc32_hex;
++  if (!DecodeSha256(g_game->expected_sha256_hex, sha_out) || !crc || strlen(crc) != 8)
++    return 0;
+   uint32_t v = 0;
+   for (int i = 0; i < 8; i++) {
+     int n = HexNibble(crc[i]);
+@@ -2447,6 +2448,14 @@
+ #endif
+ }
+ 
++void snesrecomp_desktop_cart_changed(void) {
++  ResetAudioTimeline();
++  snes_rewind_shutdown();
++  snes_rewind_configure();
++  g_state_generation = RtlStateGeneration();
++  GameReset();
++}
++
+ void RtlApuLock(void) {
+   SDL_LockMutex(g_audio_mutex);
+   ++g_apu_lock_depth;
+@@ -2933,22 +2942,21 @@
+  * the habit tools/regen.sh documents, and skipping the prompt for someone
+  * who already followed it is the whole point. */
+ static int FindRomBesideExe(char *out, size_t cap) {
+-  const char *name = g_game->rom_file;
+-  FILE *f;
+-  if (!name || !name[0])
+-    return 0;
+-  if (snesrecomp_exe_dir_path(name, out, cap)) {
+-    f = fopen(out, "rb");
++  const char *names[] = {g_game->rom_file, g_game->alternate_rom_file};
++  for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
++    const char *name = names[i];
++    if (!name || !name[0]) continue;
++    FILE *f = snesrecomp_exe_dir_path(name, out, cap) ? fopen(out, "rb") : NULL;
+     if (f) {
+       fclose(f);
+       return 1;
+     }
+-  }
+-  f = fopen(name, "rb");
+-  if (f) {
+-    fclose(f);
+-    snprintf(out, cap, "%s", name);
+-    return 1;
++    f = fopen(name, "rb");
++    if (f) {
++      fclose(f);
++      snprintf(out, cap, "%s", name);
++      return 1;
++    }
+   }
+   out[0] = '\0';
+   return 0;
+@@ -2960,7 +2968,8 @@
+ 
+ /* The ROM this binary was generated from. File scope because both launcher
+  * entries hand it to recomp-ui, and the console resolver checks against it. */
+-static uint8_t g_rom_sha256[32];
++static uint8_t g_rom_sha256[2][32];
++static int g_rom_hash_count;
+ static uint32_t g_rom_crc32;
+ static int g_rom_identity_ok;
+ static const char *g_program_path;       /* argv[0]: keybinds.ini sits beside it */
+@@ -2996,7 +3005,9 @@
+  * for a port catalogued by SHA-1. */
+ static int HostRomRevisionSupported(const SnesRomRevision *r) {
+   const char *sha = g_game->expected_sha256_hex;
+-  if (sha && strlen(sha) == 64) return HostHexEqual(r->sha256_hex, sha);
++  if (sha && strlen(sha) == 64)
++    return HostHexEqual(r->sha256_hex, sha) ||
++           HostHexEqual(r->sha256_hex, g_game->alternate_sha256_hex);
+   for (int i = 0; g_game->known_sha1_hex && i < g_game->num_known_sha1; ++i)
+     if (HostHexEqual(r->sha1_hex, g_game->known_sha1_hex[i])) return 1;
+   return 0;
+@@ -3196,9 +3207,8 @@
+   gi->num_players = game->num_players > 0 ? game->num_players : 1;
+   gi->expected_crc = g_rom_crc32;
+   gi->has_expected_crc = g_rom_identity_ok;
+-  gi->known_sha256 = g_rom_identity_ok
+-      ? (const uint8_t (*)[32])&g_rom_sha256 : NULL;
+-  gi->num_known_sha256 = g_rom_identity_ok ? 1 : 0;
++  gi->known_sha256 = g_rom_hash_count ? (const uint8_t (*)[32])g_rom_sha256 : NULL;
++  gi->num_known_sha256 = g_rom_hash_count;
+   /* Additive: a title catalogued by SHA-1 sets these instead of, or as
+    * well as, the SHA-256 above. */
+   gi->known_sha1_hex = game->known_sha1_hex;
+@@ -3760,7 +3770,9 @@
+    * auto-stripped before hashing. */
+   static char rom_path_buf[1024];
+   {
+-    g_rom_identity_ok = DecodeRomIdentity(g_rom_sha256, &g_rom_crc32);
++    g_rom_identity_ok = DecodeRomIdentity(g_rom_sha256[0], &g_rom_crc32);
++    g_rom_hash_count = g_rom_identity_ok;
++    g_rom_hash_count += DecodeSha256(game->alternate_sha256_hex, g_rom_sha256[g_rom_hash_count]);
+     int rom_resolved_by_launcher = 0;
+     char beside_exe[1024] = "";
+     /* The ROM comes from the shared parser now: positional or --rom,
+@@ -3891,6 +3903,7 @@
+       const SnesRomIdentityPolicy rom_policy = {
+         g_rom_identity_ok ? game->expected_sha256_hex : NULL,
+         g_rom_catalog, g_rom_catalog_count, game->display_name, HostRomHelp(),
++        game->validate_rom_path,
+       };
+       if (!snesrecomp_launcher_resolve_rom_identity(la_argc, la_argv, rom_path_buf,
+                                                     sizeof(rom_path_buf),
+@@ -3918,6 +3931,28 @@
+     }
+   }
+ 
++  /* Load the SNES ROM. argv[0] is the resolved path. */
++  uint8 *kRom = NULL;
++  uint32 kRom_SIZE = 0;
++  if (argv[0]) {
++    size_t size;
++    kRom = ReadWholeFile(argv[0], &size);
++    kRom_SIZE = (uint32)size;
++    if (!kRom) {
++      fprintf(stderr, "Unable to read ROM: %s\n", argv[0]);
++      return 1;
++    }
++  }
++  host_report_breadcrumb("rom loaded: %u bytes", kRom_SIZE);
++  if (game->prepare_rom) {
++    const char *refusal = game->prepare_rom(kRom, kRom_SIZE, rom_path_buf);
++    if (refusal) {
++      fprintf(stderr, "ROM refused: %s\n", refusal);
++      free(kRom);
++      return 1;
++    }
++  }
++
+ #if defined(SNES_HAS_LOBBY_CLIENT)
+   /* Same direct-IP/environment entry point as the standalone SNES hosts. */
+   if (!g_netplay_pending) {
+@@ -3944,7 +3979,8 @@
+   /* Resolve the enabled features against THIS ROM and persist the plan. A
+    * rejected plan (wrong ROM for a package, a plugin nothing registered) is a
+    * refusal, not a silent fallback. */
+-  if (g_mods_ready && !snes_mod_runtime_commit_c(rom_path_buf)) {
++  if (g_mods_ready && (!game->allow_rom_plugins || game->allow_rom_plugins()) &&
++      !snes_mod_runtime_commit_c(rom_path_buf)) {
+     fprintf(stderr, "mods: plan rejected: %s\n", snes_mod_runtime_last_error_c());
+     return 1;
+   }
+@@ -4045,17 +4081,6 @@
+     g_renderer_funcs = kSdlRendererFuncs;
+   }
+ 
+-  /* Load the SNES ROM. argv[0] is the resolved path. */
+-  uint8 *kRom = NULL;
+-  uint32 kRom_SIZE = 0;
+-  if (argv[0]) {
+-    size_t size;
+-    kRom = ReadWholeFile(argv[0], &size);
+-    kRom_SIZE = (uint32)size;
+-    if (!kRom)
+-      goto error_reading;
+-  }
+-  host_report_breadcrumb("rom loaded: %u bytes", kRom_SIZE);
+   if (game->on_rom_loaded) game->on_rom_loaded(kRom, kRom_SIZE);
+ 
+   RtlRegisterGame(game->game_info);
+@@ -4063,7 +4088,6 @@
+   Snes *snes = SnesInit(kRom, kRom_SIZE);
+   host_report_breadcrumb("SnesInit: %s", snes ? "ok" : "FAILED");
+   if (snes == NULL) {
+-error_reading:;
+     char buf[256];
+     snprintf(buf, sizeof(buf), "unable to load rom");
+     Die(buf);
+@@ -4071,7 +4095,7 @@
+   }
+ #if SNESRECOMP_ENABLE_MODS
+   /* Plugins act on a machine that exists: after SnesInit, before frame 1. */
+-  if (g_mods_ready)
++  if (g_mods_ready && (!game->allow_rom_plugins || game->allow_rom_plugins()))
+     snes_mod_runtime_activate_plugins_c();
+ #endif
+ #if defined(SNES_HAS_LOBBY_CLIENT)
+diff --git a/runner/src/desktop/host_main.h b/runner/src/desktop/host_main.h
+--- a/runner/src/desktop/host_main.h
++++ b/runner/src/desktop/host_main.h
+@@ -224,6 +224,12 @@
+   /* Optional title policy applied to every resolved path before guest setup.
+    * Return NULL to accept, or a player-facing refusal reason. */
+   const char *(*validate_rom_path)(const char *path);
++  /* One additional digest accepted by the startup launcher. The title owns
++   * validation and selection of execution policy for the loaded bytes. */
++  const char *alternate_sha256_hex;
++  const char *alternate_rom_file;
++  const char *(*prepare_rom)(const uint8_t *rom, size_t size, const char *path);
++  int (*allow_rom_plugins)(void);
+   /* Optional HD presentation scale (1..4) for the frames that follow. The host
+    * binds a PPU HD surface (PpuBindMode7HdSurface) and presents it once a
+    * complete frame has been drawn into it; a game may add PpuSetHdTiles.
+@@ -251,6 +257,9 @@
+ } SnesDesktopHostGame;
+ 
+ /* The whole program. Returns the process exit code. */
++/* Rebind presentation, audio and rewind after a live cartridge change. */
++void snesrecomp_desktop_cart_changed(void);
++
+ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **argv);
+ 
+ /* The last simulated frame's width, as decided by prepare_frame (256 by
+diff --git a/runner/src/launcher.c b/runner/src/launcher.c
+--- a/runner/src/launcher.c
++++ b/runner/src/launcher.c
+@@ -116,6 +116,12 @@
+ static int validate_identity(const char *path, int positional,
+                              const void *context) {
+     const SnesRomIdentityPolicy *policy = (const SnesRomIdentityPolicy *)context;
++    if (policy->validate_path) {
++        const char *reason = policy->validate_path(path);
++        if (!reason) return 1;
++        fprintf(stderr, "ROM refused: %s\n", reason);
++        return 0;
++    }
+     char why[1536];
+     SnesRomFacts facts;
+     const SnesRomVerdict verdict = snes_rom_identity_check_file(
+@@ -192,7 +198,7 @@
+                                            const uint8_t *expected_sha256) {
+     char hex[65] = "";
+     if (expected_sha256) sha256_bytes_to_hex(expected_sha256, hex);
+-    const SnesRomIdentityPolicy policy = {hex, NULL, 0, NULL, NULL};
++    const SnesRomIdentityPolicy policy = {.required_sha256_hex = hex};
+     return resolve_rom_common(argc, argv, out_path, max_len,
+                               validate_identity, &policy);
+ }
+@@ -200,7 +206,7 @@
+ int snesrecomp_launcher_resolve_rom_identity(int argc, char **argv,
+                                              char *out_path, size_t max_len,
+                                              const SnesRomIdentityPolicy *policy) {
+-    const SnesRomIdentityPolicy none = {NULL, NULL, 0, NULL, NULL};
++    const SnesRomIdentityPolicy none = {0};
+     return resolve_rom_common(argc, argv, out_path, max_len, validate_identity,
+                               policy ? policy : &none);
+ }
+diff --git a/runner/src/launcher.h b/runner/src/launcher.h
+--- a/runner/src/launcher.h
++++ b/runner/src/launcher.h
+@@ -50,6 +50,8 @@
+     int catalog_count;
+     const char *subject;   /* NULL: "This game" */
+     const char *help;      /* NULL: none */
++    /* Optional strict validation for every candidate, including CLI paths. */
++    const char *(*validate_path)(const char *path);
+ } SnesRomIdentityPolicy;
+ 
+ /*

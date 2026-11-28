@@ -1,0 +1,9 @@
+{
+  "frames": 720,
+  "events": [
+    {"frame": 380, "count": 2, "button": "start"}
+  ],
+  "checks": [
+    {"label": "Kirby Bowl title timer stopped for the mode menu", "frame": 719, "offset": "0xea84", "min": 1190, "max": 1200}
+  ]
+}

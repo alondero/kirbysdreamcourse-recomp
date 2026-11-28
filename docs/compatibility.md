@@ -6,6 +6,34 @@ Recorded native and interpreter-fallback runs completed the first two single-pla
 
 The first full-WRAM boot mismatch occurs at host frame 15 versus reference frame 16. Later selected frames differ too. Audio is not sample-exact; DMA, APU scheduling, reset, save-state compatibility and rendering in all situations are not fully qualified. The reference has timing approximations and is not a hardware oracle. Native blocks are guarded and the interpreter remains available.
 
+## Kirby Bowl and regional scenes
+
+The verified Kirby Bowl ROM boots through the interpreter. The Windows run of
+the `menu-to-hole` input reached a playable Course 1, Hole 1 in both the host
+and the pinned Snes9x core. The first full-WRAM mismatch was host frame 15
+against Snes9x frame 16 at WRAM offset `$00A7`. At host frame 3100 against
+Snes9x frame 3101, 45 WRAM bytes differed and the final battery images matched.
+The rendered hole, positions and HUD were inspected in both captures.
+
+On Windows, the USA title led into the Japanese story. The
+`regional-intro` scenario passed with both USA native dispatch and fallback.
+Its screenshot and WRAM matched across those runs. Start skipped the story
+back to the USA title, and an uninterrupted story also returned to the USA
+title. The opposite pairing reached the USA gameplay demo from the Japanese
+title. Start on either alternate title reached the selected gameplay
+edition's mode menu. The Japanese ROM was imported through the Android
+document picker and reached its title on the Android 15 emulator. A mixed
+session with both images installed reached the USA title, and Start handed off
+to the Japanese mode menu.
+
+An Ubuntu 24.04 WSL build passed both regional scenarios. The mixed intro
+matched the Windows capture in rendered pixels and final WRAM.
+[Verification commands](gameplay-verification.md#regional-scenes)
+
+The Japanese checks cover startup, the title, the story and the route into
+the first hole. Later courses, multiplayer and sample-level audio alignment
+still need comparison.
+
 ## Audio baseline
 
 Focused instruction, timer, port-ordering and DSP checks, including an opt-in

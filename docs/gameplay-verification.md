@@ -110,6 +110,26 @@ For an automated full-WRAM comparison with input provenance checks, use
 replay the ordinary route. Developer hole starts change boot control flow and
 are intended for same-scenario host comparisons.
 
+### Regional scenes
+
+The runner accepts either verified ROM as `--rom`. For a mixed session pass
+the other image as `--companion-rom` and choose `--title-region` and
+`--intro-region` independently.
+
+```powershell
+python tools/run_game_scenario.py scenarios/regional-intro.json `
+  --companion-rom "C:/path/to/Kirby Bowl (Japan).sfc" --title-region usa --intro-region japan
+```
+
+This run waits on the USA title and verifies the Kirby Bowl story has started.
+Use `scenarios/regional-title-to-japan.json` with the Japan ROM as `--rom`,
+the USA ROM as `--companion-rom` and `--title-region usa` to verify Start hands
+off to the Japanese mode menu.
+
+The pinned reference can run each edition individually. Use the source scene's
+own frame timeline when comparing with a mixed run. Standalone Japan runs stage
+their battery image under `saves/japan`.
+
 ### Desktop UI and renderer checks
 
 For launcher, settings or physical input changes, open

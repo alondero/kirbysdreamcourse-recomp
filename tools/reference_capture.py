@@ -10,6 +10,8 @@ from pathlib import Path
 from input_recording import parse_buttons, read_recording
 
 ROM_SHA256 = '0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b'
+JAPAN_ROM_SHA256 = '6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a'
+SUPPORTED_ROM_SHA256 = {ROM_SHA256, JAPAN_ROM_SHA256}
 CORE_SHA256 = '72e0f16839c0298d8ce52eb2281e83feaede49af73936a39bb782b0f488e92e0'
 
 def digest(path):
@@ -93,7 +95,8 @@ def main():
             parser.error(f'invalid --press: {press}')
         inputs.append({'frame': start, 'count': count, 'button': name})
     masks = [input_masks(args.frames, inputs, button_ids, port) for port in (0, 1)]
-    if digest(args.rom) != ROM_SHA256:
+    rom_sha256 = digest(args.rom)
+    if rom_sha256 not in SUPPORTED_ROM_SHA256:
         raise SystemExit('ROM SHA-256 mismatch')
     if digest(args.core) != args.core_sha256.lower():
         raise SystemExit('Snes9x core SHA-256 mismatch')
@@ -294,7 +297,7 @@ def main():
             differences = [key for key in actual if actual[key] != expected[key]]
             if differences:
                 raise SystemExit(f'Reference round-trip first divergence at frame {i}: ' + ', '.join(differences))
-    result = {'core_sha256': args.core_sha256.lower(), 'rom_sha256': ROM_SHA256,
+    result = {'core_sha256': args.core_sha256.lower(), 'rom_sha256': rom_sha256,
               'core_name': info.library_name.decode(), 'core_version': info.library_version.decode(),
               'initial_sram': hashlib.sha256(initial_sram).hexdigest() if args.initial_sram else 'zero',
               'initial_wram': 'zero',
