@@ -171,6 +171,9 @@ native translation of these sites must preserve equivalent interception.
 
 ## Validation and limits
 
+The [cup-entry audit](cpu-cup-entry.md) traces the guest's sink decision for
+ordinary slow and fast rolls and compares it with the planner's scoring.
+
 ROM-free tests cover the difficulty menu, entry into the original two-player
 path, save isolation and both ways of ending a match, the planner's
 one-preview-per-frame budget and invisibility, look-ahead per guide level,
