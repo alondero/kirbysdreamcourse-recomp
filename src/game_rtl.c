@@ -182,9 +182,11 @@ void GameRunOneFrame(void)
 
 void GameDrawPpuFrame(void)
 {
+    const bool alternate_title = KdcRegionalApplyTitleArt(g_snes->ppu);
     if (!KdcUseUsEnhancements()) {
         PpuSetExtraSpace(g_snes->ppu, 0);
         snes_beam_frame_driver_draw_ppu_frame();
+        if (alternate_title) KdcRegionalRestoreTitleArt(g_snes->ppu);
         return;
     }
     static int state_dump_checked, state_dump_enabled;
@@ -217,6 +219,7 @@ void GameDrawPpuFrame(void)
     } else {
         snes_beam_frame_driver_draw_ppu_frame();
     }
+    if (alternate_title) KdcRegionalRestoreTitleArt(g_snes->ppu);
     KdcOrbitNoteNativeRasterSkipped(skip_raster);
     KdcPracticeCaptureFont(g_snes->ppu);
     KdcReportSprites(snes_frame_counter);
@@ -251,8 +254,8 @@ static bool GameSnapshotsAllowed(void)
 
 static void GameHardwareReset(void)
 {
-    KdcRegionalReset();
     GameSessionReset();
+    KdcRegionalReset(KdcDevEnabled() || KdcPracticeBootsCustomCourse());
 }
 
 #ifdef KDC_EXPERIMENTAL_STATE

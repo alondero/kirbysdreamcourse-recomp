@@ -126,6 +126,16 @@ Use `scenarios/regional-title-to-japan.json` with the Japan ROM as `--rom`,
 the USA ROM as `--companion-rom` and `--title-region usa` to verify Start hands
 off to the Japanese mode menu.
 
+To check that the Japanese title artwork stays behind the USA mode menu and
+that **1P VS CPU → More Courses** loads the selected hole, run the mixed
+course regression after building:
+
+```powershell
+$env:KDC_TEST_COURSE_PACK = '1'
+$env:KDC_TEST_JAPAN_ROM = 'C:/path/to/Kirby Bowl (Japan).sfc'
+python -m unittest discover -s tests -p test_course_pack.py -k japanese -v
+```
+
 The pinned reference can run each edition individually. Use the source scene's
 own frame timeline when comparing with a mixed run. Standalone Japan runs stage
 their battery image under `saves/japan`.

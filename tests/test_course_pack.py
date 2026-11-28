@@ -99,13 +99,15 @@ class CoursePackRuntimeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('script quit', result.stderr)
             files = {str(p.relative_to(case)).replace('\\', '/'): p.read_bytes()
-                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.sav')}
+                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.sav', '.bgrx')}
             return files, result.stderr
 
-    def test_solo_course_in_1p_vs_cpu(self):
+    def solo_course_in_1p_vs_cpu_script(self, capture_title=False):
         # Title -> 1P VS CPU -> HARD -> MORE COURSES -> 1P NORMAL Course 1 -> Order Roll -> Handicap EXIT -> Hole 1
         tap = self.tap
-        script = ('wait 500\n' + tap('start') + 'wait 120\n' +
+        title = ('wait 500\n' + ('dump borrowed\n' if capture_title else '') +
+                 tap('start') + 'wait 120\n' + ('dump menu\n' if capture_title else ''))
+        return (title +
                   tap('down') * 4 + tap('a') + 'wait 60\n' +        # 1P VS CPU
                   (tap('down') + 'wait 12\n') * 2 + tap('a') +      # HARD
                   'wait 90\n' + tap('down') + tap('a') + 'wait 30\n' +  # MORE COURSES
@@ -113,6 +115,9 @@ class CoursePackRuntimeTest(unittest.TestCase):
                   'wait 300\n' + tap('a') + 'wait 90\n' + tap('a') + # Order Roll
                   'wait 350\n' + (tap('down') + 'wait 20\n') * 3 + tap('a') +  # Handicap EXIT
                   'wait 1200\ndump loaded\n')
+
+    def test_solo_course_in_1p_vs_cpu(self):
+        script = self.solo_course_in_1p_vs_cpu_script()
         native, log = self.run_case(script, enable_cfg=True, bounce='1', frames=6000)
         fallback, _ = self.run_case(script, enable_cfg=True, bounce='0', frames=6000)
         self.assertIn('Custom 2P (CPU): 1P NORMAL / COURSE 1', log)
@@ -124,6 +129,28 @@ class CoursePackRuntimeTest(unittest.TestCase):
         self.assertEqual(word(0x8b92), 12)  # 12x12 layout
         self.assertEqual(word(0x8b94), 12)
         self.assertIn('saves/cpu/save.srm', native)
+
+    def test_japanese_title_and_custom_cpu_course(self):
+        japan_rom = os.environ.get('KDC_TEST_JAPAN_ROM')
+        if not japan_rom:
+            self.skipTest('Set KDC_TEST_JAPAN_ROM to the supported Kirby Bowl ROM')
+        japan_rom = str(Path(japan_rom).resolve(strict=True))
+        script = self.solo_course_in_1p_vs_cpu_script(capture_title=True)
+        files, log = self.run_case(script, enable_cfg=True, extra_args=[
+            '--companion-rom', japan_rom, '--title-region', 'japan', '--intro-region', 'japan'])
+        with self.subTest(scene='mode menu'):
+            # The top of the native title is above the menu's dimmed oval.
+            header = slice(0, 20 * 256 * 4)
+            self.assertTrue(files['borrowed.fb.bgrx'][header] == files['menu.fb.bgrx'][header],
+                            'the borrowed title artwork must remain behind the mode menu')
+            self.assertEqual(files['menu.wram.bin'][0xeaa0:0xeaa5], bytes((0, 1, 2, 6, 7)))
+        with self.subTest(scene='first hole'):
+            self.assertIn('Custom 2P (CPU): 1P NORMAL / COURSE 1', log)
+            ram = files['loaded.wram.bin']
+            word = lambda a: int.from_bytes(ram[a:a + 2], 'little')
+            self.assertEqual((word(0x17ff), word(0xabb2), word(0x8b92), word(0x8b94)),
+                             (1, 0, 12, 12))
+            self.assertEqual(files['menu.sram.bin'], files['saves/save.srm'])
 
     def test_gdc_ips_in_dev_start_practice_and_2p(self):
         if not self.gdc_ips or not self.gdc_ips.is_file():

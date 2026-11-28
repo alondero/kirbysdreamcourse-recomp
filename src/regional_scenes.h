@@ -3,12 +3,17 @@
 
 #include "rom_region.h"
 
+struct Ppu;
+
 int KdcParseRegionalArgs(int *argc, char **argv);
 const char *KdcPrepareRegionalScenes(const uint8_t *data, size_t size, const char *path);
 void KdcRegionalInstallHooks(void);
 void KdcRegionalBeforeFrame(uint32_t *inputs);
-void KdcRegionalReset(void);
+void KdcRegionalReset(bool boot_to_course);
 void KdcRegionalStateLoaded(void);
+/* Restore the live palette and OAM immediately after drawing the field. */
+bool KdcRegionalApplyTitleArt(struct Ppu *ppu);
+void KdcRegionalRestoreTitleArt(struct Ppu *ppu);
 bool KdcRegionalMixEnabled(void);
 bool KdcRegionalBorrowed(void);
 bool KdcRegionalSeeking(void);

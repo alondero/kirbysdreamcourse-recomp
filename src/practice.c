@@ -146,6 +146,7 @@ static bool FormatPracticeSelector(char *out, size_t out_size)
 }
 
 const KdcPracticeView *KdcPracticeCurrentView(void) { return &view; }
+bool KdcPracticeBootsCustomCourse(void) { return custom_2p_boot; }
 bool KdcPracticeVisible(void)
 {
     return view.screen || (view.active && !view.cpu && !view.custom_match);
