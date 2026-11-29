@@ -27,7 +27,7 @@ class PracticeTest(unittest.TestCase):
                 str(framework / 'runner/src/host_paths.c'),
                 str(root / 'src/dev_start.c'),
                 str(framework / 'runner/src/snes_overlay_draw.c'),
-                '-lm', '-o', str(exe)], capture_output=True, text=True)
+                '-lm', '-lpthread', '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
             caller = Path(directory) / 'caller'
             caller.mkdir()
