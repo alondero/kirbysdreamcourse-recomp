@@ -520,9 +520,13 @@ static bool ProgressiveEnlargeStep(void)
 
 const KdcTerrain *KdcTerrainUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd)
 {
-    static uint64_t texture_revision;
     if (!ppu || !ram) return NULL;
-    const uint16_t *vram = PpuRenderVram(ppu);
+    return KdcTerrainFromTiles(PpuRenderVram(ppu), ppu->cgram, ram, hd);
+}
+
+const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd)
+{
+    static uint64_t texture_revision;
     uint8_t tables[sizeof(state.tables)];
     ReadTables(ram, tables);
     bool all = !state.valid || memcmp(tables, state.tables, sizeof(tables));
@@ -537,8 +541,8 @@ const KdcTerrain *KdcTerrainUpdate(const struct Ppu *ppu, const uint8_t *ram, bo
     luma[0] = -1;
     unsigned moved = 0;
     for (unsigned i = 1; i < 128; ++i) {
-        state.view.colors[i] = Color(ppu->cgram[i]);
-        luma[i] = i & 15 ? KdcXbrLuma555(ppu->cgram[i]) : -1;
+        state.view.colors[i] = Color(palette[i]);
+        luma[i] = i & 15 ? KdcXbrLuma555(palette[i]) : -1;
         if (luma[i] != state.seen[i]) moved |= 1u << (i >> 4);
     }
     state.view.colors[0] = 0;
@@ -704,15 +708,19 @@ static void EnlargeScenery(void *context, unsigned index)
 
 const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd)
 {
-    static uint64_t scenery_revision;
     if (!ppu || !ram) return NULL;
-    const uint16_t *vram = PpuRenderVram(ppu);
+    return KdcSceneryFromTiles(PpuRenderVram(ppu), ppu->cgram, ram, hd);
+}
+
+const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd)
+{
+    static uint64_t scenery_revision;
     float luma[32] = {0};
     luma[0] = -1;
     bool moved = false;
     for (unsigned i = 1; i < 32; ++i) {
-        scenery.view.colors[i] = Color(ppu->cgram[i]);
-        luma[i] = i & 3 ? KdcXbrLuma555(ppu->cgram[i]) : -1;
+        scenery.view.colors[i] = Color(palette[i]);
+        luma[i] = i & 3 ? KdcXbrLuma555(palette[i]) : -1;
         moved |= luma[i] != scenery.seen[i];
     }
     scenery.view.colors[0] = 0;

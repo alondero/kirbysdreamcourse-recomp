@@ -34,7 +34,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
 {
     if (kdc_editor_playing && (pc == 0x82b1ca || pc == 0x82b14b)) {
         bool visual = pc == 0x82b14b;
-        KdcEditorLoadMap(cpu->ram, visual);
+        KdcEditorLoadMap(cpu->ram, visual, NULL);
         if (!visual) KdcCoursePackBumpGeneration();
         interp_bridge_pre_opcode_redirect(visual ? 0x82b1c9 : 0x82b270);
         return;

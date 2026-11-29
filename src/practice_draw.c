@@ -2,6 +2,7 @@
  * artwork ships with this panel; its geometry is drawn by the host. */
 #include "practice.h"
 #include "hole_editor.h"
+#include "editor_view.h"
 #include "course_pack.h"
 #include "hd_textures.h"
 #include "hd_pack.h"
@@ -240,49 +241,73 @@ static const KdcCoursePack *FindPracticeExternalPack(int mode, bool *two_player)
     return NULL;
 }
 
+static void BrushIcon(Canvas *c, int tool, int x, int y)
+{
+    const uint32_t *pose = KdcEditorToolPose(tool);
+    if (pose) {
+        for (int j = 0; j < 18; ++j)
+            for (int i = 0; i < 18; ++i) {
+                uint32_t ink = pose[(j*24/18)*24 + i*24/18];
+                if (ink) Box(c, x+i-9, y+j-9, 1, 1, ink);
+            }
+        return;
+    }
+    if (tool == EDIT_CLEAR) {
+        for (int j = -4; j <= 4; ++j) {
+            Box(c, x+j-1, y+j, 3, 2, 0xffffb8de);
+            Box(c, x-j-1, y+j, 3, 2, 0xffffb8de);
+        }
+        return;
+    }
+    uint32_t ground = tool == EDIT_SAND ? 0xffe8be71 : 0xff8fc97b;
+    for (int j = -4; j <= 4; ++j) {
+        int half = 10 - 2*abs(j);
+        Box(c, x-half, y+j+2, 2*half, 1, 0xff665073);
+        Box(c, x-half, y+j, 2*half, 1, tool == EDIT_VOID ? 0xffbeb2d6 : ground);
+        if (tool == EDIT_VOID && half > 2)
+            Box(c, x-half+2, y+j, 2*half-4, 1, 0xff302468);
+    }
+    if (tool == EDIT_RAISE || tool == EDIT_LOWER) {
+        int direction = tool == EDIT_RAISE ? -1 : 1;
+        Box(c, x-1, y-4, 3, 9, 0xffffefac);
+        for (int i = 0; i < 5; ++i)
+            Box(c, x-i, y + direction*(6-i), 2*i+1, 1, 0xffffefac);
+    }
+}
+
 static void DrawPracticeCanvas(Canvas *c)
 {
     const KdcPracticeView *v = KdcPracticeCurrentView();
     const uint32_t white = 0xffffffff, yellow = 0xffffe890, pink = 0xffffb8de;
     if (v->screen == KDC_EDITOR_BOARD || v->screen == KDC_EDITOR_FILES) {
-        RoundedBox(c, 4, 5, 248, 214, 0xff20263d);
-        Box(c, 4, 5, 248, 18, 0xff624075);
-        Center(c, 10, "HOLE EDITOR", yellow);
-        for (int y=0; y<KDC_EDITOR_SIZE; ++y)
-            for (int x=0; x<KDC_EDITOR_SIZE; ++x) {
-                KdcEditorCell cell = kdc_editor.cells[y][x];
-                int px = 12+11*x, py = 31+11*y;
-                if (x == kdc_editor.x && y == kdc_editor.y)
-                    Box(c, px-1, py-1, 12, 12, white);
-                uint32_t color = cell.land ? 0xff367448 + cell.height*0x121409 : 0xff373e55;
-                Box(c, px, py, 10, 10, cell.object == 4 ? 0xffcdad68 : color);
-                const char *mark = cell.object == 12 ? "T" : cell.object == 64 ? "W" :
-                                   cell.object == 65 ? "R" : NULL;
-                if (mark) Text(c, px+1, py+1, mark, yellow);
-            }
+        int tool = kdc_editor.tool;
+        const char *group = tool == EDIT_TEE ? "START POSITION" :
+            tool == EDIT_WADDLE || tool == EDIT_ROCKY ? "ENEMIES" :
+            tool == EDIT_SAND ? "OBSTACLES" : tool == EDIT_CLEAR ? "OBJECTS" : "TERRAIN";
+        Box(c, 0, 0, 256, 37, 0xff302468);
+        char brush[36];
+        snprintf(brush, sizeof(brush), "%s / %s", group, kdc_editor_tools[tool]);
+        Text(c, 4, 2, brush, white);
+        Text(c, 228, 2, "L/R", yellow);
+        for (int i = 0; i < EDIT_TOOL_COUNT; ++i) {
+            int x = 3 + 28*i;
+            RoundedBox(c, x, 13, 26, 22, i == tool ? yellow : 0xff51427d);
+            Box(c, x+1, 14, 24, 20, i == tool ? 0xffa84480 : 0xff392e5b);
+            BrushIcon(c, i, x+13, 24);
+        }
         if (v->screen == KDC_EDITOR_FILES) {
             char slot[32];
-            snprintf(slot, sizeof(slot), "< SLOT %d >", kdc_editor.slot+1);
-            Text(c, 150, 38, slot, yellow);
-            Text(c, 150, 65, v->row == 0 ? "> SAVE" : "  SAVE", white);
-            Text(c, 150, 85, v->row == 1 ? "> LOAD" : "  LOAD", white);
-            snprintf(slot, sizeof(slot), "HOLE-%02d.KDCHOLE", kdc_editor.slot+1);
-            Center(c, 170, slot, yellow);
-            Center(c, 188, "A CONFIRM   B CANCEL", pink);
+            RoundedBox(c, 43, 63, 170, 96, 0xff302468);
+            snprintf(slot, sizeof(slot), "< HOLE-%02d.KDCHOLE >", kdc_editor.slot + 1);
+            Center(c, 71, slot, yellow);
+            Center(c, 94, v->row == 0 ? "> SAVE" : "  SAVE", white);
+            Center(c, 109, v->row == 1 ? "> LOAD" : "  LOAD", white);
+            Center(c, 138, "A CONFIRM   B CANCEL", pink);
         } else {
-            for (int i=0; i<EDIT_TOOL_COUNT; ++i) {
-                int py = 31+14*i;
-                if (i == kdc_editor.tool) RoundedBox(c, 148, py-2, 96, 12, 0xff975078);
-                Text(c, 153, py, kdc_editor_tools[i], i == kdc_editor.tool ? yellow : white);
-            }
-            char position[48];
-            snprintf(position, sizeof(position), "X %d  Y %d  HEIGHT %u",
-                     kdc_editor.x, kdc_editor.y,
-                     (unsigned)kdc_editor.cells[kdc_editor.y][kdc_editor.x].height);
-            Center(c, 165, position, yellow);
-            Center(c, 178, "L/R TOOL   A PLACE   B BACK", white);
-            Center(c, 191, "START PLAY   SELECT FILES", pink);
-            if (v->error) Center(c, 204, v->error, yellow);
+            Box(c, 0, 198, 256, 26, 0xff302468);
+            Center(c, 201, v->error ? v->error : "D-PAD MOVE   A PLACE   B BACK",
+                   v->error ? yellow : white);
+            Center(c, 214, "START PLAY   SELECT FILES", pink);
         }
         return;
     }
@@ -405,15 +430,30 @@ static void DrawPracticeCanvas(Canvas *c)
     }
 }
 
+static bool DrawEditor(uint8_t *dst, size_t pitch, int width, int height, int scale)
+{
+    int screen = KdcPracticeCurrentView()->screen;
+    if (screen != KDC_EDITOR_BOARD && screen != KDC_EDITOR_FILES) return false;
+    Canvas c = {(uint32_t *)dst, (int)(pitch / 4), height * scale, (width - 256) / 2, scale};
+    if (g_snes && g_snes->cart)
+        KdcEditorDrawCourse(c.pixels, c.stride, width, height, scale,
+                            g_snes->cart->rom, g_snes->cart->romImageSize);
+    DrawPracticeCanvas(&c);
+    return true;
+}
+
 void KdcPracticeDraw(uint8_t *dst, size_t pitch, int width, int height)
 {
     if (!KdcPracticeVisible() || width < 256 || height < 224 || pitch < (size_t)width * 4) return;
+    if (DrawEditor(dst, pitch, width, height, 1)) return;
     Canvas c = {(uint32_t *)dst, (int)(pitch / 4), height, (width - 256) / 2, 1};
     DrawPracticeCanvas(&c);
 }
 
 void KdcPracticeDrawHd(uint8_t *dst, size_t pitch, int width, int height, unsigned scale)
 {
+    if (scale && width >= 256 && height >= 224 && pitch >= (size_t)width*scale*4 &&
+        DrawEditor(dst, pitch, width, height, (int)scale)) return;
     if (scale == 4 && KdcHdPackAvailable()) {
         if (!KdcPracticeVisible() || width < 256 || height < 224 || pitch < (size_t)width * scale * 4) return;
         Canvas c = {(uint32_t *)dst, (int)(pitch / 4), height * (int)scale, (width - 256) / 2, (int)scale};

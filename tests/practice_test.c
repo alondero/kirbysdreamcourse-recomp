@@ -291,11 +291,11 @@ int main(void)
     ram[cpu.S + 1] = 0x46; ram[cpu.S + 2] = 0xbb;
     ram[cpu.S + 3] = 0x44; ram[cpu.S + 4] = 0xb7;
     Observe(&cpu, 0x83bbd8);
-    CHECK(ram[0x1e4a] == 5 && ram[0xea91] == 11 && ram[0xea9a] == 15 && ram[0xeaa3] == 6);
+    CHECK(ram[0x1e4a] == 6 && ram[0xea91] == 11 && ram[0xea9a] == 15 && ram[0xeaa3] == 6);
     CHECK(ram[0x39da + 2 * (15 * 32 + 11)] == 'P' - 32);
     ram[0x1e4a] = 6; ram[0xea9c] = 17;
     Observe(&cpu, 0x83bbd8);
-    CHECK(ram[0x1e4a] == 8 && ram[0xea94] == 11 && ram[0xea9d] == 19 && ram[0xeaa6] == 6);
+    CHECK(ram[0x1e4a] == 9 && ram[0xea94] == 11 && ram[0xea9d] == 19 && ram[0xeaa6] == 6);
     cpu.A = 0; Observe(&cpu, 0x83b74e); CHECK(!redirect);
     cpu.A = 6; Observe(&cpu, 0x83b74e);
     CHECK(redirect == 0x83b720 && !KdcPracticeSnapshotsAllowed());
@@ -417,7 +417,7 @@ int main(void)
     redirect = 0; cpu.A = 0xffff; Observe(&cpu, 0x83b74e);
     CHECK(redirect == 0x83b720 && !cpu_selected && !KdcPracticeCurrentView()->cpu);
     ram[0x1e4a] = 3; Observe(&cpu, 0x83bbd8);
-    CHECK(ram[0x1e4a] == 5 && ram[0xeaa3] == 6 && ram[0xeaa4] == 7);
+    CHECK(ram[0x1e4a] == 6 && ram[0xeaa3] == 6 && ram[0xeaa4] == 7 && ram[0xeaa5] == 11);
     /* A difficulty continues into the original two-player menus. */
     cpu.A = 7; Observe(&cpu, 0x83b74e);
     ram[0x1e4a] = 5; Observe(&cpu, 0x83bbd8);
@@ -453,7 +453,7 @@ int main(void)
     ram[0x1e4a] = 3; Observe(&cpu, 0x83bbd8);
     CHECK(!KdcPracticeCurrentView()->active && !KdcPracticeCurrentView()->cpu && !cpu_selected);
     CHECK(!strcmp(root, "saves") && battery[0] == 0xa5 && practice_file[0] == 0x55);
-    CHECK(resets == resets_before && ram[0x1e4a] == 5);
+    CHECK(resets == resets_before && ram[0x1e4a] == 6);
     /* EXIT MATCH from the pause leaves through a reset. */
     cpu.A = 7; Observe(&cpu, 0x83b74e);
     ram[0x1e4a] = 5; Observe(&cpu, 0x83bbd8);

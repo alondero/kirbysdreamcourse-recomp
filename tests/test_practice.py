@@ -20,12 +20,14 @@ class PracticeTest(unittest.TestCase):
                 compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
                 '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
                 str(root / 'tests/practice_test.c'), str(root / 'src/practice.c'),
+                str(root / 'src/editor_view.c'), str(root / 'src/course_terrain.c'),
+                str(root / 'src/hd_image.c'), str(root / 'src/hd_scaler.c'), str(root / 'src/host_parallel.c'),
                 str(root / 'src/practice_draw.c'), str(root / 'src/hd_pack.c'),
                 str(root / 'src/course_hud.c'), str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
                 str(framework / 'runner/src/host_paths.c'),
                 str(root / 'src/dev_start.c'),
                 str(framework / 'runner/src/snes_overlay_draw.c'),
-                '-lm', '-o', str(exe)], capture_output=True, text=True)
+                '-lm', '-lpthread', '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
             caller = Path(directory) / 'caller'
             caller.mkdir()
@@ -66,6 +68,31 @@ class PracticeRuntimeTest(unittest.TestCase):
                 (self.tap('left') if last else '') + self.tap('a') +
                 self.tap('right') * ability + self.tap('a') + self.tap('a'))
 
+    def test_title_editor_create_and_play(self):
+        tap = self.tap
+        title = 'wait 500\n' + tap('start') + 'wait 120\n'
+        enter = title + tap('down') * 5 + tap('a') + 'wait 30\n'
+        paint = tap('a') + tap('right') + tap('r') + tap('a') + tap('right') + tap('a')
+        shot = 'press a 1\nwait 94\npress a 1\nwait 23\npress a 1\n'
+        files, log = self.run_case(enter + paint + 'wait 60\n' + tap('start') + 'wait 600\ndump ready\n' +
+                                   shot + 'wait 80\ndump hit\nwait 135\ndump sink\nwait 220\n' +
+                                   tap('b') + 'wait 600\ndump exit\n',
+                                   extra_env={'SNESRECOMP_SCREENSHOT': 'editor.ppm',
+                                              'SNESRECOMP_SCREENSHOT_FRAME': '860'})
+        # Composed editor frame before Start. The course's checkerboard fills
+        # the viewport and the selected cell has a gold diamond outline.
+        magic, size, maximum, pixels = files['editor.ppm'].split(b'\n', 3)
+        self.assertEqual((magic, size, maximum), (b'P6', b'256 224', b'255'))
+        field = pixels[40*256*3:190*256*3]
+        for rgb in ((82, 90, 140), (222, 222, 198)):
+            self.assertGreater(field.count(bytes(rgb)), 5000)
+        self.assertGreater(field.count(bytes((255, 237, 130))), 50)
+        self.assertEqual(files['ready.wram.bin'][0x8390+64:0x8390+67], bytes((12, 64, 64)))
+        self.assertEqual(files['hit.wram.bin'][0x8390+66], 8)
+        self.assertNotEqual(files['sink.wram.bin'][0xda4a], 0)
+        self.assertIn('hole finished, returned to editor', log)
+        self.assertIn('returned to ordinary title', log)
+
     def test_editor_shared_two_enemy_hole(self):
         tap = self.tap
         enter = self.entry() + tap('up') + tap('a')
@@ -86,7 +113,7 @@ class PracticeRuntimeTest(unittest.TestCase):
         play = (enter + load + tap('start') + 'wait 600\ndump ready\n' + shot +
                 'wait 80\ndump hit\nwait 135\ndump sink\nwait 220\n')
         # After the cup, move the tee on the returned board and save to slot 2.
-        replay = play + tap('down') + tap('a') + tap('select') + tap('right') + tap('a')
+        replay = play + tap('up') + tap('a') + tap('select') + tap('right') + tap('a')
         previous = None
         for bounce in ('1', '0'):
             files, log = self.run_case(replay, bounce=bounce, shared_hole=shared)
@@ -114,7 +141,7 @@ class PracticeRuntimeTest(unittest.TestCase):
         # Move away from the shot line. Paint sand, raise twice, lower once,
         # then cut a gap alongside it. Inspect the map the guest actually uses.
         setup = self.entry() + tap('up') + tap('a') + tap('select') + tap('down') + tap('a')
-        paint = (tap('up') + tap('r') * 3 + tap('a') + tap('l') * 5 +
+        paint = (tap('down') + tap('r') * 3 + tap('a') + tap('l') * 5 +
                  tap('a') * 2 + tap('r') + tap('a') + tap('left') + tap('l') * 2 + tap('a'))
         files, _ = self.run_case(setup + paint + tap('start') + 'wait 600\ndump terrain\n',
                                  shared_hole=shared)
@@ -204,7 +231,7 @@ class PracticeRuntimeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('script quit', result.stderr)
             files = {str(p.relative_to(case)).replace('\\', '/'): p.read_bytes()
-                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.bmp', '.log', '.kdchole')}
+                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.bmp', '.log', '.kdchole', '.ppm')}
             return files, result.stderr
 
     def check_map(self, files, tag, map_id, players):

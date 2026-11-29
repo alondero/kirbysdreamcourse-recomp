@@ -100,19 +100,19 @@ class CpuRuntimeTest(unittest.TestCase):
             restored = files['restored.wram.bin']
             tilemap = slice(0x39da, 0x3f5a)
 
-            self.assertEqual(word(ordinary, 0x1e4a), 5)
+            self.assertEqual(word(ordinary, 0x1e4a), 6)
             self.assertEqual(word(ordinary, 0xea86), 0)
             self.assertEqual(word(ordinary, 0xea88), 0)
-            self.assertEqual(ordinary[0xeaa0:0xeaa5], bytes((0, 1, 2, 6, 7)))
+            self.assertEqual(ordinary[0xeaa0:0xeaa6], bytes((0, 1, 2, 6, 7, 11)))
 
             self.assertEqual(word(two_player, 0xea86), 0)
             self.assertEqual(word(two_player, 0xea88), 1)
-            self.assertEqual(word(root_saved, 0x1e4a), 5)
+            self.assertEqual(word(root_saved, 0x1e4a), 6)
             self.assertEqual(word(root_saved, 0xea86), 1)
             self.assertEqual(word(root_saved, 0xea88), 1)
-            self.assertEqual(root_saved[0xea8e:0xea93], bytes((11,) * 5))
-            self.assertEqual(root_saved[0xea97:0xea9c], bytes((9, 11, 13, 15, 17)))
-            self.assertEqual(root_saved[0xeaa0:0xeaa5], bytes((0, 1, 2, 6, 7)))
+            self.assertEqual(root_saved[0xea8e:0xea94], bytes((11,) * 6))
+            self.assertEqual(root_saved[0xea97:0xea9d], bytes((9, 11, 13, 15, 17, 19)))
+            self.assertEqual(root_saved[0xeaa0:0xeaa6], bytes((0, 1, 2, 6, 7, 11)))
 
             self.assertEqual(word(cpu_row, 0xea86), 4)
             self.assertEqual(word(cpu_row, 0xea88), 1)
@@ -125,13 +125,13 @@ class CpuRuntimeTest(unittest.TestCase):
             self.assertEqual(difficulty[0xeaa0:0xeaa3], bytes((8, 9, 10)))
             self.assertNotEqual(ordinary[tilemap], difficulty[tilemap])
 
-            self.assertEqual(word(restored, 0x1e4a), 5)
+            self.assertEqual(word(restored, 0x1e4a), 6)
             self.assertEqual(word(restored, 0xea86), 1)
             self.assertEqual(word(restored, 0xea88), 1)
             self.assertEqual(word(restored, 0xea8a), 0)
-            self.assertEqual(restored[0xea8e:0xea93], bytes((11,) * 5))
-            self.assertEqual(restored[0xea97:0xea9c], bytes((9, 11, 13, 15, 17)))
-            self.assertEqual(restored[0xeaa0:0xeaa5], bytes((0, 1, 2, 6, 7)))
+            self.assertEqual(restored[0xea8e:0xea94], bytes((11,) * 6))
+            self.assertEqual(restored[0xea97:0xea9d], bytes((9, 11, 13, 15, 17, 19)))
+            self.assertEqual(restored[0xeaa0:0xeaa6], bytes((0, 1, 2, 6, 7, 11)))
             self.assertEqual(ordinary[tilemap], restored[tilemap])
             self.assertEqual(files['ordinary.sram.bin'], files['restored.sram.bin'])
 

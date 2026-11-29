@@ -21,6 +21,7 @@ static uint8_t *ordinary_sram;
 static int ordinary_size;
 static char ordinary_root[96];
 static bool ability_pending, picker_reset, choosing, in_hole;
+static bool editor_from_title;
 static bool custom_2p_boot, custom_2p_committed;
 static const char *const modes[] = {"normal", "extra", "multi", "multi-extra"};
 /* Root-menu and 2P-submenu return values this extension adds. */
@@ -30,6 +31,7 @@ enum {
     RESULT_PRACTICE = 6,
     RESULT_CPU = 7,
     RESULT_EASY = 8,
+    RESULT_EDITOR = 11,
 };
 
 const char *KdcPracticeAbilityName(unsigned ability)
@@ -288,7 +290,11 @@ static void RootMenu(CpuState *cpu, uint8_t *ram)
     ram[0xea97 + n + 1] = (uint8_t)(y + 2);
     ram[0xeaa0 + n + 1] = RESULT_CPU;
     Label(ram, x, y + 2, "1P VS CPU", 9);
-    ram[count_address] = (uint8_t)(n + 2);
+    ram[0xea8e + n + 2] = (uint8_t)x;
+    ram[0xea97 + n + 2] = (uint8_t)(y + 4);
+    ram[0xeaa0 + n + 2] = RESULT_EDITOR;
+    Label(ram, x, y + 4, "HOLE EDITOR", 11);
+    ram[count_address] = (uint8_t)(n + 3);
     view.title = true;
 }
 
@@ -386,11 +392,13 @@ static void Observe(CpuState *cpu, uint32_t pc)
             interp_bridge_pre_opcode_redirect(0x83b720);
             return;
         }
-        if (cpu->A != RESULT_PRACTICE) return;
+        if (cpu->A != RESULT_PRACTICE && cpu->A != RESULT_EDITOR) return;
+        editor_from_title = cpu->A == RESULT_EDITOR;
+        if (editor_from_title) KdcEditorOpen();
         view.cpu = 0;
         view.custom_match = false;
         ClampPracticeSelection();
-        view.screen = 1;
+        view.screen = editor_from_title ? KDC_EDITOR_BOARD : 1;
         view.title_background = true;
         view.row = 0;
         view.error = NULL;
@@ -557,6 +565,7 @@ static void ExitPractice(void)
     bool cpu = view.cpu != 0;
     bool custom = view.custom_match;
     if (!EndSession(false)) return;
+    view.screen = 0;
     RtlReset(1);
     KdcPracticeReset();
     fputs(cpu ? "CPU match: returned to ordinary title\n" :
@@ -600,8 +609,9 @@ bool KdcPracticeFrame(uint32_t *inputs)
     }
     if (view.screen == KDC_EDITOR_BOARD) {
         if (pressed) view.error = NULL;
-        if ((pressed & SNES_PAD_UP) && kdc_editor.y) --kdc_editor.y;
-        if ((pressed & SNES_PAD_DOWN) && kdc_editor.y+1 < KDC_EDITOR_SIZE) ++kdc_editor.y;
+        /* +X runs down-right across the course, +Y runs up-right. */
+        if ((pressed & SNES_PAD_DOWN) && kdc_editor.y) --kdc_editor.y;
+        if ((pressed & SNES_PAD_UP) && kdc_editor.y+1 < KDC_EDITOR_SIZE) ++kdc_editor.y;
         if ((pressed & SNES_PAD_LEFT) && kdc_editor.x) --kdc_editor.x;
         if ((pressed & SNES_PAD_RIGHT) && kdc_editor.x+1 < KDC_EDITOR_SIZE) ++kdc_editor.x;
         if (pressed & SNES_PAD_L) kdc_editor.tool = (kdc_editor.tool+EDIT_TOOL_COUNT-1)%EDIT_TOOL_COUNT;
@@ -618,8 +628,13 @@ bool KdcPracticeFrame(uint32_t *inputs)
             }
         }
         if (pressed & SNES_PAD_B) {
+            if (editor_from_title && view.active) {
+                ExitPractice();
+                return false;
+            }
             kdc_editor_playing = false;
-            view.screen = 1;
+            view.title_background = !editor_from_title;
+            view.screen = editor_from_title ? 0 : 1;
             view.row = 5;
         }
         return true;

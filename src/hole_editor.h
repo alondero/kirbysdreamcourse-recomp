@@ -20,5 +20,8 @@ void KdcEditorOpen(void);
 const char *KdcEditorPaint(void);
 const char *KdcEditorCheck(void);
 const char *KdcEditorFile(bool save);
-void KdcEditorLoadMap(uint8_t *ram, bool visual);
+int KdcEditorPeak(void);
+void KdcEditorCenter(int x, int y, int peak, int *u, int *v);
+/* Optional 0x3400-byte depth plane follows the packed visual tile indices. */
+void KdcEditorLoadMap(uint8_t *ram, bool visual, uint8_t *tile_depth);
 #endif
