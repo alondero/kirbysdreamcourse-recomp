@@ -134,6 +134,7 @@ endif()
 target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
     src/main.c src/host_contract.c src/game_rtl.c src/course_view.c src/course_sprites.c src/course_pack.c src/course_pack_runtime.c src/dev_start.c src/practice.c src/hole_editor.c src/editor_view.c src/practice_draw.c src/gen_stubs.c
     src/course_camera.c src/course_geometry.c src/course_orbit.c src/course_camera_host.c src/course_hud.c
+    src/course_orbit_correspondence.c
     src/course_sprite_view.c src/cpu_opponent.c src/cpu_preview.c src/cpu_label.c
     src/hd_scaler.c src/hd_tile_source.c src/hd_textures.c src/hd_pack.c src/course_checker.c
     src/course_terrain.c src/hd_image.c src/host_parallel.c src/transitions.c
@@ -293,7 +294,7 @@ if(NOT ANDROID)
     add_executable(kdc_orbit_gpu_fixture EXCLUDE_FROM_ALL tests/course_orbit_render_test.c
         src/course_camera.c src/course_geometry.c src/course_sprite_view.c src/hd_tile_source.c
         src/hd_scaler.c src/course_checker.c src/course_terrain.c src/hd_image.c src/host_parallel.c
-        src/course_orbit.c src/course_hud.c src/course_orbit_gpu.c src/hd_gpu.c)
+        src/course_orbit.c src/course_orbit_correspondence.c src/course_hud.c src/course_orbit_gpu.c src/hd_gpu.c)
     target_compile_definitions(kdc_orbit_gpu_fixture PRIVATE KDC_TEST_GPU_ORBIT=1)
     if(NOT WIN32)
         target_link_libraries(kdc_orbit_gpu_fixture PRIVATE Threads::Threads)

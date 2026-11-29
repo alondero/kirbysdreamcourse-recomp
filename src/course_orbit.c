@@ -1,4 +1,5 @@
 #include "course_orbit.h"
+#include "course_orbit_correspondence.h"
 #include "course_orbit_raster.h"
 #include "course_camera.h"
 #include "course_geometry.h"
@@ -38,14 +39,14 @@ static bool prepared_geometry_valid;
 
 typedef struct Presentation {
     KdcCourseCamera camera;
-    KdcOrbitSprite sprites[4096];
+    KdcOrbitSprite sprites[kKdcOrbitSpriteCapacity];
     unsigned count, frame, map, player;
     int width, height;
     bool valid;
 } Presentation;
 
 static Presentation previous, current;
-static int previous_piece[4096], previous_anchor[4096];
+static int previous_piece[kKdcOrbitSpriteCapacity], previous_anchor[kKdcOrbitSpriteCapacity];
 static bool continuous;
 
 void KdcOrbitConfigure(bool enabled, bool controls)
@@ -113,41 +114,57 @@ typedef struct Render {
 } Render;
 
 static float depth_buffer[kPpuBufWidth * 240 * kKdcHdScale * kKdcHdScale];
-static KdcOrbitSprite sprite_buffer[4096];
+static KdcOrbitSprite sprite_buffer[kKdcOrbitSpriteCapacity];
 static unsigned sprite_count;
-static KdcOrbitSprite ordered_sprites[4096];
 
-static bool PlayerPiece(const KdcOrbitSprite *sprite, unsigned player, unsigned bucket)
+enum { kAttachmentBuckets = 10 };
+
+static bool PlayerPiece(const KdcOrbitSprite *sprite)
 {
-    return sprite->world && !sprite->ground && sprite->bucket == bucket &&
-        sprite->view.player == player && (sprite->view_tiles[0] || sprite->view_order) &&
+    unsigned player = sprite->view.player;
+    return sprite->world && !sprite->ground && sprite->bucket < kAttachmentBuckets &&
+        (player == 0 || player == 2) && (sprite->view_tiles[0] || sprite->view_order) &&
         (sprite->motion_id == 0x100u + player || sprite->motion_id == 0x300u + player);
 }
 
 static void OrderAttachments(void)
 {
+    typedef struct AttachmentGroup {
+        unsigned first, last; /* Sprite slots are one-based; zero ends the list. */
+        int order;
+    } AttachmentGroup;
+    static unsigned next_slot[kKdcOrbitSpriteCapacity];
+    static KdcOrbitSprite ordered_sprites[kKdcOrbitSpriteCapacity];
+    AttachmentGroup groups[2][kAttachmentBuckets] = {0};
+
     /* Lower OBJ order wins a depth tie. Reorder only the verified player's
      * pieces within their existing slots and bucket; unrelated sprites keep
      * their positions and the depth test still handles nearer objects. */
-    for (unsigned player = 0; player <= 2; player += 2) {
-        for (unsigned bucket = 0; bucket < 10; ++bucket) {
-            int order = 0;
-            for (unsigned i = 0; i < sprite_count; ++i)
-                if (PlayerPiece(&sprite_buffer[i], player, bucket) && sprite_buffer[i].view_order)
-                    order = sprite_buffer[i].view_order;
-            if (!order) continue;
+    for (unsigned i = 0; i < sprite_count; ++i) {
+        const KdcOrbitSprite *sprite = &sprite_buffer[i];
+        if (!PlayerPiece(sprite)) continue;
+        AttachmentGroup *group = &groups[sprite->view.player / 2][sprite->bucket];
+        if (group->last) next_slot[group->last - 1] = i + 1;
+        else group->first = i + 1;
+        group->last = i + 1;
+        next_slot[i] = 0;
+        if (sprite->view_order) group->order = sprite->view_order;
+    }
+    for (unsigned player = 0; player < 2; ++player) {
+        for (unsigned bucket = 0; bucket < kAttachmentBuckets; ++bucket) {
+            const AttachmentGroup *group = &groups[player][bucket];
+            if (!group->order) continue;
             unsigned count = 0;
             for (unsigned pass = 0; pass < 2; ++pass) {
-                bool attachment = (pass == 0) == (order > 0);
-                for (unsigned i = 0; i < sprite_count; ++i)
-                    if (PlayerPiece(&sprite_buffer[i], player, bucket) &&
-                        sprite_buffer[i].view.attachment == attachment)
-                        ordered_sprites[count++] = sprite_buffer[i];
+                bool attachment = (pass == 0) == (group->order > 0);
+                for (unsigned slot = group->first; slot; slot = next_slot[slot - 1]) {
+                    const KdcOrbitSprite *sprite = &sprite_buffer[slot - 1];
+                    if (sprite->view.attachment == attachment) ordered_sprites[count++] = *sprite;
+                }
             }
             unsigned next = 0;
-            for (unsigned i = 0; i < sprite_count; ++i)
-                if (PlayerPiece(&sprite_buffer[i], player, bucket))
-                    sprite_buffer[i] = ordered_sprites[next++];
+            for (unsigned slot = group->first; slot; slot = next_slot[slot - 1])
+                sprite_buffer[slot - 1] = ordered_sprites[next++];
         }
     }
 }
@@ -1616,11 +1633,6 @@ void KdcOrbitNoteNativeRasterSkipped(bool skipped)
     native_raster_skipped = skipped;
 }
 
-static bool Nearby(const KdcOrbitSprite *a, const KdcOrbitSprite *b)
-{
-    return fabs(a->x - b->x) <= 4 && fabs(a->y - b->y) <= 4 && fabs(a->z - b->z) <= 32;
-}
-
 static void ReportPresentation(void)
 {
     static bool checked;
@@ -1680,37 +1692,8 @@ void KdcOrbitCapture(unsigned frame, int width, int height)
         fabs(remainder(current.camera.yaw - previous.camera.yaw, 6.283185307179586)) < 0.2 &&
         fabs(current.camera.zoom - previous.camera.zoom) < 0.5;
     if (!continuous) { ReportPresentation(); return; }
-    /* Resolve correspondence once per simulation boundary, never per draw.
-     * Ambiguous duplicate pieces retain current offsets. Multiple pieces of
-     * one actor may still share a verified, identical world anchor. */
-    for (unsigned i = 0; i < current.count; ++i) {
-        const KdcOrbitSprite *s = &current.sprites[i];
-        int anchor = -1, piece = -1;
-        bool ambiguous_anchor = false, ambiguous_piece = false;
-        if (s->motion_id && s->world && !s->unresolved) {
-            for (unsigned j = 0; j < previous.count; ++j) {
-                const KdcOrbitSprite *p = &previous.sprites[j];
-                if (p->motion_id != s->motion_id || !p->world || p->unresolved ||
-                    p->ground != s->ground) continue;
-                if (anchor >= 0) {
-                    const KdcOrbitSprite *a = &previous.sprites[anchor];
-                    if (a->x != p->x || a->y != p->y || a->z != p->z ||
-                        a->motion_x != p->motion_x || a->motion_y != p->motion_y) ambiguous_anchor = true;
-                }
-                anchor = (int)j;
-                if (p->piece_id != s->piece_id || p->attributes != s->attributes ||
-                    p->bucket != s->bucket || p->large != s->large) continue;
-                if (piece >= 0) ambiguous_piece = true;
-                piece = (int)j;
-            }
-        }
-        previous_anchor[i] = !ambiguous_anchor && anchor >= 0 && Nearby(s, &previous.sprites[anchor]) &&
-            fabs(s->motion_x - previous.sprites[anchor].motion_x) <= 64 &&
-            fabs(s->motion_y - previous.sprites[anchor].motion_y) <= 64 ? anchor : -1;
-        previous_piece[i] = !ambiguous_piece && piece >= 0 &&
-            fabs(s->offset_x - previous.sprites[piece].offset_x) <= 64 &&
-            fabs(s->offset_y - previous.sprites[piece].offset_y) <= 64 ? piece : -1;
-    }
+    KdcOrbitMatchSprites(previous.sprites, previous.count, current.sprites, current.count,
+                        previous_anchor, previous_piece);
     ReportPresentation();
 }
 
