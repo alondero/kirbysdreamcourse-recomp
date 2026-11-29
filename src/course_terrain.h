@@ -37,6 +37,7 @@ typedef struct KdcTerrain {
 /* Returns the up-to-date terrain, or NULL when the course map is absent or
  * implausible. hd also maintains the enlarged image. */
 const KdcTerrain *KdcTerrainUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd);
+const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd);
 
 /* The course's clean scenery plane (BG3 before the HUD is composited into
  * it): the 32x32 character map the game keeps at $DADC, drawn with the live
@@ -52,6 +53,7 @@ typedef struct KdcScenery {
 /* Changed scenery reuses one of four exact source/luma matches when possible;
  * otherwise only the affected area is enlarged. Colours remain live. */
 const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd);
+const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd);
 
 /* Releases the images; the next update rebuilds everything. */
 void KdcTerrainReset(void);

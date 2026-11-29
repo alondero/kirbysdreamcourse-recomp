@@ -222,9 +222,9 @@ enable run-ahead through configuration or environment overrides.
 
 ## Make and share a hole
 
-In **Practice**, choose **Hole Editor** below **Play This Hole**. The board
+Choose **Hole Editor** from the title mode menu, or open it below **Play This Hole** in Practice. The isometric board
 starts with a square of grass and an empty border. Use the D-pad to move the
-highlight, L/R to choose a tool and A to apply it. On the default keyboard
+diamond across the course, L/R to choose a tool from the top toolbar and A to apply it. On the default keyboard
 layout, C/V cycle tools, X places, Return plays, and Right Shift opens files. Place a tee and at least
 two enemies. The tee tool moves the starting position. Waddle Dee and Rocky
 are enemies, sand slows a roll, and the gap tool removes a block. Raise and
@@ -259,7 +259,7 @@ builds the collision planes and visual tilemaps when practice loads the hole.
 With the Windows build and supported USA ROM in place, set
 `KDC_TEST_PRACTICE=1` and run
 `python -m unittest discover -s tests -p test_practice.py -k editor -v`.
-The sharing regression creates the example through controller input, then
+The title-menu regression opens the editor directly, builds a hole, sinks a shot, and exits from the returned editor. The sharing regression creates the example through controller input, then
 starts another process, loads its file, rolls through the first Waddle Dee
 and sinks into the second cell. It edits the tee and saves a second slot
 after returning. The test compares WRAM at the playable tee, opened cup and

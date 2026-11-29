@@ -173,12 +173,25 @@ static const uint16_t sand[4][8] = {
     {0,621|H,478,479,480,481,621,0}
 };
 
-void KdcEditorLoadMap(uint8_t *ram, bool visual)
+int KdcEditorPeak(void)
 {
     int peak = 0;
     for (int y=0; y<N; ++y)
         for (int x=0; x<N; ++x)
             if (kdc_editor.cells[y][x].height > peak) peak = kdc_editor.cells[y][x].height;
+    return peak;
+}
+
+/* Centre of the top diamond, in course-map pixels. */
+void KdcEditorCenter(int x, int y, int peak, int *u, int *v)
+{
+    *u = 32 * (x + y + 1);
+    *v = 16 * (peak + x + N + 1 - y - kdc_editor.cells[y][x].height);
+}
+
+void KdcEditorLoadMap(uint8_t *ram, bool visual, uint8_t *tile_depth)
+{
+    int peak = KdcEditorPeak();
     const int width = 8*N, rows = 2*(peak+2*N+2);
     if (!visual) {
         memset(ram+0x6b90, 0, 0x2020);
@@ -208,7 +221,9 @@ void KdcEditorLoadMap(uint8_t *ram, bool visual)
         for (int y=N-1; y>=0; --y) {
             KdcEditorCell c = kdc_editor.cells[y][x];
             if (!c.land) continue;
-            int left = 4*(x+y), top = 2*(peak+x+N-1-y-c.height)+2;
+            int u, v;
+            KdcEditorCenter(x, y, peak, &u, &v);
+            int left = u / 8 - 4, top = v / 8 - 2;
             for (int dy=0; dy<6+2*c.height; ++dy)
                 for (int dx=0; dx<8; ++dx) {
                     unsigned tile;
@@ -224,6 +239,7 @@ void KdcEditorLoadMap(uint8_t *ram, bool visual)
                     }
                     if (!tile) continue;
                     unsigned at = 2*((top+dy)*width+left+dx);
+                    if (tile_depth) tile_depth[at/2] = (uint8_t)(N + x - y);
                     Word(ram+0x13000+at, tile|0x1c00);
                     unsigned hazard = dy < 4 && c.object == SAND ? sand[dy][dx] : 0;
                     Word(ram+0x19800+at, hazard ? hazard|0x3400 : 0);
