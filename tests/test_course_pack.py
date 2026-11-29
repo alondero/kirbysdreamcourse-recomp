@@ -18,10 +18,11 @@ class CoursePackTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / 'course_pack_test.exe'
             build = subprocess.run([
-                compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
+                compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
                 '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
                 str(root / 'tests/course_pack_test.c'),
                 str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
+                str(framework / 'runner/src/host_paths.c'),
                 str(root / 'src/course_pack_runtime.c'),
                 '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)

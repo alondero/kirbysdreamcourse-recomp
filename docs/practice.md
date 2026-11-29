@@ -241,7 +241,8 @@ chooses Save or Load. A confirms. Saving replaces the selected slot. To
 share a layout, send the corresponding `hole-01.kdchole` through
 `hole-09.kdchole` from beside the executable. The recipient places it beside
 their executable under an available slot name and loads that slot in the
-editor. Incomplete drafts can also be saved and loaded.
+editor. On Android, the slots live in the app's external files directory.
+Incomplete drafts can also be saved and loaded.
 
 The [two-enemy example](../examples/two-enemies/hole-01.kdchole) was built and
 saved with these controls. Copy it into an available slot to play it.

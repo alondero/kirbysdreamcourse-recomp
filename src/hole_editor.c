@@ -1,4 +1,9 @@
 #include "hole_editor.h"
+#ifdef __ANDROID__
+#include <SDL3/SDL_system.h>
+#else
+#include "host_paths.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
@@ -78,8 +83,15 @@ const char *KdcEditorCheck(void)
  * Parse into a temporary board so a bad file never replaces an open draft. */
 const char *KdcEditorFile(bool save)
 {
-    char path[32], temp[64];
-    snprintf(path, sizeof(path), "hole-%02d.kdchole", kdc_editor.slot + 1);
+    char leaf[32], path[1024], temp[sizeof(path) + 32];
+    snprintf(leaf, sizeof(leaf), "hole-%02d.kdchole", kdc_editor.slot + 1);
+#ifdef __ANDROID__
+    const char *storage = SDL_GetAndroidExternalStoragePath();
+    if (!storage || snprintf(path, sizeof(path), "%s/%s", storage, leaf) >= (int)sizeof(path))
+#else
+    if (!snesrecomp_exe_dir_path(leaf, path, sizeof(path)))
+#endif
+        return save ? "CANNOT WRITE FILE" : "CANNOT OPEN SLOT";
 #ifdef _WIN32
     unsigned long pid = GetCurrentProcessId();
 #else

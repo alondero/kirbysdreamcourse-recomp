@@ -1,4 +1,5 @@
 #include "practice.h"
+#include "hole_editor.h"
 #include "course_pack.h"
 #include "course_hud.h"
 #include "dev_start.h"
@@ -265,6 +266,11 @@ static void CheckPortraitPackChange(void)
 
 int main(void)
 {
+    kdc_editor.slot = 1;
+    CHECK(!strcmp(KdcEditorFile(false), "HOLE LOADED"));
+    kdc_editor.slot = 0;
+    CHECK(!strcmp(KdcEditorFile(true), "HOLE SAVED"));
+
     g_sram = battery;
     memset(battery, 0xa5, sizeof(battery));
     memset(practice_file, 0x33, sizeof(practice_file));

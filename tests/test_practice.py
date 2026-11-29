@@ -17,17 +17,24 @@ class PracticeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / 'practice_test.exe'
             build = subprocess.run([
-                compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
+                compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
                 '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
                 str(root / 'tests/practice_test.c'), str(root / 'src/practice.c'),
                 str(root / 'src/practice_draw.c'), str(root / 'src/hd_pack.c'),
                 str(root / 'src/course_hud.c'), str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
+                str(framework / 'runner/src/host_paths.c'),
                 str(root / 'src/dev_start.c'),
                 str(framework / 'runner/src/snes_overlay_draw.c'),
                 '-lm', '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-            result = subprocess.run([str(exe)], capture_output=True, text=True)
+            caller = Path(directory) / 'caller'
+            caller.mkdir()
+            shared = (root / 'examples/two-enemies/hole-01.kdchole').read_bytes()
+            (exe.parent / 'hole-02.kdchole').write_bytes(shared)
+            result = subprocess.run([str(exe)], cwd=caller, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual((exe.parent / 'hole-01.kdchole').read_bytes(), shared)
+            self.assertEqual(list(caller.iterdir()), [])
 
 
 @unittest.skipUnless(os.environ.get('KDC_TEST_PRACTICE') == '1',
