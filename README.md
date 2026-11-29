@@ -115,6 +115,8 @@ goes back. Choose a starting ability using its original portrait and name.
 The picker keeps the music and background running; finishing a hole returns
 there to replay or choose another. During practice, Start opens restart,
 hole selection and exit options.
+Choose **Hole Editor** to build a 12x12 hole, practice it, and share it as a
+`.kdchole` file. Press Start on the board to play and Select to save or load.
 Practice saves are separate from ordinary progress. See [hole practice](docs/practice.md)
 for controls and limitations.
 
