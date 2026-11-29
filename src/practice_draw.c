@@ -1,6 +1,7 @@
 /* Decode the typeface from the user's live title-menu VRAM. No extracted
  * artwork ships with this panel; its geometry is drawn by the host. */
 #include "practice.h"
+#include "hole_editor.h"
 #include "course_pack.h"
 #include "hd_textures.h"
 #include "hd_pack.h"
@@ -243,6 +244,48 @@ static void DrawPracticeCanvas(Canvas *c)
 {
     const KdcPracticeView *v = KdcPracticeCurrentView();
     const uint32_t white = 0xffffffff, yellow = 0xffffe890, pink = 0xffffb8de;
+    if (v->screen == KDC_EDITOR_BOARD || v->screen == KDC_EDITOR_FILES) {
+        RoundedBox(c, 4, 5, 248, 214, 0xff20263d);
+        Box(c, 4, 5, 248, 18, 0xff624075);
+        Center(c, 10, "HOLE EDITOR", yellow);
+        for (int y=0; y<KDC_EDITOR_SIZE; ++y)
+            for (int x=0; x<KDC_EDITOR_SIZE; ++x) {
+                KdcEditorCell cell = kdc_editor.cells[y][x];
+                int px = 12+11*x, py = 31+11*y;
+                if (x == kdc_editor.x && y == kdc_editor.y)
+                    Box(c, px-1, py-1, 12, 12, white);
+                uint32_t color = cell.land ? 0xff367448 + cell.height*0x121409 : 0xff373e55;
+                Box(c, px, py, 10, 10, cell.object == 4 ? 0xffcdad68 : color);
+                const char *mark = cell.object == 12 ? "T" : cell.object == 64 ? "W" :
+                                   cell.object == 65 ? "R" : NULL;
+                if (mark) Text(c, px+1, py+1, mark, yellow);
+            }
+        if (v->screen == KDC_EDITOR_FILES) {
+            char slot[32];
+            snprintf(slot, sizeof(slot), "< SLOT %d >", kdc_editor.slot+1);
+            Text(c, 150, 38, slot, yellow);
+            Text(c, 150, 65, v->row == 0 ? "> SAVE" : "  SAVE", white);
+            Text(c, 150, 85, v->row == 1 ? "> LOAD" : "  LOAD", white);
+            snprintf(slot, sizeof(slot), "HOLE-%02d.KDCHOLE", kdc_editor.slot+1);
+            Center(c, 170, slot, yellow);
+            Center(c, 188, "A CONFIRM   B CANCEL", pink);
+        } else {
+            for (int i=0; i<EDIT_TOOL_COUNT; ++i) {
+                int py = 31+14*i;
+                if (i == kdc_editor.tool) RoundedBox(c, 148, py-2, 96, 12, 0xff975078);
+                Text(c, 153, py, kdc_editor_tools[i], i == kdc_editor.tool ? yellow : white);
+            }
+            char position[48];
+            snprintf(position, sizeof(position), "X %d  Y %d  HEIGHT %u",
+                     kdc_editor.x, kdc_editor.y,
+                     (unsigned)kdc_editor.cells[kdc_editor.y][kdc_editor.x].height);
+            Center(c, 165, position, yellow);
+            Center(c, 178, "L/R TOOL   A PLACE   B BACK", white);
+            Center(c, 191, "START PLAY   SELECT FILES", pink);
+            if (v->error) Center(c, 204, v->error, yellow);
+        }
+        return;
+    }
     if (!v->screen) {
         /* CPU and custom 2P matches do not show the practice badge. */
         int y = g_snes && KdcHudTopStripActive(g_snes->ppu) ? kKdcHudMultiTopY1 + 2 : 3;
@@ -348,10 +391,13 @@ static void DrawPracticeCanvas(Canvas *c)
         for (int row = 0; row < rows; ++row) {
             int y = 72 + row * 24;
             if (v->row == row) RoundedBox(c, 40, y - 4, 176, 17, 0xffa84480);
-            Center(c, y, is_match ? match[row] : options[row], v->row == row ? yellow : white);
+            Center(c, y, is_match ? match[row] : kdc_editor_playing && row == 2 ? "BACK TO EDITOR" : options[row], v->row == row ? yellow : white);
         }
     }
-    Center(c, 195, (v->screen == 1 || v->screen == 3) && v->active
+    if (v->screen == 1) {
+        RoundedBox(c, 49, 193, 158, 13, v->row == 5 ? 0xffa84480 : 0xff21184a);
+        Center(c, 196, "HOLE EDITOR", v->row == 5 ? yellow : white);
+    } else Center(c, 195, v->screen == 3 && v->active
                         ? "A SELECT   B EXIT" : "A SELECT   B BACK", pink);
     if (v->error) {
         RoundedBox(c, 8, 207, 240, 13, 0xff302468);

@@ -219,3 +219,49 @@ hosts are not qualified by these bounded checks.
 Run-ahead remains unsupported, as elsewhere in this project. Practice UI state
 is host-owned and is not rolled back during speculative execution; do not
 enable run-ahead through configuration or environment overrides.
+
+## Make and share a hole
+
+In **Practice**, choose **Hole Editor** below **Play This Hole**. The board
+starts with a square of grass and an empty border. Use the D-pad to move the
+highlight, L/R to choose a tool and A to apply it. On the default keyboard
+layout, C/V cycle tools, X places, Return plays, and Right Shift opens files. Place a tee and at least
+two enemies. The tee tool moves the starting position. Waddle Dee and Rocky
+are enemies, sand slows a roll, and the gap tool removes a block. Raise and
+lower change the height by one step. The eraser removes an object while
+keeping the ground underneath it.
+
+Press **Start** to play the layout with the original solo rules. Clear the
+enemies until the last one becomes the cup, then sink Kirby to return to
+your board. During a shot session, Start also offers **Back to Editor**.
+The board stays in memory when you leave it. Save before quitting the game.
+
+Press **Select** for files. Left/right chooses one of nine slots and up/down
+chooses Save or Load. A confirms. Saving replaces the selected slot. To
+share a layout, send the corresponding `hole-01.kdchole` through
+`hole-09.kdchole` from beside the executable. The recipient places it beside
+their executable under an available slot name and loads that slot in the
+editor. Incomplete drafts can also be saved and loaded.
+
+The [two-enemy example](../examples/two-enemies/hole-01.kdchole) was built and
+saved with these controls. Copy it into an available slot to play it.
+
+The version 1 file is 440 bytes. Its eight-byte header contains ASCII
+`KDCH`, version 1, width 12, height 12 and a reserved zero byte. Each cell
+in row-major order contains three bytes for land (0 or 1), elevation (0–4)
+and object (0 empty, 4 sand, 12 tee, 64 Waddle Dee, 65 Rocky). The runtime
+builds the collision planes and visual tilemaps when practice loads the hole.
+
+
+### Replaying the editor verification
+
+With the Windows build and supported USA ROM in place, set
+`KDC_TEST_PRACTICE=1` and run
+`python -m unittest discover -s tests -p test_practice.py -k editor -v`.
+The sharing regression creates the example through controller input, then
+starts another process, loads its file, rolls through the first Waddle Dee
+and sinks into the second cell. It edits the tee and saves a second slot
+after returning. The test compares WRAM at the playable tee, opened cup and
+sink checkpoints between guarded native dispatch and interpreter fallback.
+The terrain regression checks sand, a gap and an elevation change in the
+loaded game map. The stock Snes9x route has no host editor or file picker.

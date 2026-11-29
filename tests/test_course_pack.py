@@ -21,7 +21,7 @@ class CoursePackTest(unittest.TestCase):
                 compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
                 str(root / 'tests/course_pack_test.c'),
-                str(root / 'src/course_pack.c'),
+                str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
                 str(root / 'src/course_pack_runtime.c'),
                 '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)

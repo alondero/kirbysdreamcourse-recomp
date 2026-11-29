@@ -21,7 +21,7 @@ class PracticeTest(unittest.TestCase):
                 '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
                 str(root / 'tests/practice_test.c'), str(root / 'src/practice.c'),
                 str(root / 'src/practice_draw.c'), str(root / 'src/hd_pack.c'),
-                str(root / 'src/course_hud.c'), str(root / 'src/course_pack.c'),
+                str(root / 'src/course_hud.c'), str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
                 str(root / 'src/dev_start.c'),
                 str(framework / 'runner/src/snes_overlay_draw.c'),
                 '-lm', '-o', str(exe)], capture_output=True, text=True)
@@ -58,6 +58,65 @@ class PracticeRuntimeTest(unittest.TestCase):
                 (self.tap('left') if last else '') + self.tap('a') +
                 (self.tap('left') if last else '') + self.tap('a') +
                 self.tap('right') * ability + self.tap('a') + self.tap('a'))
+
+    def test_editor_shared_two_enemy_hole(self):
+        tap = self.tap
+        enter = self.entry() + tap('up') + tap('a')
+        # Place a tee and two Waddle Dees in consecutive cells.
+        layout = (tap('a') + tap('right') + tap('r') + tap('a') +
+                  tap('right') + tap('a'))
+        save = tap('select') + tap('a')
+        files, _ = self.run_case(enter + layout + save)
+        shared = files['hole-01.kdchole']
+        self.assertEqual(len(shared), 440)
+        self.assertEqual(shared[:8], b'KDCH\x01\x0c\x0c\x00')
+        self.assertEqual(shared[8+64*3:8+67*3], bytes((1,0,12, 1,0,64, 1,0,64)))
+
+        # A fresh process receives only the file. Launch through the editor
+        # and use the guest shot meter. No state pokes or completion shortcuts.
+        load = tap('select') + tap('down') + tap('a')
+        shot = ('press a 1\nwait 94\npress a 1\nwait 23\npress a 1\n')
+        play = (enter + load + tap('start') + 'wait 600\ndump ready\n' + shot +
+                'wait 80\ndump hit\nwait 135\ndump sink\nwait 220\n')
+        # After the cup, move the tee on the returned board and save to slot 2.
+        replay = play + tap('down') + tap('a') + tap('select') + tap('right') + tap('a')
+        previous = None
+        for bounce in ('1', '0'):
+            files, log = self.run_case(replay, bounce=bounce, shared_hole=shared)
+            ready = files['ready.wram.bin']
+            hit = files['hit.wram.bin']
+            sink = files['sink.wram.bin']
+            self.assertEqual(ready[0x8390+64:0x8390+67], bytes((12,64,64)))
+            self.assertEqual(hit[0xd8ae], 5)
+            self.assertEqual(hit[0x8390+66], 8)  # Cup at the second enemy.
+            self.assertEqual(hit[0xb4b8:0xb4ba], bytes((8,0)))
+            self.assertEqual(sink[0xd8ae], 6)
+            self.assertNotEqual(sink[0xda4a], 0)
+            self.assertIn('hole finished, returned to editor', log)
+            changed = files['hole-02.kdchole']
+            self.assertEqual(changed[8+64*3+2], 0)
+            self.assertEqual(changed[8+76*3+2], 12)
+            self.assertEqual(files['hole-01.kdchole'], shared)
+            if previous:
+                self.assertEqual((ready, hit, sink), previous)
+            previous = (ready, hit, sink)
+
+    def test_editor_terrain_and_obstacles(self):
+        tap = self.tap
+        shared = (self.root / 'examples/two-enemies/hole-01.kdchole').read_bytes()
+        # Move away from the shot line. Paint sand, raise twice, lower once,
+        # then cut a gap alongside it. Inspect the map the guest actually uses.
+        setup = self.entry() + tap('up') + tap('a') + tap('select') + tap('down') + tap('a')
+        paint = (tap('up') + tap('r') * 3 + tap('a') + tap('l') * 5 +
+                 tap('a') * 2 + tap('r') + tap('a') + tap('left') + tap('l') * 2 + tap('a'))
+        files, _ = self.run_case(setup + paint + tap('start') + 'wait 600\ndump terrain\n',
+                                 shared_hole=shared)
+        ram = files['terrain.wram.bin']
+        sand = 4 * 12 + 4
+        self.assertEqual(ram[0x8390+sand], 4)
+        self.assertEqual(ram[0x7390+sand], 1)
+        self.assertEqual(ram[0x6b90+sand-1:0x6b90+sand+1], bytes((0,1)))
+        self.assertTrue(any(ram[0x19800:0x20000]))  # Sand overlay on BG2.
 
     def test_picker_keeps_running(self):
         files, _ = self.run_case(self.entry() +
@@ -106,7 +165,7 @@ class PracticeRuntimeTest(unittest.TestCase):
                     self.assertEqual(files['ordinary.sram.bin'], files['saves/save.srm'])
 
     def run_case(self, script, bounce='1', executable=None, observe=False, frames=5000, extra_env=None,
-                 extra_args=()):
+                 extra_args=(), shared_hole=None):
         with tempfile.TemporaryDirectory(prefix='practice-', dir=self.root / 'local') as directory:
             case = Path(directory)
             host = case / self.executable.name
@@ -119,6 +178,8 @@ class PracticeRuntimeTest(unittest.TestCase):
                 '[Sound]\nEnableAudio=1\nAudioFreq=32000\n'
                 '[Controller]\nSourceP1=0\nSourceP2=0\n'
                 '[GamepadMap]\nEnableGamepad1=false\nEnableGamepad2=false\n')
+            if shared_hole is not None:
+                (case / 'hole-01.kdchole').write_bytes(shared_hole)
             (case / 'input.script').write_text(script + '\nquit\n')
             env = {k: v for k, v in os.environ.items()
                    if not k.startswith(('SNESRECOMP_', 'KDC_', 'SDL_', 'LNG_'))}
@@ -136,7 +197,7 @@ class PracticeRuntimeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('script quit', result.stderr)
             files = {str(p.relative_to(case)).replace('\\', '/'): p.read_bytes()
-                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.bmp', '.log')}
+                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.bmp', '.log', '.kdchole')}
             return files, result.stderr
 
     def check_map(self, files, tag, map_id, players):

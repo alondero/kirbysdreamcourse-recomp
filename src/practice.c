@@ -2,6 +2,7 @@
  * guest owned; see docs/practice.md and docs/cpu-opponent.md for the
  * observed entry points. */
 #include "practice.h"
+#include "hole_editor.h"
 #include "course_pack.h"
 #include "dev_start.h"
 #include "cpu_opponent.h"
@@ -131,6 +132,10 @@ static void ClampPackSelection(void)
 
 static bool FormatPracticeSelector(char *out, size_t out_size)
 {
+    if (kdc_editor_playing) {
+        snprintf(out, out_size, "normal:1:1");
+        return true;
+    }
     ClampPracticeSelection();
     if (view.mode < 4) {
         snprintf(out, out_size, "%s:%d:%d", modes[view.mode],
@@ -232,6 +237,7 @@ static bool EndSession(bool force)
     RtlSetSaveRoot(ordinary_root);
     KdcDevSelect(NULL);
     KdcCoursePackClearActive();
+    kdc_editor_playing = false;
     view.active = false;
     view.cpu = 0;
     view.custom_match = false;
@@ -331,14 +337,15 @@ static void Observe(CpuState *cpu, uint32_t pc)
          * F120 is the ordinary title entry on this same main-loop stack. CPU
          * and custom 2P matches carry on through results and course menus. */
         if (!view.active || view.title_background || view.cpu || view.custom_match) return;
-        view.screen = 1;
+        view.screen = kdc_editor_playing ? KDC_EDITOR_BOARD : 1;
         view.row = 4;
         view.title_background = true;
         view.error = NULL;
         swallowed |= previous;
         KdcDevSelect(NULL);
         interp_bridge_pre_opcode_redirect(0x80f120);
-        fputs("Practice: hole finished, returned to picker\n", stderr);
+        fputs(kdc_editor_playing ? "Practice: hole finished, returned to editor\n" :
+              "Practice: hole finished, returned to picker\n", stderr);
         break;
     case 0x03b64b:
         /* Returning from a hole needs no second press of title-screen Start. */
@@ -459,6 +466,15 @@ void KdcPracticeInitialize(void)
 void KdcPracticeReset(void)
 {
     if (view.active || view.screen) swallowed |= previous;
+    if (view.screen == KDC_EDITOR_BOARD || view.screen == KDC_EDITOR_FILES) {
+        /* A user reset while drafting must never boot an incomplete layout. */
+        KdcDevSelect(NULL);
+        kdc_editor_playing = false;
+        view.title_background = true;
+        view.title = false;
+        in_hole = false;
+        return;
+    }
     view.screen = 0;
     view.title = false;
     view.title_background = false;
@@ -503,11 +519,11 @@ static bool StartHole(void)
     /* Retain the exact ordinary battery image across practice, including an
      * ordinary session with no save file. Never import practice SRAM. */
     if (!view.active && !BeginSession("saves/practice", true)) return false;
-    if (view.mode < 4) KdcCoursePackClearActive();
+    if (kdc_editor_playing || view.mode < 4) KdcCoursePackClearActive();
     KdcDevSelect(selector);
     RtlReset(1);
     KdcPracticeReset();
-    fprintf(stderr, "Practice: %s\n", selector);
+    fprintf(stderr, "Practice: %s\n", kdc_editor_playing ? "editor hole" : selector);
     return true;
 }
 
@@ -571,6 +587,43 @@ bool KdcPracticeFrame(uint32_t *inputs)
     uint32_t directions = held & (SNES_PAD_UP | SNES_PAD_DOWN | SNES_PAD_LEFT | SNES_PAD_RIGHT);
     if (!directions || (pressed & directions)) repeat = 0;
     else if (++repeat >= 20 && (repeat - 20) % 6 == 0) pressed |= directions;
+    if (view.screen == KDC_EDITOR_FILES) {
+        if (pressed & SNES_PAD_LEFT) kdc_editor.slot = (kdc_editor.slot+8)%9;
+        if (pressed & SNES_PAD_RIGHT) kdc_editor.slot = (kdc_editor.slot+1)%9;
+        if (pressed & (SNES_PAD_UP | SNES_PAD_DOWN)) view.row ^= 1;
+        if (pressed & SNES_PAD_A) {
+            view.error = KdcEditorFile(view.row == 0);
+            view.screen = KDC_EDITOR_BOARD;
+        }
+        if (pressed & SNES_PAD_B) view.screen = KDC_EDITOR_BOARD;
+        return true;
+    }
+    if (view.screen == KDC_EDITOR_BOARD) {
+        if (pressed) view.error = NULL;
+        if ((pressed & SNES_PAD_UP) && kdc_editor.y) --kdc_editor.y;
+        if ((pressed & SNES_PAD_DOWN) && kdc_editor.y+1 < KDC_EDITOR_SIZE) ++kdc_editor.y;
+        if ((pressed & SNES_PAD_LEFT) && kdc_editor.x) --kdc_editor.x;
+        if ((pressed & SNES_PAD_RIGHT) && kdc_editor.x+1 < KDC_EDITOR_SIZE) ++kdc_editor.x;
+        if (pressed & SNES_PAD_L) kdc_editor.tool = (kdc_editor.tool+EDIT_TOOL_COUNT-1)%EDIT_TOOL_COUNT;
+        if (pressed & SNES_PAD_R) kdc_editor.tool = (kdc_editor.tool+1)%EDIT_TOOL_COUNT;
+        if (pressed & SNES_PAD_A) view.error = KdcEditorPaint();
+        if (pressed & SNES_PAD_SELECT) { view.screen = KDC_EDITOR_FILES; view.row = 0; }
+        if (pressed & SNES_PAD_START) {
+            view.error = KdcEditorCheck();
+            if (!view.error && (view.active || BeginSession("saves/practice", true))) {
+                kdc_editor_playing = true;
+                view.screen = 0;
+                StartHole();
+                return false;
+            }
+        }
+        if (pressed & SNES_PAD_B) {
+            kdc_editor_playing = false;
+            view.screen = 1;
+            view.row = 5;
+        }
+        return true;
+    }
     if (pressed & SNES_PAD_B) {
         if ((view.screen == 1 || view.screen == 3) && view.active) {
             ExitPractice();
@@ -583,7 +636,7 @@ bool KdcPracticeFrame(uint32_t *inputs)
         return true;
     }
     bool match = view.cpu || view.custom_match;
-    int rows = view.screen == 1 ? 5 : view.screen == 3 ? 3 : match ? 2 : 4;
+    int rows = view.screen == 1 ? 6 : view.screen == 3 ? 3 : match ? 2 : 4;
     if (pressed & SNES_PAD_UP) view.row = (view.row + rows - 1) % rows;
     if (pressed & SNES_PAD_DOWN) view.row = (view.row + 1) % rows;
     if (view.screen == 1) {
@@ -603,7 +656,11 @@ bool KdcPracticeFrame(uint32_t *inputs)
         }
         if (pressed & (SNES_PAD_A | SNES_PAD_START)) {
             if (view.row == 4) { StartHole(); return false; }
-            else ++view.row;
+            else if (view.row == 5) {
+                KdcEditorOpen();
+                view.screen = KDC_EDITOR_BOARD;
+                view.error = NULL;
+            } else ++view.row;
         }
     } else if (view.screen == 3) {
         int direction = !!(pressed & SNES_PAD_RIGHT) - !!(pressed & SNES_PAD_LEFT);
@@ -634,7 +691,7 @@ bool KdcPracticeFrame(uint32_t *inputs)
             picker_reset = true;
             RtlReset(1);
             picker_reset = false;
-            view.screen = 1;
+            view.screen = kdc_editor_playing ? KDC_EDITOR_BOARD : 1;
             view.title_background = true;
             view.row = 0;
             break;
