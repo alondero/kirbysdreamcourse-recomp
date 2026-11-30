@@ -1,4 +1,5 @@
 #include "hole_editor.h"
+#include "editor_map.h"
 #ifdef __ANDROID__
 #include <SDL3/SDL_system.h>
 #else
@@ -13,74 +14,193 @@
 #include <unistd.h>
 #endif
 
-enum { N = KDC_EDITOR_SIZE, TEE = 12, WADDLE = 64, ROCKY = 65, SAND = 4 };
+#include "editor_brushes.inc"
+
+enum { N = KDC_EDITOR_SIZE, LEGACY = KDC_EDITOR_START_SIZE };
 KdcHoleEditor kdc_editor;
 bool kdc_editor_playing;
-const char *const kdc_editor_tools[] = {
-    "GRASS", "GAP", "RAISE", "LOWER", "TEE", "WADDLE DEE", "ROCKY", "SAND", "ERASER"
-};
+
+const KdcEditorBrush *KdcEditorActiveBrush(void)
+{
+    KdcEditorCategory category = kdc_editor.category;
+    const KdcEditorBrushGroup *group = &kdc_editor_palettes[category].groups[kdc_editor.group[category]];
+    return &group->brushes[kdc_editor.brush[category]];
+}
 
 void KdcEditorOpen(void)
 {
-    static bool initialized;
-    if (initialized) return;
-    initialized = true;
-    for (int y = 1; y < N-1; ++y)
-        for (int x = 1; x < N-1; ++x)
-            kdc_editor.cells[y][x].land = 1;
+    if (kdc_editor.revision) return;
+    for (int y = 1; y < LEGACY - 1; ++y)
+        for (int x = 1; x < LEGACY - 1; ++x)
+            kdc_editor.cells[y][x].terrain = 1;
     kdc_editor.x = 4;
     kdc_editor.y = 5;
-    kdc_editor.tool = EDIT_TEE;
+    kdc_editor.category = EDIT_TEE;
+    ++kdc_editor.revision;
 }
 
-static int CountObjects(bool enemies)
+static bool IsEnemy(unsigned object)
 {
-    int count = 0;
-    for (int y = 0; y < N; ++y)
-        for (int x = 0; x < N; ++x) {
-            unsigned obj = kdc_editor.cells[y][x].object;
-            count += enemies ? obj == WADDLE || obj == ROCKY : obj == TEE;
-        }
-    return count;
+    return (object >= 0x40 && object <= 0x52) || object == 0x57;
 }
 
-const char *KdcEditorPaint(void)
+bool KdcEditorWaterObject(unsigned object)
+{
+    return object == 0x61 || (object >= 0x64 && object <= 0x6f);
+}
+
+static int ObjectTerrain(unsigned object)
+{
+    if (object >= 0x20 && object <= 0x23) return object - 0x20 + 4;
+    if (object >= 0x34 && object <= 0x3b) return (object - 0x34) / 2 + 4;
+    if (object >= 0x64 && object <= 0x6f) return object - 0x60;
+    if (object == 0x24 || object == 0x61 || (object >= 0x30 && object <= 0x33)) return 1;
+    return 0;
+}
+
+unsigned KdcEditorGordoEdges(unsigned object)
+{
+    /* Reciprocal path connections, in guest order S, E, N, W ($82:BB8B). */
+    static const uint8_t path_edges[] = {5, 10, 3, 6, 12, 9, 4, 8, 1, 2};
+    if (object >= 0x80 && object <= 0x8f) return object & 1 ? 10 : 5;
+    if (object >= 0x98 && object <= 0xa1) return path_edges[object - 0x98];
+    return 0;
+}
+
+static bool GordoHasTrack(int x, int y, unsigned object)
+{
+    static const int dx[] = {0, 1, 0, -1}, dy[] = {-1, 0, 1, 0};
+    unsigned direction = object & 3;
+    x += dx[direction];
+    y += dy[direction];
+    return x >= 0 && x < N && y >= 0 && y < N &&
+        (KdcEditorGordoEdges(kdc_editor.cells[y][x].object) & (1u << ((direction + 2) & 3)));
+}
+
+void KdcEditorPaint(void)
 {
     KdcEditorCell *c = &kdc_editor.cells[kdc_editor.y][kdc_editor.x];
-    switch (kdc_editor.tool) {
-    case EDIT_GRASS: c->land = 1; c->object = 0; break;
-    case EDIT_VOID: *c = (KdcEditorCell){0}; break;
-    case EDIT_CLEAR: c->object = 0; break;
-    case EDIT_RAISE: c->land = 1; if (c->height < KDC_EDITOR_MAX_HEIGHT) ++c->height; break;
-    case EDIT_LOWER: if (c->height) --c->height; break;
+    KdcEditorCell before = *c;
+    unsigned brush = KdcEditorActiveBrush()->value;
+    switch (kdc_editor.category) {
+    case EDIT_TERRAIN:
+        if (!brush) {
+            *c = (KdcEditorCell){0};
+        } else if (brush == RAISE) {
+            if (!c->terrain) c->terrain = 1;
+            if (c->height < KDC_EDITOR_MAX_HEIGHT) ++c->height;
+        } else if (brush == LOWER) {
+            if (c->height > (c->terrain > 1)) --c->height;
+        } else {
+            c->terrain = brush;
+            if (brush > 1 && !c->height) c->height = 1;
+            int required = ObjectTerrain(c->object);
+            if (required && c->terrain != required) c->object = 0;
+        }
+        break;
+    case EDIT_CLEAR:
+        c->object = c->edges = 0;
+        break;
     case EDIT_TEE:
-        for (int y = 0; y < N; ++y)
-            for (int x = 0; x < N; ++x)
-                if (kdc_editor.cells[y][x].object == TEE)
-                    kdc_editor.cells[y][x].object = 0;
-        c->land = 1;
-        c->object = TEE;
+        if (c->object != TEE) {
+            for (int y = 0; y < N; ++y)
+                for (int x = 0; x < N; ++x)
+                    if (kdc_editor.cells[y][x].object == TEE)
+                        kdc_editor.cells[y][x].object = 0;
+            c->terrain = 1;
+            c->object = TEE;
+        }
         break;
-    case EDIT_WADDLE:
-    case EDIT_ROCKY:
-        if (c->object < WADDLE && CountObjects(true) >= 8) return "EIGHT ENEMIES MAX";
-        c->land = 1;
-        c->object = kdc_editor.tool == EDIT_WADDLE ? WADDLE : ROCKY;
+    case EDIT_ENEMIES:
+    case EDIT_OBSTACLES:
+        if (brush >= EDGE) {
+            if (!c->terrain) c->terrain = 1;
+            c->edges |= 1u << (brush - EDGE);
+        } else {
+            int required = ObjectTerrain(brush);
+            if (required) {
+                c->terrain = required;
+                if (required > 1 && !c->height) c->height = 1;
+            } else if (!c->terrain) {
+                c->terrain = 1;
+            }
+            c->object = brush;
+        }
         break;
-    case EDIT_SAND: c->land = 1; c->object = SAND; break;
+    default:
+        return;
     }
-    return NULL;
+    if (memcmp(&before, c, sizeof(before))) ++kdc_editor.revision;
 }
 
 const char *KdcEditorCheck(void)
 {
-    if (CountObjects(false) != 1) return "PLACE A TEE";
-    if (CountObjects(true) < 2) return "PLACE AT LEAST TWO ENEMIES";
+    unsigned count[256] = {0};
+    unsigned enemies = 0, actors = 0, types = 0;
+    bool wet = false, belts_present = false, unlinked_gordo = false;
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            KdcEditorCell c = kdc_editor.cells[y][x];
+            unsigned id = c.object;
+            ++count[id];
+            if (IsEnemy(id)) {
+                ++enemies;
+                if (c.terrain != 1 && c.terrain != 4 && c.terrain != 5)
+                    return "ENEMY NEEDS GRASS OR S/E SLOPE";
+            }
+            actors += IsEnemy(id) || id == 2 ||
+                (id >= 0x80 && id <= 0x97) || (id >= 0xac && id <= 0xae);
+            unlinked_gordo |= id >= 0x80 && id <= 0x8f && !GordoHasTrack(x, y, id);
+            wet |= KdcEditorWaterObject(id);
+            belts_present |= id >= 0x30 && id <= 0x3b;
+        }
+    if (count[TEE] != 1) return "PLACE A TEE";
+    if (enemies < 2) return "PLACE AT LEAST TWO ENEMIES";
+    for (unsigned id = 0x40; id <= 0x57; ++id) {
+        if (!IsEnemy(id) || (id >= 0x50 && id <= 0x52)) continue;
+        types += count[id] || (id >= 0x4d && id <= 0x4f && count[id + 3]);
+    }
+    if (types > 8) return "USE AT MOST EIGHT ENEMY TYPES";
+    if (actors > 16) return "16 ENEMIES AND HAZARDS MAX";
+    if (wet && belts_present) return "WATER AND BELTS SHARE GRAPHICS";
+    if (count[2] && (count[0xac] || count[0xad] || count[0xae]))
+        return "CHOOSE WHISPY WOODS OR KRACKO";
+    if (unlinked_gordo) return "LINK MOVING GORDO TO A PATH";
+    for (unsigned id = 0xb0; id <= 0xb9;) {
+        unsigned end = id + (id < 0xb8 ? 4 : 1), group_count = 0;
+        while (id < end) group_count += count[id++];
+        if (group_count == 1 || group_count > 4) return "MATCH 2-4 WARPS BY COLOR/NUMBER";
+    }
+    if (!KdcEditorMapFits()) return "HOLE USES TOO MANY MAP TILES";
     return NULL;
 }
 
-/* Fixed-size v1 interchange. Each cell is three single bytes, in row order.
- * Parse into a temporary board so a bad file never replaces an open draft. */
+static bool KnownObject(unsigned id)
+{
+    if (!id || id == TEE || IsEnemy(id)) return true;
+    const KdcEditorPalette *palette = &kdc_editor_palettes[EDIT_OBSTACLES];
+    for (int i = 0; i < palette->count; ++i)
+        for (int j = 0; j < palette->groups[i].count; ++j)
+            if (id < EDGE && palette->groups[i].brushes[j].value == id) return true;
+    return false;
+}
+
+static bool IsLegacy(void)
+{
+    int enemies = 0;
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            KdcEditorCell c = kdc_editor.cells[y][x];
+            if (c.terrain > 1 || c.edges ||
+                (c.object && c.object != TEE && c.object != 4 && c.object != 0x40 && c.object != 0x41) ||
+                (c.terrain && (x >= LEGACY || y >= LEGACY))) return false;
+            enemies += IsEnemy(c.object);
+        }
+    return enemies <= 8;
+}
+
+/* Keep v1 for compatible drafts. V2 adds terrain IDs, edge flags and space
+ * for the expanded board. A failed read never replaces the current draft. */
 const char *KdcEditorFile(bool save)
 {
     char leaf[32], path[1024], temp[sizeof(path) + 32];
@@ -100,18 +220,23 @@ const char *KdcEditorFile(bool save)
     snprintf(temp, sizeof(temp), "%s.%lu.tmp", path, pid);
     FILE *f = fopen(save ? temp : path, save ? "wb" : "rb");
     if (!f) return save ? "CANNOT WRITE FILE" : "CANNOT OPEN SLOT";
-    static const uint8_t header[8] = {'K','D','C','H',1,N,N,0};
-    uint8_t bytes[8 + N*N*3];
-    bool ok;
+    static const uint8_t v1[] = {'K','D','C','H',1,LEGACY,LEGACY,0};
+    static const uint8_t v2[] = {'K','D','C','H',2,N,N,0};
+    uint8_t bytes[sizeof(v2) + N*N*4];
     if (save) {
-        memcpy(bytes, header, sizeof(header));
-        for (int y=0; y<N; ++y)
-            for (int x=0; x<N; ++x) {
+        bool legacy = IsLegacy();
+        int size = legacy ? LEGACY : N, fields = legacy ? 3 : 4;
+        memcpy(bytes, legacy ? v1 : v2, sizeof(v2));
+        size_t at = sizeof(v2);
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x) {
                 KdcEditorCell c = kdc_editor.cells[y][x];
-                size_t i = 8 + 3*(y*N+x);
-                bytes[i] = c.land; bytes[i+1] = c.height; bytes[i+2] = c.object;
+                bytes[at++] = c.terrain;
+                bytes[at++] = c.height;
+                bytes[at++] = c.object;
+                if (fields == 4) bytes[at++] = c.edges;
             }
-        ok = fwrite(bytes, 1, sizeof(bytes), f) == sizeof(bytes);
+        bool ok = fwrite(bytes, 1, at, f) == at;
         if (fclose(f)) ok = false;
 #ifdef _WIN32
         if (ok) ok = MoveFileExA(temp, path, MOVEFILE_REPLACE_EXISTING) != 0;
@@ -121,128 +246,32 @@ const char *KdcEditorFile(bool save)
         if (!ok) remove(temp);
         return ok ? "HOLE SAVED" : "SAVE FAILED";
     }
-    ok = fread(bytes, 1, sizeof(bytes), f) == sizeof(bytes) && fgetc(f) == EOF &&
-         !ferror(f) && !memcmp(bytes, header, sizeof(header));
+    size_t length = fread(bytes, 1, sizeof(bytes), f);
+    bool ok = fgetc(f) == EOF && !ferror(f);
     fclose(f);
-    if (!ok) return "INVALID HOLE FILE";
-    KdcEditorCell cells[N][N];
-    int tees = 0, enemies = 0;
-    for (int y=0; y<N; ++y)
-        for (int x=0; x<N; ++x) {
-            size_t i = 8 + 3*(y*N+x);
-            KdcEditorCell c = {bytes[i], bytes[i+1], bytes[i+2]};
-            if (c.land > 1 || c.height > KDC_EDITOR_MAX_HEIGHT || (!c.land && (c.height || c.object)) ||
-                (c.object && c.object != TEE && c.object != SAND && c.object != WADDLE && c.object != ROCKY))
+    bool legacy = length == sizeof(v1) + LEGACY*LEGACY*3 && !memcmp(bytes, v1, sizeof(v1));
+    if (!ok || (!legacy && (length != sizeof(bytes) || memcmp(bytes, v2, sizeof(v2)))))
+        return "INVALID HOLE FILE";
+    KdcEditorCell cells[N][N] = {0};
+    int size = legacy ? LEGACY : N, tees = 0, enemies = 0;
+    size_t at = sizeof(v2);
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            KdcEditorCell c = {bytes[at], bytes[at+1], bytes[at+2], legacy ? 0 : bytes[at+3]};
+            at += legacy ? 3 : 4;
+            if (c.terrain > (legacy ? 1 : 27) || c.height > KDC_EDITOR_MAX_HEIGHT || c.edges > 15 ||
+                (!c.terrain && (c.height || c.object || c.edges)) || (c.terrain > 1 && !c.height) ||
+                !KnownObject(c.object) ||
+                (legacy && c.object && c.object != TEE && c.object != 4 && c.object != 0x40 && c.object != 0x41))
                 return "INVALID HOLE FILE";
+            int required = ObjectTerrain(c.object);
+            if (required && required != c.terrain) return "INVALID HOLE FILE";
             tees += c.object == TEE;
-            enemies += c.object >= WADDLE;
+            enemies += IsEnemy(c.object);
             cells[y][x] = c;
         }
-    if (tees > 1 || enemies > 8) return "INVALID HOLE FILE";
+    if (tees > 1 || (legacy && enemies > 8)) return "INVALID HOLE FILE";
     memcpy(kdc_editor.cells, cells, sizeof(cells));
+    ++kdc_editor.revision;
     return "HOLE LOADED";
-}
-
-static void Word(uint8_t *p, unsigned v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
-
-/* Metatile indices and flips adapted from Devin Acker's KDCEditor (MIT).
- * These address the player's loaded cartridge tiles. */
-#define H 0x4000
-#define V 0x8000
-static const uint16_t grass[4][8] = {
-    {0,0,30,31,31|H,30|H,0,0},
-    {28,29,33|H,32|H,32,33,29|H,28|H},
-    {182,27,33|H|V,32|H|V,32|V,33|V,22,183},
-    {180,1,24,25,20,21,2,181}
-};
-static const uint16_t joined[2][8] = {
-    {0,0,33|H|V,32|H|V,32|V,33|V,0,0},
-    {32,33,0,0,0,0,33|H,32|H}
-};
-static const uint16_t side[2][8] = {
-    {214,203|H|V,205|H|V,1,2,202,90,215},
-    {180,205,203,203|H|V,90,90|H|V,202|H|V,181}
-};
-static const uint16_t base[2][8] = {
-    {16,17,1,205,202|H|V,2,18,19}, {0,0,16,17,18,19,0,0}
-};
-static const uint16_t sand[4][8] = {
-    {0,0,472,473,476,477,0,0},
-    {472,473,474,471,471,475,476,477},
-    {636,637,470,471,471,470|H,638,639},
-    {0,621|H,478,479,480,481,621,0}
-};
-
-int KdcEditorPeak(void)
-{
-    int peak = 0;
-    for (int y=0; y<N; ++y)
-        for (int x=0; x<N; ++x)
-            if (kdc_editor.cells[y][x].height > peak) peak = kdc_editor.cells[y][x].height;
-    return peak;
-}
-
-/* Centre of the top diamond, in course-map pixels. */
-void KdcEditorCenter(int x, int y, int peak, int *u, int *v)
-{
-    *u = 32 * (x + y + 1);
-    *v = 16 * (peak + x + N + 1 - y - kdc_editor.cells[y][x].height);
-}
-
-void KdcEditorLoadMap(uint8_t *ram, bool visual, uint8_t *tile_depth)
-{
-    int peak = KdcEditorPeak();
-    const int width = 8*N, rows = 2*(peak+2*N+2);
-    if (!visual) {
-        memset(ram+0x6b90, 0, 0x2020);
-        Word(ram+0x8b90, 0xffff);
-        Word(ram+0x8b92, N); Word(ram+0x8b94, N);
-        Word(ram+0x8b98, width*8); Word(ram+0x8b9a, rows*8);
-        Word(ram+0x8b9e, 16*(N+peak+2));
-        memset(ram+0xa3b2, 0xff, 4*N);
-        for (int y=0; y<N; ++y)
-            for (int x=0; x<N; ++x) {
-                int i = y*N+x;
-                KdcEditorCell c = kdc_editor.cells[y][x];
-                ram[0x6b90+i] = c.land;
-                ram[0x7390+i] = c.height;
-                ram[0x8390+i] = c.object;
-            }
-        return;
-    }
-    memset(ram+0x8bb0, 0xff, 0x1800);
-    memset(ram+0x13000, 0, 0xd000);
-    for (int row=0; row<rows; ++row) {
-        Word(ram+0x93b0+2*row, 0);
-        Word(ram+0x9bb0+2*row, width-1);
-        Word(ram+0x8bb0+2*row, row*width);
-    }
-    for (int x=0; x<N; ++x)
-        for (int y=N-1; y>=0; --y) {
-            KdcEditorCell c = kdc_editor.cells[y][x];
-            if (!c.land) continue;
-            int u, v;
-            KdcEditorCenter(x, y, peak, &u, &v);
-            int left = u / 8 - 4, top = v / 8 - 2;
-            for (int dy=0; dy<6+2*c.height; ++dy)
-                for (int dx=0; dx<8; ++dx) {
-                    unsigned tile;
-                    if (dy < 4) {
-                        tile = grass[dy][dx];
-                        const KdcEditorCell *back = dx < 4
-                            ? (x ? &kdc_editor.cells[y][x-1] : NULL)
-                            : (y+1 < N ? &kdc_editor.cells[y+1][x] : NULL);
-                        if (dy < 2 && back && back->land && back->height == c.height &&
-                            joined[dy][dx]) tile = joined[dy][dx];
-                    } else {
-                        tile = dy >= 4+2*c.height ? base[dy%2][dx] : side[dy%2][dx];
-                    }
-                    if (!tile) continue;
-                    unsigned at = 2*((top+dy)*width+left+dx);
-                    if (tile_depth) tile_depth[at/2] = (uint8_t)(N + x - y);
-                    Word(ram+0x13000+at, tile|0x1c00);
-                    unsigned hazard = dy < 4 && c.object == SAND ? sand[dy][dx] : 0;
-                    Word(ram+0x19800+at, hazard ? hazard|0x3400 : 0);
-                }
-        }
 }

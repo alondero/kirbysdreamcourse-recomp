@@ -24,6 +24,7 @@ class PracticeTest(unittest.TestCase):
                 str(root / 'src/hd_image.c'), str(root / 'src/hd_scaler.c'), str(root / 'src/host_parallel.c'),
                 str(root / 'src/practice_draw.c'), str(root / 'src/hd_pack.c'),
                 str(root / 'src/course_hud.c'), str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
+                str(root / 'src/editor_map.c'),
                 str(framework / 'runner/src/host_paths.c'),
                 str(root / 'src/dev_start.c'),
                 str(framework / 'runner/src/snes_overlay_draw.c'),
@@ -141,8 +142,10 @@ class PracticeRuntimeTest(unittest.TestCase):
         # Move away from the shot line. Paint sand, raise twice, lower once,
         # then cut a gap alongside it. Inspect the map the guest actually uses.
         setup = self.entry() + tap('up') + tap('a') + tap('select') + tap('down') + tap('a')
-        paint = (tap('down') + tap('r') * 3 + tap('a') + tap('l') * 5 +
-                 tap('a') * 2 + tap('r') + tap('a') + tap('left') + tap('l') * 2 + tap('a'))
+        paint = (tap('down') + tap('r') * 2 + tap('a') + tap('l') * 3 +
+                 tap('y') + tap('down') * 2 + tap('a') + tap('a') * 2 +
+                 tap('y') + tap('down') + tap('a') + tap('a') +
+                 tap('left') + tap('y') + tap('up') * 2 + tap('a') + tap('a'))
         files, _ = self.run_case(setup + paint + tap('start') + 'wait 600\ndump terrain\n',
                                  shared_hole=shared)
         ram = files['terrain.wram.bin']
@@ -151,6 +154,41 @@ class PracticeRuntimeTest(unittest.TestCase):
         self.assertEqual(ram[0x7390+sand], 1)
         self.assertEqual(ram[0x6b90+sand-1:0x6b90+sand+1], bytes((0,1)))
         self.assertTrue(any(ram[0x19800:0x20000]))  # Sand overlay on BG2.
+
+    def test_editor_large_canvas_and_brushes(self):
+        tap = self.tap
+        enter = self.entry() + tap('up') + tap('a')
+        # Hold paint while crossing the canvas, then place the tee at the
+        # opposite corner and select Waddle Doo from the enemy submenu.
+        paint = (tap('l') + 'press a+right+up 230\nwait 12\n' +
+                 tap('r') + tap('a') + tap('l') + tap('left') + tap('a') +
+                 tap('r') * 2 + tap('y') + tap('down') * 2 + tap('a') + tap('a') +
+                 tap('left') + tap('a'))
+        # Place a sloped water hazard and a diagonal terrain tile.
+        paint += (tap('down') + tap('r') + tap('y') + tap('r') * 4 +
+                  tap('down') * 5 + tap('a') + tap('a') +
+                  tap('left') + tap('r') * 2 + tap('y') + tap('l') +
+                  tap('down') + tap('a') + tap('a'))
+        files, _ = self.run_case(enter + paint + tap('select') + tap('a'))
+        shared = files['hole-01.kdchole']
+        self.assertEqual(shared[:8], b'KDCH\x02\x28\x28\x00')
+        self.assertEqual(len(shared), 8 + 40 * 40 * 4)
+        cell = lambda x, y: shared[8 + 4*(40*y+x):12 + 4*(40*y+x)]
+        self.assertEqual(cell(39, 39), bytes((1, 0, 12, 0)))
+        self.assertEqual(cell(38, 39), bytes((1, 0, 0x42, 0)))
+        self.assertEqual(cell(37, 39), bytes((1, 0, 0x42, 0)))
+        self.assertEqual(cell(37, 38), bytes((4, 1, 0x64, 0)))
+        self.assertEqual(cell(36, 38), bytes((17, 1, 0, 0)))
+
+        load = tap('select') + tap('down') + tap('a')
+        files, _ = self.run_case(enter + load + tap('start') + 'wait 600\ndump large\n',
+                                 shared_hole=shared)
+        ram = files['large.wram.bin']
+        word = lambda address: int.from_bytes(ram[address:address+2], 'little')
+        self.assertEqual((word(0x8b90), word(0x8b92), word(0x8b94)), (1600, 40, 40))
+        self.assertEqual(ram[0x8390+1597:0x8390+1600], bytes((0x42, 0x42, 12)))
+        self.assertEqual(ram[0x6b90+1556:0x6b90+1558], bytes((17, 4)))
+        self.assertEqual(word(0xb6fa), 2)  # The original water graphics task.
 
     def test_picker_keeps_running(self):
         files, _ = self.run_case(self.entry() +

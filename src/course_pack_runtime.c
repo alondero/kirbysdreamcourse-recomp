@@ -2,6 +2,7 @@
  * Disabled completely when no custom course is active. Hardware behavior,
  * generated code and the interpreter fallback remain unchanged. */
 #include "course_pack.h"
+#include "editor_map.h"
 #include "hole_editor.h"
 #include "cpu_state.h"
 #include "snes/interp_bridge.h"
@@ -34,7 +35,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
 {
     if (kdc_editor_playing && (pc == 0x82b1ca || pc == 0x82b14b)) {
         bool visual = pc == 0x82b14b;
-        KdcEditorLoadMap(cpu->ram, visual, NULL);
+        KdcEditorLoadMap(cpu->ram, visual);
         if (!visual) KdcCoursePackBumpGeneration();
         interp_bridge_pre_opcode_redirect(visual ? 0x82b1c9 : 0x82b270);
         return;

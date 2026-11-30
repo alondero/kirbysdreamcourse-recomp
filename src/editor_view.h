@@ -8,7 +8,7 @@
 void KdcEditorDrawCourse(uint32_t *dst, int stride, int width, int height,
                          int scale, const uint8_t *rom, size_t rom_size);
 
-/* Transparent 24x24 course sprite for an object brush. */
-const uint32_t *KdcEditorToolPose(int tool);
+/* Transparent course sprite for an object brush, with optional dimensions. */
+const uint32_t *KdcEditorObjectPose(unsigned object, int *width, int *height);
 
 #endif
