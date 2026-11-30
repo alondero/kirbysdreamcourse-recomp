@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 import json
 import subprocess
+from zlib import crc32
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 sys.path.insert(0, str(TOOLS))
@@ -26,21 +27,50 @@ class GuestProfileTest(unittest.TestCase):
     def test_full_state_checks_raw_bytes_frame_offset_and_missing_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
             a, b = Path(directory) / 'a', Path(directory) / 'b'
+            wram = b'WRAM' + bytes(0x20000 - 4)
+
+            def guarded(payload):
+                header = b'RSGUARD\x01' + len(payload).to_bytes(8, 'little') + bytes(32)
+                return header + payload + crc32(header + payload).to_bytes(4, 'little')
+
+            snapshot = guarded(wram + b'full state')
             for case in (a, b):
                 (case / 'frames').mkdir(parents=True)
-                (case / 'checkpoint.sav').write_bytes(b'full state')
-                (case / 'frames/frame_000349_wram.bin').write_bytes(b'WRAM')
+                (case / 'checkpoint.sav').write_bytes(snapshot)
+                (case / 'frames/frame_000349_wram.bin').write_bytes(wram)
             profile.compare_full_state(a, b, 350, 350)
-            (b / 'frames/frame_000349_wram.bin').write_bytes(b'WRAm')
+            (b / 'frames/frame_000349_wram.bin').write_bytes(b'WRAm' + wram[4:])
             with self.assertRaisesRegex(AssertionError, 'frame_000349_wram.bin, byte 3'):
                 profile.compare_full_state(a, b, 350, 350)
             with self.assertRaises(FileNotFoundError):
                 profile.compare_full_state(a, a, 350, 351)
-            (b / 'frames/frame_000349_wram.bin').write_bytes(b'WRAM')
-            (b / 'checkpoint.sav').write_bytes(b'other execution policy')
-            with self.assertRaisesRegex(AssertionError, 'checkpoint.sav, byte 0'):
+            (b / 'frames/frame_000349_wram.bin').write_bytes(wram)
+            (b / 'checkpoint.sav').write_bytes(guarded(wram + b'fake state'))
+            with self.assertRaisesRegex(AssertionError, 'checkpoint.sav, byte 131121'):
                 profile.compare_full_state(a, b, 350, 350)
             profile.compare_full_state(a, b, 350, 350, checkpoint_reference=b)
+            for invalid in (b'', snapshot[:-1], snapshot[:-1] + bytes([snapshot[-1] ^ 1])):
+                (b / 'checkpoint.sav').write_bytes(invalid)
+                with self.assertRaisesRegex(AssertionError, 'checkpoint.sav: incomplete'):
+                    profile.compare_full_state(b, b, 350, 350)
+            (b / 'frames/frame_000349_wram.bin').write_bytes(b'')
+            with self.assertRaisesRegex(AssertionError, 'frame_000349_wram.bin: incomplete'):
+                profile.compare_full_state(b, b, 350, 350)
+
+    def test_state_evidence_requires_every_frame_in_both_trace_formats(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = Path(directory)
+            state = ',00000000,0000,0000,0000,0000,0000,00,00,00\n'
+            clock = ' 10 3 808000 0000 0000 0000 01ff 1 0\n'
+            (case / 'state.csv').write_text('1' + state + '2' + state)
+            (case / 'frame.log').write_text('0' + clock + '1' + clock)
+            profile.check_state_traces(case, 2)
+            (case / 'frame.log').write_text('0' + clock + '0' + clock)
+            with self.assertRaisesRegex(AssertionError, r'frame.log: .* frame 1'):
+                profile.check_state_traces(case, 2)
+            (case / 'state.csv').write_text('1' + state)
+            with self.assertRaisesRegex(AssertionError, r'state.csv: .* frame 2'):
+                profile.check_state_traces(case, 2)
 
     def test_build_identity_never_labels_harness_revision_as_binary_provenance(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -89,6 +119,8 @@ class GuestProfileTest(unittest.TestCase):
             profile.parse_timing(log.replace('count=2', 'count=1'), 350, 351)
         with self.assertRaises(AssertionError):
             profile.parse_timing(log.replace('stage=guest', 'stage=compose'), 350, 351)
+        with self.assertRaisesRegex(AssertionError, 'AOT instruction tracing'):
+            profile.parse_timing('[aot] 350 80C2D0 M0X0\n' + log, 350, 351)
 
     def test_timing_summary_reports_variation_and_paired_overlap(self):
         rows = [

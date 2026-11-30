@@ -1,0 +1,36 @@
+--- a/recompiler/v2/emit_function.py
++++ b/recompiler/v2/emit_function.py
+@@ -2343,6 +2343,12 @@
+         # cycles are charged.
+         if block_pc24 in hook_by_pc24:
+             src.append(f'    {hook_by_pc24[block_pc24]}(cpu, 0x{block_pc24:06X}u);')
++        if _precise is not None and len(_insns) == 1 and os.environ.get('SNESRECOMP_EMIT_AOT_TRACE'):
++            # The guarded profile emits one instruction per block. Report only
++            # instructions that survived the deadline and interpreter guards.
++            src.append(f'    {{ extern int snes_frame_counter; '
++                       f'fprintf(stderr, "[aot] %d %06X M{key.m}X{key.x}\\n", '
++                       f'snes_frame_counter, ((unsigned)cpu->PB << 16) | 0x{key.pc:04X}u); }}')
+         # Cartridge coprocessors observe CPU bus accesses no earlier than this
+         # architectural block boundary. The aggregate static charge below
+         # advances the frame clock to the end of the block before its emitted
+--- a/tools/v2_emit.py
++++ b/tools/v2_emit.py
+@@ -52,15 +52,16 @@
+ EMIT_SWITCHES = {
+     "SNESRECOMP_EMIT_AOT_DENY_GATE": "aot_deny_gate",
+     "SNESRECOMP_EMIT_SIMPLE_BUS_TIMING": "simple_bus_timing",
++    "SNESRECOMP_EMIT_AOT_TRACE": "aot_trace",
+ }
+
+
+ def _emit_switch_digest() -> str:
+-    # Keep the historical key unchanged when the new opt-in is disabled.
++    # Keep the historical key unchanged when the opt-ins are disabled.
+     return "\0".join(
+         f"{label}={int(bool(os.environ.get(name)))}"
+         for name, label in EMIT_SWITCHES.items()
+-        if name != "SNESRECOMP_EMIT_SIMPLE_BUS_TIMING" or os.environ.get(name))
++        if name == "SNESRECOMP_EMIT_AOT_DENY_GATE" or os.environ.get(name))
+
+
+ def _tree_digest(paths) -> str:
