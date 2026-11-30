@@ -115,6 +115,13 @@ static void Word(unsigned address, unsigned value)
     g_ram[address + 1] = (uint8_t)(value >> 8);
 }
 
+static void RomWord(unsigned address, unsigned value)
+{
+    unsigned offset = ((address >> 16) & 0x7f) * 0x8000 + (address & 0x7fff);
+    rom[offset] = (uint8_t)value;
+    rom[offset + 1] = (uint8_t)(value >> 8);
+}
+
 static void Fill(uint32_t *buffer, size_t count)
 {
     for (size_t i = 0; i < count; ++i) buffer[i] = 0xdeadbeef;
@@ -508,6 +515,25 @@ static int Scenarios(void)
     Draw();
     EXPECT(CountColor(pixels, leak, &cx, &cy) == 0);
 
+    /* A compound slope can rise above the flat full-height surface. The wall
+     * rows it exposes there are rim/surface metatiles, so even a character in
+     * the wall-art set must be rejected above wall_limit. Shape 17 is given a
+     * constant surface height of 1.25; row 16 is inside the upper right wall
+     * for cell (3,1), outside its top diamond, and still above the
+     * elevation-plus-one limit. */
+    for (unsigned y = 0; y < 8; ++y)
+        ppu.vram[2 * 16 + y] = y < 4 ? 0x00ff : 0xff00;
+    for (unsigned quarter = 0; quarter < 4; ++quarter)
+        RomWord(0x819569 + 17 * 8 + quarter * 2, 5 * 23170 / 4);
+    g_ram[0x6b90 + 1 * 4 + 3] = 17;
+    for (unsigned column = 20; column <= 22; ++column)
+        Word(0x13000 + (16 * 64 + column) * 2, 2);
+    Snapshot();
+    EXPECT(CountColor(pixels, leak, &cx, &cy) == 0);
+    g_ram[0x6b90 + 1 * 4 + 3] = 1;
+    for (unsigned column = 20; column <= 22; ++column)
+        Word(0x13000 + (16 * 64 + column) * 2, 3);
+
     /* A sprite anchored just in front of a two-step plateau must keep its
      * camera-facing edge at native and quarter-turn angles, while both small
      * and large pieces remain occluded after rotating behind the wall. */
@@ -785,6 +811,52 @@ static void NativeVersusStars(void)
     hd_enabled = false; use_custom = false;
     KdcPrepareHud(&ppu, g_ram, 0, false);
     ppu = before;
+}
+
+static void HdWallBoundary(void)
+{
+    /* Smooth wall sampling must not take its flat-neighborhood shortcut when
+     * wall coverage changes across the four texel corners. Tile 2 is in the
+     * original wall-art set and tile 3 is not, while both decode to the same
+     * dark-green palette index. The valid/invalid boundary must therefore
+     * blend dark green with the green wall fallback instead of treating the
+     * whole neighborhood as valid wall art. In GPU builds KdcOrbitDrawHd is
+     * the differential wrapper, so the same scene checks both rasterizers. */
+    enum { w = 342 * 4, h = height * 4 };
+    static uint32_t output[w * h];
+    for (unsigned y = 0; y < 8; ++y) {
+        ppu.vram[2 * 16 + y] = 0xff00;
+        ppu.vram[2 * 16 + 8 + y] = 0;
+        ppu.vram[3 * 16 + y] = 0xff00;
+        ppu.vram[3 * 16 + 8 + y] = 0;
+    }
+    for (unsigned row = 18; row <= 20; ++row) {
+        Word(0x13000 + (row * 64 + 20) * 2, 2);
+        Word(0x13000 + (row * 64 + 21) * 2, 2);
+        Word(0x13000 + (row * 64 + 22) * 2, 3);
+        Word(0x13000 + (row * 64 + 23) * 2, 3);
+    }
+    use_custom = true; custom_count = 0;
+    hd_enabled = true;
+    NativeAngle();
+    for (int i = 0; i < 30; ++i) KdcOrbitInput(32767, 0, false);
+    Scroll(32, -1);
+    Snapshot();
+    PrewarmTerrain();
+    assert(KdcOrbitDrawHd((uint8_t *)output, w * 4, NULL, 342, height, 1, 4));
+    unsigned bright = 0, dark = 0, blended = 0;
+    for (unsigned i = 0; i < (unsigned)w * h; ++i) {
+        const uint32_t color = output[i];
+        if ((color & 0xffff00ffu) != 0xff000000u) continue;
+        const unsigned green = (color >> 8) & 255;
+        if (green == 255) ++bright;
+        else if (green == 132) ++dark;
+        else if (green > 132 && green < 255) ++blended;
+    }
+    EXPECT(bright > 0);
+    EXPECT(dark > 0);
+    EXPECT(blended > 0);
+    hd_enabled = false; use_custom = false;
 }
 
 static void HdEdgeHud(void)
@@ -1129,10 +1201,11 @@ int main(void)
     assert(CountColor(pixels, 0xffff0000, &other_x, &other_y) == 64);
     assert(other_x == red_x && other_y == red_y);
     const int result = Scenarios();
+    HdWallBoundary();
 #ifdef KDC_TEST_GPU_ORBIT
     assert(compared_fields);
     fprintf(stderr, "Compared %u GPU orbit fields against CPU\n", compared_fields);
     CloseGlFixture();
 #endif
-    return result;
+    return result || failures != 0;
 }

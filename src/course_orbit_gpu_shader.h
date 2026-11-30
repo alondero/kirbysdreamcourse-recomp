@@ -96,7 +96,8 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
             return fallback;
         return indexColor(texelFetch(terrain, pos, 0).r, pos, fallback, wallOnly);
     }
-    uvec3 nearest(double u, double v, uvec3 fallback, bool wallOnly) {
+    uvec3 nearest(double u, double v, uvec3 fallback, bool wallOnly, double wallLimit) {
+        if (wallOnly && v < wallLimit - 0.001lf) return fallback;
         return lookup(ivec2(texelFloor(u), texelFloor(v)), fallback, wallOnly);
     }
     uvec3 mixRgb(uvec3 a, uvec3 b, uint w) { return (a * (256u - w) + b * w) >> 8; }
@@ -105,7 +106,7 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         const bool wallOnly = word(base + 7u) != 0u;
         double u = along(base, 12u, p, left), v = along(base, 15u, p, left);
         const double wallLimit = along(base, 20u, p, left);
-        if (wallOnly && v < wallLimit - 0.001lf) return fallback;
+        if (wallOnly && samples == 1 && v < wallLimit - 0.001lf) return fallback;
         if (samples > 1) {
             uvec3 total = uvec3(0);
             for (int j = 0; j < samples; ++j) {
@@ -114,17 +115,17 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
                     double dy = (j + 0.5lf) / samples - 0.5lf;
                     precise double a = u + dx * coefficient(base, 12u) + dy * coefficient(base, 13u);
                     precise double b = v + dx * coefficient(base, 15u) + dy * coefficient(base, 16u);
-                    total += nearest(a, b, fallback, wallOnly);
+                    total += nearest(a, b, fallback, wallOnly, wallLimit);
                 }
             }
             return total / uint(samples * samples);
         }
-        if (!smoothTexture) return nearest(u, v, fallback, wallOnly);
+        if (!smoothTexture) return nearest(u, v, fallback, wallOnly, wallLimit);
         double a = u - 0.5lf, b = v - 0.5lf;
         ivec2 cell = ivec2(texelFloor(a), texelFloor(b));
         if (any(lessThan(cell, ivec2(0))) ||
             any(greaterThanEqual(cell + 1, textureSize(terrain, 0))))
-            return nearest(u, v, fallback, wallOnly);
+            return nearest(u, v, fallback, wallOnly, wallLimit);
         uint i00 = texelFetch(terrain, cell, 0).r;
         uint i10 = texelFetch(terrain, cell + ivec2(1, 0), 0).r;
         uint i01 = texelFetch(terrain, cell + ivec2(0, 1), 0).r;

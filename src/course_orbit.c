@@ -842,7 +842,12 @@ static void TerrainRows(const Render *render, unsigned band, int y0, int y1)
                         const unsigned t00 = texel[0], t10 = texel[1];
                         const unsigned t01 = texel[tstride], t11 = texel[tstride + 1];
                         last_tx = tx; last_ty = ty;
-                        if (t00 == t10 && t00 == t01 && t00 == t11) {
+                        const bool w00 = !face->wall_art || WallTexelCovered(render, texture, tx, ty);
+                        const bool w10 = !face->wall_art || WallTexelCovered(render, texture, tx + 1, ty);
+                        const bool w01 = !face->wall_art || WallTexelCovered(render, texture, tx, ty + 1);
+                        const bool w11 = !face->wall_art || WallTexelCovered(render, texture, tx + 1, ty + 1);
+                        if (t00 == t10 && t00 == t01 && t00 == t11 &&
+                            w00 == w10 && w00 == w01 && w00 == w11) {
                             last_is_flat = true;
                             last_flat = TexelIndex(render, texture, t00, tx, ty, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2]);
                             row[x] = last_flat;
