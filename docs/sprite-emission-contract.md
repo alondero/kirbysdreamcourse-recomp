@@ -8,9 +8,9 @@ Keep the current emission observers. The native queue has persistent writes
 and ABI outputs beyond presentation commands. The two paths also differ in
 layout commands, allocation and consumption lifetime. Before the entry-hook
 tier-down fix, frozen enhanced commands differed across native-bounce and
-interpreter-only execution in one route. The fixed host now reproduces
-command parity on that route; see the frozen replay ledger below.
-Production emission, entry hooks and fallback stay in place.
+interpreter-only execution. The fixed host reproduces command parity on
+four frozen routes. The remaining original-ROM ABI and producer gaps
+would still affect a shared emitter.
 
 ## Bounded original-ROM ledger
 
@@ -178,6 +178,12 @@ above $7FFF maps to offset `PC & $7FFF`. Low addresses follow the bus map.
 | $9EBD/$9EEC | Six direct JSL callers in the $81:9FC3 updater. Hidden or disabled cases return before $9EEC. The accepted path uses $9F06 JML $8B02, so RTL returns to the original caller. |
 | $84:90xx HUD JSL sites | $84:902A/$9049/$9068/$9192 call $8B09 directly. $84:90B6/$90E8/$90FF/$910B/$9129 call $8B02 then reach $8B09. All nine rely on long return provenance for host HUD classification. |
 
+`$8A19` is RTL and `$8AE0` is RTS, so neither `$8A1A` nor `$8AE1`
+has a predecessor fallthrough. A search of the first 32 KiB found no
+little-endian `$8A1A/$8A3D/$8AE1` word and found `$8A1E` only as
+the operand at `$8A1B`. The rest of the ROM contains raw literal
+matches without corroborated control flow.
+
 The origin bounds are [-48,296) and [-32,280) for the task/helpers
 and $9E8E. The $9EBD actor branch has lower X/Y bounds of -24.
 Open indirect task and actor entry coverage includes computed or copied
@@ -257,6 +263,34 @@ in both modes, including the second hole at the 2P endpoint.
 - Both detailed uploads issued 544 ordered `$2104` bytes equal to the pre-DMA WRAM buffer at `$0600–$081F`. All observed OAM transfers used source `$00:0600`, destination `$2104`, channel 0 and length `$0220`. The trace also captures scoped register calls through `S9xSetPPU`. Other DMA and PPU fast paths remain outside that probe.
 - `$8A1A/$8A1E/$8A3D`, `$8AE1`, `$E776` and `$81:A0B6` had no stock hits on either replay. `$8841` occurred through `$8823`. The 2P run reached `$84:EFC1` once. Direct producer reachability, alternate modes and unresolved producers still need qualification.
 
+### Attract demos and Course 1 results
+
+A fresh build of the same diagnostic source pin and patch with GCC 15.2.0
+produced DLL SHA-256
+`7bdee8a23958b44648060e920598cd3254dcaa02ab5783090182faa086a70030`.
+Each route started with zero SRAM. Two diagnostic runs per route matched
+each other in ordered traces and selected full boundary snapshots. Both
+matched the pinned stock core's per-frame WRAM, SRAM, video and audio
+fingerprints throughout. The images showed several attract demo holes
+and the Course 1 results board with a total of 34.
+
+| Route | Enqueue `$8B09` | Consume `$8C12` | Expand `$8D89` | Update `$8ED8` | Upload `$82CA` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Idle attract, 22,000 frames | 261,089 | 20,713 | 261,089 | 12,313 | 21,001 |
+| 1P Course 1 results, 49,500 frames | 675,311 | 47,871 | 675,311 | 39,935 | 48,593 |
+
+The attract replay reached `$80:E776` eight times, starting at frame 8189,
+and `$81:A0B6` 550 times, starting at frame 14625. The Course 1 replay
+reached `$80:E776` 16 times, starting at frame 5711. Neither route reached
+the canonical `$8A1A/$8A1E/$8A3D` or `$8AE1` entries. All observed OAM
+DMAs used channel 0, `$00:0600` to `$2104`, length `$0220`.
+
+The attract and Course 1 traces showed 13 and 20 cases respectively
+where `$8C12` ran again before any queue clear. All preceding consumes
+in those cases were empty. Subsequent expansion counts matched fresh
+enqueues since the preceding consume. Replaying an already consumed
+nonempty queue remains a controlled case.
+
 ### Reproduce the reference
 
 Commands use Windows PowerShell from the repository root. The replay tool
@@ -300,6 +334,16 @@ The private 2P recording `twoplayer-hole-smoke-17000.json` has SHA-256
 Use it with `--frames 17000`, detail at 4000, `--sram-frame 4000` and WRAM
 and image captures at frames 4000 and 17000.
 
+For attract, use the same diagnostic and stock commands with no
+`--input-recording`, `--frames 22000`, detail at 17000 and
+`--image-frame` at 2400, 6000, 12000, 17000 and 22000. For Course 1, use
+`--frames 49500`, detail and all capture options at 49500 and the
+private `course1-completion-49500.json` input from
+[widescreen validation](widescreen.md), SHA-256
+`f89c264bd91562ad4fc3bf288ba4c5f5bcc382d1635b328a5e7799f41fb294f8`.
+Clear `KDC_SPRITE_REFERENCE_WATCH_LAYOUTS` for these runs and use fresh
+trace, state and output paths for each repeat.
+
 Trace `B`/`I`/`A` rows carry PC, A/X/Y/D/S, DB, packed P, E and a raw
 stack return candidate. `B` is a named boundary, `I` a sampled instruction
 and `A` follows a traced `R` return. `W` records scoped CPU write calls
@@ -311,7 +355,7 @@ The probe scopes interior instructions to specific ranges and a chosen frame.
 
 ### Controlled original-ROM calls
 
-The same pinned stock core also ran nine cases against synthetic CPU and
+The same pinned stock core ran 15 cases against synthetic CPU and
 WRAM snapshots. WRAM trampolines enter the original routines with controlled
 inputs, and no ROM bytes are changed. The fixture checks return state,
 queue headers, origins and OAM buffer bytes. Every case matched its repeat
@@ -323,16 +367,23 @@ python tools/probe_sprite_contract.py --rom $rom --core local/reference/snes9x_l
 
 | Controlled case | Observed contract |
 | --- | --- |
+| Enqueue staging, mirror and last slot | The `$80:8B02` wrapper stages layout and X in DP. An explicit call to `$00:8B09` with D=$1000 accepts the staged values and preserves the caller's bank in the return frame. Bucket 9 accepts the last in-bounds index at $7E. The fixtures compare every WRAM and SRAM byte, including the stack, and all return registers and flags. |
+| Enqueue at index $80 | Layout overwrites the first X word and X overwrites the first Y word. The detailed Snes9x trace shows Y stored to `$7E:2A04` immediately before the count $0082 replaces it. |
+| Queue ordering and linked priority | Requests enqueued in bucket order 6, 1, 1 emit in order 1, 1, 6, preserving insertion order within bucket 1. The normal queued loop accepts $7F as a literal Y delta. The bucket 6 layout reads priority 2 written after enqueue, follows the $80 link and emits with the original flip bits and the new priority. |
 | Direct selector and selector update | `$7F` reads through the explicit `$7E` selector bank with layout DB `$7F`. Changing the selector before the call changes which record is emitted. |
 | Direct link across `$FFFF` | The operand fetch crosses from `$7F:FFFF` into bank `$80`. The decoy in wrapped bank `$7F` was unused. The host's layout-offset arithmetic wraps within the bank. |
 | Direct full cursor and rejected X | Full cursor stages origins and returns without writing OAM. Rejected X writes low X, Y and attributes and leaves the cursor at the same slot. |
 | Repeated queued consumption | Native preserves the header and allocates a second slot on the repeat. The first `$7E` selects priority and the second is literal Y. DB `$7F` on entry with a `$7F` decoy in `$009E` still expands through `$89` and returns DB `$7E`. |
 | Independent clears | Both `$8841` and `$8AE1` clear pending records and preserve previously emitted OAM. |
 | Mutable queued record | An attribute changed after enqueue is the one emitted during consumption through bank `$89`. |
+| Direct and queued self-links | A low-WRAM $80 link pointing to itself stays in the respective native link loop for one reference frame. The OAM buffer and cursor retain their initial values. |
 
 These cases establish the behavior of the supplied inputs. Stock
-direct-emitter reachability, malformed pointers and live entry variants
-remain separate questions.
+direct-emitter reachability, other malformed pointers and live entry
+variants remain open. For the ordered overflow writes, use the diagnostic
+DLL with its explicit `--core-sha256`, set `KDC_SPRITE_REFERENCE_TRACE`
+to a fresh path and `KDC_SPRITE_REFERENCE_DETAIL=5`, and inspect the
+`W` rows for `$7E:2904/$2984/$2A04`.
 
 ### Existing host and independent reference
 
@@ -421,6 +472,28 @@ matched byte-for-byte. No first divergence remains in this host command
 comparison; the broader host-versus-reference differences above are separate
 and remain open.
 
+The same frozen paths were replayed again from archived commit `3e5b086`
+with the frozen-stream probe and the tier-down fix. The diagnostic EXE
+SHA-256 was
+`d27fc56d5fc012008d3babfae9fc5f0cf9670cdc3bebf87bfc9664e48cd1d761`.
+Two fresh runs per execution mode matched within and across modes in all
+four cases. The complete ordered streams, last 20 composed BMPs and full
+WRAM dumps, endpoint PPM and final SRAM had no first divergence.
+
+| Post-fix frozen scenario | Ordered rows | Repeated stream SHA-256 |
+| --- | ---: | --- |
+| 1P wide shot | 107,743 | `099369323ca9325af489b6f8e56979524f700f373f3572919a433164a11549c1` |
+| 1P orbit shot | 68,197 | `d14e779b262e01122e792cc4b2cbfb4ebe18f18653f6eb73d3b095db99a0d086` |
+| 2P wide shot | 156,543 | `242a5d5e588ca11a051b8433a37d45e488f65ca430af1681cee2424c41a1c3c3` |
+| Wrapped-Y wide view | 38,022 | `83251e3d898bd764fb08effafe78233fabec484e8dc9e17073789058bf25f633` |
+
+A further bounce-enabled replay per case used `KDC_BOUNCE_LOG` and
+retained identical outputs. Each log recorded tier-down at
+`$808823/$808B09/$808C08/$808D89`. Both 1P cases latched 83 valid pieces
+at counter 461. The orbit frame showed the tilted board and solo HUD.
+The 2P frame showed both players at map $0080 with terrain 12. The
+wrapped-Y frame showed the enemy in the right margin with WRAM Y = −31.
+
 ### Reproduce the frozen host comparisons
 
 Build the frozen commit with `./tools/setup.ps1 -SdlSource <SDL source>`.
@@ -430,6 +503,18 @@ diagnostic was linked by replacing the `course_sprites.c` object with one
 compiled from the patched private copy. Ninja's
 `-t compdb -x CXX_EXECUTABLE_LINKER__KirbyDreamCourseRecomp_Release` emits
 the link command for that build.
+
+For the four post-fix cases, archive `3e5b086` into a fresh ignored
+directory and apply the same stream patch there. Build from the archive
+with the verified ROM path, native CMake 4.3.1, Ninja 1.13.2, GCC 15.2.0
+and SDL 3.4.10 at `8e37db5e797b6167f3a00d697d816a684bd259c7`.
+
+```powershell
+python tools/setup.py --rom $rom --cmake $native --sdl-source $sdl --name test --jobs 10
+```
+
+Use the resulting `local/test-build/KirbyDreamCourseRecomp.exe` for two
+repeats per execution mode, with all four scenario variants below.
 
 Use a fresh PowerShell process and a fresh destination for each run. The
 runner stages zero initial SRAM, no physical inputs, SDL dummy video/audio,
@@ -532,26 +617,61 @@ time and culling policy. It would also need to represent writes that happen
 before a piece is accepted and preserve queue counts, stack effects and
 flags. This discovery leaves all observers and state in place.
 
-## Qualification summary
+## Current host checks
 
-The ten ROM-free tests below passed against the patched pinned framework.
-They exercise wrapped scroll, negative origins, view provenance, fallback
-margin pixels, host rejection/overflow, queue reset behavior and DB-aware
-reads. The live host shot also passed all four checked-in scenario checks.
+A guarded Windows build at
+`0ecb891263eda55bd65ffd0138996c1834b6170f` used the same framework and
+launcher pins. The executable SHA-256 was
+`7084e1eb28edb4981da88a412e1869728e355229a0a0e465e0c5dd7baae0d8a9`.
+The targeted ROM-free fixtures passed, including the real bridge's
+ordered observer and terminal redirect checks on a synthetic program.
+Full unittest discovery also passed with 160 tests reported and 40 skipped.
 
 ```powershell
+./tools/setup.ps1 -SdlSource $sdl
 $env:SNESRECOMP_ROOT = (Resolve-Path local/guarded-framework).Path
-python -m pytest -q tests/test_course_sprites.py tests/test_course_sprite_view.py tests/test_course_orbit_render.py
-python tools/run_game_scenario.py scenarios/hole-shot.json --exe local/guarded-build/KirbyDreamCourseRecomp.exe
+python -m pytest -q tests/test_course_sprites.py tests/test_course_sprite_view.py tests/test_course_orbit_render.py tests/test_sprite_tierdown_hook.py tests/test_bridge_diagnostic_cache.py
+$exe = 'local/guarded-build/KirbyDreamCourseRecomp.exe'
+python tools/run_game_scenario.py scenarios/gordo-reload.json --exe $exe --renderer SDL-Software
+python tools/run_game_scenario.py scenarios/gordo-reload.json --exe $exe --renderer SDL-Software --fallback
+python tools/diagnostics/check_gordo_anchor.py RUN_DIRECTORY
 ```
 
-Stock routes establish 1P and 2P queued paths, task/actor culling and one
-2P hole transition. The fixtures and controlled calls qualify individual
-edge inputs. Remaining gaps include stock direct emission, the `$8AE1`
-caller, indirect/alternate entries, alternate priority values on live
-routes, invalid/cyclic native layouts, queue overwrite behavior, exhaustive
-HUD/scorecard classification, other special effects and runtime mod
-redirects. The host reset and interactive rewind paths remain unqualified.
-The independent host/reference comparison has a pre-game WRAM
-divergence and no aligned interior stream comparison. The frozen enhancement
-command divergence must be understood at any prospective shared boundary.
+For each local copy of `scenarios/hole-shot.json`, run the same
+`run_game_scenario.py` command in both modes. For widescreen, set
+`widescreen` to true and add `"kdc-widescreen.cfg": "16:9\n"` to
+`preferences`.
+For orbit, use the camera script described in the frozen reproduction and
+set `orbit_sprite_log` to true. Both shots passed all four gameplay checks.
+The inspected endpoints were 342×224 wide and 256×224 orbit. Each pair
+matched its endpoint PNG, 301 full WRAM dumps and final SRAM. The orbit
+sprite position logs also matched. The Gordo fixture passed both anchor
+checks after the save-state reload, through frame 1278. Its two runs
+agreed in all 17 retained full WRAM dumps, the orbit positions, the
+endpoint PNG and final SRAM.
+
+The reset check used the host's `reset` script command after reaching
+Course 1 Hole 1. Reuse the staged `input.script` from the ordinary
+`scenarios/menu-to-hole.json` run, append `wait 400` then `reset`, and
+use it as `host_script` in a local copy of that scenario with `events`
+removed. Set `frames` to 3450 and `capture_to` to 3100 so the WRAM
+range ends before the guest frame counter resets. Enable 16:9 widescreen
+as above and run both execution modes. Both passed the four pre-reset
+hole checks and logged the console reset. The retained WRAM, final SRAM
+and widescreen title screenshot matched across modes. This checks the
+return to the title after reset. Sprite commands immediately after reset
+and interactive rewind were outside this check.
+
+## Qualification summary
+
+| Candidate | Decision and remaining evidence |
+| --- | --- |
+| Enqueue at `$8B02/$8B09` | Retain the queue observer and caller provenance. The controlled ABI includes stack bytes and queue writes that a presentation sink cannot represent on its own. Computed entries, alternate caller widths and runtime package behavior remain open. |
+| Queued expansion around `$8C12` | Retain separate queue lifetimes and the consume boundary. Original-ROM replays cover the updater and live generated layouts in the sampled routes. Controlled calls cover nonempty repeat consumption, a priority change, a self-link and the index-$80 enqueue overwrite. The independent host comparison still diverges in boot WRAM and lacks aligned interior call, write and DMA streams. |
+| Direct expansion at `$8A1A/$8A1E` | Retain the bank-aware `$8A3D` observation. The controlled selector, cross-bank read and self-link cases constrain the grammar. Stock callers, both clear-entry call patterns, other malformed pointers and alternate mode or bank entries still need qualification. |
+| Presentation and runtime integration | Retain pre-rejection observations, the upload latch and raster provider. Frozen command parity covers the four listed routes after the tier-down fix. Interactive rewind, exhaustive HUD/scorecard classification, other special effects and runtime mod packages at these addresses remain unqualified. |
+
+These gaps keep production emission on the original paths with the existing
+interpreted and generated observers. A future shared emitter would need
+independent parity at the candidate's own entry and exit as well as frozen
+margin and orbit parity.
