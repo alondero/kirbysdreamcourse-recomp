@@ -12,7 +12,7 @@ struct Ppu;
  * tile maps, character graphics or palette have changed since the last call,
  * so a camera move never regenerates artwork. Reading it is thread-safe
  * between calls. Nothing here writes guest state. */
-enum { kKdcTerrainOpaque = 1, kKdcTerrainPriority = 2 };
+enum { kKdcTerrainOpaque = 1, kKdcTerrainPriority = 2, kKdcTerrainWallArt = 4 };
 /* Texels per source pixel, per axis, in the enlarged images. */
 enum { kKdcTerrainScale = 4 };
 
@@ -23,7 +23,9 @@ typedef struct KdcTerrain {
     /* width x height palette indices: CGRAM entries 1..127, 0 transparent. */
     const uint8_t *native;
     /* Per source pixel: kKdcTerrainOpaque when either plane is opaque there,
-     * kKdcTerrainPriority when an opaque plane has its priority bit set. */
+     * kKdcTerrainPriority when an opaque plane has its priority bit set, and
+     * kKdcTerrainWallArt when the visible pixel comes from the original cliff
+     * wall/foot character set. */
     const uint8_t *mask;
     /* The image enlarged by kKdcTerrainScale (hd_image.h), or NULL when it
      * was not requested. */

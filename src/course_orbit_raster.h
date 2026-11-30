@@ -12,9 +12,16 @@ typedef struct KdcOrbitFace {
     double weight[3][3], inv_slope[3];
     int8_t slope_sign[3];
     double depth[3], u[3], v[3];
+    /* Affine original-atlas v coordinate where reusable wall strip art starts.
+     * Earlier rows belong to surface/rim metatiles rather than the cliff. */
+    double wall_limit[3];
     double sharp_u, sharp_v;
     uint32_t color;
     bool textured;
+    /* True only for the two original camera-facing wall edges. Those faces may
+     * sample the flattened atlas, but only pixels marked as original cliff art;
+     * foreground top artwork overwritten into the strip is not wall material. */
+    bool wall_art;
 } KdcOrbitFace;
 
 typedef struct KdcOrbitTexture {
