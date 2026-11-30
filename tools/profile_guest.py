@@ -9,6 +9,7 @@ from bisect import bisect_right
 from collections import Counter
 import csv
 import hashlib
+from itertools import zip_longest
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ import statistics
 import subprocess
 import tempfile
 import time
+import zlib
 
 from benchmark_hd import SCENARIOS
 from setup import ROM_SHA256
@@ -140,6 +142,8 @@ def summarize_timings(rows):
 
 
 def parse_timing(log, first, last):
+    if re.search(r'^\[aot\] ', log, re.MULTILINE):
+        raise AssertionError('AOT instruction tracing is active in a timing run')
     window = re.search(r'video profile window: first=(\d+) last=(\d+)', log)
     if not window or (int(window[1]), int(window[2])) != (first, last):
         raise AssertionError(f'Missing or unexpected profile window: {window}')
@@ -151,6 +155,21 @@ def parse_timing(log, first, last):
     if 'guest' not in stages or stages['guest']['count'] != last - first + 1:
         raise AssertionError('Missing or incomplete guest profile')
     return stages
+
+
+def check_state_traces(case, frames):
+    # The framework state trace uses one-based completed frames. The game
+    # clock/resume trace is written inside GameRunOneFrame, before increment.
+    fields = (
+        ('state.csv', 1, ',', r'[0-9a-f]{8}(?:,[0-9a-f]{4}){5}(?:,[0-9a-f]{2}){3}'),
+        ('frame.log', 0, ' ', r'\d+ \d+ [0-9a-f]{6}(?: [0-9a-f]{4}){4}(?: [01]){2}'),
+    )
+    for filename, first, separator, pattern in fields:
+        with (case / filename).open() as trace:
+            for frame, row in zip_longest(range(first, first + frames), trace):
+                if frame is None or row is None or not re.fullmatch(
+                        f'{frame}{separator}{pattern}', row.rstrip('\n')):
+                    raise AssertionError(f'{case / filename}: incomplete or invalid trace at frame {frame}')
 
 
 def compare_state(reference, candidate):
@@ -185,6 +204,14 @@ def checkpoint_script(scenario):
     return script + f'wait {tail}\nsavestate 0\n'
 
 
+def valid_checkpoint(data):
+    # The pinned runner wraps the payload in a 48-byte guard and a CRC32.
+    payload_size = int.from_bytes(data[8:16], 'little')
+    return (data.startswith(b'RSGUARD\x01') and payload_size > 0x20000 and
+            len(data) == payload_size + 52 and
+            zlib.crc32(data[:-4]) == int.from_bytes(data[-4:], 'little'))
+
+
 def compare_full_state(reference, candidate, first, last, checkpoint_reference=None):
     # Framedump labels the just-completed frame before the counter advances;
     # the host timer labels the upcoming frame. Keep that offset explicit.
@@ -196,6 +223,12 @@ def compare_full_state(reference, candidate, first, last, checkpoint_reference=N
     files.append((checkpoint_reference or reference, 'checkpoint.sav'))
     for source, filename in files:
         expected, actual = (source / filename).read_bytes(), (candidate / filename).read_bytes()
+        if filename == 'checkpoint.sav':
+            complete = valid_checkpoint(expected) and valid_checkpoint(actual)
+        else:
+            complete = len(expected) == len(actual) == 0x20000
+        if not complete:
+            raise AssertionError(f'{filename}: incomplete full-state evidence in {source} or {candidate}')
         if expected != actual:
             offset = next((i for i, (a, b) in enumerate(zip(expected, actual)) if a != b),
                           min(len(expected), len(actual)))
@@ -404,12 +437,17 @@ def main():
         (case / 'process.json').write_text(json.dumps(dict(
             elapsed_seconds=time.perf_counter() - started, cpu_seconds=cpu_seconds,
             cpu_scope='host process' if os.name == 'nt' else 'children (includes sampler if enabled)')) + '\n')
-        if f'RUN_FRAMES reached after {last} frames' not in (case / 'run.log').read_text():
+        log = (case / 'run.log').read_text()
+        if f'RUN_FRAMES reached after {last} frames' not in log:
             raise AssertionError(f'{case}: replay did not reach its final frame')
+        if '--script' in command and not re.search(r'script: loaded [1-9]\d* entries from ', log):
+            raise AssertionError(f'{case}: replay did not load its input script')
         saves = list((case / 'saves').glob('*.srm'))
-        if len(saves) != 1:
-            raise AssertionError(f'{case}: expected one final SRAM file')
+        if len(saves) != 1 or saves[0].stat().st_size != 0x2000:
+            raise AssertionError(f'{case}: expected one complete final SRAM file')
         shutil.copy2(saves[0], case / 'save.srm')
+        if mode == 'validate' or (mode == 'sample' and args.validate):
+            check_state_traces(case, last)
         if mode == 'validate' and args.full_state:
             snapshots = list((case / 'saves').glob('*.sav'))
             if len(snapshots) != 1:
@@ -465,14 +503,21 @@ def main():
                     case = run(f'validate-{repeat}-{build}-bounce{bounce}', build, host, bounce, 'validate')
                     if reference is None:
                         reference = case
-                    compare_state(reference, case)
+                    evidence = dict(case=case.name, equal=False, full_state=args.full_state)
                     if args.full_state:
                         checkpoint_reference = checkpoint_references.setdefault(bounce, case)
-                        compare_full_state(reference, case, first, last, checkpoint_reference)
-                    results['validation'].append(dict(case=case.name, equal=True, full_state=args.full_state,
-                                                     checkpoint_reference=checkpoint_references[bounce].name
-                                                     if args.full_state else None))
-                    save()
+                        evidence['checkpoint_reference'] = checkpoint_reference.name
+                    results['validation'].append(evidence)
+                    try:
+                        compare_state(reference, case)
+                        if args.full_state:
+                            compare_full_state(reference, case, first, last, checkpoint_reference)
+                        evidence['equal'] = True
+                    except (AssertionError, OSError) as error:
+                        evidence['failure'] = str(error)
+                        raise
+                    finally:
+                        save()
                     print(f'{case.name}: CPU/WRAM trace and SRAM equal', flush=True)
         if sampler:
             for case in sorted(output.glob('sample-*')):

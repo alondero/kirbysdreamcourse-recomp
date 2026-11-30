@@ -4,6 +4,9 @@ The [issue #89 follow-up](#remaining-overhead-issue-89) measures the remaining
 observer, bus and policy costs after the diagnostic cache. The older results
 below remain historical observations.
 
+The [issue #105 trial](#bounded-aot-trial-issue-105) adds instruction-level
+execution evidence and tests one candidate against the promotion gates.
+
 Issue [#63](https://github.com/alondero/kirbysdreamcourse-recomp/issues/63),
 2026-11-15. Source baseline: `18bd9ed`. Framework:
 `147b55e252dcb3e7680a99c7c2f50e7183891844` with the guarded patch stack.
@@ -510,3 +513,98 @@ traces, frame logs and final SRAM. Raw evidence remains in ignored
 `local/guest-profile-slc9fk_b`. This measurement supports removing the hot
 lookup; it does not prove a statistically significant mean-frame improvement
 from two repetitions.
+
+## Bounded AOT trial (issue #105)
+
+The first trial added the USA routine `$80:C2D0`, entry mode M0X0, to a local
+copy of the symbol map. It clears WRAM with twelve absolute stores and returns
+with `RTL`. The pinned analyzer increased from 49 to 50 compiled variants.
+The interpreter coverage capture for the 1,100-frame shot saw 905 calls to
+that routine. The two most frequently interpreted PCs in that capture were
+the `$2140` APU handshake, at 584,412 executions each. The existing
+interrupt-driven wait at `$80:8471` and its branch were also near the top.
+Those polls require live device or interrupt timing.
+
+The trace build logged 708 executions at each of the routine's 13 instruction
+addresses during the 900-frame `hole-shot` scenario. The first was on guest
+frame 114, and all were M0X0. The interpreter replay produced zero AOT trace
+rows. Both runs passed the four gameplay checks and produced identical final
+WRAM, SRAM and screenshots. The baseline and uninstrumented trial images
+also matched.
+
+In the shot benchmark, the trial matched the baseline's per-frame CPU and
+WRAM traces, clock and resume-PC log, all 751 WRAM dumps and SRAM on the
+first bounce-on replay. The complete save-state differed at byte 322503
+(zero-based), in `InterpBridgeRbState.write_epoch`. The baseline counted
+21,552 more writes, 2,694 more continuous reads and 898 more dynamic progress
+events. These account for 898 completed invocations by the checkpoint, with
+24 WRAM byte writes and three stack reads per invocation. The serialized
+bridge counters feed the interpreter's polling and progress detection.
+Fallback matched the baseline checkpoint byte for byte. The snapshot mismatch
+disqualified this root for promotion. A shorter replay saved after a
+114-frame wait and on the two following host frames. The first snapshot
+matched, and the next showed the same counter divergence.
+
+Six paired Windows x64 Release runs (MinGW GCC 15.2) timed guest frames
+350–1100 with bounce enabled. The median guest frame cost was 3.277 ms for
+the baseline and 3.122 ms for the trial. The ranges were 3.094–3.953 ms and
+2.949–3.261 ms respectively. The trial was faster in four pairs and slower in
+two. The ranges overlap, so these runs do not establish a speedup. Timing
+used two uninstrumented executables and one discarded warmup per build.
+The paired timing and repeated validation reports are under
+`local/guest-profile-7kd2bebi` and `local/guest-profile-w4ovozwa`.
+
+Both uninstrumented builds passed `menu-to-hole`. At host frame 3100, all four
+gameplay checks and final SRAM matched Snes9x 1.63 at frame 3101. Full WRAM
+differed in ten bytes for both builds at that checkpoint. An early boot
+capture reproduced the first full-WRAM mismatch at host frame 15 versus
+reference frame 16. Untested paths include intermediate open-bus values,
+interrupt arrivals between instructions, state reload, other course routes,
+Linux, Android and Steam Deck. See
+[reference identity and compatibility](compatibility.md).
+
+### Reproduce the trial
+
+Copy `recomp/symbols.toml` to `local/aot-trial.toml` and append this root.
+
+```toml
+[[func]]
+name = "TrialClearWram"
+bank = 0x80
+addr = "c2d0"
+entry_m = 0
+entry_x = 0
+emit = true
+```
+
+Use fresh build names and the same compiler and Release options for the
+baseline and trial. On Windows, use a native CMake as in the ordinary setup.
+
+```powershell
+. ./tools/find_native_cmake.ps1
+$cmake = Find-NativeCMake
+python tools/setup.py --cmake $cmake --release-defaults --name aot-base
+python tools/setup.py --cmake $cmake --release-defaults --name aot-trial --symbols local/aot-trial.toml
+python tools/setup.py --cmake $cmake --release-defaults --name aot-trace --symbols local/aot-trial.toml --trace-aot
+```
+
+Run the instrumented build once per bounce policy. The local `stderr.log`
+records `[aot]` rows with guest frame, live program-bank address and M/X
+variant after deadline and interpreter guards. These rows mark individual
+instructions in the guarded profile. Function entry and bounce logs measure
+dispatch activity and can count calls that tier down before executing any
+translated instruction.
+
+```powershell
+python tools/run_game_scenario.py scenarios/hole-shot.json --exe local/aot-trace-build/KirbyDreamCourseRecomp.exe
+python tools/run_game_scenario.py scenarios/hole-shot.json --exe local/aot-trace-build/KirbyDreamCourseRecomp.exe --fallback
+python tools/profile_guest.py --baseline local/aot-base-build/KirbyDreamCourseRecomp.exe --executable local/aot-trial-build/KirbyDreamCourseRecomp.exe --scenario shot --modes validate --validate --full-state
+python tools/profile_guest.py --baseline local/aot-base-build/KirbyDreamCourseRecomp.exe --executable local/aot-trial-build/KirbyDreamCourseRecomp.exe --scenario shot --bounce 1 --repeat 6 --warmup 1 --modes timing
+```
+
+Compare full snapshots within the same bounce policy and the CPU, WRAM and
+SRAM evidence across policies. The profiler requires complete frame traces,
+128 KiB WRAM dumps, a full-sized SRAM and a checkpoint with a valid length
+and CRC when `--full-state` is set. Benchmark timing requires uninstrumented
+builds. Keep the traces, generated sources, executables and snapshots under
+`local/`.

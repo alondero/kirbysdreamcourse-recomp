@@ -35,7 +35,7 @@ PATCHES = (
     "manual-joypad-strobe-experiment", "autojoy-phase-experiment", "spc-indexed-write-state-experiment",
     "hud-presentation", "hd-tiles", "hd-tile-context", "hd-present", "hd-tile-perf", "hd-composition",
     "presentation-budget", "hd-hitches", "hd-rgba", "bridge-diagnostic-cache", "transition-pacing",
-    "hd-perf-opt", "hd-gpu-compose", "regional-roms",
+    "hd-perf-opt", "hd-gpu-compose", "regional-roms", "aot-trace",
 )
 STATE_OPTIONS = (
     "STATE", "RASTER_STATE", "FIELD_STATE", "DSP_STATE", "BEAM_HDMA_STATE",
@@ -119,13 +119,14 @@ def build(args):
     config.mkdir(parents=True, exist_ok=True)
     for bank_cfg in (ROOT / "recomp").glob("bank*.cfg"):
         shutil.copy2(bank_cfg, config)
-    symbols = (ROOT / "recomp/symbols.toml").read_text(encoding="utf-8-sig")
+    symbols = args.symbols.read_text(encoding="utf-8-sig")
     pattern = r'(\[\[func\]\]\s*\nname\s*=\s*"I_RESET".*?\nemit\s*=\s*)false'
     symbols, count = re.subn(pattern, r"\g<1>true", symbols, flags=re.DOTALL)
     if count != 1:
         raise ValueError("Expected one disabled I_RESET symbol")
     (config / "symbols.toml").write_text(symbols, encoding="utf-8")
     env = dict(os.environ, SNESRECOMP_EMIT_SIMPLE_BUS_TIMING="1", SNESRECOMP_EMIT_AOT_DENY_GATE="1")
+    env["SNESRECOMP_EMIT_AOT_TRACE"] = "1" if args.trace_aot else ""
     run(sys.executable, framework / "snesrecomp_cli.py", "generate", "--rom", rom,
         "--project-root", project, "--cfg-dir", "recomp", "--out-dir", "generated",
         "--funcs-h", "recomp/funcs.h", "--expected-crc32", "df8153d9",
@@ -177,6 +178,10 @@ def main():
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--release-defaults", action="store_true")
     parser.add_argument("--apu-boundary-sync", action="store_true")
+    parser.add_argument("--symbols", type=Path, default=ROOT / "recomp/symbols.toml",
+                        help="Use a local candidate symbol map for an AOT experiment")
+    parser.add_argument("--trace-aot", action="store_true",
+                        help="Build an instrumented executable that logs each executed AOT instruction")
     parser.add_argument("--framework-only", action="store_true",
                         help="Prepare the pinned, patched framework without a ROM or build tools")
     args = parser.parse_args()
