@@ -38,6 +38,12 @@ static void Portrait(Ppu *p, bool multi)
         }
 }
 
+static void NoObjectShifts(Ppu *p)
+{
+    for (unsigned slot = 0; slot < 128; ++slot)
+        assert(!p->presentationObjShift[slot]);
+}
+
 static void CompactVersus(Ppu *p)
 {
     /* The score/name rows disappear during a shot, but the energy tiles
@@ -377,6 +383,14 @@ int main(void)
         p->oam[1] = 0;
         KdcPrepareHud(p, ram, 96, true); p->presentationPrepare(p, 185, NULL);
         assert(!KdcHudActive(p));
+        NoObjectShifts(p);
+        if (multi) {
+            Portrait(p, true);
+            p->oam[9] = 0;
+            p->presentationPrepare(p, 185, NULL);
+            assert(!KdcHudActive(p));
+            NoObjectShifts(p);
+        }
         Portrait(p, multi != 0); p->screenEnabled[0] = 4;
         p->presentationPrepare(p, 185, NULL); assert(!KdcHudActive(p));
         p->screenEnabled[0] = 23;

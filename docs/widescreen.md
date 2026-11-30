@@ -980,7 +980,9 @@ stacks snapped back to their native viewport columns. `$7E:6B84` changes from
 `$FFFF` to the live hole-result value before the tally; during that state the
 layout now requires at least one complete portrait rather than both. Complete
 portraits still relocate individually, missing portraits are not invented, and
-the unscored/B-hidden portrait behavior remains fail-closed.
+the unscored/B-hidden portrait behavior remains fail-closed. Object shifts are
+written only after that activation decision, so a partial unscored quartet
+cannot leave edge-shifted portrait pieces behind.
 
 Verified the supported USA ROM SHA-256
 `0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b`.

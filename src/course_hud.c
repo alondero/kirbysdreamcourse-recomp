@@ -9,6 +9,7 @@ static struct {
     const uint8_t *ram;
     bool enabled, active, multi, expanded, energy_only, top_strip;
     unsigned portraits;
+    uint8_t slots[2][4];
     int extra, shift[2];
 } hud;
 
@@ -56,7 +57,7 @@ static bool Signature(const Ppu *ppu)
 static unsigned Portraits(Ppu *ppu)
 {
     unsigned found[2] = {0, 0};
-    unsigned slots[2][4] = {{0}};
+    memset(hud.slots, 0, sizeof(hud.slots));
     for (unsigned slot = 0; slot < 128; ++slot) {
         unsigned a = ppu->oam[slot * 2 + 1];
         int x = ppu->oam[slot * 2] & 255;
@@ -72,16 +73,12 @@ static unsigned Portraits(Ppu *ppu)
             if (x != ox + (int)(piece & 1) * 16 ||
                 y != oy + (int)(piece >> 1) * 16 || (found[player] & (1u << piece))) continue;
             found[player] |= 1u << piece;
-            slots[player][piece] = slot;
+            hud.slots[player][piece] = slot;
         }
     }
     unsigned complete = 0;
-    for (unsigned player = 0; player < (hud.multi ? 2u : 1u); ++player) {
-        if (found[player] != 15) continue;
-        complete |= 1u << player;
-        for (unsigned i = 0; i < 4; ++i)
-            ppu->presentationObjShift[slots[player][i]] = hud.shift[player];
-    }
+    for (unsigned player = 0; player < (hud.multi ? 2u : 1u); ++player)
+        if (found[player] == 15) complete |= 1u << player;
     return complete;
 }
 
@@ -180,6 +177,11 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
     bool hole_scored = hud.multi && KdcReadWord(hud.ram, 0x6b84) != 0xffff;
     hud.active = hud.portraits == (hud.multi ? 3u : 1u) || (hole_scored && hud.portraits != 0);
     if (hud.active) {
+        for (unsigned player = 0; player < (hud.multi ? 2u : 1u); ++player) {
+            if (!(hud.portraits & (1u << player))) continue;
+            for (unsigned i = 0; i < 4; ++i)
+                ppu->presentationObjShift[hud.slots[player][i]] = hud.shift[player];
+        }
         PpuSetBackgroundSample(ppu, KdcHudSample, NULL);
         if (on_top && hud.multi && full) hud.top_strip = true;
     }
