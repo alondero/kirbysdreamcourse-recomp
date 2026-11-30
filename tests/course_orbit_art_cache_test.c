@@ -11,6 +11,7 @@ Snes *g_snes;
 uint8_t g_ram[0x20000];
 
 static unsigned art_fills;
+static bool hd_enabled = true;
 static uint64_t pack_revision;
 static uint32_t pack_ink;
 extern bool KdcHdSmoothTile(const PpuHdTileQuery *, uint8_t *, void *);
@@ -22,7 +23,7 @@ bool CountedArt(const PpuHdTileQuery *q, uint8_t *pixels, void *context)
 
 /* Unused host-facing paths still need symbols on Windows linkers. */
 bool KdcIsCourse(const Ppu *ppu) { (void)ppu; return true; }
-bool KdcHdEnabled(void) { return true; }
+bool KdcHdEnabled(void) { return hd_enabled; }
 bool KdcHdPackAvailable(void) { return pack_revision != 0; }
 uint64_t KdcHdPackRevision(void) { return pack_revision; }
 bool KdcHdPackTile(const PpuHdTileQuery *q, uint32_t *pixels)
@@ -103,6 +104,17 @@ int main(void)
     pack_revision = 0;
     ++art_generation;
     assert(Centre(&render, 16) == Color(0x7fff));
+
+    /* Turning HD off releases the enhanced scratch and art. A subsequent
+     * native draw and orbit reset can release their own smaller surface. */
+    assert(art_cache && ReserveDepth(330, 224, kKdcHdScale));
+    assert(depth_capacity == 330u * 224 * kKdcHdScale * kKdcHdScale);
+    hd_enabled = false;
+    KdcOrbitPrewarm(330, 224, true);
+    assert(!art_cache && !depth_buffer && !depth_capacity);
+    assert(ReserveDepth(330, 224, 1));
+    KdcOrbitReset();
+    assert(!depth_buffer && !depth_capacity);
     puts("orbit art cache: per-draw reuse, streamed updates and pressure passed");
     return 0;
 }

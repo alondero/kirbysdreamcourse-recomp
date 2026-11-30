@@ -198,11 +198,24 @@ static void BeforePresentationFrame(void)
     else KdcOrbitReset();
 }
 
+#ifndef __ANDROID__
+static int OrbitGpuEnabled(void);
+#endif
+
 static void CapturePresentation(const uint8_t *field, unsigned frame)
 {
     (void)field;
     if (!KdcUseUsEnhancements()) return;
-    KdcOrbitCapture(frame, snesrecomp_desktop_frame_width(), snesrecomp_desktop_frame_height());
+    const int width = snesrecomp_desktop_frame_width(), height = snesrecomp_desktop_frame_height();
+    if (snesrecomp_host_frame_is_live()) {
+        bool cpu_depth = true;
+#ifndef __ANDROID__
+        cpu_depth = g_config.output_method != kOutputMethod_OpenGL ||
+            (g_config.shader && *g_config.shader) || KdcPracticeVisible() || !OrbitGpuEnabled();
+#endif
+        KdcOrbitPrewarm(width, height, cpu_depth);
+    }
+    KdcOrbitCapture(frame, width, height);
 }
 
 static double PresentationHz(double refresh)

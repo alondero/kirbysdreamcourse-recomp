@@ -174,7 +174,7 @@ static void FreeSceneryFrames(void)
     scenery.hd_valid = false;
 }
 
-void KdcTerrainReset(void)
+static void ResetImages(void)
 {
     FreeSceneryFrames();
     FreeTerrainBlockCache();
@@ -189,6 +189,12 @@ void KdcTerrainReset(void)
     state.words = NULL;
     state.valid = state.hd_valid = state.prewarm_active = false;
     state.prewarm_next_strip = 0;
+}
+
+void KdcTerrainReset(void)
+{
+    ResetImages();
+    KdcSceneryClearPrewarm();
 }
 
 void KdcTerrainGetStats(KdcTerrainStats *stats)
@@ -219,7 +225,7 @@ static bool Layout(const uint8_t *ram)
     const int columns = right - left + 3, rows = bottom - top + 3;
     if (columns > kMaxTiles || rows > kMaxTiles || (long long)columns * rows > kMaxTiles)
         return false;
-    KdcTerrainReset();
+    ResetImages();
     const size_t tiles = (size_t)columns * rows;
     state.native = calloc(tiles, 64);
     state.mask = calloc(tiles, 64);
@@ -227,7 +233,7 @@ static bool Layout(const uint8_t *ram)
     state.reach = calloc(tiles, 1);
     state.words = calloc(tiles, 2 * sizeof(*state.words));
     if (!state.native || !state.mask || !state.dirty || !state.reach || !state.words) {
-        KdcTerrainReset();
+        ResetImages();
         return false;
     }
     state.columns = columns;
@@ -524,6 +530,12 @@ const KdcTerrain *KdcTerrainUpdate(const struct Ppu *ppu, const uint8_t *ram, bo
     return KdcTerrainFromTiles(PpuRenderVram(ppu), ppu->cgram, ram, hd);
 }
 
+bool KdcTerrainPrewarmNative(const struct Ppu *ppu, const uint8_t *ram)
+{
+    /* Leave any already published texture and its animation history intact. */
+    return state.valid || KdcTerrainUpdate(ppu, ram, false) != NULL;
+}
+
 const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd)
 {
     static uint64_t texture_revision;
@@ -680,30 +692,165 @@ const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *pale
     return &state.view;
 }
 
-typedef struct SceneryJob {
-    KdcHdImage image;
-    int x0, y0, x1, y1; /* source rectangle, exclusive ends */
-} SceneryJob;
-
 /* One tile of the rectangle. Textured backdrops spend most of their time in
  * a few shapes, so half-width tiles balance the workers far better than
  * whole rows; smaller tiles analyse too many shapes twice. */
-enum { kSceneryTileWidth = 128, kSceneryTileHeight = 32 };
+enum {
+    kSceneryTileWidth = 128, kSceneryTileHeight = 32,
+    kSceneryTiles = (256 / kSceneryTileWidth) * (256 / kSceneryTileHeight),
+    kSceneryWarmBatch = 4,
+    kSceneryWarmStableFrames = 4,
+};
+
+typedef struct SceneryPreview {
+    uint8_t native[kSceneryNativeBytes], hd[kSceneryHdBytes];
+    float luma[256];
+    unsigned next;
+    bool ready[kSceneryTiles];
+    uint64_t source, observed_source;
+    unsigned steady;
+    bool refreshed;
+} SceneryPreview;
+
+static SceneryPreview *scenery_preview;
+
+typedef struct SceneryJob {
+    KdcHdImage image;
+    int x0, y0, x1, y1; /* source rectangle, exclusive ends */
+    unsigned first;
+    bool *ready;
+    const SceneryPreview *preview;
+    bool reused[kSceneryTiles];
+} SceneryJob;
+
+static void DecodeSceneryCell(uint8_t *out, const uint16_t *character, unsigned word)
+{
+    for (int y = 0; y < 8; ++y) {
+        const unsigned planes = character[word & 0x8000 ? 7 - y : y];
+        for (int x = 0; x < 8; ++x) {
+            const int bit = word & 0x4000 ? x : 7 - x;
+            const unsigned pixel = (planes >> bit & 1) | (planes >> (bit + 7) & 2);
+            out[y * 256 + x] = pixel ? (uint8_t)(((word >> 10) & 7) * 4 + pixel) : 0;
+        }
+    }
+}
+
+static void SceneryLuma(float *luma, const uint16_t *palette)
+{
+    for (unsigned i = 0; i < 32; ++i)
+        luma[i] = i & 3 ? KdcXbrLuma555(palette[i]) : -1;
+}
 
 static unsigned SceneryColumns(const SceneryJob *job)
 {
     return (unsigned)((job->x1 - job->x0 + kSceneryTileWidth - 1) / kSceneryTileWidth);
 }
 
+/* The scaler only sees the output rectangle and its source halo. Compare
+ * that complete input, so an animated character can invalidate just the
+ * rectangles it reaches. */
+static bool CopyPreview(const SceneryJob *job, int x0, int y0, int x1, int y1)
+{
+    const int reach = kKdcHdImageReach;
+    const int left = x0 > reach ? x0 - reach : 0;
+    const int right = x1 + reach < 256 ? x1 + reach : 256;
+    const int top = y0 > reach ? y0 - reach : 0;
+    const int bottom = y1 + reach < 256 ? y1 + reach : 256;
+    for (int y = top; y < bottom; ++y) {
+        const int at = y * 256 + left;
+        if (memcmp(job->image.src + at, job->preview->native + at, (size_t)(right - left)))
+            return false;
+    }
+    for (int y = y0 * kKdcTerrainScale; y < y1 * kKdcTerrainScale; ++y) {
+        const int at = y * 1024 + x0 * kKdcTerrainScale;
+        memcpy(job->image.dst + at, job->preview->hd + at, (size_t)(x1 - x0) * kKdcTerrainScale);
+    }
+    return true;
+}
+
 static void EnlargeScenery(void *context, unsigned index)
 {
-    const SceneryJob *job = context;
+    SceneryJob *job = context;
+    index += job->first;
     const unsigned columns = SceneryColumns(job);
     const int x0 = job->x0 + (int)(index % columns) * kSceneryTileWidth;
     const int y0 = job->y0 + (int)(index / columns) * kSceneryTileHeight;
     const int x1 = x0 + kSceneryTileWidth < job->x1 ? x0 + kSceneryTileWidth : job->x1;
     const int y1 = y0 + kSceneryTileHeight < job->y1 ? y0 + kSceneryTileHeight : job->y1;
-    (void)KdcHdImageUpdate(&job->image, x0, y0, x1, y1);
+    if (job->preview && job->preview->ready[index] && CopyPreview(job, x0, y0, x1, y1)) {
+        job->reused[index] = true;
+        return;
+    }
+    const bool ready = KdcHdImageUpdate(&job->image, x0, y0, x1, y1) != 0;
+    if (job->ready) job->ready[index] = ready;
+}
+
+static uint64_t ScenerySource(const Ppu *ppu, const uint16_t *vram, const uint8_t *ram)
+{
+    uint64_t hash = HashBytes(UINT64_C(0xcbf29ce484222325), ram + 0xdadc, 2048);
+    for (unsigned i = 0; i < 32; i += 4)
+        hash = HashBytes(hash, ppu->cgram + i + 1, 3 * sizeof(uint16_t));
+    for (unsigned cell = 0; cell < 1024; ++cell) {
+        const unsigned word = KdcReadWord(ram, 0xdadc + 2 * cell);
+        hash = HashBytes(hash, vram + 0x4000 + (word & 1023) * 8, 8 * sizeof(uint16_t));
+    }
+    return hash;
+}
+
+static void CaptureSceneryPreview(SceneryPreview *preview, const Ppu *ppu, const uint16_t *vram,
+                                  const uint8_t *ram, uint64_t source)
+{
+    preview->source = source;
+    preview->next = 0;
+    memset(preview->ready, 0, sizeof(preview->ready));
+    SceneryLuma(preview->luma, ppu->cgram);
+    for (unsigned cell = 0; cell < 1024; ++cell) {
+        const unsigned word = KdcReadWord(ram, 0xdadc + 2 * cell);
+        DecodeSceneryCell(preview->native + (cell / 32 * 256 + cell % 32) * 8,
+                          vram + 0x4000 + (word & 1023) * 8, word);
+    }
+}
+
+void KdcSceneryPrewarm(const Ppu *ppu, const uint8_t *ram)
+{
+    if (scenery.hd_valid) return;
+    const uint16_t *vram = PpuRenderVram(ppu);
+    if (!scenery_preview) {
+        scenery_preview = malloc(sizeof(*scenery_preview));
+        if (!scenery_preview) return;
+        scenery_preview->refreshed = false;
+        scenery_preview->steady = 0;
+        scenery_preview->observed_source = 0;
+        CaptureSceneryPreview(scenery_preview, ppu, vram, ram, ScenerySource(ppu, vram, ram));
+    }
+    SceneryPreview *preview = scenery_preview;
+    if (preview->next == kSceneryTiles) {
+        /* A later stable view can replace the loading snapshot once. Short
+         * animation phases are left to the normal scenery cache. This hash
+         * only schedules work. The draw still checks the complete inputs. */
+        if (preview->refreshed) return;
+        const uint64_t source = ScenerySource(ppu, vram, ram);
+        if (source != preview->observed_source) preview->steady = 0;
+        preview->observed_source = source;
+        if (source == preview->source || ++preview->steady < kSceneryWarmStableFrames) return;
+        preview->refreshed = true;
+        CaptureSceneryPreview(preview, ppu, vram, ram, source);
+    }
+    unsigned count = kSceneryTiles - preview->next;
+    if (count > kSceneryWarmBatch) count = kSceneryWarmBatch;
+    SceneryJob job = {
+        .image = {.src = preview->native, .width = 256, .height = 256, .src_stride = 256,
+                  .dst = preview->hd, .dst_stride = 1024, .luma = preview->luma},
+        .x1 = 256, .y1 = 256, .first = preview->next, .ready = preview->ready,
+    };
+    KdcParallelFor(count, EnlargeScenery, &job);
+    preview->next += count;
+}
+
+void KdcSceneryClearPrewarm(void)
+{
+    free(scenery_preview);
+    scenery_preview = NULL;
 }
 
 const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd)
@@ -716,13 +863,10 @@ const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *pale
 {
     static uint64_t scenery_revision;
     float luma[32] = {0};
-    luma[0] = -1;
-    bool moved = false;
-    for (unsigned i = 1; i < 32; ++i) {
+    SceneryLuma(luma, palette);
+    for (unsigned i = 1; i < 32; ++i)
         scenery.view.colors[i] = Color(palette[i]);
-        luma[i] = i & 3 ? KdcXbrLuma555(palette[i]) : -1;
-        moved |= luma[i] != scenery.seen[i];
-    }
+    const bool moved = memcmp(scenery.seen, luma, sizeof(luma)) != 0;
     scenery.view.colors[0] = 0;
     memcpy(scenery.seen, luma, sizeof(luma));
     if (moved) scenery.steady = 0;
@@ -750,15 +894,7 @@ const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *pale
         if (column > c1) c1 = column;
         if (row < r0) r0 = row;
         if (row > r1) r1 = row;
-        for (int y = 0; y < 8; ++y) {
-            const unsigned planes = vram[0x4000 + at + (word & 0x8000 ? 7 - y : y)];
-            uint8_t *out = scenery.native + (row * 8 + y) * 256 + column * 8;
-            for (int x = 0; x < 8; ++x) {
-                const int bit = word & 0x4000 ? x : 7 - x;
-                const unsigned pixel = (planes >> bit & 1) | (planes >> (bit + 7) & 2);
-                out[x] = pixel ? (uint8_t)(((word >> 10) & 7) * 4 + pixel) : 0;
-            }
-        }
+        DecodeSceneryCell(scenery.native + (row * 256 + column) * 8, vram + 0x4000 + at, word);
     }
     const bool changed = c1 >= 0;
     if (changed || full) {
@@ -834,6 +970,8 @@ const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *pale
                   .dst = scenery.hd, .dst_stride = 1024, .luma = scenery.luma},
         .x0 = 0, .y0 = 0, .x1 = 256, .y1 = 256,
     };
+    if (enlarge_all && scenery_preview && !memcmp(scenery_preview->luma, scenery.luma, 32 * sizeof(float)))
+        job.preview = scenery_preview;
     if (!enlarge_all) {
         /* Everything a change can reach (hd_image.h). */
         job.x0 = c0 * 8 - kKdcHdImageReach;
@@ -846,8 +984,15 @@ const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *pale
         if (job.y1 > 256) job.y1 = 256;
     }
     const unsigned rows = (unsigned)((job.y1 - job.y0 + kSceneryTileHeight - 1) / kSceneryTileHeight);
-    ++state.stats.scenery_enlargements;
-    KdcParallelFor(rows * SceneryColumns(&job), EnlargeScenery, &job);
+    const unsigned jobs = rows * SceneryColumns(&job);
+    KdcParallelFor(jobs, EnlargeScenery, &job);
+    unsigned reused = 0;
+    if (scenery_preview) {
+        for (unsigned i = 0; i < jobs; ++i) reused += job.reused[i];
+        KdcSceneryClearPrewarm();
+    }
+    state.stats.scenery_prewarm_tiles += reused;
+    state.stats.scenery_enlargements += reused < jobs;
     memcpy(frame->native, scenery.native, kSceneryNativeBytes);
     memcpy(frame->luma, scenery.luma, sizeof(frame->luma));
     frame->hash = hash;

@@ -77,6 +77,8 @@ int main(void)
     const KdcTerrain *terrain = KdcTerrainUpdate(&ppu, ram, true);
     CHECK(terrain && terrain->hd, "no enlarged terrain");
     if (!terrain) return 1;
+    CHECK(KdcTerrainPrewarmNative(&ppu, ram) && terrain->hd,
+          "native prewarm discarded a published HD terrain image");
     uint64_t before = Scaled();
     KdcTerrainUpdate(&ppu, ram, true);
     CHECK(Scaled() == before, "an unchanged update regenerated %llu characters",
@@ -190,6 +192,28 @@ int main(void)
     KdcSceneryUpdate(&ppu, ram, false);
     scenery = KdcSceneryUpdate(&ppu, ram, true);
     CheckFreshScenery(scenery);
+
+    /* A frozen preview can supply unchanged rectangles even when an animated
+     * tile has changed since capture. An early draw only uses completed jobs. */
+    KdcTerrainReset();
+    KdcTerrainGetStats(&stats);
+    before = stats.scenery_prewarm_tiles;
+    KdcSceneryPrewarm(&ppu, ram);
+    Word(0xdadc, 2 | 0xc000);
+    scenery = KdcSceneryUpdate(&ppu, ram, true);
+    CheckFreshScenery(scenery);
+    KdcTerrainGetStats(&stats);
+    CHECK(stats.scenery_prewarm_tiles > before && stats.scenery_prewarm_tiles < before + 4,
+          "the first draw must reuse only finished rectangles with matching inputs");
+
+    KdcTerrainReset();
+    before = stats.scenery_prewarm_tiles;
+    KdcSceneryPrewarm(&ppu, ram);
+    ppu.cgram[1] = 0x4210;
+    scenery = KdcSceneryUpdate(&ppu, ram, true);
+    CheckFreshScenery(scenery);
+    KdcTerrainGetStats(&stats);
+    CHECK(stats.scenery_prewarm_tiles == before, "a changed palette used old edge decisions");
 
     KdcTerrainReset();
     if (failures) fprintf(stderr, "%d failure(s)\n", failures);
