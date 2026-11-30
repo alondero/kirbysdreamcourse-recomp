@@ -258,6 +258,23 @@ typedef struct Compose {
     bool all;
 } Compose;
 
+/* Original cliff wall/foot characters (the character index is the low ten
+ * bits; palette and flip bits are presentation). These are the strip tables
+ * the original map composer writes below a raised cell. Their pixels are the
+ * only part of the flattened atlas safe to reuse on a vertical wall: terrain
+ * drawn over the hidden remainder belongs to the top surface in front. */
+static bool WallArtCharacter(unsigned character)
+{
+    switch (character) {
+    case 0x001: case 0x002: case 0x010: case 0x011: case 0x012: case 0x013:
+    case 0x05a: case 0x0b4: case 0x0b5: case 0x0ca: case 0x0cb: case 0x0cd:
+    case 0x0d6: case 0x0d7:
+        return true;
+    default:
+        return false;
+    }
+}
+
 /* One character row of the grid: decode cells whose inputs changed. */
 static void ComposeRow(void *context, unsigned index)
 {
@@ -304,7 +321,8 @@ static void ComposeRow(void *context, unsigned index)
                 native[x] = pixel ? (uint8_t)(((words[layer] >> 10) & 7) * 16 + pixel) : 0;
                 mask[x] = (uint8_t)((pixels[0][x] || pixels[1][x] ? kKdcTerrainOpaque : 0) |
                     ((pixels[0][x] && (words[0] & 0x2000)) || (pixels[1][x] && (words[1] & 0x2000)) ?
-                     kKdcTerrainPriority : 0));
+                     kKdcTerrainPriority : 0) |
+                    (pixel && WallArtCharacter(words[layer] & 1023) ? kKdcTerrainWallArt : 0));
             }
         }
     }

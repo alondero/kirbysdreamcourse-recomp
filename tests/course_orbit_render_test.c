@@ -493,6 +493,21 @@ static int Scenarios(void)
         column += pixels[y * stride + 128] != blue;
     EXPECT(column >= 142 && column <= 146);
 
+    /* Regression for the orbit wall-texture bug: the original atlas interleaves
+     * foreground top artwork with the visible cliff strip. Pixels outside the
+     * authored cliff rows or characters must fall back to the wall colour instead of
+     * transposing that foreground artwork onto the vertical face. Rows 18-20,
+     * columns 20-23 are inside the right outer wall's projection and outside
+     * every synthetic top diamond. */
+    const uint32_t leak = 0xff008400;
+    ppu.cgram[2] = 0x0200;
+    for (unsigned row = 18; row <= 20; ++row)
+        for (unsigned column = 20; column <= 23; ++column)
+            Word(0x13000 + (row * 64 + column) * 2, 3);
+    Snapshot();
+    Draw();
+    EXPECT(CountColor(pixels, leak, &cx, &cy) == 0);
+
     /* A sprite anchored just in front of a two-step plateau must keep its
      * camera-facing edge at native and quarter-turn angles, while both small
      * and large pieces remain occluded after rotating behind the wall. */
@@ -895,6 +910,8 @@ int main(void)
     ppu.vram[0x3c00 + 24 * 32 + 4] = 0x0802;
     for (unsigned y = 0; y < 8; ++y) {
         ppu.vram[16 + y] = 0x00ff;
+        ppu.vram[32 + y] = 0xff00;
+        ppu.vram[48 + y] = 0xff00;
         ppu.vram[0x6000 + 16 + y] = 0x00ff;
         ppu.vram[0x6000 + 32 + y] = 0x00ff;
         ppu.vram[0x6000 + 48 + y] = 0x00ff;

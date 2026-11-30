@@ -13,7 +13,7 @@ enum {
     kColumnPixels = 16,
     kRowPixels = 8,
     kWordColumns = 1024,
-    kFaceWords = 48,
+    kFaceWords = 54,
     kPieceWords = 64,
     kMaxColumns = (kPpuBufWidth * 4 + kColumnPixels - 1) / kColumnPixels,
     kMaxBins = kMaxColumns * (240 * 4 / kRowPixels),
@@ -219,9 +219,9 @@ static bool Init(void)
         if (!programs[i]) return false;
 
     {
-        const char *n[] = {"faceData", "binData", "terrain", "palette"};
-        const unsigned u[] = {kFaces, kBins, kTerrain, kPalette};
-        SetSamplers(programs[kProgTerrain], n, u, 4);
+        const char *n[] = {"faceData", "binData", "terrain", "palette", "terrainMask"};
+        const unsigned u[] = {kFaces, kBins, kTerrain, kPalette, kTerrainMask};
+        SetSamplers(programs[kProgTerrain], n, u, 5);
         u_terrain.columns = glGetUniformLocation(programs[kProgTerrain], "columns");
         u_terrain.samples = glGetUniformLocation(programs[kProgTerrain], "samples");
         u_terrain.smooth = glGetUniformLocation(programs[kProgTerrain], "smoothTexture");
@@ -506,7 +506,7 @@ static void PackFace(uint32_t *dst, const KdcOrbitFace *face)
         dst[4] |= ((unsigned)face->slope_sign[edge] & 3u) << (edge * 2);
     dst[5] = face->color;
     dst[6] = face->textured;
-    dst[7] = 0;
+    dst[7] = face->wall_art ? 1u : 0u;
     const double coefficient[] = {
         face->weight[0][1], face->weight[1][1], face->weight[2][1],
         face->weight[0][2], face->weight[1][2], face->weight[2][2],
@@ -514,6 +514,7 @@ static void PackFace(uint32_t *dst, const KdcOrbitFace *face)
         face->depth[0], face->depth[1], face->depth[2],
         face->u[0], face->u[1], face->u[2], face->v[0], face->v[1], face->v[2],
         face->sharp_u, face->sharp_v,
+        face->wall_limit[0], face->wall_limit[1], face->wall_limit[2],
     };
     _Static_assert(sizeof(coefficient) == (kFaceWords - 8) * sizeof(uint32_t),
                    "terrain shader face layout");
