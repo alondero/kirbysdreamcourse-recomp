@@ -82,9 +82,12 @@ The collision loader at `$82:B1CA` fills planes with capacity `$800` cells:
 | `$8B92/$8B94` | Grid width/height |
 | `$6B90` | Shape: zero is void, 1-27 are supported |
 | `$7390` | Base elevation index |
-| `$7B90` | Edge flags, not consumed by the mesh |
-| `$8390` | Dispatch/object data, not an established texture material ID |
+| `$7B90` | Directional collision flags in the low nibble. The mesh does not read them. |
+| `$8390` | Live dispatch/object data |
 | `$8B9C/$8B9E` | Original projected-map origin |
+
+See [USA course collision planes](course-planes.md) for the edge experiment,
+loader bounds and read-only inspector.
 
 ROM slope selectors at `$81:9D81`, diagonal tables at `$81:9569/$81:9629`
 and elevation tables at `$88:8000/$88:80C8` produce four triangles per cell

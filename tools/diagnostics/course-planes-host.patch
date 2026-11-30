@@ -1,0 +1,57 @@
+diff --git a/src/dev_start.c b/src/dev_start.c
+index c6fc39b..5be9e5a 100644
+--- a/src/dev_start.c
++++ b/src/dev_start.c
+@@ -215,5 +215,52 @@ static void Observe(CpuState *cpu, uint32_t pc)
++/* Local issue #85 diagnostic. Apply only to the experiment executable. */
++static size_t plane_probe_size;
++static unsigned char plane_probe[512];
++
++static void PlaneProbe(CpuState *cpu, uint32_t pc)
++{
++    switch (pc) {
++    case 0x82b270:
++        memcpy(cpu->ram + 0x10100, plane_probe, plane_probe_size);
++        cpu->D = 0x1e00;
++        cpu->DB = 0x7e;
++        interp_bridge_pre_opcode_redirect(0x7f0100);
++        return;
++    case 0x8192b0:
++        fprintf(stderr, "edge read 81:92B0 X=%04X Y=%04X A=%04X byte=%02X\n",
++                cpu->X, cpu->Y, cpu->A, cpu->ram[0x7b90 + cpu->Y]);
++        return;
++    case 0x8192b6:
++        fprintf(stderr, "edge mask 81:92B6 A=%04X\n", cpu->A);
++        return;
++    default: {
++        FILE *capture = fopen("plane-probe.wram.bin", "wb");
++        if (!capture || fwrite(cpu->ram, 1, 0x20000, capture) != 0x20000 || fclose(capture))
++            abort();
++        exit(0);
++    }
++    }
++}
++
++static void RegisterPlaneProbe(void)
++{
++    const char *path = getenv("GH85_PLANE_PROBE");
++    if (!path) return;
++    FILE *input = fopen(path, "rb");
++    if (!input) abort();
++    plane_probe_size = fread(plane_probe, 1, sizeof(plane_probe), input);
++    if (plane_probe_size < 2 || !feof(input) || fclose(input) ||
++        plane_probe[plane_probe_size - 2] != 0x80 || plane_probe[plane_probe_size - 1] != 0xfe)
++        abort();
++    if (!interp_bridge_add_pre_opcode_hook(0x82b270, PlaneProbe) ||
++        !interp_bridge_add_pre_opcode_hook(0x8192b0, PlaneProbe) ||
++        !interp_bridge_add_pre_opcode_hook(0x8192b6, PlaneProbe) ||
++        !interp_bridge_add_pre_opcode_hook(0x7f0100 + (uint32_t)plane_probe_size - 2, PlaneProbe))
++        abort();
++}
++
+ void KdcDevInitialize(void)
+ {
++    RegisterPlaneProbe();
+     static const uint32_t sites[] = {0x80f0ff, 0x80f1df, 0x80c168};
+     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
+         if (!interp_bridge_add_pre_opcode_hook(sites[i], Observe)) {

@@ -63,4 +63,7 @@ Local zero-input 600-frame starts reached the requested map for normal 1:1 and 8
 
 For those 11 maps, loaded terrain bytes `$7E6B90-$7E838F` matched the pinned Snes9x 1.63 core. This was a local loader diagnostic: after 260 ordinary reference boot frames, an in-memory reference snapshot redirected execution through a small WRAM trampoline calling the same initialization/loader routines with the selected indices. It did not patch the ROM, modify the reference binary or establish matching frame timing, RNG, CPU, object, video or audio state. Captures and diagnostic snapshots remain local.
 
+The [collision-plane comparison](course-planes.md) covers all four planes
+and the header on four selected slots, including multiplayer and a raw alias pair.
+
 Without a developer selector, all 60 compared boot frames had identical WRAM before and after this change. Full WRAM already differs from the reference on ordinary boot (first known mismatch: host frame 15 versus reference frame 16; see [compatibility](compatibility.md)). Developer control-flow changes intentionally introduce additional differences. Terrain equality is a limited loader check, not gameplay equivalence. All 256 raw slots, hole completion, later course transitions, every multiplayer turn, cinematic-only behavior and save-state round trips are not exhaustively qualified.
