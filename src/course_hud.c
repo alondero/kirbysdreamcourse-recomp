@@ -8,6 +8,8 @@
 static struct {
     const uint8_t *ram;
     bool enabled, active, multi, expanded, energy_only, top_strip;
+    unsigned portraits;
+    uint8_t slots[2][4];
     int extra, shift[2];
 } hud;
 
@@ -52,10 +54,10 @@ static bool Signature(const Ppu *ppu)
  * quartet (including palette, coordinates and size) avoids classifying a
  * world object from its screen position alone. Graphics inside these tiles
  * are updated by the game as the ability changes. */
-static bool Portraits(Ppu *ppu)
+static unsigned Portraits(Ppu *ppu)
 {
     unsigned found[2] = {0, 0};
-    unsigned slots[2][4] = {{0}};
+    memset(hud.slots, 0, sizeof(hud.slots));
     for (unsigned slot = 0; slot < 128; ++slot) {
         unsigned a = ppu->oam[slot * 2 + 1];
         int x = ppu->oam[slot * 2] & 255;
@@ -71,14 +73,13 @@ static bool Portraits(Ppu *ppu)
             if (x != ox + (int)(piece & 1) * 16 ||
                 y != oy + (int)(piece >> 1) * 16 || (found[player] & (1u << piece))) continue;
             found[player] |= 1u << piece;
-            slots[player][piece] = slot;
+            hud.slots[player][piece] = slot;
         }
     }
-    if (found[0] != 15 || (hud.multi && found[1] != 15)) return false;
+    unsigned complete = 0;
     for (unsigned player = 0; player < (hud.multi ? 2u : 1u); ++player)
-        for (unsigned i = 0; i < 4; ++i)
-            ppu->presentationObjShift[slots[player][i]] = hud.shift[player];
-    return true;
+        if (found[player] == 15) complete |= 1u << player;
+    return complete;
 }
 
 /* The native panel also masks terrain/objects and admits fixed-color math.
@@ -172,8 +173,15 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
     int right = 256 + hud.extra - inset - 12 - 32;
     hud.shift[0] = left - (hud.multi ? 16 : 20);
     hud.shift[1] = right - 208;
-    hud.active = Portraits(ppu);
+    hud.portraits = Portraits(ppu);
+    bool hole_scored = hud.multi && KdcReadWord(hud.ram, 0x6b84) != 0xffff;
+    hud.active = hud.portraits == (hud.multi ? 3u : 1u) || (hole_scored && hud.portraits != 0);
     if (hud.active) {
+        for (unsigned player = 0; player < (hud.multi ? 2u : 1u); ++player) {
+            if (!(hud.portraits & (1u << player))) continue;
+            for (unsigned i = 0; i < 4; ++i)
+                ppu->presentationObjShift[hud.slots[player][i]] = hud.shift[player];
+        }
         PpuSetBackgroundSample(ppu, KdcHudSample, NULL);
         if (on_top && hud.multi && full) hud.top_strip = true;
     }
@@ -183,6 +191,7 @@ int KdcHudPortraitShift(const Ppu *ppu, int x, int y, uint16_t attributes)
 {
     if (!KdcHudActive(ppu)) return 0;
     for (unsigned p = 0; p < (hud.multi ? 2u : 1u); ++p) {
+        if (!(hud.portraits & (1u << p))) continue;
         unsigned base = p ? 0x35a8 : 0x33a0;
         unsigned piece = (attributes - base) / 2;
         if (attributes < base || attributes > base + 6 || ((attributes - base) & 1)) continue;
