@@ -603,7 +603,7 @@ Apache License 2.0. Its license and notices are under `android/gradle/`.
 
 ## KDCEditor
 
-The hole editor uses flat terrain and sand tile indices adapted from
+The hole editor uses terrain, obstacle and edge bumper metatile definitions adapted from
 [KDCEditor](https://github.com/devinacker/kdceditor/tree/52069434e7945bf5651bdd497b78aa08ab168778),
 revision `52069434e7945bf5651bdd497b78aa08ab168778`.
 

@@ -474,7 +474,7 @@ void KdcPracticeInitialize(void)
 void KdcPracticeReset(void)
 {
     if (view.active || view.screen) swallowed |= previous;
-    if (view.screen == KDC_EDITOR_BOARD || view.screen == KDC_EDITOR_FILES) {
+    if (view.screen >= KDC_EDITOR_BOARD) {
         /* A user reset while drafting must never boot an incomplete layout. */
         KdcDevSelect(NULL);
         kdc_editor_playing = false;
@@ -607,16 +607,45 @@ bool KdcPracticeFrame(uint32_t *inputs)
         if (pressed & SNES_PAD_B) view.screen = KDC_EDITOR_BOARD;
         return true;
     }
+    if (view.screen == KDC_EDITOR_BRUSHES) {
+        KdcEditorCategory category = kdc_editor.category;
+        const KdcEditorPalette *palette = &kdc_editor_palettes[category];
+        int direction = !!(pressed & SNES_PAD_R) - !!(pressed & SNES_PAD_L);
+        if (direction && palette->count > 1) {
+            view.editor_group = (view.editor_group + palette->count + direction) % palette->count;
+            view.row = view.editor_group == kdc_editor.group[category] ? kdc_editor.brush[category] : 0;
+        }
+        int count = palette->groups[view.editor_group].count;
+        direction = !!(pressed & SNES_PAD_DOWN) - !!(pressed & SNES_PAD_UP);
+        view.row = (view.row + count + direction) % count;
+        if (pressed & SNES_PAD_B) view.screen = KDC_EDITOR_BOARD;
+        else if (pressed & SNES_PAD_A) {
+            kdc_editor.group[category] = view.editor_group;
+            kdc_editor.brush[category] = view.row;
+            view.screen = KDC_EDITOR_BOARD;
+        }
+        return true;
+    }
     if (view.screen == KDC_EDITOR_BOARD) {
         if (pressed) view.error = NULL;
+        int x = kdc_editor.x, y = kdc_editor.y;
         /* +X runs down-right across the course, +Y runs up-right. */
         if ((pressed & SNES_PAD_DOWN) && kdc_editor.y) --kdc_editor.y;
         if ((pressed & SNES_PAD_UP) && kdc_editor.y+1 < KDC_EDITOR_SIZE) ++kdc_editor.y;
         if ((pressed & SNES_PAD_LEFT) && kdc_editor.x) --kdc_editor.x;
         if ((pressed & SNES_PAD_RIGHT) && kdc_editor.x+1 < KDC_EDITOR_SIZE) ++kdc_editor.x;
-        if (pressed & SNES_PAD_L) kdc_editor.tool = (kdc_editor.tool+EDIT_TOOL_COUNT-1)%EDIT_TOOL_COUNT;
-        if (pressed & SNES_PAD_R) kdc_editor.tool = (kdc_editor.tool+1)%EDIT_TOOL_COUNT;
-        if (pressed & SNES_PAD_A) view.error = KdcEditorPaint();
+        int direction = !!(pressed & SNES_PAD_R) - !!(pressed & SNES_PAD_L);
+        kdc_editor.category = (kdc_editor.category + EDIT_CATEGORY_COUNT + direction) % EDIT_CATEGORY_COUNT;
+        KdcEditorCategory category = kdc_editor.category;
+        if ((pressed & SNES_PAD_Y) && (category == EDIT_TERRAIN || category == EDIT_ENEMIES ||
+                                       category == EDIT_OBSTACLES)) {
+            view.screen = KDC_EDITOR_BRUSHES;
+            view.editor_group = kdc_editor.group[category];
+            view.row = kdc_editor.brush[category];
+            return true;
+        }
+        if ((pressed & SNES_PAD_A) || ((held & SNES_PAD_A) && (x != kdc_editor.x || y != kdc_editor.y)))
+            KdcEditorPaint();
         if (pressed & SNES_PAD_SELECT) { view.screen = KDC_EDITOR_FILES; view.row = 0; }
         if (pressed & SNES_PAD_START) {
             view.error = KdcEditorCheck();

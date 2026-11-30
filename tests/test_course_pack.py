@@ -21,7 +21,7 @@ class CoursePackTest(unittest.TestCase):
                 compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
                 '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
                 str(root / 'tests/course_pack_test.c'),
-                str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
+                str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'), str(root / 'src/editor_map.c'),
                 str(framework / 'runner/src/host_paths.c'),
                 str(root / 'src/course_pack_runtime.c'),
                 '-o', str(exe)], capture_output=True, text=True)
