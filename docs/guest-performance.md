@@ -1,5 +1,8 @@
 # Guest runtime profiling
 
+The [current guarded-build replay](#guarded-build-replay-for-issue-63) measures
+bounce timing and counts translated instructions in the issue's shot window.
+
 The [issue #89 follow-up](#remaining-overhead-issue-89) measures the remaining
 observer, bus and policy costs after the diagnostic cache. The older results
 below remain historical observations.
@@ -608,3 +611,129 @@ SRAM evidence across policies. The profiler requires complete frame traces,
 and CRC when `--full-state` is set. Benchmark timing requires uninstrumented
 builds. Keep the traces, generated sources, executables and snapshots under
 `local/`.
+
+## Guarded-build replay for issue #63
+
+On 2026-11-30, the current guarded Release build at `92dbc09` replayed the
+verified USA ROM with the framework pin above, MinGW GCC 15.2.0 (`-O3 -DNDEBUG`)
+and SDL 3.4.10 on Windows 11 x64 and Ryzen 9 3900X. The same executable ran both
+bounce policies. The workload used `normal:1:1`, the fixed `shot` input,
+SDL dummy video and audio, HD off, one renderer worker, zero starting SRAM and
+unpaced execution. The measured interval is host frames 350–1100 inclusive.
+
+### Unsampled guest timing
+
+After one discarded warmup per policy, six repetitions alternated which
+policy ran first. Each value is the mean of 751 guest frames in one fresh
+process, in milliseconds per frame.
+
+| Policy | Run means | Median run mean |
+| --- | --- | ---: |
+| Bounce off | 3.012, 3.091, 3.063, 3.461, 3.524, 3.269 | 3.180 |
+| Bounce on | 2.999, 3.100, 3.708, 3.522, 3.370, 3.364 | 3.367 |
+
+Within each repetition, the median of bounce-on minus bounce-off was
+**+0.035 ms/frame**, with deltas from −0.154 to +0.645 ms/frame. Bounce-on
+was faster in two of six pairs. The current policy has no repeatable speedup
+on this route. The run means were below the issue's historical 5.6–5.9 ms/frame.
+A matched build comparison would be needed to attribute that difference.
+`profile_guest.py` now reports within-build bounce deltas in the console and
+in `timing_summary.bounce_comparisons` in `results.json`.
+
+### Guest stack samples
+
+WPR could not enable system performance profiling (`0xc5585011`). The
+Windows sampler collected main-thread wall-occupancy stacks in six separate
+processes per policy. In this build, `RtlRunFrame` tail-calls the internal
+`RunFrame` implementation. Both symbols now identify guest stacks, including
+APU synchronization that runs after the beam driver returns.
+
+| Policy | Guest samples | 65816/bridge | APU/SPC/DSP | Beam/bus/other | DMA/HDMA | Generated |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bounce off | 5,518 | 69.21% | 23.96% | 5.78% | 1.05% | 0.00% |
+| Bounce on | 5,496 | 69.23% | 23.53% | 5.77% | 1.24% | 0.24% |
+
+The percentages use mutually exclusive groups. The largest leaf was
+`_interp_run_core` (28.43% off, 29.40% on). The `bridge_bus_read`, `cpu_read8`
+and `cart_getRomPtr` leaves together contributed about 18% under either
+policy. The 65816/bridge bucket includes mapped bus and timing work that
+generated code also needs. All sampled processes reached frame 1100. Eleven
+began sampling at frame 350 and one at 351. No stacks reached the depth limit.
+
+### Executed 65816 instructions
+
+Separate diagnostic runs used the same defaults and symbol map with
+`--trace-aot`. The interpreter counts subtract a complete coverage checkpoint
+after 349 frames from one after 1,100 frames. Both checkpoints recorded zero
+dropped instruction samples. Generated instruction and bounce records use
+zero-based guest frame labels, so the window is 349–1099 in those logs. The
+349-frame runs matched the corresponding prefixes of the 1,100-frame runs.
+
+| Policy | Interpreted instructions | Translated instructions | Bounce attempts |
+| --- | ---: | ---: | ---: |
+| Bounce off | 5,827,008 | 0 | 0 |
+| Bounce on | 5,772,205 | 54,803 | 25,402 |
+
+Both policies executed 5,827,008 counted instructions. Bouncing moved 0.94%
+of them into generated code. The translated instructions at `$80:8D89`,
+`$80:8D8B` and `$80:8D8D` account for 66.4% of the generated count. The two
+hottest interpreted PCs, `$80:8471` and `$80:8474`, are the existing
+interrupt-driven wait and its branch. They contribute 478,557 interpreted
+instructions under either policy and depend on live interrupt timing.
+The three unresolved dispatch PCs (`$80:C025`, `$80:F0E2`, `$83:B4BC`) and
+their LoROM mirrors recorded zero executions in this window. This workload
+offers no measured case for promoting those dispatchers. The earlier
+`$80:C2D0` promotion trial remains blocked by its bridge-state divergence.
+[Bounded AOT trial](#bounded-aot-trial-issue-105)
+
+### Replay validation
+
+Four full-state replays matched the interpreter reference on per-frame CPU
+registers, WRAM CRCs, clock and resume-PC logs, all 751 full WRAM dumps and
+final SRAM. Repeated serialized snapshots matched byte for byte within each
+bounce policy. All twelve sampled replays and both complete instruction-count
+replays also matched the unsampled CPU/WRAM traces, clock logs and SRAM.
+
+The 120 Hz validator passed against the same executable with bouncing off.
+All cases matched CPU/WRAM traces, clock logs, full WRAM dumps and SRAM.
+The default-rate frames matched pixel for pixel. The two 120 Hz runs had
+59/37 camera frames and 45/42 object frames with distinct intermediate images.
+These were host-to-host checks. The pinned Snes9x comparison and Steam Deck
+timing were outside this replay.
+
+Local results are in `local/guest-profile-ctcn23ss` (timing),
+`local/guest-profile-6kvvqnd9` (sampling), `local/guest-profile-fkjdp4vx`
+(full-state validation), `local/gh63-coverage-r93haq9k` (instruction counts)
+and `local/high-refresh-validation-cf1j4lh2` (120 Hz).
+
+### Reproduce this replay
+
+Build the ordinary guarded Release executable and the trace build from the
+same source revision. Run the timing, stack sampling and state validation
+campaigns in separate processes. Use the `nm` and `objdump` next to the MinGW
+compiler for the Windows sampler.
+
+```powershell
+. ./tools/find_native_cmake.ps1
+$cmake = Find-NativeCMake
+$mingw = Split-Path (Get-Command gcc).Source
+python tools/setup.py --cmake $cmake --release-defaults
+python tools/setup.py --cmake $cmake --release-defaults --name gh63-trace --trace-aot
+gcc -O2 -Wall -Wextra -Werror tools/windows_guest_sampler.c -o local/guest-sampler.exe -ldbghelp -lwinmm
+$guestHost = 'local/guarded-build/KirbyDreamCourseRecomp.exe'
+python tools/profile_guest.py --executable $guestHost --scenario shot --repeat 6 --warmup 1 --modes timing
+python tools/profile_guest.py --executable $guestHost --scenario shot --repeat 6 --modes sample validate --sampler local/guest-sampler.exe --nm "$mingw/nm.exe" --objdump "$mingw/objdump.exe" --validate
+python tools/profile_guest.py --executable $guestHost --scenario shot --modes validate --validate --full-state
+python tools/validate_high_refresh.py --rom "Kirby's Dream Course (USA).sfc" --executable $guestHost --baseline $guestHost --baseline-bounce 0 --rates 120
+```
+
+For instruction counts, replay the `shot.script` and `config.ini` from a timing
+case with the trace build, using a fresh case directory for each combination
+of `SNESRECOMP_LLE_BOUNCE=0` or `1` and `SNESRECOMP_RUN_FRAMES=349` or `1100`.
+Use the same dummy backends and runtime settings recorded in `results.json`.
+Launch with `--no-launcher --rom <verified-rom> --dev-hole normal:1:1` and
+`--script <case-shot.script>`. Set `SNESRECOMP_TIER2_CAPTURE=1` and give
+`SNESRECOMP_TIER2_MANIFEST`, `SNESRECOMP_TIER2_JOURNAL` and `KDC_BOUNCE_LOG`
+fresh paths under the case directory. Sum `interpreted_instructions` from
+the `snes_cpu` cost rows for each endpoint and subtract the shorter run's
+total. Count `[aot]` output and bounce-log rows in guest frames 349–1099.
