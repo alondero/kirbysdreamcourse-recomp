@@ -236,7 +236,7 @@ int main(void)
     /* The 2P finish retains BG2 while replacing the course graphics.
      * The same live wallpaper guard must revoke terrain and sprite recovery. */
     assert(!KdcIsCourse(p));
-    assert(p->wsLayerClamp == 1);
+    assert(p->wsLayerClamp == 3);
     assert(WsShadowResolveTile8x8(0, 256, 96, 0, 0, 0x6789) == 0x6789);
     assert(WsShadowResolveTile8x8(1, 256, 96, 0, 0, 0x6789) == 0x6789);
     assert(WsShadowResolveTile8x8(2, 256, 96, 0, 0, 0xffff) == (0xa567 ^ 0x4000));
@@ -259,7 +259,7 @@ int main(void)
     p->bgXsc[0] = 0x52;
     p->screenEnabled[0] = 0x15;
     KdcPrepareCourseView(p, ram, 272);
-    assert(p->wsLayerClamp == 1 && p->wsBg3WidenY == 1);
+    assert(p->wsLayerClamp == 3 && p->wsBg3WidenY == 1);
     assert(PpuWidescreenLayerExtra(p, 2, 1, 272) == 272);
     assert(WsShadowResolveTile8x8(2, 256, 96, 0, 0, 0xffff) == (0xa567 ^ 0x4000));
     assert(WsShadowResolveTile8x8(2, 248, 96, 0, 0, 0x6789) == 0x6789);

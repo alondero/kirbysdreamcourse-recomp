@@ -274,6 +274,28 @@ int main(void)
                 assert(pixels.data[kPpuExtraLeftRight + x] == 0x7103);
         }
     }
+
+    ram[0x17ff] = 1;
+    for (unsigned i = 0; i < sizeof(widths) / sizeof(widths[0]); ++i) {
+        int extra = widths[i];
+        PpuPixelPrioBufs pixels;
+        PpuSetExtraSpace(p, extra);
+        KdcPrepareCourseView(p, ram, extra);
+        assert(PpuWidescreenLayerExtra(p, 0, 1, extra) == 0);
+        assert(PpuWidescreenLayerExtra(p, 1, 1, extra) == 0);
+        for (unsigned layer = 0; layer < 2; ++layer) {
+            ClearBackdrop(p, &pixels);
+            PpuDrawBackground_2bpp(p, &pixels, 1, false, 2, 0x5100, 0x3100);
+            PpuDrawBackground_4bpp(p, &pixels, 1, false, layer, 0xb100, 0x7100);
+            assert(pixels.data[kPpuExtraLeftRight + 128] == 0x7103);
+            for (int x = -extra; x < 0; ++x)
+                assert(pixels.data[kPpuExtraLeftRight + x] != 0x7103);
+            for (int x = 256; x < 256 + extra; ++x)
+                assert(pixels.data[kPpuExtraLeftRight + x] != 0x7103);
+        }
+    }
+    ram[0x17ff] = 0;
+
     p->screenEnabled[0] = 0x15; /* Solo results begin replacing terrain. */
     KdcPrepareCourseView(p, ram, 43);
     assert(PpuWidescreenLayerExtra(p, 0, 1, 43) == 0);
