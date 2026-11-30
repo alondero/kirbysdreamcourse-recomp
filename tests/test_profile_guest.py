@@ -103,7 +103,7 @@ class GuestProfileTest(unittest.TestCase):
                     '0x0000000140000200\n_interp_run_core\nbridge.c:30\n']) as command:
                 result = profile.source_samples(path, Path('host.exe'), 'addr2line', 'objdump',
                                                 [(0x100, 'bridge_bus_read'), (0x200, '_interp_run_core'),
-                                                 (0x300, 'RtlRunFrame'), (0x400, 'host_main')])
+                                                 (0x300, 'RunFrame'), (0x400, 'host_main')])
                 self.assertEqual(command.call_args.kwargs['input'], '140000101\n140000200\n')
             self.assertEqual(sum(count for _, count in result), 2)
             self.assertIn('inline_read at bus.c:10 > bridge_bus_read at bridge.c:20', dict(result))
@@ -124,13 +124,13 @@ class GuestProfileTest(unittest.TestCase):
 
     def test_timing_summary_reports_variation_and_paired_overlap(self):
         rows = [
-            dict(build='baseline', bounce=1, stages={'guest': {'mean_ms': 4.0}},
+            dict(build='baseline', repeat=0, bounce=1, stages={'guest': {'mean_ms': 4.0}},
                  process={'cpu_seconds': 8.0}),
-            dict(build='candidate', bounce=1, stages={'guest': {'mean_ms': 3.5}},
+            dict(build='candidate', repeat=0, bounce=1, stages={'guest': {'mean_ms': 3.5}},
                  process={'cpu_seconds': 7.0}),
-            dict(build='candidate', bounce=1, stages={'guest': {'mean_ms': 3.0}},
+            dict(build='candidate', repeat=1, bounce=1, stages={'guest': {'mean_ms': 3.0}},
                  process={'cpu_seconds': 6.5}),
-            dict(build='baseline', bounce=1, stages={'guest': {'mean_ms': 3.2}},
+            dict(build='baseline', repeat=1, bounce=1, stages={'guest': {'mean_ms': 3.2}},
                  process={'cpu_seconds': 6.4}),
         ]
         summary = profile.summarize_timings(rows)
@@ -146,18 +146,34 @@ class GuestProfileTest(unittest.TestCase):
         self.assertAlmostEqual(comparison['delta_percent'], -0.35 / 3.6 * 100)
         self.assertTrue(comparison['ranges_overlap'])
         self.assertIn('inconclusive', comparison['assessment'])
+        self.assertEqual(summary['bounce_comparisons'], [])
+
+    def test_bounce_timing_compares_policies_within_each_repetition(self):
+        rows = [dict(build=build, repeat=repeat, bounce=bounce,
+                     stages={'guest': {'mean_ms': mean}}, process={})
+                for build, repeat, bounce, mean in (
+                    ('candidate', 0, 0, 4.0), ('candidate', 0, 1, 5.0),
+                    ('candidate', 1, 1, 4.0), ('candidate', 1, 0, 3.0),
+                    ('candidate', 2, 0, 5.0), ('candidate', 2, 1, 4.0),
+                    ('baseline', 0, 1, 9.0),
+                )]
+        comparison, = profile.summarize_timings(rows)['bounce_comparisons']
+        self.assertEqual(comparison['build'], 'candidate')
+        self.assertEqual(comparison['on_minus_off_ms'],
+                         dict(count=3, median=1.0, minimum=-1.0, maximum=1.0))
+        self.assertEqual(comparison['faster_with_bounce'], 1)
 
     def test_samples_include_apu_tail_and_partition_nested_interpreter_work(self):
         functions = [(0x100, 'dsp_cycle'), (0x200, 'apu_cycle'),
                      (0x300, 'interp_bridge_run_ex2'), (0x400, 'cpu_runOpcode'),
                      (0x500, 'bank_80_8B09_M0X0'), (0x600, 'snes_beam_frame_driver_run_frame'),
                      (0x700, 'RtlRunFrame'), (0x800, 'host_main'),
-                     (0x900, 'snes_advance_beam.constprop.0')]
+                     (0x900, 'snes_advance_beam.constprop.0'), (0xa00, 'RunFrame.constprop.0')]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'samples.csv'
             path.write_text('frame,stack_rvas\n'
                             '350,101;201;301;601;701;801\n'  # APU nested in interpreter
-                            '350,201;701;801\n'  # Frame-boundary APU after driver returns
+                            '350,201;a01;801\n'  # Optimized wrapper tail-calls RunFrame
                             '350,401;301;601;701;801\n'
                             '350,501;301;601;701;801\n'
                             '350,301;301;601;701;801\n'  # Recursion counted once inclusive

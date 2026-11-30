@@ -39,6 +39,11 @@ def symbols(executable, nm, objdump):
     return frame - base, functions
 
 
+def is_guest_frame(name):
+    # Optimized RtlRunFrame can tail-call RunFrame without leaving a stack frame.
+    return name.partition('.')[0] in ('RtlRunFrame', 'RunFrame')
+
+
 def summarize_samples(path, functions):
     addresses = [address for address, _ in functions]
 
@@ -60,7 +65,7 @@ def summarize_samples(path, functions):
             total += 1
             if len(stack) >= 96:
                 truncated += 1
-            if not any(name == 'RtlRunFrame' for name in stack):
+            if not any(map(is_guest_frame, stack)):
                 continue
             guest += 1
             in_driver = any(name.startswith('snes_beam_frame_driver_run_frame') for name in stack)
@@ -107,7 +112,7 @@ def value_stats(values):
 
 
 def summarize_timings(rows):
-    """Report run variation and whether paired build ranges overlap."""
+    """Report run variation, build range overlap and within-build bounce deltas."""
     grouped = {}
     for row in rows:
         grouped.setdefault((row['build'], row['bounce']), []).append(row)
@@ -138,7 +143,19 @@ def summarize_timings(rows):
             ranges_overlap=overlap,
             assessment=('inconclusive: baseline/candidate run ranges overlap' if overlap else
                         'consistent direction: baseline/candidate run ranges do not overlap')))
-    return dict(builds=builds, paired=paired)
+    bounce_comparisons = []
+    for build in builds:
+        if (build, 0) not in grouped or (build, 1) not in grouped:
+            continue
+        off = {row['repeat']: row['stages']['guest']['mean_ms']
+               for row in grouped[build, 0]}
+        on = {row['repeat']: row['stages']['guest']['mean_ms']
+              for row in grouped[build, 1]}
+        deltas = [on[repeat] - off[repeat] for repeat in off.keys() & on.keys()]
+        if deltas:
+            bounce_comparisons.append(dict(build=build, on_minus_off_ms=value_stats(deltas),
+                                           faster_with_bounce=sum(delta < 0 for delta in deltas)))
+    return dict(builds=builds, paired=paired, bounce_comparisons=bounce_comparisons)
 
 
 def parse_timing(log, first, last):
@@ -251,7 +268,7 @@ def source_samples(path, executable, addr2line, objdump, functions):
             stack = row['stack_rvas'].split(';')
             names = [functions[bisect_right(addresses, int(pc, 16)) - 1][1]
                      for pc in stack if not pc.startswith('external') and int(pc, 16) >= addresses[0]]
-            if 'RtlRunFrame' not in names:
+            if not any(map(is_guest_frame, names)):
                 continue
             if stack[0].startswith('external'):
                 caller = next((pc for pc in stack if not pc.startswith('external')), None)
@@ -528,6 +545,11 @@ def main():
     for row in results.get('timing_summary', {}).get('paired', []):
         print(f'paired bounce{row["bounce"]} guest: median delta {row["delta_ms"]:+.3f} ms '
               f'({row["delta_percent"]:+.1f}%); {row["assessment"]}', flush=True)
+    for row in results.get('timing_summary', {}).get('bounce_comparisons', []):
+        delta = row['on_minus_off_ms']
+        print(f'{row["build"]} guest bounce on minus off: median {delta["median"]:+.3f} ms, '
+              f'range {delta["minimum"]:+.3f} to {delta["maximum"]:+.3f} ms; '
+              f'bounce faster in {row["faster_with_bounce"]}/{delta["count"]} pairs', flush=True)
     if args.max_guest_ms is not None:
         assert all(row['stages']['guest']['mean_ms'] <= args.max_guest_ms
                    for row in results['timings']), 'Guest budget exceeded'
