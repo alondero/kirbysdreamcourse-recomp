@@ -187,9 +187,9 @@ suppression belong to the host. Guest navigation, unlock handling, glyphs,
 rendering, DMA and scheduler behavior belong to the guest and shared runtime.
 The current production registration and interpreter paths are retained.
 
-The tracked catalog is empty. The package activation surface at this pin is
-the compiled-in plugin registry, and this project has no activation plugin
-registered at these boundaries.
+At the investigation pin, the tracked catalog is empty. The package
+activation surface is the compiled-in plugin registry, and this project has
+no activation plugin registered at these boundaries.
 The first-frame game initialization registers sprites, course packs,
 developer start, practice, CPU and transitions in that order. A trusted
 activation callback could already be installed before this initialization.
@@ -287,7 +287,7 @@ probe's scope, and crossing the menu boundary later does not explain it.
 
 ## Current Windows host verification
 
-`./tools/setup.ps1` built the current worktree. The normal
+`./tools/setup.ps1` built the investigation pin. The normal
 `tools/run_game_scenario.py` entry captured locked and controlled unlocked
 root menus, difficulty B-cancel, practice picker with animated backdrop,
 and the Hard CPU two-player submenu and return. Native and interpreter
@@ -327,6 +327,94 @@ PNG. Focused ROM-free practice, CPU, sprites, developer start and transition
 fixtures passed twelve tests before opt-ins. The live transition recording,
 optional 2P MORE COURSES, installed external mods and non-Windows hosts
 were outside these host runs.
+
+## Current-checkout follow-up
+
+The Windows follow-up used project `0ecb891263eda55bd65ffd0138996c1834b6170f`,
+practice blob `f5e51777a880e902fe8e6d6e2205cf45fc382fed`, and the verified ROM
+and framework pins above. `./tools/setup.ps1` with MinGW-w64 GCC 15.2.0 produced
+Release executable SHA-256
+`f7833a4cd0674d4f432ab15947fcf1ea7e8e0d4be76440987a42274d5c833dc0`.
+The guarded dispatch table has no entries for the root or shared builder
+sites. The later AOT trial's candidate was `$80:C2D0`, which remains
+interpreted after a save-state divergence. The tracked `recomp/` and preloaded
+mod catalog still match the investigation pin.
+[AOT trial](guest-performance.md#bounded-aot-trial-issue-105)
+
+### Fully unlocked root after Hole Editor
+
+Start at zero-based host frame 500 for two frames, then idle through frame
+699. Use zero SRAM for the locked route and the controlled seed above for
+the unlocked route. Native-enabled and interpreter runs matched all 70
+full WRAM captures from frames 630–699, final SRAM and composed screenshots
+for each route. The stock Snes9x lane used one-based Start at 501 and ran to
+frame 700. Both repeats of each stock route had identical frame records,
+final WRAM and images. A separate no-input boot comparison again first
+differed at host frame 15 versus reference frame 16 in both dispatch modes.
+The six offsets and the first mismatch match the earlier investigation.
+Both host dispatch modes also passed all four `menu-to-hole` checks and
+matched each other's final WRAM, SRAM and PNG. The stock reference replay
+matched the four checks and final SRAM. Ten WRAM bytes in the menu arrays
+still differed at host frame 3100 versus reference frame 3101.
+
+The current enhancement appends results 6, 7 and 11. With three stock rows,
+the menu builds six rows and displays HOLE EDITOR at tilemap row 19. With
+six stock rows, it builds nine rows. The ninth X coordinate uses `$EA96`.
+The guest stores its sentinel at `$EA8E+9=$EA97`, which is also the first
+Y-coordinate byte. The interpreter write log captured
+`$83:BBB2` writing `$07` during the first stock row, followed by
+`$83:BBDF` writing `$FF` with `X=$0009` and `D+$4A=$0009`. Both host
+policies had `$FF` at `$EA97` on the fully unlocked route.
+
+The nine-row build also puts HOLE EDITOR at row 23 of the tilemap in WRAM.
+The shared upload copies `$580` bytes at 64 bytes per row and ends at row
+21. The composed unlocked frame displays 1P VS CPU and omits the editor
+label. Eight two-frame Down presses at frames 550, 570, …, 690 select the
+unlabelled row, and a two-frame A press at frame 800 opens the editor in
+interpreter mode. At `$83:B74E`, the host consumes result 11, opens the
+editor and redirects to `$83:B720` for the guest backdrop. With the current
+addresses and upload size, the pre-upload contract allows at most eight
+selectable rows plus the X sentinel, and visible labels must fit within
+tilemap rows 0–21.
+Reproduce the write with `SNESRECOMP_WLOG_ADDR=ea97:ea97:<local log>` and
+`SNESRECOMP_WLOG_STATE=1` on a direct replay of the staged unlocked scenario.
+The scenario runner clears inherited diagnostics before launching the host.
+
+### Shared builder and callback lifetime
+
+The live course-pack fixture toggles MORE COURSES with built-in packs on
+the locked seed. In both dispatch modes it reaches the root, one-player
+submenu, two-player submenu and B return to the root. The setting adds
+result 2 and changes the two-player tilemap and composed frame. The other
+three checkpoints match with the setting on and off, and the ordinary SRAM
+matches across the enabled route. The existing built-in CPU extra-course
+fixture separately follows MORE COURSES into play.
+[Shared-builder fixture](../tests/test_course_pack.py)
+
+```powershell
+$env:KDC_TEST_COURSE_PACK = '1'
+python -m unittest discover -s tests -p test_course_pack.py -v
+```
+
+The pinned desktop host activates compiled-in mod plugins before its first
+frame. The current `ConfigureRegionHooks` clears the pre-opcode registry on
+initial region setup and on region changes through
+`interp_bridge_set_pre_opcode_hook(0, NULL)`, then installs the active game's
+hooks. This is a callback lifetime constraint in addition to bridge
+registration order and redirect semantics. The live routes used the empty
+catalog. The bridge fixture exercises live registrations synthetically
+after initialization. [Region hook setup](../src/game_rtl.c)
+
+The current build passed ten practice, eight CPU, three course-pack, two
+developer-start, one bridge and three pinned-reference tests. Eight optional
+cases were skipped because they require the Japan ROM, a local course-pack
+IPS or a pre-change executable.
+
+The current evidence supports retaining the interpreted hooks. The unlocked
+layout faults are in the existing enhancement and must be accounted for
+when defining any future enhanced-parity baseline. The frozen enhancement
+adapter, complete entry and caller closure, and replacement suspension and
+mod compatibility remain open.
 
 ## Extraction gates
 

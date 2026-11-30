@@ -117,6 +117,39 @@ class CoursePackRuntimeTest(unittest.TestCase):
                   'wait 350\n' + (tap('down') + 'wait 20\n') * 3 + tap('a') +  # Handicap EXIT
                   'wait 1200\ndump loaded\n')
 
+    def test_more_courses_only_changes_the_two_player_submenu(self):
+        tap = self.tap
+        script = (
+            'wait 500\n' + tap('start') + 'wait 120\ndump root\n'
+            + tap('a') + 'wait 90\ndump one_player\n'
+            + tap('b') + 'wait 90\n'
+            + tap('down') + tap('a') + 'wait 90\ndump two_player\n'
+            + tap('b') + 'wait 90\ndump restored\n'
+        )
+
+        def menu(files, tag):
+            ram = files[f'{tag}.wram.bin']
+            count = int.from_bytes(ram[0x1e4a:0x1e4c], 'little')
+            return count, ram[0xeaa0:0xeaa0 + count], ram[0x39da:0x3f5a]
+
+        for bounce in ('1', '0'):
+            with self.subTest(bounce=bounce):
+                ordinary, _ = self.run_case(script, bounce=bounce, frames=1500)
+                enabled, _ = self.run_case(script, enable_cfg=True, bounce=bounce, frames=1500)
+                self.assertEqual(menu(ordinary, 'root')[1], bytes((0, 1, 2, 6, 7, 11)))
+                self.assertEqual(menu(ordinary, 'one_player')[1], bytes((0,)))
+                for tag in ('root', 'one_player', 'restored'):
+                    self.assertEqual(menu(ordinary, tag), menu(enabled, tag), tag)
+                    self.assertEqual(ordinary[f'{tag}.fb.bgrx'], enabled[f'{tag}.fb.bgrx'], tag)
+                self.assertEqual(menu(enabled, 'restored'), menu(enabled, 'root'))
+                count, results, tilemap = menu(ordinary, 'two_player')
+                self.assertEqual(results, bytes((0,)))
+                more_count, more_results, more_tilemap = menu(enabled, 'two_player')
+                self.assertEqual((more_count, more_results), (count + 1, results + bytes((2,))))
+                self.assertNotEqual(tilemap, more_tilemap)
+                self.assertNotEqual(ordinary['two_player.fb.bgrx'], enabled['two_player.fb.bgrx'])
+                self.assertEqual(enabled['root.sram.bin'], enabled['restored.sram.bin'])
+
     def test_solo_course_in_1p_vs_cpu(self):
         script = self.solo_course_in_1p_vs_cpu_script()
         native, log = self.run_case(script, enable_cfg=True, bounce='1', frames=6000)
