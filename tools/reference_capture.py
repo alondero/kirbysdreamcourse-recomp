@@ -33,7 +33,8 @@ def input_masks(frames, inputs, button_ids, port=0):
             masks[frame] |= bit
     return masks
 
-def main():
+def main(argv=None, after_capture=None):
+    """Capture a replay, optionally handing the live core to a local diagnostic."""
     parser = argparse.ArgumentParser()
     parser.add_argument('--rom', type=Path, required=True)
     parser.add_argument('--core', type=Path, required=True)
@@ -58,7 +59,7 @@ def main():
                         help='hold buttons or a + separated chord for COUNT frames; prefix player-two buttons with p2:')
     parser.add_argument('--input-recording', type=Path,
                         help='validated frame-numbered JSON recording shared with the host')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.roundtrip_frame is not None and not 1 <= args.roundtrip_frame < args.frames:
         parser.error('--roundtrip-frame must be at least 1 and less than --frames')
     if args.frames <= 0:
@@ -322,8 +323,12 @@ def main():
                                'sha256': hashlib.sha256(audio_pcm).hexdigest()}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
-    core.retro_unload_game()
-    core.retro_deinit()
+    try:
+        if after_capture is not None:
+            after_capture(core, memory)
+    finally:
+        core.retro_unload_game()
+        core.retro_deinit()
     print(f"{result['core_name']} {result['core_version']}: captured {len(records)} frames to {args.output}")
 
 if __name__ == '__main__':
