@@ -930,6 +930,32 @@ No fresh reference-emulator replay was made; the existing baseline/reference
 divergence remains unresolved. Full match progression, actual results/dance
 entry, every versus course, HD, orbit and Linux remain unqualified by this check.
 
+### Two-player finale foreground clamp correction (2026-11-30)
+
+The preceding guard revoked packed terrain lookup but retained the ordinary
+menu clamp mask. That clamped BG1 while leaving BG2 wide, since bounded menus
+may use BG2 as decorative fill. In the versus finale BG2 is still a terrain
+plane, so its course tiles continued into the side margins over the star
+wallpaper.
+
+The finale/results policy now clamps both foreground planes. The solo finale
+still extends its live packed course, and the separate score-dance layout
+still widens its BG2 stars. The ROM-free real-PPU regression drives both
+terrain planes through the star-upload signature at margins 1, 43, 96, 213
+and 272. It failed before the correction with BG2 still widescreen-enabled,
+and now verifies that terrain remains inside the native field while BG3
+wallpaper owns both margins.
+
+The supported ROM hash was rechecked before the Windows Release rebuild
+(`cmake --build local/guarded-build -j 8`). A deterministic scripted
+`multi:1:8` finale diagnostic reached the starry transition at width 342.
+At frame 1250 all 19,264 side-margin pixels were one of the three wallpaper
+colors; no terrain color crossed either native edge. Visual inspection
+confirmed the moving course remains visible only inside the original 4:3
+field. The full Python suite passes 168 tests with 42 optional checks skipped.
+This is still a bounded presentation diagnostic, not a full-match or
+reference-emulator qualification.
+
 ## Versus star counters (2026-11-14)
 
 The edge layout previously left both players' vertical star stacks at their

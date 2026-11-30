@@ -300,7 +300,7 @@ static void PrepareView(Ppu *ppu, const uint8_t *ram, int extra,
     unsigned clamp = 0;
     if (extra && !world_scene && !(japanese_title && KdcIsTitle(ppu)) &&
         !(usa_course && IsGameOver(ppu)))
-        clamp = members || versus || story ? 3 : 1;
+        clamp = members || versus || story || finale ? 3 : 1;
     PpuSetWidescreenLayerClamp(ppu, clamp);
 }
 
