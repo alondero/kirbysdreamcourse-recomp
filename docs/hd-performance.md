@@ -281,3 +281,82 @@ Benchmark JSON and ROM-dependent captures are kept in ignored `local/`.
 These results use the CPU compositor as the HD oracle. Linux, Android,
 other GPU drivers, external artwork packs, shader presets and paced
 high-refresh performance still need qualification.
+
+## Orbit entry on the CPU compositor
+
+[Issue #103](https://github.com/alondero/kirbysdreamcourse-recomp/issues/103)
+tracks the first composed Orbit frame. The deterministic `orbit` script enters
+at frame 501 on `normal:1:1`. The benchmark reports that frame as
+`orbit-entry-compose` and `orbit-entry-renderer` in the paired comparison.
+Renderer time includes raster capture, surface acquisition, composition and
+submission.
+
+Two diagnostic replays of `4d8a3bb` used the Orbit counters and temporary
+timing splits in the CPU preparation path. Times are elapsed milliseconds.
+Piece placement and artwork lookup are measured together.
+
+| Frame 501 scope | Baseline range |
+| --- | ---: |
+| Preparation | 5.66–5.74 |
+| Native terrain build and first progressive strip | 1.64–1.72 |
+| Scenery update | 2.97–3.05 |
+| Mesh projection and band setup | 0.15–0.20 |
+| Piece placement and artwork | 0.76–0.80 |
+| Drawing | 2.00–2.17 |
+
+The terrain counter recorded 3,108 native tiles composed at entry and no
+completed HD terrain image. The next draw took 0.96–1.06 ms, consistent with a
+first-touch cost on the depth surface. Frame 503 still has progressive terrain
+work and introduces a different scenery phase. The first frame and the peak
+across the following frames are reported separately.
+
+With HD and Orbit controls enabled, the host can compose the cold native
+terrain image before the camera is active. A scenery
+preview enlarges up to four rectangles per completed frame. If a later
+scenery phase holds across four consecutive frames, it can refresh the preview
+once. The compositor reuses each completed rectangle only when the live
+scenery indices throughout its input region and the scaler palette luma match.
+The CPU path also touches up to 512 KiB of its depth surface per completed frame.
+Terrain enlargement retains its original publication schedule during Orbit.
+
+The CPU depth allocation grows to the required raster size. The benchmark's
+330×224 field uses 4.51 MiB at 4×. Artwork allocates a 4 KiB pixel payload per
+populated slot. Orbit reset releases both allocations, and switching HD off
+releases the enhanced depth surface and art. GNU `size` reports a 28.5 MiB
+reduction in Windows executable BSS. This figure measures static reservation.
+
+```powershell
+$paired = @('--baseline', 'local/gh103-baseline/KirbyDreamCourseRecomp.exe',
+            '--executable', 'local/guarded-build/KirbyDreamCourseRecomp.exe',
+            '--scenario', 'orbit', '--backend', 'opengl', '--display', '--threads', '12', '--hd', '1')
+python tools/benchmark_hd.py @paired --warmup 1 --repeat 6 --frames 525 --profile-start 315 --no-captures
+python tools/benchmark_hd.py @paired --repeat 1 --verify-presents --orbit-profile
+```
+
+Windows x64 Release, Ryzen 9 3900X, RTX 3080 with NVIDIA 630.20, MinGW GCC
+15.2.0 and SDL 3.4.10. Each case used a fresh process with one discarded
+warmup pair, followed by six measured pairs in alternating order. The timed
+replays had diagnostics and captures disabled. The table gives medians
+with measured ranges in brackets, in milliseconds.
+
+| Scope | Baseline | Candidate |
+| --- | ---: | ---: |
+| Frame 501 composition | 16.99 [12.30–24.10] | 5.33 [5.10–6.01] |
+| Frame 501 renderer work | 28.16 [23.44–34.74] | 16.20 [15.67–16.54] |
+| Interval from frame 500 to 501 | 32.34 [27.01–38.55] | 19.97 [19.68–20.63] |
+| Peak composition across frames 501–505 | 16.99 [12.30–24.10] | 11.40 [10.68–12.45] |
+| Raster p99 across frames 321–500 | 10.84 [9.85–14.46] | 10.99 [10.66–19.41] |
+
+The frame-501 ranges were disjoint. The next composition peak was frame 503
+in all six candidate runs. The broader composition peak and pre-entry raster
+p99 ranges overlapped. In a separate diagnostic replay, frame 501 reused all
+16 scenery rectangles.
+
+The exactness replay matched 1,101 presentation CRCs, 1,100 guest-state
+records and the frame-800 PPM. A replay with the candidate's OpenGL Orbit
+compositor also matched the CPU baseline. The HD-off SDL Software replay
+matched 806 presentation CRCs, 805 guest-state records and the frame-800 PPM.
+First observed divergence was none.
+The developer start uses the existing host compositor as its HD reference.
+Full playthroughs, external artwork packs, paced high refresh, Linux and
+Android were outside the measured scenarios.

@@ -38,6 +38,8 @@ typedef struct KdcTerrain {
  * implausible. hd also maintains the enlarged image. */
 const KdcTerrain *KdcTerrainUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd);
 const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd);
+/* Compose the source image when the terrain cache is cold. */
+bool KdcTerrainPrewarmNative(const struct Ppu *ppu, const uint8_t *ram);
 
 /* The course's clean scenery plane (BG3 before the HUD is composited into
  * it): the 32x32 character map the game keeps at $DADC, drawn with the live
@@ -54,6 +56,10 @@ typedef struct KdcScenery {
  * otherwise only the affected area is enlarged. Colours remain live. */
 const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd);
 const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd);
+/* Prepare a bounded batch for a future draw without changing live palette
+ * settling or publishing an incomplete image. */
+void KdcSceneryPrewarm(const struct Ppu *ppu, const uint8_t *ram);
+void KdcSceneryClearPrewarm(void);
 
 /* Releases the images; the next update rebuilds everything. */
 void KdcTerrainReset(void);
@@ -66,6 +72,7 @@ typedef struct KdcTerrainStats {
     uint64_t scenery_builds; /* scenery images redrawn (native or enlarged) */
     uint64_t scenery_enlargements; /* actual HD regeneration, excluding reuse */
     uint64_t scenery_cache_hits;   /* previously enlarged animation frames */
+    uint64_t scenery_prewarm_tiles; /* rectangles reused by the first HD draw */
 } KdcTerrainStats;
 void KdcTerrainGetStats(KdcTerrainStats *stats);
 

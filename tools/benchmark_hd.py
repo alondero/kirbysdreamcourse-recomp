@@ -18,6 +18,7 @@ import tempfile
 # A still course view; a scripted shot (ball rolls, camera follows); the same
 # shot while the orbit view turns, which also enables high refresh.
 SHOT = 'wait 600\npress a 2\nwait 57\npress a 2\nwait 27\npress a 2\n'
+ORBIT_ENTRY_FRAME = 501
 SCENARIOS = {
     'still': dict(frames=605, screenshot=340, script=None, camera=None),
     'shot': dict(frames=1100, screenshot=800, script=SHOT, camera=None),
@@ -113,7 +114,7 @@ def paired_comparison(results):
     return comparison
 
 
-def frame_timings(path):
+def frame_timings(path, orbit_entry=False):
     with path.open(newline='') as stream:
         rows = list(csv.DictReader(stream))
     if len(rows) < 2:
@@ -143,7 +144,15 @@ def frame_timings(path):
                                                   float(previous['present_seconds'])),
                                following_raster_ms=(float(rows[index + 1]['raster_ms'])
                                                     if index + 1 < len(rows) else None), **delta))
+    entry = {}
+    if orbit_entry:
+        for key, stage in [('compose_ms', 'orbit-entry-compose'), ('renderer_ms', 'orbit-entry-renderer')]:
+            present = [value for frame, value in samples[key] if frame == ORBIT_ENTRY_FRAME]
+            if len(present) != 1:
+                raise AssertionError(f'{path}: expected one orbit entry sample at {ORBIT_ENTRY_FRAME}')
+            entry[stage] = present[0]
     return dict(distributions={key: distribution(values) for key, values in samples.items()},
+                orbit_entry=entry,
                 hd_counters={key: int(rows[-1][key]) - int(rows[0][key]) for key in counters
                              if key != 'hd_cached_tiles'}, cache_pressure_events=events)
 
@@ -325,10 +334,12 @@ def main():
                 raise AssertionError(f'{case}: missing or incomplete profile window')
             captures[name, hd] = (None if args.no_captures or warmup else
                 hashlib.sha256((case / 'frame.ppm').read_bytes()).hexdigest())
-            timing = frame_timings(case / 'timing.csv')
+            orbit_entry = args.scenario == 'orbit' and args.profile_start <= ORBIT_ENTRY_FRAME <= frames
+            timing = frame_timings(case / 'timing.csv', orbit_entry)
             if timing['distributions']['work_ms']['count'] != int(window[4]):
                 raise AssertionError(f'{case}: presentation trace is incomplete')
             stages['renderer-total'] = timing['distributions']['renderer_ms']['mean']
+            stages.update(timing['orbit_entry'])
             renderer = re.search(r'^Renderer: (.+)$', log, re.MULTILINE)
             if not renderer:
                 renderer = re.search(r'renderer initialized: (.+)', log)
@@ -351,11 +362,11 @@ def main():
                           **timing,
                           screenshot_sha256=captures[name, hd])
             if args.diagnostic_costs:
-                # Orbit enters at 501 in the pinned script. Keep that cold
-                # present distinct from both the full window and warm orbit.
                 windows = {'profile': (args.profile_start, frames)}
-                if args.scenario == 'orbit' and args.profile_start <= 501 < frames:
-                    windows.update(entry=(501, 501), warm=(502, frames))
+                if orbit_entry:
+                    windows['entry'] = (ORBIT_ENTRY_FRAME, ORBIT_ENTRY_FRAME)
+                    if frames > ORBIT_ENTRY_FRAME:
+                        windows['warm'] = (ORBIT_ENTRY_FRAME + 1, frames)
                 result['diagnostics'] = {
                     trace: {label: cost_timings(case / f'{trace}.csv', first, last)
                             for label, (first, last) in windows.items()}
@@ -391,7 +402,8 @@ def main():
     comparison = paired_comparison(results)
     (output / 'paired-comparison.json').write_text(json.dumps(comparison, indent=2) + '\n')
     for hd, row in comparison.items():
-        for stage in ('raster-capture', 'compose', 'upload-present', 'renderer-total'):
+        for stage in ('raster-capture', 'compose', 'upload-present', 'renderer-total',
+                      'orbit-entry-compose', 'orbit-entry-renderer'):
             stats = row['mean_ms'].get(stage)
             if stats:
                 print(f'paired {hd} {stage}: median delta {stats["delta_ms"]:+.3f} ms '

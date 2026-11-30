@@ -36,6 +36,7 @@ static unsigned composed_scale;
 static int composed_width, composed_height;
 static KdcCourseGeometry prepared_geometry;
 static bool prepared_geometry_valid;
+static bool native_terrain_warmed;
 
 typedef struct Presentation {
     KdcCourseCamera camera;
@@ -113,9 +114,33 @@ typedef struct Render {
     uint32_t obj_colors[128];
 } Render;
 
-static float depth_buffer[kPpuBufWidth * 240 * kKdcHdScale * kKdcHdScale];
+static float *depth_buffer;
+static size_t depth_capacity, depth_touched;
+static bool depth_hd;
 static KdcOrbitSprite sprite_buffer[kKdcOrbitSpriteCapacity];
 static unsigned sprite_count;
+
+static void ReleaseArt(void);
+
+static void ReleaseDepth(void)
+{
+    free(depth_buffer);
+    depth_buffer = NULL;
+    depth_capacity = depth_touched = 0;
+    depth_hd = false;
+}
+
+static bool ReserveDepth(int width, int height, unsigned scale)
+{
+    const size_t count = (size_t)width * height * scale * scale;
+    if (count <= depth_capacity) return true;
+    ReleaseDepth();
+    depth_buffer = malloc(count * sizeof(*depth_buffer));
+    if (!depth_buffer) return false;
+    depth_capacity = count;
+    depth_hd = scale > 1;
+    return true;
+}
 
 enum { kAttachmentBuckets = 10 };
 
@@ -171,6 +196,10 @@ static void OrderAttachments(void)
 
 void KdcOrbitReset(void)
 {
+    ReleaseArt();
+    ReleaseDepth();
+    KdcSceneryClearPrewarm();
+    native_terrain_warmed = false;
     KdcCameraReset(&camera);
     map_id = ~0u;
     focus_height = 0;
@@ -279,21 +308,34 @@ struct Art {
     unsigned atlas_slot;
     bool rom, valid;
     PpuHdTileQuery query;
-    uint32_t pixels[kArtSide * kArtSide];
+    uint32_t *pixels;
     uint64_t pack_revision;
 };
 static uint64_t art_generation;
+static struct Art *art_cache;
+
+static void ReleaseArt(void)
+{
+    if (!art_cache) return;
+    for (unsigned i = 0; i < kArtCacheCount; ++i) free(art_cache[i].pixels);
+    free(art_cache);
+    art_cache = NULL;
+}
+
 static struct Art *HdArtTileFind(const Render *render, unsigned address, bool rom,
                                  unsigned palette, unsigned bpp)
 {
-    static struct Art cache[kArtCacheCount];
+    if (!art_cache) {
+        art_cache = calloc(kArtCacheCount, sizeof(*art_cache));
+        if (!art_cache) return NULL;
+    }
     unsigned hash = address ^ (palette << 17) ^ (rom ? 0x55555555u : 0) ^ (bpp << 25);
     hash ^= hash >> 16; hash *= 0x7feb352du; hash ^= hash >> 15;
     unsigned bucket = (hash & (kArtCacheCount / 4 - 1)) * 4;
     struct Art *entry = NULL, *available = NULL;
     bool same = false;
     for (unsigned i = 0; i < 4; ++i) {
-        struct Art *candidate = &cache[bucket + i];
+        struct Art *candidate = &art_cache[bucket + i];
         if (candidate->valid && candidate->address == address && candidate->rom == rom &&
             candidate->palette == palette && candidate->bpp == bpp) {
             entry = candidate; same = true; break;
@@ -305,6 +347,10 @@ static struct Art *HdArtTileFind(const Render *render, unsigned address, bool ro
     /* Never evict artwork used by this draw: a full bucket must not trigger
      * an expensive rescale on every alternating source pixel. */
     if (!entry) return NULL;
+    if (!entry->pixels) {
+        entry->pixels = malloc(kArtSide * kArtSide * sizeof(*entry->pixels));
+        if (!entry->pixels) return NULL;
+    }
     if (!same || entry->generation != art_generation) {
         PpuHdTileQuery q = {.bpp = bpp, .layer = bpp == 2 ? 2 : 4, .scale = kKdcHdScale,
                             .address = rom ? 0 : (uint16_t)address};
@@ -1600,6 +1646,34 @@ static bool CanCompose(int width, int height)
     return Ready() && width >= 1 && width <= kPpuBufWidth && height >= 1 && height <= 240;
 }
 
+void KdcOrbitPrewarm(int width, int height, bool cpu_depth)
+{
+    if (!KdcHdEnabled()) {
+        ReleaseArt();
+        if (depth_hd) ReleaseDepth();
+        KdcSceneryClearPrewarm();
+        return;
+    }
+    if (!orbit_controls || high_refresh || camera.active || !g_snes || !g_snes->ppu ||
+        width < 1 || width > kPpuBufWidth || height < 1 || height > 240) return;
+    const Ppu *ppu = g_snes->ppu;
+    if (!KdcIsCourse(ppu) || PPU_forcedBlank(ppu) || PPU_brightness(ppu) != 15) return;
+    /* Build the native image first. Leave HD terrain enlargement to its
+     * existing progressive updates, with the same first-draw palette. */
+    if (!native_terrain_warmed) {
+        native_terrain_warmed = KdcTerrainPrewarmNative(ppu, g_ram);
+        return;
+    }
+    if (SceneryLayout(ppu)) KdcSceneryPrewarm(ppu, g_ram);
+    if (cpu_depth && ReserveDepth(width, height, kKdcHdScale) && depth_touched < depth_capacity) {
+        /* Spread the first writes to this scratch surface over idle frames. */
+        size_t count = depth_capacity - depth_touched;
+        if (count > 128 * 1024) count = 128 * 1024;
+        memset(depth_buffer + depth_touched, 0, count * sizeof(*depth_buffer));
+        depth_touched += count;
+    }
+}
+
 bool KdcOrbitComposing(void)
 {
     return composed && Ready();
@@ -1619,9 +1693,10 @@ bool KdcOrbitCanSkipNativeRaster(int width, int height)
     if (!KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
                                g_snes->cart->rom, g_snes->cart->romImageSize))
         return false;
-    /* Fail closed unless the mesh and band-face buffer are already built for
-     * this geometry so ProjectFaces cannot fail realloc on the skipped frame. */
-    if (!MeshMatches(&geometry) || mesh.band_capacity < mesh.count * kMaxBands)
+    /* A skipped frame must have all the scratch storage its CPU fallback
+     * needs, including the mesh for this geometry. */
+    if (!MeshMatches(&geometry) || mesh.band_capacity < mesh.count * kMaxBands ||
+        !ReserveDepth(width, height, kKdcHdScale))
         return false;
     prepared_geometry = geometry;
     prepared_geometry_valid = true;
@@ -1790,15 +1865,15 @@ static double Milliseconds(void)
     return now.tv_sec * 1000.0 + now.tv_nsec / 1000000.0;
 }
 
-/* Developer diagnostic: KDC_ORBIT_PROFILE=1 prints mean preparation and
- * drawing time, and the terrain work done, every 300 composed frames, and
- * the same for any single present slower than kSlowPresent. */
+/* KDC_ORBIT_PROFILE=1 reports preparation, drawing and terrain work on the
+ * first present, on slow presents, and as a summary every 300 presents. */
 enum { kSlowPresent = 8 };
 static void ReportProfile(double prepared, double drawn)
 {
     static int enabled = -1;
     static double prepare_total, draw_total;
     static unsigned frames;
+    static bool reported_entry;
     static KdcTerrainStats before, previous;
     if (enabled < 0) {
         const char *value = getenv("KDC_ORBIT_PROFILE");
@@ -1807,16 +1882,18 @@ static void ReportProfile(double prepared, double drawn)
     if (!enabled) return;
     KdcTerrainStats now;
     KdcTerrainGetStats(&now);
-    if (prepared + drawn > kSlowPresent)
-        fprintf(stderr, "[orbit] slow present: prepare_ms=%.3f draw_ms=%.3f terrain_rebuilds=%llu "
+    if (!reported_entry || prepared + drawn > kSlowPresent)
+        fprintf(stderr, "[orbit] %s present: prepare_ms=%.3f draw_ms=%.3f terrain_rebuilds=%llu "
                 "composed_tiles=%llu scaled_tiles=%llu scenery_builds=%llu scenery_enlargements=%llu "
-                "scenery_cache_hits=%llu\n", prepared, drawn,
+                "scenery_cache_hits=%llu scenery_prewarm_tiles=%llu\n", reported_entry ? "slow" : "first", prepared, drawn,
                 (unsigned long long)(now.rebuilds - previous.rebuilds),
                 (unsigned long long)(now.composed_tiles - previous.composed_tiles),
                 (unsigned long long)(now.scaled_tiles - previous.scaled_tiles),
                 (unsigned long long)(now.scenery_builds - previous.scenery_builds),
                 (unsigned long long)(now.scenery_enlargements - previous.scenery_enlargements),
-                (unsigned long long)(now.scenery_cache_hits - previous.scenery_cache_hits));
+                (unsigned long long)(now.scenery_cache_hits - previous.scenery_cache_hits),
+                (unsigned long long)(now.scenery_prewarm_tiles - previous.scenery_prewarm_tiles));
+    reported_entry = true;
     previous = now;
     prepare_total += prepared;
     draw_total += drawn;
@@ -1840,7 +1917,8 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
 {
     const bool have_prepared = prepared_geometry_valid;
     prepared_geometry_valid = false;
-    if (!scale || scale > kKdcHdScale || !CanCompose(width, height)) return false;
+    if (!scale || scale > kKdcHdScale || !CanCompose(width, height) ||
+        (build_bands && !ReserveDepth(width, height, scale))) return false;
     *render = (Render){.pixels = dst, .pitch = pitch, .width = width, .height = height,
                        .depth = depth_buffer, .ppu = g_snes->ppu, .hd = KdcHdEnabled(), .scale = (int)scale,
                        .vram = PpuRenderVram(g_snes->ppu), .field = field};
@@ -1924,6 +2002,8 @@ static int Draw(uint8_t *dst, size_t pitch, const uint8_t *field,
         return 0;
     const double prepared = Milliseconds();
     KdcParallelFor((unsigned)((height + kBandRows - 1) / kBandRows), DrawBand, &render);
+    const size_t drawn_pixels = (size_t)render.width * render.height;
+    if (depth_touched < drawn_pixels) depth_touched = drawn_pixels;
     ReportProfile(prepared - started, Milliseconds() - prepared);
     return 1;
 }

@@ -12,6 +12,7 @@ void KdcOrbitReset(void);
 /* High-refresh history is captured once after the native raster completes. */
 void KdcOrbitConfigure(bool high_refresh, bool orbit_controls);
 void KdcOrbitCapture(unsigned frame, int width, int height);
+void KdcOrbitPrewarm(int width, int height, bool cpu_depth);
 int KdcOrbitDraw(uint8_t *dst, size_t pitch, const uint8_t *field,
                   int width, int height, double alpha);
 /* Native dimensions/field, HD destination. */

@@ -57,6 +57,14 @@ class HdBenchmarkTest(unittest.TestCase):
         self.assertAlmostEqual(warm['orbit_prepare_ms']['mean'], .15)
         self.assertEqual(warm['orbit_parallel_ms']['count'], 2)
 
+    def test_orbit_entry_uses_the_scripted_present_instead_of_the_window_peak(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'timing.csv'
+            path.write_text('frame,present_seconds,raster_ms,acquire_ms,compose_ms,present_ms\n'
+                            '500,0.01,3,0,1,2\n501,0.02,3,1,8,2\n502,0.03,1,0,9,2\n')
+            result = benchmark.frame_timings(path, orbit_entry=True)
+        self.assertEqual(result['orbit_entry'], {'orbit-entry-compose': 8, 'orbit-entry-renderer': 14})
+
     def test_tail_and_cache_clear_are_attributed_to_the_frame(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'timing.csv'
