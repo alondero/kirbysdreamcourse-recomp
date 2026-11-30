@@ -32,6 +32,7 @@
 #include "transitions.h"
 #include "dev_start.h"
 #include "course_pack.h"
+#include "course_view.h"
 #include "course_camera_host.h"
 #include "course_orbit.h"
 #include "host_clock.h"
@@ -129,7 +130,8 @@ static void PrepareWideFrame(int drawable_w, int drawable_h, int *width, int *he
 {
     *height = 224;
     *width = 256;
-    if (!g_config.widescreen || !KdcUseUsEnhancements()) return;
+    if (!g_config.widescreen ||
+        (!KdcUseUsEnhancements() && (!g_ppu || !KdcCanWidenMenu(g_ppu)))) return;
     int extra = PpuWsExtraOverride();
     if (extra >= 0) {
         *width += 2 * extra;

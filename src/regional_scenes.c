@@ -111,10 +111,10 @@ static void CopyTitleCursor(Ppu *ppu, const uint16_t *vram)
     }
 }
 
-bool KdcRegionalApplyTitleArt(Ppu *ppu)
+KdcRomRegion KdcRegionalApplyTitleArt(Ppu *ppu)
 {
     if (!mixed || KdcRegionalBorrowed() || !have_title_art || !KdcIsTitle(ppu) || ppu->obsel)
-        return false;
+        return KdcActiveRegion();
 
     const uint16_t *vram = PpuRenderVram(ppu);
     live_render_vram = ppu->renderVram;
@@ -142,7 +142,7 @@ bool KdcRegionalApplyTitleArt(Ppu *ppu)
         }
     }
     CopyTitleCursor(ppu, vram);
-    return true;
+    return title;
 }
 
 void KdcRegionalRestoreTitleArt(Ppu *ppu)
