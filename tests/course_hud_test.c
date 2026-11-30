@@ -105,6 +105,7 @@ int main(void)
     p->cgadsub = 0x33; p->fixedColor = 0x7fff;
     p->window1left = 128; p->window1right = 127;
     p->renderFlags = kPpuRenderFlags_NewRenderer;
+    ram[0x6b84] = 0xff; ram[0x6b85] = 0xff;
     for (unsigned i = 0; i < 1024; ++i) {
         uint16_t tile = 1 + i % 10 + ((i & 7) << 10) + ((i & 3) << 14);
         p->vram[0x3c00 + i] = tile;
@@ -309,6 +310,27 @@ int main(void)
                 assert(sampled == 0x3d50 && KdcHudOverlayPixel(p, left - 8, 8));
                 KdcHudSample(p, 2, 8, 8, &sampled, &tx, &ty, NULL);
                 assert(sampled == KdcReadWord(ram, 0xdadc + 2 * 33));
+
+                /* End-of-hole tally: the winner field is live and the scoring
+                 * player's portrait disappears while its star stack drains. */
+                uint16_t hidden_attrs[4];
+                for (unsigned i = 0; i < 4; ++i) {
+                    hidden_attrs[i] = p->oam[(4 + i) * 2 + 1];
+                    p->oam[(4 + i) * 2 + 1] = 0;
+                }
+                uint8_t unscored0 = ram[0x6b84], unscored1 = ram[0x6b85];
+                ram[0x6b84] = 1; ram[0x6b85] = 0;
+                p->vram[border] = 0x34e7;
+                p->window1left = 48; p->window1right = 207;
+                p->presentationPrepare(p, 185, NULL);
+                assert(KdcHudActive(p));
+                assert(p->presentationObjShift[0] == expanded_shift);
+                assert(!p->presentationObjShift[4]);
+                KdcHudSample(p, 2, left - 8, 8, &sampled, &tx, &ty, NULL);
+                assert(sampled == 0x3d50 && KdcHudOverlayPixel(p, left - 8, 8));
+                ram[0x6b84] = unscored0; ram[0x6b85] = unscored1;
+                for (unsigned i = 0; i < 4; ++i)
+                    p->oam[(4 + i) * 2 + 1] = hidden_attrs[i];
             }
             uint16_t tile = 0x4567; int px = 3, py = 4;
             KdcHudSample(p, 2, 128, 130, &tile, &px, &py, NULL);

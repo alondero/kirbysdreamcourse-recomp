@@ -971,6 +971,30 @@ widths are covered synthetically. No fresh reference-emulator or Linux run was
 performed for this presentation change. Full match/turn-transition coverage
 remains unqualified; the existing host/reference timing divergence is unchanged.
 
+### Versus end-of-hole tally (2026-11-30)
+
+While a versus hole is tallied, the game removes the scoring player's complete
+portrait quartet from OAM and drains that player's live BG3 star stack. The edge
+layout previously required both quartets, so the whole HUD failed closed and the
+stacks snapped back to their native viewport columns. `$7E:6B84` changes from
+`$FFFF` to the live hole-result value before the tally; during that state the
+layout now requires at least one complete portrait rather than both. Complete
+portraits still relocate individually, missing portraits are not invented, and
+the unscored/B-hidden portrait behavior remains fail-closed.
+
+Verified the supported USA ROM SHA-256
+`0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b`.
+A deterministic Hard CPU match at width 342 with Edges reached the tally. At
+frame 5252 the old build drew the right star stack at output columns 275..290
+(the native viewport position); the fixed build keeps it at 322..337. Frames
+5180..5250 are pixel-identical before/after, the first intended presentation
+change is frame 5251, and all 180 compared WRAM/VRAM/CGRAM/OAM dump files from
+the identical input match byte for byte. The ROM-free HUD regression failed
+before the fix at this missing-portrait tally state and passes afterward.
+Live coverage here is the CPU-match right stack at width 342; human 2P tallying,
+left/multiple-star live stacks, other widths, HD/orbit presentation and Linux
+remain covered only synthetically or unqualified.
+
 ### Versus energy-only edge HUD (2026-11-14)
 
 The third versus HUD state was being treated as quiet because the full
