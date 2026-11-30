@@ -11,8 +11,9 @@ void KdcRegionalInstallHooks(void);
 void KdcRegionalBeforeFrame(uint32_t *inputs);
 void KdcRegionalReset(bool keep_gameplay_rom);
 void KdcRegionalStateLoaded(void);
-/* Restore the live palette and OAM immediately after drawing the field. */
-bool KdcRegionalApplyTitleArt(struct Ppu *ppu);
+/* Returns the artwork's region. Restore the live palette and OAM after
+ * drawing if that region differs from the active cartridge. */
+KdcRomRegion KdcRegionalApplyTitleArt(struct Ppu *ppu);
 void KdcRegionalRestoreTitleArt(struct Ppu *ppu);
 bool KdcRegionalMixEnabled(void);
 bool KdcRegionalBorrowed(void);

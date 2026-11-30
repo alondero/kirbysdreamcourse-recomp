@@ -9,11 +9,13 @@ struct Ppu;
 /* Live gameplay, excluding the finale and scorecards. */
 bool KdcIsCourse(const struct Ppu *ppu);
 bool KdcIsTitle(const struct Ppu *ppu);
+bool KdcCanWidenMenu(const struct Ppu *ppu);
 void KdcPrepareCourseView(struct Ppu *ppu, const uint8_t *ram, int extra);
+void KdcPrepareRegionalView(struct Ppu *ppu, const uint8_t *ram, int extra, bool japanese_title);
 /* Course select: continue the scrolling sky into the side margins of the
- * course-label scanlines. rom is the verified 1 MiB USA image (NULL
- * disables). Call after KdcPrepareCourseView and any other per-line hook
- * owner (the edge HUD), which it temporarily replaces on course select. */
+ * course-label scanlines. rom is the active verified image (NULL disables).
+ * Call after preparing the view and the edge HUD, whose per-line hook the
+ * sky temporarily replaces on course select. */
 void KdcPrepareSelectSky(struct Ppu *ppu, const uint8_t *rom, size_t rom_size);
 
 static inline uint16_t KdcReadWord(const uint8_t *ram, unsigned address)

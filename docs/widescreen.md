@@ -618,6 +618,34 @@ resolve the existing first reference divergence at host 15/reference 16.
 Other member actions, all course-introduction variants, mosaic appearance,
 live resizing, save/load and unsampled frames remain unqualified by these routes.
 
+## Kirby Bowl title, story and menus
+
+The Widescreen setting covers Kirby Bowl's title and mode menus, idle story,
+member and name-entry screens, solo and versus course pickers, and course
+introduction. Regional handoffs use the policy for the artwork being drawn.
+Kirby Bowl's playable courses use the native field.
+
+Both titles share the same PPU layout. Kirby Bowl reflects its BG1 stars
+and extends the plain outer column from BG2, which also contains the
+centered logo. The idle story uses maps `$21/$29/$53` and character-base
+register `$1400`. Its checkerboard repeats every four tiles. BG3 columns
+0, 1, 30 and 31 supply all four phases on each row, leaving the picture
+planes centered.
+
+The member screens, course pickers and course introduction share their
+widescreen policies with the USA edition. The solo course picker uses
+the same island, cloud and live sky buffers. Its complete HDMA sky
+table starts at `$83:A5DC` in the verified Japan ROM.
+
+Run the regional screenshot regressions after building. The cases compare
+the original center and WRAM with widescreen off and check both margins
+at 16:9.
+
+```powershell
+$env:KDC_TEST_JAPAN_ROM = 'C:/path/to/Kirby Bowl (Japan).sfc'
+python -m unittest discover -s tests -p test_regional_widescreen.py -v
+```
+
 
 ## Edge HUD: quiet badge with distributed expanded status (#31)
 

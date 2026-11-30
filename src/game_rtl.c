@@ -182,11 +182,23 @@ void GameRunOneFrame(void)
 
 void GameDrawPpuFrame(void)
 {
-    const bool alternate_title = KdcRegionalApplyTitleArt(g_snes->ppu);
-    if (!KdcUseUsEnhancements()) {
-        PpuSetExtraSpace(g_snes->ppu, 0);
+    Ppu *ppu = g_snes->ppu;
+    const KdcRomRegion title_art = KdcRegionalApplyTitleArt(ppu);
+    const bool alternate_title = title_art != KdcActiveRegion();
+    const bool usa = KdcUseUsEnhancements();
+    /* The pinned desktop host narrows the margin to uint8_t. Reapply the
+     * full buffer-supported budget here, including very wide displays. */
+    PpuSetExtraSpace(ppu, g_ws_extra);
+    if (!usa || title_art == KDC_ROM_JAPAN)
+        KdcPrepareRegionalView(ppu, g_ram, g_ws_extra, title_art == KDC_ROM_JAPAN);
+    else
+        KdcPrepareCourseView(ppu, g_ram, g_ws_extra);
+    const uint8_t *rom = g_snes->cart ? g_snes->cart->rom : NULL;
+    const size_t rom_size = g_snes->cart ? g_snes->cart->romImageSize : 0;
+    if (!usa) {
+        KdcPrepareSelectSky(ppu, rom, rom_size);
         snes_beam_frame_driver_draw_ppu_frame();
-        if (alternate_title) KdcRegionalRestoreTitleArt(g_snes->ppu);
+        if (alternate_title) KdcRegionalRestoreTitleArt(ppu);
         return;
     }
     static int state_dump_checked, state_dump_enabled;
@@ -196,10 +208,6 @@ void GameDrawPpuFrame(void)
         const char *sprite_log = getenv("KDC_SPRITE_LOG");
         state_dump_enabled = (dump && *dump && *dump != '0') || (sprite_log && *sprite_log);
     }
-    /* The pinned desktop host narrows the margin to uint8_t. Reapply the
-     * full buffer-supported budget here, including very wide displays. */
-    PpuSetExtraSpace(g_snes->ppu, g_ws_extra);
-    KdcPrepareCourseView(g_snes->ppu, g_ram, g_ws_extra);
     const int frame_width = 256 + 2 * g_ws_extra;
     const bool skip_raster = !state_dump_enabled && KdcOrbitCanSkipNativeRaster(frame_width, 224);
     if (skip_raster) {
@@ -209,8 +217,7 @@ void GameDrawPpuFrame(void)
         KdcPrepareSprites(g_snes->ppu, g_ram, g_ws_extra);
     }
     KdcPrepareHud(g_snes->ppu, g_ram, g_ws_extra, KdcHudEdges());
-    KdcPrepareSelectSky(g_snes->ppu, g_snes->cart ? g_snes->cart->rom : NULL,
-                        g_snes->cart ? g_snes->cart->romImageSize : 0);
+    KdcPrepareSelectSky(ppu, rom, rom_size);
     if (skip_raster) {
         /* Orbit HD with an interface pack overwrites 100% of g_hd_surface and
          * never reads g_my_pixels. Reuse the beam driver's raster walk with
@@ -219,7 +226,7 @@ void GameDrawPpuFrame(void)
     } else {
         snes_beam_frame_driver_draw_ppu_frame();
     }
-    if (alternate_title) KdcRegionalRestoreTitleArt(g_snes->ppu);
+    if (alternate_title) KdcRegionalRestoreTitleArt(ppu);
     KdcOrbitNoteNativeRasterSkipped(skip_raster);
     KdcPracticeCaptureFont(g_snes->ppu);
     KdcReportSprites(snes_frame_counter);

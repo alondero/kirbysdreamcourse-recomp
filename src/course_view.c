@@ -1,12 +1,15 @@
 #include "course_view.h"
+#include "rom_region.h"
 #include "snes/ppu.h"
 #include "snes/ws_shadow.h"
 
 typedef struct CourseView {
     Ppu *ppu;
     const uint8_t *ram;
-    const uint8_t *rom; /* Verified USA image, or NULL. */
+    const uint8_t *sky_table;
     int extra;
+    bool usa_course;
+    bool japanese_title;
 } CourseView;
 
 static CourseView view;
@@ -64,7 +67,7 @@ static bool CanExtendTerrain(const Ppu *ppu, const uint8_t *ram, bool finale)
 
 static bool IsCourseSelect(const Ppu *ppu)
 {
-    /* USA selection island, cloud plane and split sky/course-label map. */
+    /* Selection island, cloud plane and split sky/course-label map. */
     return PPU_mode(ppu) == 1 && ppu->bgXsc[0] == 0x51 &&
            ppu->bgXsc[1] == 0x59 && ppu->bgXsc[2] == 0x61 &&
            (ppu->bgTileAdr == 0x230 || ppu->bgTileAdr == 0x240) &&
@@ -80,7 +83,7 @@ bool KdcIsTitle(const Ppu *ppu)
 
 static bool IsVersusSelect(const Ppu *ppu)
 {
-    /* USA 2P course cards (BG1/BG2), gradient and score panel (BG3). */
+    /* 2P course cards (BG1/BG2), gradient and score panel (BG3). */
     return PPU_mode(ppu) == 1 && ppu->bgXsc[0] == 0x20 &&
            ppu->bgXsc[1] == 0x28 && ppu->bgXsc[2] == 0x50 &&
            ppu->bgTileAdr == 0x400 && !(ppu->bgmode & 0x70);
@@ -118,6 +121,19 @@ static bool IsCourseIntro(const Ppu *ppu)
     return PPU_mode(ppu) == 1 && ppu->bgXsc[0] == 0x50 &&
            ppu->bgXsc[1] == 0x58 && ppu->bgXsc[2] == 0x3c &&
            ppu->bgTileAdr == 0x400 && !(ppu->bgmode & 0x70);
+}
+
+static bool IsJapaneseStory(const Ppu *ppu)
+{
+    return PPU_mode(ppu) == 1 && ppu->bgXsc[0] == 0x21 &&
+           ppu->bgXsc[1] == 0x29 && ppu->bgXsc[2] == 0x53 &&
+           ppu->bgTileAdr == 0x1400 && !(ppu->bgmode & 0x70);
+}
+
+bool KdcCanWidenMenu(const Ppu *ppu)
+{
+    return KdcIsTitle(ppu) || IsMembers(ppu) || IsCourseSelect(ppu) ||
+           IsVersusSelect(ppu) || IsCourseIntro(ppu) || IsJapaneseStory(ppu);
 }
 
 static uint16_t IntroWallpaper(const uint16_t *vram, unsigned column, unsigned row)
@@ -167,13 +183,34 @@ static uint16_t MenuTile(const Ppu *ppu, int screen_x, uint32_t scrolled_y,
            (flip ? 0x4000 : 0) ^ (flip_y ? 0x8000 : 0);
 }
 
+static uint16_t JapaneseTitleTile(const Ppu *ppu, int layer, int screen_x,
+                                  uint32_t scrolled_y, uint16_t scroll_x)
+{
+    unsigned row = (scrolled_y >> 3) & 31;
+    const uint16_t *vram = PpuRenderVram(ppu);
+    /* BG2's outer column is the plain background behind the stars.
+     * Reflect BG1 and extend that BG2 column beyond the logo. */
+    if (layer == 1) return vram[0x4800 + row * 32];
+    bool flip;
+    unsigned column = KdcReflectedColumn(screen_x, scroll_x, &flip) & 31;
+    return vram[0x4000 + row * 32 + column] ^ (flip ? 0x4000 : 0);
+}
+
 static uint16_t CourseTile(int layer, int screen_x, uint32_t scrolled_y,
                             uint16_t scroll_x, uint16_t native_tile, void *context)
 {
     const CourseView *source = context;
-    if (layer == 0 && IsGameOver(source->ppu)) {
-        if (PPU_mosaicEnabled(source->ppu, layer) && PPU_mosaicSize(source->ppu) > 1)
-            return native_tile;
+    const Ppu *ppu = source->ppu;
+    /* Keep the hardware source when mosaic groups cross the native edge. */
+    if (PPU_mosaicEnabled(ppu, layer) && PPU_mosaicSize(ppu) > 1) return native_tile;
+    if (layer == 2 && IsJapaneseStory(ppu)) {
+        /* The four outer columns preserve one complete checker cycle.
+         * Repeat those live tiles without sampling the inset picture or frame. */
+        static const uint8_t columns[] = {0, 1, 30, 31};
+        unsigned phase = ((unsigned)(screen_x + scroll_x) >> 3) & 3;
+        return PpuRenderVram(ppu)[0x5000 + ((scrolled_y >> 3) & 31) * 32 + columns[phase]];
+    }
+    if (layer == 0 && source->usa_course && IsGameOver(ppu)) {
         /* Wallpaper repeats every 16 columns. Columns 0..7 and 24..31
          * retain both halves of that pattern without the central lettering.
          * Use live VRAM so the game's animated stars keep their phase. */
@@ -181,25 +218,19 @@ static uint16_t CourseTile(int layer, int screen_x, uint32_t scrolled_y,
         if (column >= 8) column += 16;
         return PpuRenderVram(source->ppu)[0x5000 + ((scrolled_y >> 3) & 31) * 32 + column];
     }
-    if (layer == 2 && IsVersusSelect(source->ppu)) {
-        if (PPU_mosaicEnabled(source->ppu, layer) && PPU_mosaicSize(source->ppu) > 1)
-            return native_tile;
+    if (layer == 2 && IsVersusSelect(ppu)) {
         /* Column zero is the clean horizontal gradient. Other columns also
          * contain the bounded score panel, which must stay centered. */
         return PpuRenderVram(source->ppu)[0x5000 + ((scrolled_y >> 3) & 31) * 32];
     }
-    if (layer == 1 && (KdcIsTitle(source->ppu) || IsCourseIntro(source->ppu))) {
-        if (PPU_mosaicEnabled(source->ppu, layer) && PPU_mosaicSize(source->ppu) > 1)
-            return native_tile;
-        return MenuTile(source->ppu, screen_x, scrolled_y, scroll_x);
-    }
-    bool selection = IsCourseSelect(source->ppu);
-    bool finale = IsCourseFinale(source->ppu);
-    bool dance = IsCourseDance(source->ppu);
-    if (!selection && !finale && !dance && !HasCourseLayout(source->ppu)) return native_tile;
-    /* Mosaic groups may span several tiles and the native boundary. Keep
-     * their hardware source during the effect instead of changing a group. */
-    if (PPU_mosaicEnabled(source->ppu, layer) && PPU_mosaicSize(source->ppu) > 1)
+    if (layer < 2 && source->japanese_title && KdcIsTitle(ppu))
+        return JapaneseTitleTile(ppu, layer, screen_x, scrolled_y, scroll_x);
+    if (layer == 1 && (KdcIsTitle(ppu) || IsCourseIntro(ppu)))
+        return MenuTile(ppu, screen_x, scrolled_y, scroll_x);
+    bool selection = IsCourseSelect(ppu);
+    bool finale = source->usa_course && IsCourseFinale(ppu);
+    bool dance = source->usa_course && IsCourseDance(ppu);
+    if (!selection && !finale && !dance && !(source->usa_course && HasCourseLayout(ppu)))
         return native_tile;
     if (layer == 2) {
         /* USA course scenery: the decompressed 32x32 map survives in WRAM
@@ -238,21 +269,25 @@ static uint16_t CourseTile(int layer, int screen_x, uint32_t scrolled_y,
                        KdcCourseTile(source->ram, layer, KdcTileCoordinate(x), KdcTileCoordinate(y));
 }
 
-void KdcPrepareCourseView(Ppu *ppu, const uint8_t *ram, int extra)
+static void PrepareView(Ppu *ppu, const uint8_t *ram, int extra,
+                        bool usa_course, bool japanese_title)
 {
     static const uint8_t no_hints[16] = {0};
-    view = (CourseView){.ppu = ppu, .ram = ram, .extra = extra};
+    view = (CourseView){.ppu = ppu, .ram = ram, .extra = extra,
+                        .usa_course = usa_course, .japanese_title = japanese_title};
     WsShadowSetTileProvider(7, extra ? CourseTile : NULL, &view);
     /* In streamed courses BG3 combines scenery and a tile-based HUD.
      * The runtime otherwise assumes BG3 is a centered status bar. Visible
      * SNES scanlines start at 1; zero disables the widening policy. */
-    bool finale = IsCourseFinale(ppu);
     bool selection = IsCourseSelect(ppu);
-    bool world_scene = CanExtendTerrain(ppu, ram, finale) || selection;
+    bool finale = usa_course && IsCourseFinale(ppu);
+    bool world_scene = selection || (usa_course && CanExtendTerrain(ppu, ram, finale));
+    bool story = IsJapaneseStory(ppu);
+    bool members = IsMembers(ppu);
+    bool versus = IsVersusSelect(ppu);
     /* Scorecards retain course scenery even though terrain is not live. */
-    bool scenery = HasCourseLayout(ppu) || finale ||
-                   selection || IsMembers(ppu) || IsCourseDance(ppu) ||
-                   IsVersusSelect(ppu);
+    bool scenery = selection || story || members || versus ||
+                   (usa_course && (HasCourseLayout(ppu) || finale || IsCourseDance(ppu)));
     PpuSetWidescreenBg3Widen(ppu, extra && scenery ? 1 : 0);
     /* This ROM still emits ordinary signed 9-bit OAM coordinates. Do not
      * reinterpret left-edge sprites as right-margin objects, or include
@@ -262,17 +297,31 @@ void KdcPrepareCourseView(Ppu *ppu, const uint8_t *ram, int extra)
     ppu->wsOamMotionGraceOn = extra ? 0 : 1;
     /* Bounded foregrounds stay centered; decorative BG2/backdrop can fill
      * the sides. The provider checks the live raster signature itself. */
-    PpuSetWidescreenLayerClamp(ppu, extra && !world_scene && !IsGameOver(ppu) ?
-                              (IsMembers(ppu) || IsVersusSelect(ppu) ? 3 : 1) : 0);
+    unsigned clamp = 0;
+    if (extra && !world_scene && !(japanese_title && KdcIsTitle(ppu)) &&
+        !(usa_course && IsGameOver(ppu)))
+        clamp = members || versus || story ? 3 : 1;
+    PpuSetWidescreenLayerClamp(ppu, clamp);
+}
+
+void KdcPrepareCourseView(Ppu *ppu, const uint8_t *ram, int extra)
+{
+    PrepareView(ppu, ram, extra, true, false);
+}
+
+void KdcPrepareRegionalView(Ppu *ppu, const uint8_t *ram, int extra, bool japanese_title)
+{
+    PrepareView(ppu, ram, extra, false, japanese_title);
 }
 
 /* Course-select sky beneath the label (docs/widescreen.md). BG3 vertical
  * scroll comes from an HDMA table, one scanline per entry: a count byte of
- * 1, then a word. USA ROM $83:A75C holds the complete 224-line table. Each
- * frame the game copies it to WRAM $7E:120F minus a moving phase, but ends
- * the copy at the label with one entry that switches to the label page.
+ * 1, then a word. The complete 224-line table is at USA $83:A75C and
+ * Japan $83:A5DC. Each frame the game copies it to WRAM $7E:120F minus
+ * a moving phase and ends the copy with a switch to the label page.
  * Continue the ROM table with that phase in the margins only. */
-enum { kSkyRomTable = 0x1a75c, kSkyLiveTable = 0x120f, kSkyLines = 224 };
+enum { kUsaSkyTable = 0x1a75c, kJapanSkyTable = 0x1a5dc,
+       kSkyLiveTable = 0x120f, kSkyLines = 224 };
 
 static bool SkyEntry(const uint8_t *table, unsigned entry, int *value)
 {
@@ -288,10 +337,10 @@ static bool SkyEntry(const uint8_t *table, unsigned entry, int *value)
 static bool SkyScroll(const CourseView *source, const Ppu *ppu, int line,
                       unsigned *scroll)
 {
-    if (!source->rom || !source->extra || line < 1 || line > kSkyLines ||
+    if (!source->sky_table || !source->extra || line < 1 || line > kSkyLines ||
         !IsCourseSelect(ppu) || (ppu->hScroll[2] & 0x1ff) != 0x100 ||
         (PPU_mosaicEnabled(ppu, 2) && PPU_mosaicSize(ppu) > 1)) return false;
-    const uint8_t *base = source->rom + kSkyRomTable;
+    const uint8_t *base = source->sky_table;
     const uint8_t *live = source->ram + kSkyLiveTable;
     int base0, base1, live0, live1, value;
     if (!SkyEntry(base, 0, &base0) || !SkyEntry(base, 1, &base1) ||
@@ -331,9 +380,11 @@ static void SkyLine(Ppu *ppu, int line, void *context)
 
 void KdcPrepareSelectSky(Ppu *ppu, const uint8_t *rom, size_t rom_size)
 {
-    view.rom = rom && rom_size == 0x100000 ? rom : NULL;
+    view.sky_table = NULL;
+    if (rom && rom_size == KDC_USA_ROM_SIZE) view.sky_table = rom + kUsaSkyTable;
+    if (rom && rom_size == KDC_JAPAN_ROM_SIZE) view.sky_table = rom + kJapanSkyTable;
     /* The edge HUD's per-line hook is inert outside live courses. */
-    if (view.rom && view.extra && IsCourseSelect(ppu)) {
+    if (view.sky_table && view.extra && IsCourseSelect(ppu)) {
         ppu->presentationPrepare = SkyLine;
         ppu->presentationContext = &view;
     } else if (ppu->presentationPrepare == SkyLine) {
