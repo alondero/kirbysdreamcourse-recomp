@@ -275,7 +275,7 @@ int main(void)
     memset(battery, 0xa5, sizeof(battery));
     memset(practice_file, 0x33, sizeof(practice_file));
     KdcDevInitialize(); KdcPracticeInitialize();
-    CHECK(count == 12 && KdcPracticeSnapshotsAllowed());
+    CHECK(count == 13 && KdcPracticeSnapshotsAllowed());
     uint32_t ordinary_input = SNES_PAD_A;
     CHECK(KdcPracticeFrame(&ordinary_input));
     KdcPracticeReset();
@@ -508,5 +508,21 @@ int main(void)
     CHECK(KdcDevSelect(NULL));
     CHECK(!KdcCoursePackHasActive() && KdcPracticeSnapshotsAllowed());
     KdcCoursePacksSetEnabled(false);
+
+    /* Entering the editor queues the move-set lesson music at the next
+     * input-update boundary. The boundary is re-entered after the guest call. */
+    ram[cpu.S + 1] = 0x46; ram[cpu.S + 2] = 0xbb;
+    ram[cpu.S + 3] = 0x44; ram[cpu.S + 4] = 0xb7;
+    ram[0x1e4a] = 3;
+    Observe(&cpu, 0x83bbd8);
+    redirect = 0; cpu.A = 11; Observe(&cpu, 0x83b74e);
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    Observe(&cpu, 0x83bbd8);
+    uint16_t input_sp = cpu.S;
+    redirect = 0;
+    Observe(&cpu, 0x808f5b);
+    CHECK(redirect == 0x80b4ac && cpu.A == 0x99);
+    CHECK(cpu.S == (uint16_t)(input_sp - 3));
+    CHECK(ram[cpu.S + 1] == 0x5a && ram[cpu.S + 2] == 0x8f && ram[cpu.S + 3] == 0x80);
     return 0;
 }
