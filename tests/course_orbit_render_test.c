@@ -518,9 +518,9 @@ static int Scenarios(void)
     /* A compound slope can rise above the flat full-height surface. The wall
      * rows it exposes there are rim/surface metatiles, so even a character in
      * the wall-art set must be rejected above wall_limit. Shape 17 is given a
-     * constant surface height of 1.25; row 16 is inside the upper right wall
-     * for cell (3,1), outside its top diamond, and still above the
-     * elevation-plus-one limit. */
+     * constant surface height of 1.25; row 16 straddles the upper right wall
+     * for cell (3,1). Its upper rows are outside the top diamond and above the
+     * elevation-plus-one limit, while its lower rows remain valid control. */
     for (unsigned y = 0; y < 8; ++y)
         ppu.vram[2 * 16 + y] = y < 4 ? 0x00ff : 0xff00;
     for (unsigned quarter = 0; quarter < 4; ++quarter)
@@ -529,10 +529,14 @@ static int Scenarios(void)
     for (unsigned column = 20; column <= 22; ++column)
         Word(0x13000 + (16 * 64 + column) * 2, 2);
     Snapshot();
-    EXPECT(CountColor(pixels, leak, &cx, &cy) == 0);
+    Draw();
+    /* Valid lower rows remain as a control, so 64 marker pixels are expected.
+     * Dropping only the wall_limit check also exposes the upper rim rows and
+     * raises this count to 96. */
+    EXPECT(CountColor(pixels, leak, &cx, &cy) == 64);
     g_ram[0x6b90 + 1 * 4 + 3] = 1;
     for (unsigned column = 20; column <= 22; ++column)
-        Word(0x13000 + (16 * 64 + column) * 2, 3);
+        Word(0x13000 + (16 * 64 + column) * 2, 1);
 
     /* A sprite anchored just in front of a two-step plateau must keep its
      * camera-facing edge at native and quarter-turn angles, while both small
