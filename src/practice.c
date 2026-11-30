@@ -22,6 +22,7 @@ static int ordinary_size;
 static char ordinary_root[96];
 static bool ability_pending, picker_reset, choosing, in_hole;
 static bool editor_from_title;
+static bool editor_music_active;
 static bool custom_2p_boot, custom_2p_committed;
 static const char *const modes[] = {"normal", "extra", "multi", "multi-extra"};
 /* Root-menu and 2P-submenu return values this extension adds. */
@@ -32,6 +33,8 @@ enum {
     RESULT_CPU = 7,
     RESULT_EASY = 8,
     RESULT_EDITOR = 11,
+    TITLE_MUSIC = 0x82,
+    LEARN_THE_RULES_MUSIC = 0x99,
 };
 
 const char *KdcPracticeAbilityName(unsigned ability)
@@ -316,10 +319,38 @@ static void TwoPlayerSubmenu(CpuState *cpu, uint8_t *ram)
     view.title = true;
 }
 
+static void EditorMusic(CpuState *cpu)
+{
+    bool editing = view.title && view.screen >= KDC_EDITOR_BOARD;
+    uint8_t music = 0;
+    if (editing) {
+        editor_music_active = true;
+        music = LEARN_THE_RULES_MUSIC;
+    } else if (editor_music_active && view.title) {
+        music = TITLE_MUSIC;
+    }
+    if (!music) return;
+    /* $80:B4AC records the accepted music ID at $1004 before uploading it. */
+    if (Word(cpu->ram, 0x1004) == music) {
+        if (!editing) editor_music_active = false;
+        return;
+    }
+    /* Borrow the input-update call boundary: resume at $80:8F5B when the
+     * music routine consumes this temporary far-return frame. */
+    cpu->S = (uint16_t)(cpu->S - 3);
+    WriteWord(cpu->ram, (uint16_t)(cpu->S + 1), 0x8f5a);
+    cpu->ram[(uint16_t)(cpu->S + 3)] = 0x80;
+    cpu->A = music;
+    interp_bridge_pre_opcode_redirect(0x80b4ac);
+}
+
 static void Observe(CpuState *cpu, uint32_t pc)
 {
     uint8_t *ram = cpu->ram;
     switch (pc & 0x7fffff) {
+    case 0x008f5b:
+        EditorMusic(cpu);
+        break;
     case 0x00f0ff:
         if (!custom_2p_boot) return;
         custom_2p_boot = false;
@@ -462,7 +493,7 @@ void KdcPracticeInitialize(void)
 {
     static const uint32_t sites[] = {
         0x80f0ff, 0x83bbd8, 0x83b74e, 0x83b836, 0x83b83e, 0x83d518,
-        0x80f266, 0x80f48c, 0x83b64b,
+        0x80f266, 0x80f48c, 0x83b64b, 0x808f5b,
     };
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i)
         if (!interp_bridge_add_pre_opcode_hook(sites[i], Observe)) {

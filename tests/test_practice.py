@@ -76,7 +76,7 @@ class PracticeRuntimeTest(unittest.TestCase):
         paint = tap('a') + tap('right') + tap('r') + tap('a') + tap('right') + tap('a')
         shot = 'press a 1\nwait 94\npress a 1\nwait 23\npress a 1\n'
         files, log = self.run_case(enter + paint + 'wait 60\n' + tap('start') + 'wait 600\ndump ready\n' +
-                                   shot + 'wait 80\ndump hit\nwait 135\ndump sink\nwait 220\n' +
+                                   shot + 'wait 80\ndump hit\nwait 135\ndump sink\nwait 220\ndump returned\n' +
                                    tap('b') + 'wait 600\ndump exit\n',
                                    extra_env={'SNESRECOMP_SCREENSHOT': 'editor.ppm',
                                               'SNESRECOMP_SCREENSHOT_FRAME': '860'})
@@ -89,10 +89,27 @@ class PracticeRuntimeTest(unittest.TestCase):
             self.assertGreater(field.count(bytes(rgb)), 5000)
         self.assertGreater(field.count(bytes((255, 237, 130))), 50)
         self.assertEqual(files['ready.wram.bin'][0x8390+64:0x8390+67], bytes((12, 64, 64)))
+        self.assertEqual(files['ready.wram.bin'][0x1004], 0x89)
+        self.assertEqual(files['returned.wram.bin'][0x1004], 0x99)
+        self.assertEqual(files['exit.wram.bin'][0x1004], 0x82)
         self.assertEqual(files['hit.wram.bin'][0x8390+66], 8)
         self.assertNotEqual(files['sink.wram.bin'][0xda4a], 0)
         self.assertIn('hole finished, returned to editor', log)
         self.assertIn('returned to ordinary title', log)
+
+    def test_editor_music_is_learn_the_rules(self):
+        tap = self.tap
+        title = 'wait 500\n' + tap('start') + 'wait 120\n'
+        enter = title + tap('down') * 5 + tap('a') + 'wait 150\n'
+        script = enter + 'dump editor\n' + tap('b') + 'wait 150\ndump title\n'
+        script += tap('down') * 3 + tap('a') + 'wait 60\n'
+        script += tap('down') * 5 + tap('a') + 'wait 150\ndump practice_editor\n'
+        script += tap('b') + 'wait 150\ndump picker\n'
+        files, _ = self.run_case(script)
+        self.assertEqual(files['editor.wram.bin'][0x1004], 0x99)
+        self.assertEqual(files['title.wram.bin'][0x1004], 0x82)
+        self.assertEqual(files['practice_editor.wram.bin'][0x1004], 0x99)
+        self.assertEqual(files['picker.wram.bin'][0x1004], 0x82)
 
     def test_editor_shared_two_enemy_hole(self):
         tap = self.tap

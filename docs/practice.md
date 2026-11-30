@@ -241,7 +241,10 @@ keeping the terrain.
 Press **Start** to play the layout with the original solo rules. Clear the
 enemies until the last one becomes the cup, then sink Kirby to return to
 your board. During a shot session, Start also offers **Back to Editor**.
-The board stays in memory when you leave it. Save before quitting the game.
+The editor uses the same music as the move-set demo lessons. Playtesting uses
+the hole's normal music; returning to the board resumes the editor music, and
+leaving the editor restores the title music. The board stays in memory when
+you leave it. Save before quitting the game.
 
 The original solo rules need a tee and at least two goal enemies. Use up to
 eight distinct goal enemy types and 16 total enemies and sprite hazards.
