@@ -150,7 +150,7 @@ For launcher, settings or physical input changes, open
 `--rom PATH` from its build directory. Use a private copy of the install when
 changing settings or saves. Exercise the affected UI and inspect the result
 on screen. Windows `-DevHole normal:3:7` is an interactive shortcut into a hole.
-See [developer starts](dev-start.md) and [launcher controls](../README.md#build-and-play-on-windows).
+See [developer starts](dev-start.md) and [launcher controls](../README.md#controls).
 
 Scenario captures use the composed game frame before desktop viewport scaling
 and bypass the startup launcher. Frame-dump diagnostics request GPU readback.

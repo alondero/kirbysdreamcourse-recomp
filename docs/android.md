@@ -1,6 +1,6 @@
 # Android
 
-Install `kirbysdreamcourse-recomp-android-arm64.apk` on an ARM64 device running Android 9 (API 28) or newer. Use **Choose ROM** to import a supported headerless USA or Japan image. The app checks the SHA-256 and keeps a private copy of each edition. Choose the edition and tap **Play**. With both imported, open **Settings → Mods → Regional scenes** to mix the title screen and idle intro. [Supported ROMs and regional scenes](../README.md#mix-the-regional-scenes)
+Install `kirbysdreamcourse-recomp-android-arm64.apk` on an ARM64 device running Android 9 (API 28) or newer. Use **Choose ROM** to import a supported headerless USA or Japan image. The app checks the SHA-256 and keeps a private copy of each edition. Choose the edition and tap **Play**. With both imported, open **Settings → Mods → Regional scenes** to mix the title screen and idle intro. [Supported ROMs and regional scenes](../README.md#regional-scenes)
 
 The shared launcher opens in landscape before the game starts. Use **Settings** for display and audio, the player cards for controller configuration, and **Mods** for Kirby's presentation options. Tap **Play** to start the game. **Skip launcher on boot** goes directly to gameplay on subsequent launches. **Settings** on the ROM screen always opens the startup launcher.
 
