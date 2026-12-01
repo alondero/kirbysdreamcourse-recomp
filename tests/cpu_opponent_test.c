@@ -126,6 +126,53 @@ static unsigned ChooseAngle(CpuState *cpu)
     return 0;
 }
 
+static void OrderRollStopsCpuDie(void)
+{
+    memset(ram, 0, sizeof(ram));
+    KdcCpuSelect(KDC_CPU_EASY);
+    Put(0x17ff, 1);
+    Put(0xecf3, 2);
+    Put(0xecf5, 0);
+    Put(0xecf7, 0);
+
+    unsigned delays[6] = {0};
+    for (unsigned roll = 0; roll < 6; ++roll) {
+        unsigned pressed = 0, press_frames = 0;
+        for (unsigned frame = 1; frame <= 180; ++frame) {
+            uint32_t input = 0;
+            KdcCpuFrame(&input);
+            if (input & (SNES_PAD_A << 12)) {
+                ++press_frames;
+                if (!pressed) pressed = frame;
+            }
+        }
+        CHECK(pressed >= 30 && pressed <= 180);
+        CHECK(press_frames <= 2);
+        delays[roll] = pressed;
+        Put(0xecf7, 3); /* Let the CPU see the finished roll, then start a tied one. */
+        uint32_t input = 0;
+        KdcCpuFrame(&input);
+        CHECK(!(input & (SNES_PAD_A << 12)));
+        Put(0xecf3, 2);
+        Put(0xecf5, 0);
+        Put(0xecf7, 0);
+    }
+    unsigned distinct = 0;
+    for (unsigned i = 1; i < 6; ++i) if (delays[i] != delays[0]) ++distinct;
+    CHECK(distinct >= 3);
+
+    /* The same zero result appears in cold RAM; the dice-roll counter is the
+     * evidence that the order roll is active. */
+    Put(0xecf3, 0);
+    Put(0xecf7, 0);
+    for (unsigned frame = 0; frame < 200; ++frame) {
+        uint32_t input = 0;
+        KdcCpuFrame(&input);
+        CHECK(!(input & (SNES_PAD_A << 12)));
+    }
+    KdcCpuSelect(0);
+}
+
 static void TargetPriorities(CpuState *cpu)
 {
     for (unsigned d = 1; d <= 3; ++d) {
@@ -382,6 +429,7 @@ int main(void)
         Put(0x1803, 0);
         CHECK(!memcmp(before, ram, sizeof(ram)));
     }
+    OrderRollStopsCpuDie();
     TargetPriorities(&cpu);
     AbilityControls(&cpu);
     PlannedStoneDrop(&cpu);

@@ -55,11 +55,13 @@ static const Policy policies[4] = {
 };
 
 static unsigned difficulty, turn, phase, score_wait, settle, tap, last_pad;
+static unsigned order_frames, order_delay;
+static bool order_rolling, order_pressed;
 static bool regs_ready, image_ready, planning, refined, applied;
 static CpuState regs;
 static uint8_t *image, *snapshot;
 static size_t snapshot_capacity;
-static uint32_t rng, ability_rng;
+static uint32_t rng, ability_rng, order_rng;
 static Point targets[MAX_TARGETS];
 static bool cups[MAX_TARGETS], ability_enemies[MAX_TARGETS], hole_open;
 static unsigned flight_frames, ability_cooldown, random_activation;
@@ -97,6 +99,9 @@ void KdcCpuReset(void)
     regs_ready = image_ready = planning = refined = applied = false;
     rng = 0x4b444331;
     ability_rng = 0x4142494c;
+    order_rng = 0x44494345;
+    order_frames = order_delay = 0;
+    order_rolling = order_pressed = false;
 }
 void KdcCpuSelect(unsigned d) { difficulty = d <= 3 ? d : 0; KdcCpuReset(); }
 
@@ -656,6 +661,23 @@ void KdcCpuFrame(uint32_t *inputs)
 {
     if (!difficulty) return;
     *inputs &= 0xfff; /* The physical second seat is CPU-owned. */
+    const uint8_t *r = g_cpu.ram;
+    bool rolling = Match(r) && Word(r, 0xecf3) && !Word(r, 0xecf7);
+    if (rolling) {
+        if (!order_rolling) {
+            order_rolling = true;
+            order_pressed = false;
+            order_frames = 0;
+            order_delay = 30 + NextRandom(&order_rng) % 151; /* 0.5-3 seconds at 60 fps. */
+        }
+        if (!order_pressed && ++order_frames >= order_delay) {
+            *inputs |= SNES_PAD_A << 12;
+            order_pressed = true;
+        }
+    } else {
+        order_rolling = order_pressed = false;
+        order_frames = order_delay = 0;
+    }
     if (phase == THINK && regs_ready) Think();
     else if (phase == FLIGHT) *inputs |= FlightPad(g_cpu.ram) << 12;
 }
