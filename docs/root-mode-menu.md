@@ -163,8 +163,9 @@ read-before-overwrite proof across every supported return and resume.
 
 At `$BBD8` the current host requires returned PCs `$BB46/$B744` on the stack
 and `S <= $1FFB` for the root. It reads `D+$4A`, validates the count and
-coordinates, then appends PRACTICE and 1P VS CPU or replaces the rows with
-difficulties 8–10 and enables B. The `$BB46/$B835` case appends MORE COURSES to
+coordinates, then lists the rows in the project's order — 1 PLAY GAME,
+1P VS CPU, 2 PLAY GAME, PRACTICE, HOLE EDITOR and DEMO PLAY — or replaces the
+rows with difficulties 8–10 and enables B. The `$BB46/$B835` case appends MORE COURSES to
 the distinct two-player menu when configured. That separate path continues
 through its result hook at `$B836`.
 
@@ -357,21 +358,26 @@ matched each other's final WRAM, SRAM and PNG. The stock reference replay
 matched the four checks and final SRAM. Ten WRAM bytes in the menu arrays
 still differed at host frame 3100 versus reference frame 3101.
 
-The current enhancement appends results 6, 7 and 11. With three stock rows,
-the menu builds six rows and displays HOLE EDITOR at tilemap row 19. With
-six stock rows, it builds nine rows. The ninth X coordinate uses `$EA96`.
+The current enhancement lists results 0, 7, 1, 6, 11 and 2, so the title
+menu reads 1 PLAY GAME, 1P VS CPU, 2 PLAY GAME, PRACTICE, HOLE EDITOR and
+DEMO PLAY. It reuses the rows the guest built: the guest's own labels are
+copied to the row that now holds them and the extension's three labels are
+drawn in the same tilemap, so the rows keep the positions they were built
+with. With three stock rows the menu builds six rows at tilemap rows 9–19,
+with DEMO PLAY last at row 19. With six stock rows, it builds nine rows.
+The ninth X coordinate uses `$EA96`.
 The guest stores its sentinel at `$EA8E+9=$EA97`, which is also the first
 Y-coordinate byte. The interpreter write log captured
 `$83:BBB2` writing `$07` during the first stock row, followed by
 `$83:BBDF` writing `$FF` with `X=$0009` and `D+$4A=$0009`. Both host
 policies had `$FF` at `$EA97` on the fully unlocked route.
 
-The nine-row build also puts HOLE EDITOR at row 23 of the tilemap in WRAM.
-The shared upload copies `$580` bytes at 64 bytes per row and ends at row
-21. The composed unlocked frame displays 1P VS CPU and omits the editor
-label. Eight two-frame Down presses at frames 550, 570, …, 690 select the
-unlabelled row, and a two-frame A press at frame 800 opens the editor in
-interpreter mode. At `$83:B74E`, the host consumes result 11, opens the
+The nine-row build also puts the guest's last unlocked row at row 23 of the
+tilemap in WRAM. The shared upload copies `$580` bytes at 64 bytes per row
+and ends at row 21. The extension's three rows now sit inside the uploaded
+area, so the composed unlocked frame shows 1P VS CPU, PRACTICE and HOLE
+EDITOR, and the guest's DANCE SELECT falls outside the upload. At
+`$83:B74E`, the host consumes result 11, opens the
 editor and redirects to `$83:B720` for the guest backdrop. With the current
 addresses and upload size, the pre-upload contract allows at most eight
 selectable rows plus the X sentinel, and visible labels must fit within

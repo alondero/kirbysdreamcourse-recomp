@@ -79,10 +79,13 @@ class CpuRuntimeTest(unittest.TestCase):
     def test_saved_root_cursor_survives_difficulty_rebuilds(self):
         from test_practice import PracticeRuntimeTest
         tap = PracticeRuntimeTest.tap
+        # The title menu lists 1 PLAY GAME, 1P VS CPU, 2 PLAY GAME,
+        # PRACTICE, HOLE EDITOR and DEMO PLAY, so 2 PLAY GAME is the third
+        # row and 1P VS CPU the second.
         script = ('wait 500\n' + tap('start') + 'wait 120\ndump ordinary\n' +
-                  tap('down') + tap('a') + 'wait 90\ndump two_player\n' +
+                  tap('down') * 2 + tap('a') + 'wait 90\ndump two_player\n' +
                   tap('b') + 'wait 90\ndump root_saved\n' +
-                  tap('down') * 3 + 'dump cpu_row\n' + tap('a') +
+                  tap('up') + 'dump cpu_row\n' + tap('a') +
                   'wait 90\ndump difficulty\n' +
                   tap('b') + 'wait 90\ndump restored\n')
         native, _ = PracticeRuntimeTest.run_case(self, script, frames=2500)
@@ -103,22 +106,22 @@ class CpuRuntimeTest(unittest.TestCase):
             self.assertEqual(word(ordinary, 0x1e4a), 6)
             self.assertEqual(word(ordinary, 0xea86), 0)
             self.assertEqual(word(ordinary, 0xea88), 0)
-            self.assertEqual(ordinary[0xeaa0:0xeaa6], bytes((0, 1, 2, 6, 7, 11)))
+            self.assertEqual(ordinary[0xeaa0:0xeaa6], bytes((0, 7, 1, 6, 11, 2)))
 
             self.assertEqual(word(two_player, 0xea86), 0)
-            self.assertEqual(word(two_player, 0xea88), 1)
+            self.assertEqual(word(two_player, 0xea88), 2)
             self.assertEqual(word(root_saved, 0x1e4a), 6)
-            self.assertEqual(word(root_saved, 0xea86), 1)
-            self.assertEqual(word(root_saved, 0xea88), 1)
+            self.assertEqual(word(root_saved, 0xea86), 2)
+            self.assertEqual(word(root_saved, 0xea88), 2)
             self.assertEqual(root_saved[0xea8e:0xea94], bytes((11,) * 6))
             self.assertEqual(root_saved[0xea97:0xea9d], bytes((9, 11, 13, 15, 17, 19)))
-            self.assertEqual(root_saved[0xeaa0:0xeaa6], bytes((0, 1, 2, 6, 7, 11)))
+            self.assertEqual(root_saved[0xeaa0:0xeaa6], bytes((0, 7, 1, 6, 11, 2)))
 
-            self.assertEqual(word(cpu_row, 0xea86), 4)
-            self.assertEqual(word(cpu_row, 0xea88), 1)
+            self.assertEqual(word(cpu_row, 0xea86), 1)
+            self.assertEqual(word(cpu_row, 0xea88), 2)
             self.assertEqual(word(difficulty, 0x1e4a), 3)
-            self.assertEqual(word(difficulty, 0xea86), 1)
-            self.assertEqual(word(difficulty, 0xea88), 1)
+            self.assertEqual(word(difficulty, 0xea86), 2)
+            self.assertEqual(word(difficulty, 0xea88), 2)
             self.assertEqual(word(difficulty, 0xea8a), 1)
             self.assertEqual(difficulty[0xea8e:0xea91], bytes((11,) * 3))
             self.assertEqual(difficulty[0xea97:0xea9a], bytes((9, 11, 13)))
@@ -126,12 +129,12 @@ class CpuRuntimeTest(unittest.TestCase):
             self.assertNotEqual(ordinary[tilemap], difficulty[tilemap])
 
             self.assertEqual(word(restored, 0x1e4a), 6)
-            self.assertEqual(word(restored, 0xea86), 1)
-            self.assertEqual(word(restored, 0xea88), 1)
+            self.assertEqual(word(restored, 0xea86), 2)
+            self.assertEqual(word(restored, 0xea88), 2)
             self.assertEqual(word(restored, 0xea8a), 0)
             self.assertEqual(restored[0xea8e:0xea94], bytes((11,) * 6))
             self.assertEqual(restored[0xea97:0xea9d], bytes((9, 11, 13, 15, 17, 19)))
-            self.assertEqual(restored[0xeaa0:0xeaa6], bytes((0, 1, 2, 6, 7, 11)))
+            self.assertEqual(restored[0xeaa0:0xeaa6], bytes((0, 7, 1, 6, 11, 2)))
             self.assertEqual(ordinary[tilemap], restored[tilemap])
             self.assertEqual(files['ordinary.sram.bin'], files['restored.sram.bin'])
 
@@ -153,8 +156,12 @@ class CpuRuntimeTest(unittest.TestCase):
         tap = PracticeRuntimeTest.tap
         # Title menu, 1P VS CPU, then the original two-player screens: PLAY
         # COURSE, course 1, the order roll, and EXIT on the handicap grid.
-        entry = 'wait 500\n' + tap('start') + 'wait 120\n' + tap('down') * 4 + tap('a') + 'wait 60\n'
-        setup = ('wait 90\n' + tap('a')) * 4 + 'wait 400\n' + (tap('down') + 'wait 20\n') * 3 + tap('a')
+        # The order roll rolls its dice before it accepts a press, so the
+        # fixture waits for the roll to settle ($23/$25) instead of guessing
+        # a frame offset.
+        entry = 'wait 500\n' + tap('start') + 'wait 120\n' + tap('down') * 1 + tap('a') + 'wait 60\n'
+        setup = (('wait 90\n' + tap('a')) * 2 + 'until 0023 == 1 3000\n' + tap('a') +
+                 'wait 90\n' + tap('a') + 'wait 400\n' + (tap('down') + 'wait 20\n') * 3 + tap('a'))
         shot = tap('a') + 'wait 30\n' + tap('a') + 'wait 18\n' + tap('a')
         for difficulty in range(1, 4):
             with self.subTest(difficulty=difficulty):
@@ -180,10 +187,10 @@ class CpuRuntimeTest(unittest.TestCase):
     def test_open_hole_match_progresses(self):
         from test_practice import PracticeRuntimeTest
         tap = PracticeRuntimeTest.tap
-        entry = ('wait 500\n' + tap('start') + 'wait 120\n' + tap('down') * 4 +
+        entry = ('wait 500\n' + tap('start') + 'wait 120\n' + tap('down') * 1 +
                  tap('a') + 'wait 60\n' + (tap('down') + 'wait 12\n') * 2 + tap('a'))
-        setup = (('wait 90\n' + tap('a')) * 4 + 'wait 400\n' +
-                 (tap('down') + 'wait 20\n') * 3 + tap('a'))
+        setup = (('wait 90\n' + tap('a')) * 2 + 'until 0023 == 1 3000\n' + tap('a') +
+                 'wait 90\n' + tap('a') + 'wait 400\n' + (tap('down') + 'wait 20\n') * 3 + tap('a'))
         shot = tap('a') + 'wait 30\n' + tap('a') + 'wait 18\n' + tap('a')
         # Ordinary P1 confirms carry play through the open-cup second turn.
         # No state pokes: the guest must advance the hole naturally.
@@ -200,10 +207,10 @@ class CpuRuntimeTest(unittest.TestCase):
     def test_cpu_activates_a_useful_ability_through_guest_controls(self):
         from test_practice import PracticeRuntimeTest
         tap = PracticeRuntimeTest.tap
-        entry = ('wait 500\n' + tap('start') + 'wait 120\n' + tap('down') * 4 +
+        entry = ('wait 500\n' + tap('start') + 'wait 120\n' + tap('down') * 1 +
                  tap('a') + 'wait 60\n' + (tap('down') + 'wait 12\n') * 2 + tap('a'))
-        setup = (('wait 90\n' + tap('a')) * 4 + 'wait 400\n' +
-                 (tap('down') + 'wait 20\n') * 3 + tap('a'))
+        setup = (('wait 90\n' + tap('a')) * 2 + 'until 0023 == 1 3000\n' + tap('a') +
+                 'wait 90\n' + tap('a') + 'wait 400\n' + (tap('down') + 'wait 20\n') * 3 + tap('a'))
         shot = tap('a') + 'wait 30\n' + tap('a') + 'wait 18\n' + tap('a')
         # The CPU's first shot has naturally opened the cup and is about to
         # bank toward it. Give Fireball to P2; do not patch activation,
@@ -226,7 +233,7 @@ class CpuRuntimeTest(unittest.TestCase):
         import re
         from test_practice import PracticeRuntimeTest
         tap = PracticeRuntimeTest.tap
-        entry = 'wait 500\n' + tap('start') + 'wait 120\n' + tap('down') * 4 + tap('a') + 'wait 60\n'
+        entry = 'wait 500\n' + tap('start') + 'wait 120\n' + tap('down') * 1 + tap('a') + 'wait 60\n'
         hard_entry = entry + (tap('down') + 'wait 12\n') * 2 + tap('a')
         shot = tap('a') + 'wait 30\n' + tap('a') + 'wait 18\n' + tap('a')
         courses = [

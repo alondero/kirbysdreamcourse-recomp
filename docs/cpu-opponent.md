@@ -1,6 +1,6 @@
 # One player versus CPU
 
-Choose **1P VS CPU** below **PRACTICE** on the title menu. The same menu then
+Choose **1P VS CPU** on the title menu, below **1PLAY GAME**. The same menu then
 offers **EASY**, **MEDIUM** and **HARD**; B returns to the title menu. After a
 difficulty, the game's own two-player screens follow: **PLAY COURSE** (and
 **EXTRA COURSE** once the ordinary save has unlocked it), course select, the
@@ -133,6 +133,9 @@ under ignored `local/`.
   which copies the active player's column into play each turn: power cap
   `$6B3C` (63/58/50), guide `$6ACC` (3/2/1 lofted bounces), marker `$6B5E`
   (3/2/1 frames per step).
+- The two-player order roll sets `$23`/`$25` when its dice settle, before
+  the screen accepts the press that confirms the order. The live fixture
+  waits on that flag rather than on a frame offset.
 - `$81:A619/$A680` delimit aiming entry and its input loop. `$1803 = 2` is the
   second player's word offset; `$17FF = 1` gates multiplayer; demo `$ED07` is
   excluded. `$D9B4/$D9B6` are aim and loft; `$D9B8/$D9BA` are spin selectors.
@@ -197,7 +200,10 @@ python -m unittest discover -s tests -p test_cpu_opponent.py -v
 The live checks start through the new menu and the original two-player
 screens, then require the CPU to collect a star naturally, the handicap to be
 in play, and control to return to player 1. They compare repeated final work
-RAM for all difficulties and native/interpreter work RAM for Hard. A natural
+RAM for all difficulties and native/interpreter work RAM for Hard. The
+two-player screens are driven by frame offsets, but the order roll rolls its
+dice before it accepts the press that confirms it, so the fixture waits for
+the guest's settle flag (`$23`/`$25`) instead of guessing an offset. A natural
 Hard match now continues through the open-cup second turn and advances to the
 next map. A separate controlled fixture grants Fireball during that first shot
 without changing its position, velocity, cup or activation fields; the game

@@ -256,9 +256,145 @@ static bool EndSession(bool force)
     return true;
 }
 
+/* The root menu's entries live in three parallel WRAM arrays: the column
+ * and the row of each entry, and the result byte the guest dispatches on.
+ * The guest draws its own labels into the menu's tilemap before the upload
+ * and does not draw them again afterwards, so an entry keeps its text when
+ * its cells are copied to another row. */
+enum { MENU_ROWS_MAX = 9, MENU_TEXT_MAX = 21 };
+
+typedef struct {
+    unsigned x, y;
+    uint8_t result;
+    unsigned width;
+    uint8_t glyph[MENU_TEXT_MAX];
+    uint8_t attr[MENU_TEXT_MAX];
+} MenuEntry;
+
+/* The guest clears the menu's tilemap before it draws, so a label ends at
+ * the first blank cell of its row. A label cannot reach past the row. */
+static unsigned MenuLabelWidth(const uint8_t *ram, unsigned x, unsigned y)
+{
+    unsigned limit = x < 32 ? 32 - x : 0;
+    unsigned width = 0;
+    if (limit > MENU_TEXT_MAX) limit = MENU_TEXT_MAX;
+    while (width < limit && ram[0x39da + 2 * (y * 32 + x + width)])
+        ++width;
+    return width;
+}
+
+/* Blank a label's cells with the guest's empty tile. */
+static void MenuClearLabel(uint8_t *ram, unsigned x, unsigned y, unsigned width)
+{
+    for (unsigned i = 0; i < width && x + i < 32; ++i) {
+        unsigned at = 0x39da + 2 * (y * 32 + x + i);
+        ram[at] = 0;
+        ram[at + 1] = 0;
+    }
+}
+
+/* List the title menu as 1 PLAY GAME, 1P VS CPU, 2 PLAY GAME, PRACTICE,
+ * HOLE EDITOR and DEMO PLAY, with the guest's further unlocked rows after
+ * them. The rows keep the positions they were built with; only the entries
+ * they hold change. */
+static void RootMenuOrder(uint8_t *ram, unsigned n, unsigned count_address)
+{
+    enum { EXT_CPU, EXT_PRACTICE, EXT_EDITOR, EXT_COUNT };
+    static const char *const extension_labels[] = {
+        "1P VS CPU", "PRACTICE", "HOLE EDITOR"
+    };
+    static const uint8_t extension_results[] = {
+        RESULT_CPU, RESULT_PRACTICE, RESULT_EDITOR
+    };
+
+    MenuEntry guest[MENU_ROWS_MAX];
+    unsigned guest_count = 0;
+    for (unsigned i = 0; i < n && guest_count < MENU_ROWS_MAX; ++i) {
+        MenuEntry *entry = &guest[guest_count++];
+        entry->x = ram[0xea8e + i];
+        entry->y = ram[0xea97 + i];
+        entry->result = ram[0xeaa0 + i];
+        entry->width = MenuLabelWidth(ram, entry->x, entry->y);
+        for (unsigned c = 0; c < entry->width; ++c) {
+            unsigned at = 0x39da + 2 * (entry->y * 32 + entry->x + c);
+            entry->glyph[c] = ram[at];
+            entry->attr[c] = ram[at + 1];
+        }
+    }
+    /* The guest lists its rows by result byte: 0 is 1 PLAY GAME, 1 is
+     * 2 PLAY GAME and 2 is DEMO PLAY. */
+    for (unsigned i = 1; i < guest_count; ++i) {
+        MenuEntry value = guest[i];
+        unsigned j = i;
+        while (j && guest[j - 1].result > value.result) {
+            guest[j] = guest[j - 1];
+            --j;
+        }
+        guest[j] = value;
+    }
+
+    /* The extension's entries sit between the guest's: 1P VS CPU follows
+     * 1 PLAY GAME, and PRACTICE and HOLE EDITOR follow 2 PLAY GAME. */
+    int order[MENU_ROWS_MAX + EXT_COUNT];
+    unsigned order_count = 0;
+    for (unsigned i = 0; i < guest_count; ++i) {
+        order[order_count++] = (int)i;
+        if (i == 0) order[order_count++] = -EXT_CPU - 1;
+        else if (i == 1) {
+            order[order_count++] = -EXT_PRACTICE - 1;
+            order[order_count++] = -EXT_EDITOR - 1;
+        }
+    }
+
+    /* The rows keep the positions they were built with: the guest's rows
+     * first, then this extension's. */
+    unsigned slots[MENU_ROWS_MAX + EXT_COUNT];
+    unsigned slot_count = 0;
+    for (unsigned i = 0; i < guest_count; ++i) slots[slot_count++] = guest[i].y;
+    for (unsigned i = 1; i < slot_count; ++i) {
+        unsigned value = slots[i];
+        unsigned j = i;
+        while (j && slots[j - 1] > value) {
+            slots[j] = slots[j - 1];
+            --j;
+        }
+        slots[j] = value;
+    }
+    unsigned extension_y = ram[0xea97 + n - 1] + 2;
+    for (unsigned i = 0; i < EXT_COUNT; ++i) slots[slot_count++] = extension_y + 2 * i;
+
+    /* Blank the guest's labels, then draw every entry in its new row. */
+    for (unsigned i = 0; i < guest_count; ++i)
+        MenuClearLabel(ram, guest[i].x, guest[i].y, guest[i].width);
+    for (unsigned k = 0; k < order_count; ++k) {
+        int item = order[k];
+        unsigned row_x = ram[0xea8e], row_y = slots[k];
+        uint8_t result;
+        if (item >= 0) {
+            const MenuEntry *entry = &guest[item];
+            row_x = entry->x;
+            result = entry->result;
+            for (unsigned c = 0; c < entry->width && row_x + c < 32; ++c) {
+                unsigned at = 0x39da + 2 * (row_y * 32 + row_x + c);
+                ram[at] = entry->glyph[c];
+                ram[at + 1] = entry->attr[c];
+            }
+        } else {
+            unsigned which = (unsigned)(-item - 1);
+            result = extension_results[which];
+            Label(ram, row_x, row_y, extension_labels[which],
+                  (unsigned)strlen(extension_labels[which]));
+        }
+        ram[0xea8e + k] = (uint8_t)row_x;
+        ram[0xea97 + k] = (uint8_t)row_y;
+        ram[0xeaa0 + k] = result;
+    }
+    ram[count_address] = (uint8_t)order_count;
+}
+
 /* BBD8 runs after the root menu's entries are laid out and before the
- * tilemap upload. Either append this extension's entries, or (after 1P VS
- * CPU) turn the same menu into the difficulty choice. */
+ * tilemap upload. Either list the menu in this extension's order, or (after
+ * 1P VS CPU) turn the same menu into the difficulty choice. */
 static void RootMenu(CpuState *cpu, uint8_t *ram)
 {
     unsigned count_address = (cpu->D + 0x4a) & 0xffff;
@@ -288,19 +424,7 @@ static void RootMenu(CpuState *cpu, uint8_t *ram)
         fputs(was_cpu ? "CPU match: returned to title menu\n"
                       : "Custom 2P: returned to title menu\n", stderr);
     }
-    ram[0xea8e + n] = (uint8_t)x;
-    ram[0xea97 + n] = (uint8_t)y;
-    ram[0xeaa0 + n] = RESULT_PRACTICE;
-    Label(ram, x, y, "PRACTICE", 8);
-    ram[0xea8e + n + 1] = (uint8_t)x;
-    ram[0xea97 + n + 1] = (uint8_t)(y + 2);
-    ram[0xeaa0 + n + 1] = RESULT_CPU;
-    Label(ram, x, y + 2, "1P VS CPU", 9);
-    ram[0xea8e + n + 2] = (uint8_t)x;
-    ram[0xea97 + n + 2] = (uint8_t)(y + 4);
-    ram[0xeaa0 + n + 2] = RESULT_EDITOR;
-    Label(ram, x, y + 4, "HOLE EDITOR", 11);
-    ram[count_address] = (uint8_t)(n + 3);
+    RootMenuOrder(ram, n, count_address);
     view.title = true;
 }
 

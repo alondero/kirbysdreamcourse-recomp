@@ -90,6 +90,42 @@ static void Tap(uint32_t button)
     uint32_t input = 0; KdcPracticeFrame(&input);
     input = button; KdcPracticeFrame(&input);
 }
+/* Model the guest's own root menu: column 11, two rows apart, with the
+ * guest's labels drawn in the menu's tilemap the way its builder draws
+ * them, over a cleared tilemap. */
+static void SetGuestMenu(uint8_t *ram, unsigned count, unsigned first_y)
+{
+    static const char *const labels[] = {
+        "1PLAY GAME", "2PLAY GAME", "DEMO PLAY", "MAP SELECT",
+        "SOUND ROOM", "DANCE SELECT"
+    };
+    memset(ram + 0x39da, 0, 0x800);
+    ram[0x1e4a] = (uint8_t)count;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned y = first_y + 2 * i;
+        ram[0xea8e + i] = 11;
+        ram[0xea97 + i] = (uint8_t)y;
+        ram[0xeaa0 + i] = (uint8_t)i;
+        for (unsigned c = 0; labels[i][c]; ++c) {
+            unsigned at = 0x39da + 2 * (y * 32 + 11 + c);
+            ram[at] = (uint8_t)KdcPracticeGuestGlyph(labels[i][c]);
+            ram[at + 1] = 0x20;
+        }
+    }
+}
+/* Read a menu row back out of the tilemap. */
+static const char *MenuRowText(const uint8_t *ram, unsigned y)
+{
+    static char text[32];
+    unsigned n = 0;
+    for (unsigned x = 11; x < 32; ++x) {
+        unsigned glyph = ram[0x39da + 2 * (y * 32 + x)];
+        if (!glyph) break;
+        text[n++] = glyph == 31 ? ' ' : (char)(glyph + 32);
+    }
+    text[n] = 0;
+    return text;
+}
 static void ChoosePlay(void) { for (int i = 0; i < 4; ++i) Tap(SNES_PAD_DOWN); Tap(SNES_PAD_A); }
 static void OpenPause(void) { Tap(SNES_PAD_START); CHECK(KdcPracticeCurrentView()->screen == 2); }
 
@@ -415,17 +451,36 @@ int main(void)
     ordinary_input = SNES_PAD_A;
     CHECK(KdcPracticeFrame(&ordinary_input) && ordinary_input == SNES_PAD_A);
     CpuState cpu = {0}; cpu.ram = ram; cpu.S = 0x1f00; cpu.D = 0x1e00;
-    ram[0x1e4a] = 3; ram[0x4b] = 1; /* Real menu uses a nonzero direct page. */
-    ram[0xea8e] = 11; ram[0xea99] = 13;
+    ram[0x4b] = 1; /* Real menu uses a nonzero direct page. */
+    SetGuestMenu(ram, 3, 9);
     Observe(&cpu, 0x83bbd8); CHECK(ram[0x1e4a] == 3); /* not root menu */
     ram[cpu.S + 1] = 0x46; ram[cpu.S + 2] = 0xbb;
     ram[cpu.S + 3] = 0x44; ram[cpu.S + 4] = 0xb7;
     Observe(&cpu, 0x83bbd8);
-    CHECK(ram[0x1e4a] == 6 && ram[0xea91] == 11 && ram[0xea9a] == 15 && ram[0xeaa3] == 6);
-    CHECK(ram[0x39da + 2 * (15 * 32 + 11)] == 'P' - 32);
-    ram[0x1e4a] = 6; ram[0xea9c] = 17;
+    /* The title menu reads 1 PLAY GAME, 1P VS CPU, 2 PLAY GAME, PRACTICE,
+     * HOLE EDITOR and DEMO PLAY. */
+    CHECK(ram[0x1e4a] == 6);
+    for (unsigned i = 0; i < 6; ++i) {
+        CHECK(ram[0xea8e + i] == 11);
+        CHECK(ram[0xea97 + i] == 9 + 2 * i);
+    }
+    CHECK(ram[0xeaa0] == 0 && ram[0xeaa1] == 7 && ram[0xeaa2] == 1);
+    CHECK(ram[0xeaa3] == 6 && ram[0xeaa4] == 11 && ram[0xeaa5] == 2);
+    CHECK(!strcmp(MenuRowText(ram, 9), "1PLAY GAME"));
+    CHECK(!strcmp(MenuRowText(ram, 11), "1P VS CPU"));
+    CHECK(!strcmp(MenuRowText(ram, 13), "2PLAY GAME"));
+    CHECK(!strcmp(MenuRowText(ram, 15), "PRACTICE"));
+    CHECK(!strcmp(MenuRowText(ram, 17), "HOLE EDITOR"));
+    CHECK(!strcmp(MenuRowText(ram, 19), "DEMO PLAY"));
+    /* A fully unlocked root keeps that order and adds the guest's further
+     * rows after DEMO PLAY. */
+    SetGuestMenu(ram, 6, 7);
     Observe(&cpu, 0x83bbd8);
-    CHECK(ram[0x1e4a] == 9 && ram[0xea94] == 11 && ram[0xea9d] == 19 && ram[0xeaa6] == 6);
+    CHECK(ram[0x1e4a] == 9);
+    for (unsigned i = 0; i < 9; ++i) CHECK(ram[0xea97 + i] == 7 + 2 * i);
+    CHECK(ram[0xeaa0] == 0 && ram[0xeaa1] == 7 && ram[0xeaa2] == 1);
+    CHECK(ram[0xeaa3] == 6 && ram[0xeaa4] == 11 && ram[0xeaa5] == 2);
+    CHECK(ram[0xeaa6] == 3 && ram[0xeaa7] == 4 && ram[0xeaa8] == 5);
     cpu.A = 0; Observe(&cpu, 0x83b74e); CHECK(!redirect);
     cpu.A = 6; Observe(&cpu, 0x83b74e);
     CHECK(redirect == 0x83b720 && !KdcPracticeSnapshotsAllowed());
@@ -547,8 +602,12 @@ int main(void)
     /* B returns to the ordinary title menu. */
     redirect = 0; cpu.A = 0xffff; Observe(&cpu, 0x83b74e);
     CHECK(redirect == 0x83b720 && !cpu_selected && !KdcPracticeCurrentView()->cpu);
-    ram[0x1e4a] = 3; Observe(&cpu, 0x83bbd8);
-    CHECK(ram[0x1e4a] == 6 && ram[0xeaa3] == 6 && ram[0xeaa4] == 7 && ram[0xeaa5] == 11);
+    SetGuestMenu(ram, 3, 9); Observe(&cpu, 0x83bbd8);
+    CHECK(ram[0x1e4a] == 6);
+    CHECK(ram[0xeaa0] == 0 && ram[0xeaa1] == 7 && ram[0xeaa2] == 1);
+    CHECK(ram[0xeaa3] == 6 && ram[0xeaa4] == 11 && ram[0xeaa5] == 2);
+    CHECK(!strcmp(MenuRowText(ram, 11), "1P VS CPU"));
+    CHECK(!strcmp(MenuRowText(ram, 19), "DEMO PLAY"));
     /* A difficulty continues into the original two-player menus. */
     cpu.A = 7; Observe(&cpu, 0x83b74e);
     ram[0x1e4a] = 5; Observe(&cpu, 0x83bbd8);
