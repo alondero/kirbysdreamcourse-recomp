@@ -109,7 +109,7 @@ class CoursePackRuntimeTest(unittest.TestCase):
         title = ('wait 500\n' + ('dump borrowed\n' if capture_title else '') +
                  tap('start') + 'wait 120\n' + ('dump menu\n' if capture_title else ''))
         return (title +
-                  tap('down') * 4 + tap('a') + 'wait 60\n' +        # 1P VS CPU
+                  tap('down') * 1 + tap('a') + 'wait 60\n' +        # 1P VS CPU
                   (tap('down') + 'wait 12\n') * 2 + tap('a') +      # HARD
                   'wait 90\n' + tap('down') + tap('a') + 'wait 30\n' +  # MORE COURSES
                   tap('a') + tap('a') + tap('a') +                  # PACK 1P NORMAL, COURSE 1, PLAY
@@ -123,7 +123,7 @@ class CoursePackRuntimeTest(unittest.TestCase):
             'wait 500\n' + tap('start') + 'wait 120\ndump root\n'
             + tap('a') + 'wait 90\ndump one_player\n'
             + tap('b') + 'wait 90\n'
-            + tap('down') + tap('a') + 'wait 90\ndump two_player\n'
+            + tap('down') * 2 + tap('a') + 'wait 90\ndump two_player\n'
             + tap('b') + 'wait 90\ndump restored\n'
         )
 
@@ -136,7 +136,7 @@ class CoursePackRuntimeTest(unittest.TestCase):
             with self.subTest(bounce=bounce):
                 ordinary, _ = self.run_case(script, bounce=bounce, frames=1500)
                 enabled, _ = self.run_case(script, enable_cfg=True, bounce=bounce, frames=1500)
-                self.assertEqual(menu(ordinary, 'root')[1], bytes((0, 1, 2, 6, 7, 11)))
+                self.assertEqual(menu(ordinary, 'root')[1], bytes((0, 7, 1, 6, 11, 2)))
                 self.assertEqual(menu(ordinary, 'one_player')[1], bytes((0,)))
                 for tag in ('root', 'one_player', 'restored'):
                     self.assertEqual(menu(ordinary, tag), menu(enabled, tag), tag)
@@ -177,7 +177,7 @@ class CoursePackRuntimeTest(unittest.TestCase):
             header = slice(0, 20 * 256 * 4)
             self.assertTrue(files['borrowed.fb.bgrx'][header] == files['menu.fb.bgrx'][header],
                             'the borrowed title artwork must remain behind the mode menu')
-            self.assertEqual(files['menu.wram.bin'][0xeaa0:0xeaa5], bytes((0, 1, 2, 6, 7)))
+            self.assertEqual(files['menu.wram.bin'][0xeaa0:0xeaa5], bytes((0, 7, 1, 6, 11)))
         with self.subTest(scene='first hole'):
             self.assertIn('Custom 2P (CPU): 1P NORMAL / COURSE 1', log)
             ram = files['loaded.wram.bin']
@@ -208,7 +208,7 @@ class CoursePackRuntimeTest(unittest.TestCase):
         # 2. Drop-in courses/ folder + 2P submenu -> MORE COURSES -> GRUMP'S DREAM -> Danny's Woods!
         tap = self.tap
         script = ('wait 500\n' + tap('start') + 'wait 120\n' +
-                  tap('down') + tap('a') + 'wait 90\n' +            # 2P GAME
+                  tap('down') * 2 + tap('a') + 'wait 90\n' +       # 2P GAME
                   tap('down') + tap('a') + 'wait 30\n' +            # MORE COURSES
                   tap('right') * 2 + tap('a') +                     # PACK: GRUMP'S DREAM
                   tap('a') + tap('a') +                             # COURSE 1 (DANNY'S WOODS), PLAY
@@ -254,7 +254,7 @@ class CoursePackRuntimeTest(unittest.TestCase):
         shot = tap('a') + 'wait 30\n' + tap('a') + 'wait 18\n' + tap('a')
         cpu_script = (
             'wait 500\n' + tap('start') + 'wait 120\n' +
-            tap('down') * 4 + tap('a') + 'wait 60\n' +              # 1P VS CPU
+            tap('down') * 1 + tap('a') + 'wait 60\n' +              # 1P VS CPU
             (tap('down') + 'wait 12\n') * 2 + tap('a') +            # HARD
             'wait 90\n' + tap('down') + tap('a') + 'wait 30\n' +    # MORE COURSES
             tap('right') * 2 + tap('a') +                           # PACK: GRUMP'S DREAM
@@ -331,7 +331,7 @@ class CoursePackRuntimeTest(unittest.TestCase):
         script = (
             'wait 500\n' + tap('start') + 'wait 120\n' +
             'dump ordinary\n' +
-            tap('down') + tap('a') + 'wait 90\n' +
+            tap('down') * 2 + tap('a') + 'wait 90\n' +
             tap('down') + tap('a') + 'wait 30\n' +
             tap('right') * 2 + tap('a') +
             tap('a') + tap('a') +

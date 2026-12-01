@@ -109,7 +109,7 @@ For source-built SPC/DSP differential tests and the optional APU queue-boundary 
 
 ## Hole practice
 
-Choose **PRACTICE** on the game's title menu, below **DEMO PLAY**. Select a mode,
+Choose **PRACTICE** on the game's title menu, below **2PLAY GAME**. Select a mode,
 course and hole using the D-pad, then choose **PLAY THIS HOLE**. A selects and B
 goes back. Choose a starting ability using its original portrait and name.
 The picker keeps the music and background running; finishing a hole returns

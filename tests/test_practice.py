@@ -81,7 +81,7 @@ class PracticeRuntimeTest(unittest.TestCase):
     def test_title_editor_create_and_play(self):
         tap = self.tap
         title = 'wait 500\n' + tap('start') + 'wait 120\n'
-        enter = title + tap('down') * 5 + tap('a') + 'wait 30\n'
+        enter = title + tap('down') * 4 + tap('a') + 'wait 30\n'
         paint = tap('a') + tap('right') + tap('r') + tap('a') + tap('right') + tap('a')
         shot = 'press a 1\nwait 94\npress a 1\nwait 23\npress a 1\n'
         files, log = self.run_case(enter + paint + 'wait 60\n' + tap('start') + 'wait 600\ndump ready\n' +
@@ -109,7 +109,7 @@ class PracticeRuntimeTest(unittest.TestCase):
     def test_editor_music_is_learn_the_rules(self):
         tap = self.tap
         title = 'wait 500\n' + tap('start') + 'wait 120\n'
-        enter = title + tap('down') * 5 + tap('a') + 'wait 150\n'
+        enter = title + tap('down') * 4 + tap('a') + 'wait 150\n'
         script = enter + 'dump editor\n' + tap('b') + 'wait 150\ndump title\n'
         script += tap('down') * 3 + tap('a') + 'wait 60\n'
         script += tap('down') * 5 + tap('a') + 'wait 150\ndump practice_editor\n'

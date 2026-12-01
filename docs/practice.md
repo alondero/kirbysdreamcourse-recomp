@@ -1,6 +1,6 @@
 # Hole practice
 
-Press Start at the title screen and choose **PRACTICE**, below **DEMO PLAY**.
+Press Start at the title screen and choose **PRACTICE**, below **2PLAY GAME**.
 The original menu supplies the cursor, navigation sounds and lettering. In the
 picker, Up/Down chooses a row and Left/Right changes its selection. A advances
 to the next row; select **PLAY THIS HOLE** to begin. B goes back. Keyboard
@@ -73,10 +73,13 @@ Local 65816 disassembly identifies these game-specific sites:
 
 - `$83BBD8` finishes constructing a menu, before the tilemap upload. Stack
   returns `$BB46` and `$B744` identify the [root mode menu](root-mode-menu.md).
-  Append a choice to its `$EA8E`/`$EA97` coordinates and `$EAA0` return-value
-  arrays, and write PRACTICE into the `$39DA` tilemap using the game's glyph
-  indices. Other callers of the shared builder are unaffected. Unlocked root
-  choices are retained, with practice appended after them. The count is at
+  The host lists the menu in the project's order — 1 PLAY GAME, 1P VS CPU,
+  2 PLAY GAME, PRACTICE, HOLE EDITOR and DEMO PLAY — by rewriting its
+  `$EA8E`/`$EA97` coordinates and `$EAA0` return-value arrays, and writes
+  the labels into the `$39DA` tilemap using the game's glyph indices. The
+  guest's own labels are copied to the row that now holds them, so they keep
+  their tiles. Other callers of the shared builder are unaffected. Unlocked
+  root choices are retained, after DEMO PLAY. The count is at
   direct-page offset `$4A`, with observed D=`$1E00`; reading absolute `$004A`
   incorrectly prevented the entry from appearing in the first runtime probe.
 - `$83B74E` receives the root menu result. Result 6 selects practice; redirect
