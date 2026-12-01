@@ -68,8 +68,10 @@ class PracticeRuntimeTest(unittest.TestCase):
                 self.tap('down') * 3 + self.tap('a') + 'wait 30\n')
 
     def editor_entry(self):
+        # The title menu lists 1PLAY GAME, 1P VS CPU, 2PLAY GAME, PRACTICE,
+        # HOLE EDITOR and DEMO PLAY, so HOLE EDITOR is the fifth row.
         return ('wait 500\n' + self.tap('start') + 'wait 120\n' +
-                self.tap('down') * 5 + self.tap('a') + 'wait 30\n')
+                self.tap('down') * 4 + self.tap('a') + 'wait 30\n')
 
     def select(self, mode=0, last=False, ability=0):
         # Mode -> course -> hole -> ability -> play, using mapped P1 inputs.
