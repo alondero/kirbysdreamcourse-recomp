@@ -14,9 +14,14 @@ class RegionalScenesTest(unittest.TestCase):
             self.skipTest('Requires GCC and pinned framework (SNESRECOMP_ROOT)')
         with tempfile.TemporaryDirectory() as directory:
             exe = Path(directory) / 'regional_scenes_test.exe'
+            identity = Path(directory) / 'identity'
+            identity.mkdir()
+            (identity / 'snesrecomp_rom_identity.h').write_text(
+                "#define SNESRECOMP_ROM_FILE \"Kirby's Dream Course (USA).sfc\"\n",
+                encoding='ascii')
             build = subprocess.run([
                 compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
-                '-I', str(root / 'src'), '-I', str(framework / 'runner/src'), '-I', str(framework / 'runner/src/desktop'), '-I', str(root / 'local/guarded-build/snesrecomp_rom_identity'),
+                '-I', str(identity), '-I', str(root / 'src'), '-I', str(framework / 'runner/src'), '-I', str(framework / 'runner/src/desktop'),
                 str(root / 'tests/regional_scenes_test.c'),
                 '-lm', '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
