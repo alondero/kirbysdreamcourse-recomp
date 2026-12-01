@@ -43,7 +43,7 @@ def load_scenario(path):
     fixtures = ('recording', 'host_script', 'initial_sram', 'course_pack', 'camera_script')
     fields(scenario, 'scenario', ('frames',), (
         'dev_hole', 'dev_two_player', 'events', 'capture_from', 'capture_to', 'screenshot',
-        'checks', 'preferences', 'widescreen', 'orbit_sprite_log', *fixtures,
+        'checks', 'preferences', 'widescreen', 'orbit_sprite_log', 'apu_state_log', *fixtures,
     ))
     frames = integer(scenario['frames'], 'frames', 1, 2**31 - 1)
     dev_hole = scenario.get('dev_hole')
@@ -59,7 +59,7 @@ def load_scenario(path):
             scenario[name] = (path.parent / scenario[name]).resolve(strict=True)
     if len(scenario.keys() & {'events', 'recording', 'host_script'}) > 1:
         raise ValueError('choose one of events, recording or host_script')
-    for name in ('widescreen', 'orbit_sprite_log'):
+    for name in ('widescreen', 'orbit_sprite_log', 'apu_state_log'):
         if name in scenario and type(scenario[name]) is not bool:
             raise ValueError(f'{name} must be a boolean')
 
@@ -162,6 +162,8 @@ def stage_run(scenario, args, output, result):
         managed['KDC_CAMERA_SCRIPT'] = str(camera)
     if scenario.get('orbit_sprite_log'):
         managed['KDC_ORBIT_SPRITE_LOG'] = str(output / 'orbit-sprites.log')
+    if scenario.get('apu_state_log'):
+        managed['KDC_APU_STATE_LOG'] = str(output / 'apu-state.log')
 
     saves = output / 'saves'
     if result['rom_sha256'] == JAPAN_ROM_SHA256:
