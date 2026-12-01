@@ -75,5 +75,6 @@ class LauncherStartupTest(unittest.TestCase):
                 with self.subTest(image=kind, route=route):
                     result, cpu = self.run_host(image, route)
                     self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                    self.assertIn('headerless 1 MiB', result.stderr)
+                    self.assertIn('Choose a supported headerless Kirby\'s Dream Course '
+                                  '(USA) or Kirby Bowl (Japan) ROM.', result.stderr)
                     self.assertEqual(cpu, '', result.stdout + result.stderr)
