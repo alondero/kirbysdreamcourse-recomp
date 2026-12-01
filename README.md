@@ -1,6 +1,11 @@
-﻿# Kirby's Dream Course Recompiled
+# Kirby's Dream Course: Recompiled
 
-Pre-release Windows, Linux and Android builds for Kirby's Dream Course (USA) and Kirby Bowl (Japan), using [SNESRecomp](https://github.com/RetroPortingToolKit/snesrecomp). You supply your own ROM. Binary packages contain the compiled program, runtime dependencies and notices.
+Kirby's Dream Course: Recompiled is a native recompilation of the Super Nintendo
+Games *Kirby's Dream Course* (USA) and *Kirby Bowl* (Japan), built with
+[SNESRecomp](https://github.com/RetroPortingToolKit/snesrecomp). It is still in
+development. Pre-release Windows, Linux and Android builds are provided; you
+supply your own ROM, and binary packages contain only the compiled program,
+runtime dependencies and notices.
 
 The launcher verifies the SHA-256 of either supported headerless image.
 
@@ -14,47 +19,146 @@ interpreter with its original presentation. USA-specific enhancements apply
 when playing the USA edition. Keep ROMs, extracted game assets, generated
 source, saves and recordings local.
 
-## Binary releases
+## Play the release
 
-Extract `kirbysdreamcourse-recomp-windows-x64.zip`, place either supported ROM
-beside `KirbyDreamCourseRecomp.exe`, and launch
-the EXE. Keep its DLLs, `assets/` and `licenses/` directories in place. Binary
-packages do not require a compiler or a code-generation step. The older
+1. Download the latest package for your platform from the
+   [Releases page](https://github.com/alondero/kirbysdreamcourse-recomp/releases/latest).
+2. Extract it to a folder you control, keeping `assets/` and `licenses/` beside
+   the executable.
+3. Add your own legal copy of the USA cartridge dump. The simplest path is to
+   name it `Kirby's Dream Course (USA).sfc` and place it beside the game
+   executable.
+4. Start the game for your platform:
+   - **Windows:** `KirbyDreamCourseRecomp.exe`, keeping its DLLs in place.
+   - **Linux:** `./start.sh`; keep `assets/` and `licenses/` in place. If your
+     extractor loses executable permissions, run
+     `chmod +x start.sh KirbyDreamCourseRecomp` first.
+   - **Android:** install `kirbysdreamcourse-recomp-android-arm64.apk`.
+
+The executable also accepts a ROM path, for example
+`KirbyDreamCourseRecomp.exe --rom "../My ROMs/Kirby's Dream Course (USA).sfc"`.
+Binary packages do not require a compiler or a code-generation step. The older
 `*-source-*.zip` releases require the source-build steps below.
 
-On Linux, extract `kirbysdreamcourse-recomp-linux-x64.zip`, put your ROM beside
-`KirbyDreamCourseRecomp`, and run `./start.sh`. Keep `assets/` and `licenses/`
-in place. If your extractor loses executable permissions, run
-`chmod +x start.sh KirbyDreamCourseRecomp` first. Linux builds target x86-64,
-Ubuntu 24.04 or newer and SteamOS; SDL3 is included in the executable. System
-OpenGL and C++ runtime libraries are required. See [Linux support](docs/linux.md)
-for build commands and Steam Deck verification limits.
+**Linux** builds target x86-64, Ubuntu 24.04 or newer and SteamOS; SDL3 is
+included in the executable, and system OpenGL and C++ runtime libraries are
+required. See [Linux support](docs/linux.md) for build commands and Steam Deck
+verification limits.
 
-On Android 9 or newer (arm64), install `kirbysdreamcourse-recomp-android-arm64.apk`,
-open **Choose ROM**, and select the supported image. Play in landscape using the
-touch controls or a controller. Tap **Menu** in the upper-right corner, use
-Android **Back**, or press **Select+L3** to open the shared settings during play.
-See [Android support](docs/android.md).
+**Android** 9 or newer (arm64) opens with the ROM picker: tap **Choose ROM** and
+select the supported image, then play in landscape using the touch controls or a
+controller. Tap **Menu** in the upper-right corner, use Android **Back**, or
+press **Select+L3** to open the shared settings during play. See
+[Android support](docs/android.md).
 
-Maintainers use the `Build & Release` workflow and the repository's release
-skill. The workflow fetches build inputs from a private companion repository
-via `ROM_ASSETS_REPO` and `ROM_ASSETS_PAT`, verifies the ROM hash, generates and
-compiles on each platform's runner, and uploads the desktop ZIPs and Android APK. See
-[release setup](docs/release.md) for configuration, dry runs and validation.
+The project does not include the game data. If the game cannot find the ROM,
+check its name and location first. Keep ROMs, extracted assets and saves out of
+this repository.
 
-## Mix the regional scenes
+## Controls
 
-Choose either ROM in the startup launcher. This selects the gameplay edition
-and its saves. USA progress lives in `saves/save.srm` and Japanese progress
-lives in `saves/japan/save.srm`.
+Use a controller if possible. Open the launcher during play with **Ctrl+L**, or
+**Select+L3** on a gamepad (Back + left-stick click on most controllers). The
+game and audio pause while the settings window is open. Choose **Resume** to
+apply changes and continue. Closing the settings window also resumes; **Quit
+Game** exits. The game window is hidden while settings are open.
 
-With both ROMs available, open **Mods → Regional scenes** in the startup
-launcher and enable it. Choose the other ROM under **Companion ROM** on desktop,
-or import both ROMs on Android. Set **Title screen** and **Idle intro** separately.
-For example, choose **USA** for the title and **Japan** for the intro. Wait on the
-title screen to see the Japanese story cutscene. Press Start on the title to
-open the gameplay edition's mode menu over the chosen title artwork.
-**Selected game ROM** follows the edition selected in the launcher.
+Default player-one keyboard controls are arrows, X for A, Z for B, Return for
+Start and Right Shift for Select. Use the **Controller** page for player-one and
+player-two input sources and bindings; changes persist in `config.ini` and
+`keybinds.ini`. On a hole, player one's **right stick** orbits the camera and
+zooms, **R3** restores the original view, and keypad **4/6**, **8/2** and **5**
+do the same from the keyboard. In practice and the hole editor, Y opens the
+brush menus, Start plays and Select saves or loads.
+
+For two players on the keyboard, choose Keyboard for both players on the
+Controller page and assign different keys to player two. The same sources can
+also be configured directly in `local/guarded-build/config.ini`:
+
+```ini
+[Controller]
+SourceP1 = 1
+SourceP2 = 1
+```
+
+Controller source values are `0` for none, `1` for keyboard and `2` for gamepad.
+For a gamepad seat, use `2` and connect the controller before starting the game.
+Each seat needs its own configured input source.
+
+## Hole practice
+
+Choose **PRACTICE** on the game's title menu. Select a mode, course and hole
+using the D-pad, then choose **PLAY THIS HOLE**. A selects and B goes back.
+Choose a starting ability using its original portrait and name. The picker keeps
+the music and background running; finishing a hole returns there to replay or
+choose another. During practice, Start opens restart, hole selection and exit
+options.
+
+Choose **Hole Editor** on the title mode menu to build a hole on a 64×64
+isometric canvas, or choose **Edit This Hole** in Practice to copy the selected
+built-in hole as a starting point. Use Y to open the terrain, enemy, or obstacle
+brushes. Press Start to play and Select to save or load a shareable `.kdchole`
+file. Practice saves are separate from ordinary progress. See
+[hole practice](docs/practice.md) for controls and limitations.
+
+## One player versus CPU
+
+Choose **1P VS CPU** on the title menu, then **EASY**, **MEDIUM** or **HARD**.
+The game's own two-player screens follow: course select, the order roll and the
+handicap grid, where the CPU takes the most handicapped settings on Easy, the
+middle ones on Medium and the least on Hard. The CPU plans each shot off-screen
+with the original shot preview, then turns its aim cursor and plays the meters
+like a person. Player 2's HUD box reads "CPU" and the difficulty. Start opens
+the match menu during a hole. CPU saves are isolated from ordinary progress.
+
+See [CPU opponents](docs/cpu-opponent.md) for controls, validation and tactical
+limitations, including copy abilities that the CPU does not yet activate.
+
+## Settings
+
+The launcher includes:
+
+- fullscreen, window scale, pixel aspect, filtering, VSync and volume;
+- renderer and audio sample rate, chosen at startup;
+- player-one and player-two input sources and bindings (Controller);
+- regional scene choices, extra courses, widescreen, orbit camera and HD
+  textures (Mods).
+
+Changes persist in `config.ini` and `keybinds.ini` beside the executable, and the
+launcher remembers **Skip launcher on boot**. Renderer and sample-rate controls
+are hidden during play while snapshot restart support remains unqualified; see
+[menu integration and validation](docs/menu-research.md) for tested paths and
+remaining limits.
+
+## Saves and configuration
+
+On desktop, settings and saves are stored beside the local executable. USA
+progress lives in `saves/save.srm` and Japanese progress lives in
+`saves/japan/save.srm`. Extra-course and CPU matches use isolated files
+(`saves/custom/save.srm` and `saves/cpu/save.srm`), and developer starts keep
+their own saves and settings in `local/dev-play`.
+
+Mod options save to their own files beside the executable: `kdc-widescreen.cfg`,
+`kdc-courses.cfg` and `kdc-transitions.cfg`. The launcher also remembers which HD
+interface pack was selected. Save-state compatibility across builds is not yet
+guaranteed.
+
+## Mods and extra content
+
+All optional content is enabled on the launcher's **Mods** page. Nothing below is
+on by default except the orbit camera. Replacement artwork and course packs are
+supplied separately; this project ships none.
+
+### Regional scenes
+
+Choose either ROM in the startup launcher. This selects the gameplay edition and
+its saves. With both ROMs available, open **Mods → Regional scenes** and enable
+it. Choose the other ROM under **Companion ROM** on desktop, or import both ROMs
+on Android. Set **Title screen** and **Idle intro** separately. For example,
+choose **USA** for the title and **Japan** for the intro. Wait on the title
+screen to see the Japanese story cutscene. Press Start on the title to open the
+gameplay edition's mode menu over the chosen title artwork. **Selected game
+ROM** follows the edition selected in the launcher.
 
 On Windows you can make the same choices for one session from PowerShell.
 
@@ -63,94 +167,131 @@ On Windows you can make the same choices for one session from PowerShell.
 ```
 
 The executable also accepts `--companion-rom PATH --title-region usa --intro-region japan`.
-Scene choices accept `default`, `usa` and `japan`. Each edition runs its own scenes
-and music from the verified ROM. Cartridge handoffs preserve the live title
-performance, so the mode menu appears without a music restart.
+Scene choices accept `default`, `usa` and `japan`. Each edition runs its own
+scenes and music from the verified ROM. Cartridge handoffs preserve the live
+title performance, so the mode menu appears without a music restart.
 
-## Build and play on Windows
+### Extra 2P courses and Grump's Dream Course
 
-Install Git, Python 3.11 or newer, Rust/Cargo, CMake 3.20 or newer, Ninja, and a 64-bit MinGW GCC/G++ toolchain; put them on PATH. CMake downloads the pinned SDL 3.4.10 source if an SDL3 package is not installed, plus the pinned recomp-ui launcher. Setup also needs network access to fetch the pinned SNESRecomp revision.
+Enable **Extra 2P courses** on the launcher's **Mods** page (`kdc-courses.cfg`,
+off by default) to add a **MORE COURSES** option to **2P GAME** and **1P VS CPU**,
+while keeping the regular two-player courses untouched. Out of the box this
+unlocks all 16 single-player courses (1P Normal 1–8 and 1P Extra 1–8) for
+two-player and CPU matches.
 
-Place the USA ROM at the project root as `Kirby's Dream Course (USA).sfc`, or pass its path to setup with `-Rom`. In PowerShell, from the repository root:
+To also add the 19 custom courses (152 holes) from **Grump's Dream Course**,
+place your copy of `GrumpsDreamCourse[1.01].ips` in a `courses/` folder beside the
+executable (or pass `--course-pack PATH` / `-CoursePack PATH`). No Japanese ROM
+is required; loaded IPS packs also appear in **PRACTICE** and `--dev-hole`. See
+[extra courses](docs/extra-courses.md) for details, save isolation and limits.
+
+### Widescreen
+
+Enable **Widescreen** on the launcher's **Mods** page, or set `Widescreen = 1` in
+the `[Graphics]` section of `local/guarded-build/config.ini`. Its **View aspect**
+option follows the window automatically by default, or can be fixed at 16:9,
+21:9 or 32:9. Fixed views are letterboxed as needed; pixel aspect remains a
+separate Settings choice. Both controls can be changed during play. The aspect
+choice is saved in `kdc-widescreen.cfg` beside the executable. Resize the window
+or use Alt+Return for fullscreen. A 4:3 window with automatic sizing still shows
+the original width with the default 4:3 pixel aspect. Widescreen is off by
+default.
+
+The course's extra terrain is rendered from its full map in memory, beyond the
+original streaming viewport. Draw requests captured before the game's viewport
+culling supply sprites in the horizontal margins. The HUD and bounded menu
+foregrounds remain centered. Complete coverage of every object/effect is still
+unqualified. For rotation and zoom, use the orbit camera below. See
+[widescreen implementation and validation](docs/widescreen.md) and
+[sprite rendering](docs/widescreen-sprites.md) for coverage and limits.
+
+### Orbit camera
+
+On a hole, use player one's **right stick** to orbit left/right and zoom in/out.
+**R3** restores the original view. Keyboard equivalents are keypad **4/6**,
+**8/2** and **5**. The **Orbit camera** option on the launcher's Mods page is
+enabled by default; the original renderer remains active until you move the
+camera. Original characters, effects and aiming guides remain in play. Newly
+exposed terrain faces are reconstructed from the course geometry and palette.
+See [camera implementation, tests and limits](docs/orbit-camera.md).
+
+### HD textures
+
+Enable **HD textures** on the launcher's **Mods** page to redraw course terrain,
+scenery and sprites at 4x. Supported checkerboard edges are drawn geometrically,
+including under orbit zoom; other art uses smoothed edges. Every HD pixel keeps
+one of the original character's palette colours, so palette effects still work.
+On Windows and Linux, open **Mods → HD interface pack** and choose a
+player-supplied `.pack` file. Select **Play** or **Resume** to apply it. Use the
+pack checkbox or **Clear selection** to restore the original menu and HUD art
+while keeping course textures in HD. The launcher remembers the selection.
+Android's pack picker is deferred. Packs are supplied separately. HD textures are
+off by default. See [HD textures](docs/hd-textures.md) for how it works,
+validation and limits.
+
+### Faster hole transitions
+
+**Faster hole transitions** on the launcher's **Mods** page runs solo
+between-hole results at up to 3× speed, with audio muted during acceleration. It
+is off by default and saves to `kdc-transitions.cfg` beside the executable.
+Confirm scorecards as usual. It applies to ordinary new games on normal courses,
+holes 1–7; gameplay and the next hole's loader run at their original speed.
+Practice, CPU matches, extra courses and course-end results keep their original
+pacing. Loading a save state disables acceleration until another new game. See
+[transition pacing and validation](docs/faster-transitions.md).
+
+## Build from source
+
+Source builds need Git, Python 3.11 or newer, Rust/Cargo, CMake 3.20 or newer,
+Ninja, and a 64-bit MinGW GCC/G++ toolchain on PATH. CMake downloads the pinned
+SDL 3.4.10 source if an SDL3 package is not installed, plus the pinned recomp-ui
+launcher. Setup also needs network access to fetch the pinned SNESRecomp
+revision. The framework is pinned to
+`147b55e252dcb3e7680a99c7c2f50e7183891844`.
+
+Place the USA ROM at the project root as `Kirby's Dream Course (USA).sfc`, or
+pass its path to setup with `-Rom`. In PowerShell, from the repository root:
 
 ```powershell
 ./tools/setup.ps1
 ./tools/play.ps1
 ```
 
-Setup finds a native Windows CMake on its own and ignores an MSYS build that shadows it on PATH. To override that choice, or to specify a ROM or an existing SDL3 source tree:
+Setup finds a native Windows CMake on its own and ignores an MSYS build that
+shadows it on PATH. To override that choice, or to specify a ROM or an existing
+SDL3 source tree:
 
 ```powershell
 ./tools/setup.ps1 -Rom 'C:/path/to/your-game.sfc' -CMake 'C:/path/to/cmake.exe' -SdlSource 'C:/path/to/SDL3'
 ./tools/play.ps1 -Rom 'C:/path/to/your-game.sfc'
 ```
 
-Setup creates `local/guarded-framework`, `local/guarded` and `local/guarded-build`. Run it again to regenerate the game code and replace the executable in `local/guarded-build`; each run resets and cleans `local/guarded-framework` to the pinned revision, then reapplies its patches. Keep custom files and edits out of that generated checkout. Existing saves and settings beside the executable are retained. Generated files remain in ignored local directories. The play script sets the timing options and opens the graphical launcher; use `-Fallback` to select the interpreter, or `-NoLauncher` to start directly. The launcher also remembers **Skip launcher on boot**. `-Frames` runs skip the startup launcher. Settings and saves are stored beside the local executable. Default player-one keyboard controls are arrows, X for A, Z for B, Return for Start and Right Shift for Select.
+Setup creates `local/guarded-framework`, `local/guarded` and
+`local/guarded-build`. Run it again to regenerate the game code and replace the
+executable in `local/guarded-build`; each run resets and cleans
+`local/guarded-framework` to the pinned revision, then reapplies its patches.
+Keep custom files and edits out of that generated checkout. Existing saves and
+settings beside the executable are retained. Generated files remain in ignored
+local directories. The play script sets the timing options and opens the
+graphical launcher; use `-Fallback` to select the interpreter, or `-NoLauncher`
+to start directly. `-Frames` runs skip the startup launcher.
 
-Open the launcher during play with **Ctrl+L**, or **Select+L3** on a gamepad (Back + left-stick click on most controllers). The game and audio pause while the settings window is open. Choose **Resume** to apply changes and continue. Closing the settings window also resumes; **Quit Game** exits. The game window is hidden while settings are open.
+The same recipe builds on Linux with `tools/setup.py`; see
+[Linux support](docs/linux.md) for packages, commands and the full release
+command.
 
-Use **Settings** for fullscreen, window scale, pixel aspect, filtering, VSync and volume; use **Controller** for player-one/player-two input sources and bindings. Changes persist in `config.ini` and `keybinds.ini`. Renderer and audio sample rate can be selected in the startup launcher. Those controls are hidden during play while snapshot restart support remains unqualified; see [menu integration and validation](docs/menu-research.md) for tested paths and remaining limits.
+The included ROM-free input and comparison tests can be run with
+`python -m unittest discover -s tests -p 'test_*.py' -v`. The headless and
+reference-capture tools support locally stored input recordings; keep recordings
+and captures out of the repository.
 
-For two players on the keyboard, choose Keyboard for both players on the Controller page and assign different keys to player two. The same sources can still be configured directly in `local/guarded-build/config.ini`:
+To verify a change in the running desktop game, use the
+[gameplay scenario runner](docs/gameplay-verification.md) for scripted controller
+input, state checks and screenshots. For source-built SPC/DSP differential tests
+and the optional APU queue-boundary experiment, see
+[APU timing and audio checks](docs/apu-accuracy.md).
 
-```ini
-[Controller]
-SourceP1 = 1
-SourceP2 = 1
-```
-
-Controller source values are `0` for none, `1` for keyboard and `2` for gamepad. For a gamepad seat, use `2` and connect the controller before starting the game. Each seat needs its own configured input source.
-
-The included ROM-free input and comparison tests can be run with `python -m unittest discover -s tests -p 'test_*.py' -v`. The headless and reference-capture tools support locally stored input recordings; keep recordings and captures out of the repository.
-
-To verify a change in the running desktop game, use the [gameplay scenario runner](docs/gameplay-verification.md) for scripted controller input, state checks and screenshots.
-
-For source-built SPC/DSP differential tests and the optional APU queue-boundary experiment, see [APU timing and audio checks](docs/apu-accuracy.md).
-
-## Hole practice
-
-Choose **PRACTICE** on the game's title menu, below **2PLAY GAME**. Select a mode,
-course and hole using the D-pad, then choose **PLAY THIS HOLE**. A selects and B
-goes back. Choose a starting ability using its original portrait and name.
-The picker keeps the music and background running; finishing a hole returns
-there to replay or choose another. During practice, Start opens restart,
-hole selection and exit options.
-Choose **Hole Editor** on the title mode menu to build a hole on a 64×64
-isometric canvas, or choose **Edit This Hole** in Practice to copy the selected
-built-in hole as a starting point. Use Y to open the terrain, enemy, or obstacle brushes.
-Press Start to play and Select to save or load a shareable `.kdchole` file.
-Practice saves are separate from ordinary progress. See [hole practice](docs/practice.md)
-for controls and limitations.
-
-## One player versus CPU
-
-Choose **1P VS CPU** on the title menu, then **EASY**, **MEDIUM** or **HARD**.
-The game's own two-player screens follow: course select, the order roll and
-the handicap grid, where the CPU takes the most handicapped settings on Easy,
-the middle ones on Medium and the least on Hard. The CPU plans each shot
-off-screen with the original shot preview, then turns its aim cursor and plays
-the meters like a person. Player 2's HUD box reads "CPU" and the difficulty.
-Start opens the match menu during a hole. CPU saves are isolated from ordinary
-progress.
-See [CPU opponents](docs/cpu-opponent.md) for controls, validation and tactical
-limitations, including copy abilities that the CPU does not yet activate.
-
-## Extra 2P courses and Grump's Dream Course
-
-Enable **Extra 2P courses** on the launcher's **Mods** page (`kdc-courses.cfg`,
-off by default) to add a **MORE COURSES** option to **2P GAME** and
-**1P VS CPU**, while keeping the regular two-player courses untouched. Out of
-the box this unlocks all 16 single-player courses (1P Normal 1–8 and 1P Extra
-1–8) for two-player and CPU matches.
-
-To also add the 19 custom courses (152 holes) from **Grump's Dream Course**,
-place your copy of `GrumpsDreamCourse[1.01].ips` in a `courses/` folder beside
-the executable (or pass `--course-pack PATH` / `-CoursePack PATH`). No Japanese
-ROM is required; loaded IPS packs also appear in **PRACTICE** and `--dev-hole`.
-See [extra courses](docs/extra-courses.md) for details, save isolation and
-limits.
-
-## Start directly on a hole
+### Start directly on a hole
 
 After building, use the developer shortcut to skip the menus:
 
@@ -163,49 +304,71 @@ After building, use the developer shortcut to skip the menus:
 ./tools/play.ps1 -DevHole map:160
 ```
 
-Course and hole numbers start at 1. `demo:1` through `demo:4` select the attract-mode holes with human controls. `map:0` through `map:255` expose every ROM map-table slot, including unused and shared data; add `-DevTwoPlayer` to play a raw slot with two players. Some unused slots contain incomplete or placeholder layouts. Use `-DevHoleList` for syntax and `-Fallback` for interpreter testing.
+Course and hole numbers start at 1. `demo:1` through `demo:4` select the
+attract-mode holes with human controls. `map:0` through `map:255` expose every
+ROM map-table slot, including unused and shared data; add `-DevTwoPlayer` to
+play a raw slot with two players. Some unused slots contain incomplete or
+placeholder layouts. Use `-DevHoleList` for syntax and `-Fallback` for
+interpreter testing. **Ctrl+R** restarts on the selected hole. See
+[developer starts](docs/dev-start.md) for raw-slot ranges, executable arguments,
+headless captures and validation limits.
 
-The script stores developer saves and settings in `local/dev-play`, separately from ordinary play. **Ctrl+R** restarts on the selected hole. See [developer starts](docs/dev-start.md) for raw-slot ranges, executable arguments, headless captures and validation limits.
+The [hole ID reference](docs/hole-ids.md) maps all 256 slots to their known
+courses and explains how to generate a local screenshot gallery from your ROM.
 
-The [hole ID reference](docs/hole-ids.md) maps all 256 slots to their known courses and explains how to generate a local screenshot gallery from your ROM.
+### Release builds
 
-## Widescreen
+Maintainers use the `Build & Release` workflow and the repository's release
+skill. The workflow fetches build inputs from a private companion repository via
+`ROM_ASSETS_REPO` and `ROM_ASSETS_PAT`, verifies the ROM hash, generates and
+compiles on each platform's runner, and uploads the desktop ZIPs and Android APK.
+See [release setup](docs/release.md) for configuration, dry runs and validation.
 
-Enable **Widescreen** on the launcher's **Mods** page, or set `Widescreen = 1` in the `[Graphics]` section of `local/guarded-build/config.ini`. Its **View aspect** option follows the window automatically by default, or can be fixed at 16:9, 21:9 or 32:9. Fixed views are letterboxed as needed; pixel aspect remains a separate Settings choice. Both controls can be changed during play. The aspect choice is saved in `kdc-widescreen.cfg` beside the executable. Resize the window or use Alt+Return for fullscreen. A 4:3 window with automatic sizing still shows the original width with the default 4:3 pixel aspect. Widescreen is off by default.
+## Known limits
 
-**Faster hole transitions** on the launcher's **Mods** page runs solo between-hole results at up to 3× speed, with audio muted during acceleration. It is off by default and saves to `kdc-transitions.cfg` beside the executable. Confirm scorecards as usual. It applies to ordinary new games on normal courses, holes 1–7; gameplay and the next hole's loader run at their original speed. Practice, CPU matches, extra courses and course-end results keep their original pacing. Loading a save state disables acceleration until another new game. See [transition pacing and validation](docs/faster-transitions.md).
+- Only the headerless USA and Japanese images listed above run; other regions
+  and revisions are not supported.
+- Some minor startup/gameplay state and audio differences against the pinned
+  Snes9x reference remain.
+- Save-state compatibility across builds is not yet guaranteed.
+- Native blocks fall back to the interpreter when they cannot safely execute,
+  so parts of a scene can run slower than recompiled code.
+- Widescreen coverage of every object and effect is unqualified.
+- Extra courses need a player-supplied IPS pack, and HD textures need a
+  player-supplied pack on Windows and Linux; Android's HD pack picker is
+  deferred.
+- Windows x64, Linux x64 (Ubuntu 24.04 or newer, SteamOS) and Android arm64 are
+  the documented release targets. No macOS release or support claim is
+  documented.
+- The port is a pre-release build: single-player, two-player, hole practice and
+  1P vs CPU are playable in native and interpreter-fallback modes, but other
+  modes and paths remain unverified.
 
-The course's extra terrain is rendered from its full map in memory, beyond the original streaming viewport. Draw requests captured before the game's viewport culling supply sprites in the horizontal margins. The HUD and bounded menu foregrounds remain centered. Complete coverage of every object/effect is still unqualified. For rotation and zoom, use the orbit camera below. See [widescreen implementation and validation](docs/widescreen.md) and [sprite rendering](docs/widescreen-sprites.md) for coverage and limits.
+A problem may depend on the graphics driver, controller, save format or
+platform. See [compatibility and evidence](docs/compatibility.md) and the
+repository issues for verified coverage and open items. For performance
+measurements, see [guest runtime profiling](docs/guest-performance.md) for
+interpreter/AOT numbers, the bridge diagnostic cache and the repeatable
+profiling tools.
 
-## Orbit camera
+## Special thanks
 
-On a hole, use player one's **right stick** to orbit left/right and zoom
-in/out. **R3** restores the original view. Keyboard equivalents are keypad
-**4/6**, **8/2** and **5**. The **Orbit camera** option on the launcher's Mods
-page is enabled by default; the original renderer remains active until you
-move the camera. Original characters, effects and aiming guides remain in
-play. Newly exposed terrain faces are reconstructed from the course geometry
-and palette. See [camera implementation, tests and limits](docs/orbit-camera.md).
+Thanks to [SNESRecomp](https://github.com/RetroPortingToolKit/snesrecomp) and
+[recomp-ui](https://github.com/RetroPortingToolKit/recomp-ui) by the
+RetroPortingToolKit, to [snesrev](https://github.com/snesrev) whose
+reverse-engineered ports provide the C hardware core this runner builds on, to
+the Snes9x team for the pinned reference used in differential tests, to Devin
+Acker for [KDCEditor](https://github.com/devinacker/kdceditor), whose metatile
+definitions the hole editor adapts, and to the authors of Grump's Dream Course
+and the surrounding ROM-hacking tools that make the extra courses possible.
+Individual licenses and file-level provenance are recorded in
+[THIRD_PARTY_ATTRIBUTION.md](THIRD_PARTY_ATTRIBUTION.md).
 
-## HD textures
+## Legal
 
-Enable **HD textures** on the launcher's **Mods** page to redraw course
-terrain, scenery and sprites at 4x. Supported checkerboard edges are drawn
-geometrically, including under orbit zoom; other art uses smoothed edges. Every HD pixel keeps
-one of the original character's palette colours, so palette effects still
-work. On Windows and Linux, open **Mods → HD interface pack** and choose a
-player-supplied `.pack` file. Select **Play** or **Resume** to apply it. Use
-the pack checkbox or **Clear selection** to restore the original menu and HUD
-art while keeping course textures in HD. The launcher remembers the selection.
-Android's pack picker is deferred. Packs are supplied separately.
-HD textures are off by default. See [HD textures](docs/hd-textures.md) for
-how it works, validation and limits.
-
-## Status
-
-See [guest runtime profiling](docs/guest-performance.md) for interpreter/AOT
-measurements, the bridge diagnostic cache, and the repeatable profiling tools.
-
-This is a pre-release build: single-player, two-player, hole practice and 1P vs CPU modes are playable in native and interpreter-fallback modes, with optional widescreen, orbit camera, HD textures and extra 2P courses. Some minor startup/gameplay state and audio differences against the pinned Snes9x reference remain, and save-state compatibility across builds is not yet guaranteed. See [compatibility and evidence](docs/compatibility.md) and the repository issues for verified coverage and open items. Native blocks fall back to the interpreter when they cannot safely execute.
-
-The framework is pinned to `147b55e252dcb3e7680a99c7c2f50e7183891844`. SNESRecomp and derived runtime work are subject to the [PolyForm Noncommercial license](LICENSE); third-party notices are in [THIRD_PARTY_ATTRIBUTION.md](THIRD_PARTY_ATTRIBUTION.md), and SDL's license is in [LICENSE.SDL3.txt](LICENSE.SDL3.txt). Game content is owned by its respective rights holders and is not supplied by this project.
+This repository does not contain the original game ROM, extracted assets or
+generated game source. SNESRecomp and derived runtime work are subject to the
+[PolyForm Noncommercial license](LICENSE); third-party notices are in
+[THIRD_PARTY_ATTRIBUTION.md](THIRD_PARTY_ATTRIBUTION.md), and SDL's license is in
+[LICENSE.SDL3.txt](LICENSE.SDL3.txt). Game content is owned by its respective
+rights holders and is not supplied by this project.
