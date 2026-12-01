@@ -115,8 +115,9 @@ goes back. Choose a starting ability using its original portrait and name.
 The picker keeps the music and background running; finishing a hole returns
 there to replay or choose another. During practice, Start opens restart,
 hole selection and exit options.
-Choose **Hole Editor** on the title mode menu to build a hole on a 40×40
-isometric canvas. Use Y to open the terrain, enemy, or obstacle brushes.
+Choose **Hole Editor** on the title mode menu to build a hole on a 64×64
+isometric canvas, or choose **Edit This Hole** in Practice to copy the selected
+built-in hole as a starting point. Use Y to open the terrain, enemy, or obstacle brushes.
 Press Start to play and Select to save or load a shareable `.kdchole` file.
 Practice saves are separate from ordinary progress. See [hole practice](docs/practice.md)
 for controls and limitations.

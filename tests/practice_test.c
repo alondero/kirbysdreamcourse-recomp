@@ -93,6 +93,131 @@ static void Tap(uint32_t button)
 static void ChoosePlay(void) { for (int i = 0; i < 4; ++i) Tap(SNES_PAD_DOWN); Tap(SNES_PAD_A); }
 static void OpenPause(void) { Tap(SNES_PAD_START); CHECK(KdcPracticeCurrentView()->screen == 2); }
 
+static uint32_t LoromAddress(unsigned offset)
+{
+    return (((offset / 0x8000) + 0x80) << 16) | (0x8000 + (offset & 0x7fff));
+}
+
+static void PutTablePointer(uint8_t *rom, unsigned table, unsigned map, unsigned data_offset)
+{
+    uint32_t address = LoromAddress(data_offset);
+    unsigned at = table + 3 * map;
+    rom[at] = (uint8_t)address;
+    rom[at + 1] = (uint8_t)(address >> 8);
+    rom[at + 2] = (uint8_t)(address >> 16);
+}
+
+static unsigned PutLiteralStream(uint8_t *rom, unsigned at, const uint8_t *data, size_t length)
+{
+    while (length) {
+        size_t chunk = length > 32 ? 32 : length;
+        rom[at++] = (uint8_t)(chunk - 1);
+        memcpy(rom + at, data, chunk);
+        data += chunk;
+        at += chunk;
+        length -= chunk;
+    }
+    rom[at++] = 0xff;
+    return at;
+}
+
+static void BuildImportFixture(uint8_t *rom)
+{
+    enum { MAP = 63, WIDTH = 62, HEIGHT = 6, CELLS = WIDTH * HEIGHT };
+    uint8_t shape[CELLS] = {0}, object[CELLS] = {0}, elevation[CELLS] = {0}, edges[CELLS] = {0};
+    shape[0] = shape[1] = shape[2] = 1;
+    object[0] = 0x40;
+    object[1] = 0x41;
+    object[2] = 0x80;
+    shape[4 * WIDTH + 61] = 1;
+    elevation[4 * WIDTH + 61] = 15;
+    object[4 * WIDTH + 61] = 0x0c;
+    edges[4 * WIDTH + 61] = 15;
+    shape[2 * WIDTH + 30] = 15;
+    elevation[2 * WIDTH + 30] = 1;
+    object[2 * WIDTH + 30] = 0x6f;
+    edges[2 * WIDTH + 30] = 10;
+
+    unsigned at = 0x50000;
+    memset(rom, 0, 0x100000);
+    PutTablePointer(rom, 0x42770, MAP, at);
+    rom[at] = CELLS & 0xff;
+    rom[at + 1] = CELLS >> 8;
+    rom[at + 2] = WIDTH;
+    rom[at + 4] = HEIGHT;
+    at += 32;
+    static const unsigned tables[] = {0x42a70, 0x42d70, 0x43070, 0x43370};
+    const uint8_t *planes[] = {shape, object, elevation, edges};
+    for (unsigned i = 0; i < 4; ++i) {
+        PutTablePointer(rom, tables[i], MAP, at);
+        at = PutLiteralStream(rom, at, planes[i], CELLS);
+    }
+    CHECK(at < 0x58000);
+}
+
+static void CheckImportFixtureSeedsEditor(void)
+{
+    static uint8_t fixture[0x100000];
+    static Snes snes_state;
+    static Cart cart;
+    static uint32_t fb[256 * 224];
+    BuildImportFixture(fixture);
+    memset(&snes_state, 0, sizeof(snes_state));
+    memset(&cart, 0, sizeof(cart));
+    cart.rom = fixture;
+    cart.romImageSize = sizeof(fixture);
+    snes_state.cart = &cart;
+    g_snes = &snes_state;
+
+    Tap(SNES_PAD_DOWN);
+    for (int i = 0; i < 7; ++i) Tap(SNES_PAD_RIGHT);
+    Tap(SNES_PAD_DOWN);
+    for (int i = 0; i < 7; ++i) Tap(SNES_PAD_RIGHT);
+    for (int i = 0; i < 3; ++i) Tap(SNES_PAD_DOWN);
+    CHECK(KdcPracticeCurrentView()->row == 5);
+    Tap(SNES_PAD_A);
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+
+    CHECK(kdc_editor.cells[5][4].terrain == 0);
+    CHECK(kdc_editor.cells[4][61].terrain == 1);
+    CHECK(kdc_editor.cells[4][61].height == 15);
+    CHECK(kdc_editor.cells[4][61].object == 0x0c);
+    CHECK(kdc_editor.cells[4][61].edges == 15);
+    CHECK(kdc_editor.cells[2][30].terrain == 15);
+    CHECK(kdc_editor.cells[2][30].height == 1);
+    CHECK(kdc_editor.cells[2][30].object == 0x6f);
+    CHECK(kdc_editor.cells[2][30].edges == 10);
+    CHECK(kdc_editor.cells[5][0].terrain == 0);
+    int width, height;
+    KdcEditorDimensions(&width, &height);
+    CHECK(width == 62 && height == 6);
+    CHECK(kdc_editor.x == 61 && kdc_editor.y == 4);
+    CHECK(!KdcEditorCheck());
+
+    Tap(SNES_PAD_B);
+    CHECK(KdcPracticeCurrentView()->screen == 1 && KdcPracticeCurrentView()->row == 5);
+    memset(fb, 0, sizeof(fb));
+    KdcPracticeDraw((uint8_t *)fb, 256 * 4, 256, 224);
+    bool starts_at_edit_column = false, reaches_hole_end = false;
+    for (int y = 196; y < 204; ++y) {
+        for (int x = 72; x < 80; ++x)
+            starts_at_edit_column |= fb[y * 256 + x] == 0xffffe890;
+        for (int x = 176; x < 184; ++x)
+            reaches_hole_end |= fb[y * 256 + x] == 0xffffe890;
+    }
+    CHECK(starts_at_edit_column && reaches_hole_end);
+    Tap(SNES_PAD_DOWN);
+    Tap(SNES_PAD_DOWN);
+    for (int i = 0; i < 7; ++i) Tap(SNES_PAD_LEFT);
+    Tap(SNES_PAD_DOWN);
+    for (int i = 0; i < 7; ++i) Tap(SNES_PAD_LEFT);
+    Tap(SNES_PAD_UP);
+    Tap(SNES_PAD_UP);
+    CHECK(KdcPracticeCurrentView()->row == 0 && !KdcPracticeCurrentView()->course &&
+          !KdcPracticeCurrentView()->hole);
+    g_snes = NULL;
+}
+
 static void CheckPracticeBadgeHudPlacement(void)
 {
     static Snes snes_state;
@@ -270,6 +395,11 @@ int main(void)
     CHECK(!strcmp(KdcEditorFile(false), "HOLE LOADED"));
     kdc_editor.slot = 0;
     CHECK(!strcmp(KdcEditorFile(true), "HOLE SAVED"));
+    kdc_editor.slot = 2;
+    CHECK(!strcmp(KdcEditorFile(false), "HOLE LOADED"));
+    CHECK(kdc_editor.cells[0][0].object == 12 && kdc_editor.cells[0][1].object == 0x40 &&
+          kdc_editor.cells[0][2].object == 0x41 && kdc_editor.min_width == 12 &&
+          kdc_editor.min_height == 12);
 
     g_sram = battery;
     memset(battery, 0xa5, sizeof(battery));
@@ -344,6 +474,7 @@ int main(void)
     CHECK(KdcPracticeGuestGlyph('a') == KDC_PRACTICE_NO_GLYPH);
     CHECK(KdcPracticeGuestGlyph('z') == KDC_PRACTICE_NO_GLYPH);
     for (int i = 0; i < 3; ++i) Tap(SNES_PAD_UP);
+    CheckImportFixtureSeedsEditor();
     Tap(SNES_PAD_B); CHECK(KdcPracticeSnapshotsAllowed());
     Observe(&cpu, 0x83b74e);
     write_ok = false; ChoosePlay();
