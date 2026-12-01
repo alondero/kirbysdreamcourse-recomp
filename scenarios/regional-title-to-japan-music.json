@@ -1,0 +1,11 @@
+{
+  "frames": 400,
+  "events": [
+    {"frame": 380, "count": 2, "button": "start"}
+  ],
+  "capture_from": 375,
+  "capture_to": 399,
+  "screenshot": 399,
+  "apu_state_log": true,
+  "checks": []
+}

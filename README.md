@@ -64,8 +64,8 @@ On Windows you can make the same choices for one session from PowerShell.
 
 The executable also accepts `--companion-rom PATH --title-region usa --intro-region japan`.
 Scene choices accept `default`, `usa` and `japan`. Each edition runs its own scenes
-and music from the verified ROM. Cartridge handoffs may briefly pause on a
-transition.
+and music from the verified ROM. Cartridge handoffs preserve the live title
+performance, so the mode menu appears without a music restart.
 
 ## Build and play on Windows
 

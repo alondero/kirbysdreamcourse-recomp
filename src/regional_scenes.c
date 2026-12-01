@@ -11,6 +11,7 @@
 #include "practice.h"
 #include "snes/interp_bridge.h"
 #include "snes/ppu.h"
+#include "snes/snes.h"
 #include "snes_overlay_draw.h"
 #include "snesrecomp_rom_identity.h"
 
@@ -48,6 +49,9 @@ static enum SceneEvent event;
 static enum SeekTarget seek;
 static unsigned start_frames;
 static bool mixed;
+static uint8_t *primary_title_state;
+static size_t primary_title_state_size;
+static bool primary_title_state_valid;
 static uint8_t primary_sram[8192];
 static uint8_t *companion;
 
@@ -291,15 +295,32 @@ static void Observe(CpuState *cpu, uint32_t pc)
     else if (pc == s->enter_attract) event = ENTER_ATTRACT;
 }
 
+#define JAPAN_TITLE_MENU_MUSIC_CALL 0x83b4ecu
+#define JAPAN_TITLE_MENU_AFTER_MUSIC 0x83b4f0u
+
+static void SkipJapanTitleMusicRestart(CpuState *cpu, uint32_t pc)
+{
+    (void)cpu;
+    pc |= 0x800000;
+    if (pc == JAPAN_TITLE_MENU_MUSIC_CALL)
+        interp_bridge_pre_opcode_redirect(JAPAN_TITLE_MENU_AFTER_MUSIC);
+}
+
 void KdcRegionalInstallHooks(void)
 {
-    if (!mixed) return;
-    const SceneSites *s = &sites[KdcActiveRegion()];
-    if (!interp_bridge_add_pre_opcode_hook(s->enter_title, Observe) ||
-        !interp_bridge_add_pre_opcode_hook(s->title_loop, Observe) ||
-        !interp_bridge_add_pre_opcode_hook(s->title_input, Observe) ||
-        !interp_bridge_add_pre_opcode_hook(s->start_game, Observe) ||
-        !interp_bridge_add_pre_opcode_hook(s->enter_attract, Observe)) {
+    bool ok = true;
+    if (KdcActiveRegion() == KDC_ROM_JAPAN)
+        ok = interp_bridge_add_pre_opcode_hook(JAPAN_TITLE_MENU_MUSIC_CALL,
+                                               SkipJapanTitleMusicRestart);
+    if (mixed) {
+        const SceneSites *s = &sites[KdcActiveRegion()];
+        ok = interp_bridge_add_pre_opcode_hook(s->enter_title, Observe) &&
+             interp_bridge_add_pre_opcode_hook(s->title_loop, Observe) &&
+             interp_bridge_add_pre_opcode_hook(s->title_input, Observe) &&
+             interp_bridge_add_pre_opcode_hook(s->start_game, Observe) &&
+             interp_bridge_add_pre_opcode_hook(s->enter_attract, Observe) && ok;
+    }
+    if (!ok) {
         fputs("Unable to register regional scene hooks.\n", stderr);
         abort();
     }
@@ -319,13 +340,8 @@ static bool LoadCartridge(KdcRomRegion region)
     return true;
 }
 
-static bool ChangeScene(KdcRomRegion region, enum SeekTarget target)
+static bool SeekCurrentScene(enum SeekTarget target)
 {
-    if (!LoadCartridge(region)) return false;
-    if (target == COLD_BOOT) {
-        snesrecomp_desktop_cart_changed();
-        return true;
-    }
     seek = target;
     event = NO_EVENT;
     enum SceneEvent wanted = target == SEEK_TITLE ? READY : ENTER_ATTRACT;
@@ -338,8 +354,97 @@ static bool ChangeScene(KdcRomRegion region, enum SeekTarget target)
     seek = COLD_BOOT;
     bool reached = event == wanted;
     event = NO_EVENT;
+    return reached;
+}
+
+static bool ChangeScene(KdcRomRegion region, enum SeekTarget target)
+{
+    if (!LoadCartridge(region)) return false;
+    if (target == COLD_BOOT) {
+        snesrecomp_desktop_cart_changed();
+        return true;
+    }
+    bool reached = SeekCurrentScene(target);
     snesrecomp_desktop_cart_changed();
     return reached;
+}
+
+static void CapturePrimaryTitle(void)
+{
+    if (title == primary || primary_title_state_valid || KdcActiveRegion() != primary) return;
+    if (!SeekCurrentScene(SEEK_TITLE)) return;
+    size_t capacity = RtlRollbackSnapshotBound();
+    uint8_t *data = malloc(capacity);
+    if (!data) return;
+    size_t size = RtlRollbackSaveToMemory(data, capacity);
+    if (size) {
+        free(primary_title_state);
+        primary_title_state = data;
+        primary_title_state_size = size;
+        primary_title_state_valid = true;
+    } else {
+        free(data);
+    }
+}
+
+static bool SwapCartridgeImage(KdcRomRegion region)
+{
+    const bool from_primary = KdcActiveRegion() == primary;
+    if (!g_snes || g_sram_size != (int)sizeof(primary_sram)) return false;
+    if (from_primary) memcpy(primary_sram, g_sram, sizeof(primary_sram));
+    RomImage image = images[region];
+    if (!image.data || !snes_loadRom(g_snes, image.data, (int)image.size)) return false;
+    g_rom = g_snes->cart->rom;
+    g_sram = g_snes->cart->ram;
+    g_sram_size = g_snes->cart->ramSize;
+    KdcSetActiveRegion(region);
+    if (region == primary) memcpy(g_sram, primary_sram, sizeof(primary_sram));
+    RtlSetBatteryImageOverride(region == primary ? NULL : primary_sram);
+    RtlSetRomCoverageIdentity();
+    return true;
+}
+
+typedef struct {
+    Apu apu;
+    Spc spc;
+    Dsp dsp;
+} LiveAudioState;
+
+static void CaptureLiveAudio(LiveAudioState *state)
+{
+    RtlApuLock();
+    state->apu = *g_snes->apu;
+    state->spc = *g_snes->apu->spc;
+    state->dsp = *g_snes->apu->dsp;
+    RtlApuUnlock();
+}
+
+static void RestoreLiveAudio(const LiveAudioState *state)
+{
+    RtlApuLock();
+    *g_snes->apu = state->apu;
+    *g_snes->apu->spc = state->spc;
+    *g_snes->apu->dsp = state->dsp;
+    RtlApuUnlock();
+}
+
+static bool RestorePrimaryTitle(void)
+{
+    if (!primary_title_state_valid) return false;
+    const int live_frame = snes_frame_counter;
+    const uint8_t music_control = g_ram[0x1003];
+    const uint16_t music_id = (uint16_t)(g_ram[0x1004] | g_ram[0x1005] << 8);
+    LiveAudioState audio;
+    CaptureLiveAudio(&audio);
+    if (!SwapCartridgeImage(primary)) return false;
+    if (!RtlRollbackLoadFromMemory(primary_title_state, primary_title_state_size)) return false;
+    snes_frame_counter = live_frame;
+    memcpy(g_sram, primary_sram, sizeof(primary_sram));
+    g_ram[0x1003] = music_control;
+    g_ram[0x1004] = (uint8_t)music_id;
+    g_ram[0x1005] = (uint8_t)(music_id >> 8);
+    RestoreLiveAudio(&audio);
+    return true;
 }
 
 void KdcRegionalBeforeFrame(uint32_t *inputs)
@@ -350,6 +455,7 @@ void KdcRegionalBeforeFrame(uint32_t *inputs)
     if (seen == START_GAME) start_frames = 0;
     bool ok = true;
     if (phase == BOOT) {
+        CapturePrimaryTitle();
         if (KdcActiveRegion() != title) ok = ChangeScene(title, COLD_BOOT);
         phase = TITLE;
     } else if (phase == TITLE && seen == START_GAME) {
@@ -359,7 +465,8 @@ void KdcRegionalBeforeFrame(uint32_t *inputs)
                 CopyTitleVram(borrowed_vram, g_ppu->vram);
                 CaptureTitlePaletteAndObjects(&borrowed_art, g_ppu);
             }
-            ok = ChangeScene(primary, SEEK_TITLE);
+            ok = RestorePrimaryTitle();
+            if (!ok) ok = ChangeScene(primary, SEEK_TITLE);
             if (ok) start_frames = 2;
         }
         phase = GAME;
