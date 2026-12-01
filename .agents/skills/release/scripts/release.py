@@ -443,8 +443,10 @@ def smoke_binary(args, windows):
         env = {**base, "KDC_FRAME_LOG": str(invalid_log)}
         result = subprocess.run((str(case / binary_name), "--no-launcher", "--rom", str(invalid)),
                                 cwd=case, env=env, capture_output=True, timeout=30)
+        refusal = ("Choose a supported headerless Kirby's Dream Course (USA) "
+                   "or Kirby Bowl (Japan) ROM.")
         if (result.returncode == 0 or invalid_log.exists()
-                or "headerless 1 MiB" not in result.stderr.decode(errors="replace")):
+                or refusal not in result.stderr.decode(errors="replace")):
             raise ValueError("Wrong-ROM input was not clearly rejected before guest execution")
         print("Wrong-ROM input rejected before guest execution")
     print("Untested here: interactive launcher, physical controllers, audio quality and full-game/reference replay.")
