@@ -24,7 +24,7 @@ class PracticeTest(unittest.TestCase):
                 str(root / 'src/hd_image.c'), str(root / 'src/hd_scaler.c'), str(root / 'src/host_parallel.c'),
                 str(root / 'src/practice_draw.c'), str(root / 'src/hd_pack.c'),
                 str(root / 'src/course_hud.c'), str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
-                str(root / 'src/editor_map.c'),
+                str(root / 'src/hole_import.c'), str(root / 'src/editor_map.c'),
                 str(framework / 'runner/src/host_paths.c'),
                 str(root / 'src/dev_start.c'),
                 str(framework / 'runner/src/snes_overlay_draw.c'),
@@ -34,6 +34,11 @@ class PracticeTest(unittest.TestCase):
             caller.mkdir()
             shared = (root / 'examples/two-enemies/hole-01.kdchole').read_bytes()
             (exe.parent / 'hole-02.kdchole').write_bytes(shared)
+            v2 = bytearray(8 + 40 * 40 * 4)
+            v2[:8] = b'KDCH\x02\x28\x28\x00'
+            for cell, obj in ((0, 12), (1, 0x40), (2, 0x41)):
+                v2[8 + cell * 4:12 + cell * 4] = bytes((1, 0, obj, 0))
+            (exe.parent / 'hole-03.kdchole').write_bytes(v2)
             result = subprocess.run([str(exe)], cwd=caller, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual((exe.parent / 'hole-01.kdchole').read_bytes(), shared)
@@ -61,6 +66,10 @@ class PracticeRuntimeTest(unittest.TestCase):
     def entry(self):
         return ('wait 500\n' + self.tap('start') + 'wait 120\ndump ordinary\n' +
                 self.tap('down') * 3 + self.tap('a') + 'wait 30\n')
+
+    def editor_entry(self):
+        return ('wait 500\n' + self.tap('start') + 'wait 120\n' +
+                self.tap('down') * 5 + self.tap('a') + 'wait 30\n')
 
     def select(self, mode=0, last=False, ability=0):
         # Mode -> course -> hole -> ability -> play, using mapped P1 inputs.
@@ -113,7 +122,7 @@ class PracticeRuntimeTest(unittest.TestCase):
 
     def test_editor_shared_two_enemy_hole(self):
         tap = self.tap
-        enter = self.entry() + tap('up') + tap('a')
+        enter = self.editor_entry()
         # Place a tee and two Waddle Dees in consecutive cells.
         layout = (tap('a') + tap('right') + tap('r') + tap('a') +
                   tap('right') + tap('a'))
@@ -158,7 +167,7 @@ class PracticeRuntimeTest(unittest.TestCase):
         shared = (self.root / 'examples/two-enemies/hole-01.kdchole').read_bytes()
         # Move away from the shot line. Paint sand, raise twice, lower once,
         # then cut a gap alongside it. Inspect the map the guest actually uses.
-        setup = self.entry() + tap('up') + tap('a') + tap('select') + tap('down') + tap('a')
+        setup = self.editor_entry() + tap('select') + tap('down') + tap('a')
         paint = (tap('down') + tap('r') * 2 + tap('a') + tap('l') * 3 +
                  tap('y') + tap('down') * 2 + tap('a') + tap('a') * 2 +
                  tap('y') + tap('down') + tap('a') + tap('a') +
@@ -174,7 +183,7 @@ class PracticeRuntimeTest(unittest.TestCase):
 
     def test_editor_large_canvas_and_brushes(self):
         tap = self.tap
-        enter = self.entry() + tap('up') + tap('a')
+        enter = self.editor_entry()
         # Hold paint while crossing the canvas, then place the tee at the
         # opposite corner and select Waddle Doo from the enemy submenu.
         paint = (tap('l') + 'press a+right+up 230\nwait 12\n' +
@@ -188,23 +197,24 @@ class PracticeRuntimeTest(unittest.TestCase):
                   tap('down') + tap('a') + tap('a'))
         files, _ = self.run_case(enter + paint + tap('select') + tap('a'))
         shared = files['hole-01.kdchole']
-        self.assertEqual(shared[:8], b'KDCH\x02\x28\x28\x00')
-        self.assertEqual(len(shared), 8 + 40 * 40 * 4)
-        cell = lambda x, y: shared[8 + 4*(40*y+x):12 + 4*(40*y+x)]
-        self.assertEqual(cell(39, 39), bytes((1, 0, 12, 0)))
-        self.assertEqual(cell(38, 39), bytes((1, 0, 0x42, 0)))
-        self.assertEqual(cell(37, 39), bytes((1, 0, 0x42, 0)))
-        self.assertEqual(cell(37, 38), bytes((4, 1, 0x64, 0)))
-        self.assertEqual(cell(36, 38), bytes((17, 1, 0, 0)))
+        self.assertEqual(shared[:8], b'KDCH\x03\x40\x40\x00')
+        self.assertEqual(shared[8:12], bytes((12, 12, 0, 0)))
+        self.assertEqual(len(shared), 12 + 64 * 64 * 4)
+        cell = lambda x, y: shared[12 + 4*(64*y+x):16 + 4*(64*y+x)]
+        self.assertEqual(cell(40, 41), bytes((1, 0, 12, 0)))
+        self.assertEqual(cell(39, 41), bytes((1, 0, 0x42, 0)))
+        self.assertEqual(cell(38, 41), bytes((1, 0, 0x42, 0)))
+        self.assertEqual(cell(38, 40), bytes((4, 1, 0x64, 0)))
+        self.assertEqual(cell(37, 40), bytes((17, 1, 0, 0)))
 
         load = tap('select') + tap('down') + tap('a')
         files, _ = self.run_case(enter + load + tap('start') + 'wait 600\ndump large\n',
                                  shared_hole=shared)
         ram = files['large.wram.bin']
         word = lambda address: int.from_bytes(ram[address:address+2], 'little')
-        self.assertEqual((word(0x8b90), word(0x8b92), word(0x8b94)), (1600, 40, 40))
-        self.assertEqual(ram[0x8390+1597:0x8390+1600], bytes((0x42, 0x42, 12)))
-        self.assertEqual(ram[0x6b90+1556:0x6b90+1558], bytes((17, 4)))
+        self.assertEqual((word(0x8b90), word(0x8b92), word(0x8b94)), (1722, 41, 42))
+        self.assertEqual(ram[0x8390+1719:0x8390+1722], bytes((0x42, 0x42, 12)))
+        self.assertEqual(ram[0x6b90+1677:0x6b90+1679], bytes((17, 4)))
         self.assertEqual(word(0xb6fa), 2)  # The original water graphics task.
 
     def test_picker_keeps_running(self):

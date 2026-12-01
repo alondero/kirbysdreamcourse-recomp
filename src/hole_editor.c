@@ -35,8 +35,29 @@ void KdcEditorOpen(void)
             kdc_editor.cells[y][x].terrain = 1;
     kdc_editor.x = 4;
     kdc_editor.y = 5;
+    kdc_editor.min_width = kdc_editor.min_height = LEGACY;
     kdc_editor.category = EDIT_TEE;
     ++kdc_editor.revision;
+}
+
+static void DimensionsFor(const KdcEditorCell cells[N][N], int minimum_width, int minimum_height,
+                          int *width, int *height)
+{
+    if (minimum_width < 1 || minimum_width > N) minimum_width = LEGACY;
+    if (minimum_height < 1 || minimum_height > N) minimum_height = LEGACY;
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x)
+            if (cells[y][x].terrain) {
+                if (minimum_width <= x) minimum_width = x + 1;
+                if (minimum_height <= y) minimum_height = y + 1;
+            }
+    *width = minimum_width;
+    *height = minimum_height;
+}
+
+void KdcEditorDimensions(int *width, int *height)
+{
+    DimensionsFor(kdc_editor.cells, kdc_editor.min_width, kdc_editor.min_height, width, height);
 }
 
 static bool IsEnemy(unsigned object)
@@ -65,16 +86,6 @@ unsigned KdcEditorGordoEdges(unsigned object)
     if (object >= 0x80 && object <= 0x8f) return object & 1 ? 10 : 5;
     if (object >= 0x98 && object <= 0xa1) return path_edges[object - 0x98];
     return 0;
-}
-
-static bool GordoHasTrack(int x, int y, unsigned object)
-{
-    static const int dx[] = {0, 1, 0, -1}, dy[] = {-1, 0, 1, 0};
-    unsigned direction = object & 3;
-    x += dx[direction];
-    y += dy[direction];
-    return x >= 0 && x < N && y >= 0 && y < N &&
-        (KdcEditorGordoEdges(kdc_editor.cells[y][x].object) & (1u << ((direction + 2) & 3)));
 }
 
 void KdcEditorPaint(void)
@@ -137,7 +148,7 @@ const char *KdcEditorCheck(void)
 {
     unsigned count[256] = {0};
     unsigned enemies = 0, actors = 0, types = 0;
-    bool wet = false, belts_present = false, unlinked_gordo = false;
+    bool wet = false, belts_present = false;
     for (int y = 0; y < N; ++y)
         for (int x = 0; x < N; ++x) {
             KdcEditorCell c = kdc_editor.cells[y][x];
@@ -150,7 +161,6 @@ const char *KdcEditorCheck(void)
             }
             actors += IsEnemy(id) || id == 2 ||
                 (id >= 0x80 && id <= 0x97) || (id >= 0xac && id <= 0xae);
-            unlinked_gordo |= id >= 0x80 && id <= 0x8f && !GordoHasTrack(x, y, id);
             wet |= KdcEditorWaterObject(id);
             belts_present |= id >= 0x30 && id <= 0x3b;
         }
@@ -165,7 +175,6 @@ const char *KdcEditorCheck(void)
     if (wet && belts_present) return "WATER AND BELTS SHARE GRAPHICS";
     if (count[2] && (count[0xac] || count[0xad] || count[0xae]))
         return "CHOOSE WHISPY WOODS OR KRACKO";
-    if (unlinked_gordo) return "LINK MOVING GORDO TO A PATH";
     for (unsigned id = 0xb0; id <= 0xb9;) {
         unsigned end = id + (id < 0xb8 ? 4 : 1), group_count = 0;
         while (id < end) group_count += count[id++];
@@ -188,19 +197,37 @@ static bool KnownObject(unsigned id)
 static bool IsLegacy(void)
 {
     int enemies = 0;
+    if (kdc_editor.min_width != LEGACY || kdc_editor.min_height != LEGACY) return false;
     for (int y = 0; y < N; ++y)
         for (int x = 0; x < N; ++x) {
             KdcEditorCell c = kdc_editor.cells[y][x];
-            if (c.terrain > 1 || c.edges ||
+            if (c.terrain > 1 || c.height > 4 || c.edges ||
                 (c.object && c.object != TEE && c.object != 4 && c.object != 0x40 && c.object != 0x41) ||
-                (c.terrain && (x >= LEGACY || y >= LEGACY))) return false;
+                ((c.terrain || c.height || c.object) && (x >= LEGACY || y >= LEGACY))) return false;
             enemies += IsEnemy(c.object);
         }
     return enemies <= 8;
 }
 
-/* Keep v1 for compatible drafts. V2 adds terrain IDs, edge flags and space
- * for the expanded board. A failed read never replaces the current draft. */
+static bool IsV2Compatible(void)
+{
+    enum { V2 = 40 };
+    if (kdc_editor.min_width != LEGACY || kdc_editor.min_height != LEGACY) return false;
+    for (int y = 0; y < N; ++y)
+        for (int x = 0; x < N; ++x) {
+            KdcEditorCell c = kdc_editor.cells[y][x];
+            if ((c.terrain || c.height || c.object || c.edges) && (x >= V2 || y >= V2)) return false;
+            if (!c.terrain && (c.height || c.object || c.edges)) return false;
+            if (c.height > 4 || c.edges > 15 || !KnownObject(c.object)) return false;
+            int required = ObjectTerrain(c.object);
+            if (required && required != c.terrain) return false;
+        }
+    return true;
+}
+
+/* Keep v1 and v2 for compatible drafts. V3 adds fixed source dimensions,
+ * original elevation indices, edge bytes and space for long holes. A failed
+ * read never replaces the current draft. */
 const char *KdcEditorFile(bool save)
 {
     char leaf[32], path[1024], temp[sizeof(path) + 32];
@@ -218,16 +245,30 @@ const char *KdcEditorFile(bool save)
     unsigned long pid = (unsigned long)getpid();
 #endif
     snprintf(temp, sizeof(temp), "%s.%lu.tmp", path, pid);
+    if (save) {
+        int width, height;
+        KdcEditorDimensions(&width, &height);
+        if (width * height > KDC_EDITOR_MAX_CELLS) return "HOLE USES TOO MANY CELLS";
+    }
     FILE *f = fopen(save ? temp : path, save ? "wb" : "rb");
     if (!f) return save ? "CANNOT WRITE FILE" : "CANNOT OPEN SLOT";
+    enum { V2_SIZE = 40, V3_HEADER = 12 };
     static const uint8_t v1[] = {'K','D','C','H',1,LEGACY,LEGACY,0};
-    static const uint8_t v2[] = {'K','D','C','H',2,N,N,0};
-    uint8_t bytes[sizeof(v2) + N*N*4];
+    static const uint8_t v2[] = {'K','D','C','H',2,V2_SIZE,V2_SIZE,0};
+    static const uint8_t v3[] = {'K','D','C','H',3,N,N,0,0,0,0,0};
+    uint8_t bytes[V3_HEADER + N*N*4];
     if (save) {
         bool legacy = IsLegacy();
-        int size = legacy ? LEGACY : N, fields = legacy ? 3 : 4;
-        memcpy(bytes, legacy ? v1 : v2, sizeof(v2));
-        size_t at = sizeof(v2);
+        bool v2_format = !legacy && IsV2Compatible();
+        int size = legacy ? LEGACY : v2_format ? V2_SIZE : N;
+        int fields = legacy ? 3 : 4;
+        size_t header = legacy || v2_format ? sizeof(v1) : sizeof(v3);
+        memcpy(bytes, legacy ? v1 : v2_format ? v2 : v3, header);
+        if (!legacy && !v2_format) {
+            bytes[8] = (uint8_t)kdc_editor.min_width;
+            bytes[9] = (uint8_t)kdc_editor.min_height;
+        }
+        size_t at = header;
         for (int y = 0; y < size; ++y)
             for (int x = 0; x < size; ++x) {
                 KdcEditorCell c = kdc_editor.cells[y][x];
@@ -250,18 +291,25 @@ const char *KdcEditorFile(bool save)
     bool ok = fgetc(f) == EOF && !ferror(f);
     fclose(f);
     bool legacy = length == sizeof(v1) + LEGACY*LEGACY*3 && !memcmp(bytes, v1, sizeof(v1));
-    if (!ok || (!legacy && (length != sizeof(bytes) || memcmp(bytes, v2, sizeof(v2)))))
+    bool v2_format = length == sizeof(v2) + V2_SIZE*V2_SIZE*4 && !memcmp(bytes, v2, sizeof(v2));
+    bool v3_format = length == sizeof(v3) + N*N*4 && !memcmp(bytes, v3, sizeof(v1));
+    if (!ok || (!legacy && !v2_format && !v3_format) ||
+        (v3_format && (bytes[10] || bytes[11])))
         return "INVALID HOLE FILE";
     KdcEditorCell cells[N][N] = {0};
-    int size = legacy ? LEGACY : N, tees = 0, enemies = 0;
-    size_t at = sizeof(v2);
+    int size = legacy ? LEGACY : v2_format ? V2_SIZE : N;
+    int minimum_width = v3_format ? bytes[8] : LEGACY;
+    int minimum_height = v3_format ? bytes[9] : LEGACY;
+    int tees = 0, enemies = 0;
+    if (minimum_width < 1 || minimum_width > N || minimum_height < 1 || minimum_height > N)
+        return "INVALID HOLE FILE";
+    size_t at = v3_format ? sizeof(v3) : sizeof(v1);
     for (int y = 0; y < size; ++y)
         for (int x = 0; x < size; ++x) {
             KdcEditorCell c = {bytes[at], bytes[at+1], bytes[at+2], legacy ? 0 : bytes[at+3]};
             at += legacy ? 3 : 4;
-            if (c.terrain > (legacy ? 1 : 27) || c.height > KDC_EDITOR_MAX_HEIGHT || c.edges > 15 ||
-                (!c.terrain && (c.height || c.object || c.edges)) || (c.terrain > 1 && !c.height) ||
-                !KnownObject(c.object) ||
+            if (c.terrain > (legacy ? 1 : 27) || c.height > KDC_EDITOR_MAX_HEIGHT ||
+                (c.terrain > 1 && !c.height) || !KnownObject(c.object) ||
                 (legacy && c.object && c.object != TEE && c.object != 4 && c.object != 0x40 && c.object != 0x41))
                 return "INVALID HOLE FILE";
             int required = ObjectTerrain(c.object);
@@ -270,8 +318,13 @@ const char *KdcEditorFile(bool save)
             enemies += IsEnemy(c.object);
             cells[y][x] = c;
         }
-    if (tees > 1 || (legacy && enemies > 8)) return "INVALID HOLE FILE";
+    int width, height;
+    DimensionsFor(cells, minimum_width, minimum_height, &width, &height);
+    if (tees > 1 || (legacy && enemies > 8) || width * height > KDC_EDITOR_MAX_CELLS)
+        return "INVALID HOLE FILE";
     memcpy(kdc_editor.cells, cells, sizeof(cells));
+    kdc_editor.min_width = minimum_width;
+    kdc_editor.min_height = minimum_height;
     ++kdc_editor.revision;
     return "HOLE LOADED";
 }

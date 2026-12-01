@@ -64,14 +64,13 @@ static int ObstacleArt(int id)
 
 static Projection Layout(bool preview)
 {
-    Projection p = {KDC_EDITOR_START_SIZE, KDC_EDITOR_START_SIZE, 0};
+    Projection p = {0, 0, 0};
+    KdcEditorDimensions(&p.width, &p.height);
     if (preview) p.width = p.height = N;
     for (int y = 0; y < N; ++y)
         for (int x = 0; x < N; ++x) {
             KdcEditorCell c = kdc_editor.cells[y][x];
             if (!c.terrain) continue;
-            if (p.width <= x) p.width = x + 1;
-            if (p.height <= y) p.height = y + 1;
             if (p.peak < c.height) p.peak = c.height;
         }
     return p;
@@ -211,12 +210,14 @@ static int Rows(Projection p) { return 2*(p.peak + p.width + p.height + 2); }
 bool KdcEditorMapFits(void)
 {
     Projection p = Compose(false);
-    return Pack(NULL, 0, 0, Columns(p), Rows(p), false);
+    return p.width * p.height <= KDC_EDITOR_MAX_CELLS &&
+        Pack(NULL, 0, 0, Columns(p), Rows(p), false);
 }
 
 void KdcEditorLoadMap(uint8_t *ram, bool visual)
 {
     Projection p = Compose(false);
+    if (p.width * p.height > KDC_EDITOR_MAX_CELLS) return;
     int columns = Columns(p), rows = Rows(p);
     if (visual) {
         Pack(ram, 0, 0, columns, rows, false);

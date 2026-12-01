@@ -442,7 +442,7 @@ static void DrawPracticeCanvas(Canvas *c)
     }
     if (v->screen == 1) {
         RoundedBox(c, 49, 193, 158, 13, v->row == 5 ? 0xffa84480 : 0xff21184a);
-        Center(c, 196, "HOLE EDITOR", v->row == 5 ? yellow : white);
+        Center(c, 196, "EDIT THIS HOLE", v->row == 5 ? yellow : white);
     } else Center(c, 195, v->screen == 3 && v->active
                         ? "A SELECT   B EXIT" : "A SELECT   B BACK", pink);
     if (v->error) {

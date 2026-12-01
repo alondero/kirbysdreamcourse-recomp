@@ -222,9 +222,12 @@ enable run-ahead through configuration or environment overrides.
 
 ## Make and share a hole
 
-Choose **Hole Editor** from the title mode menu, or open it below **Play This Hole**
-in Practice. The starter patch of grass sits on a 40×40 canvas. Move into the
-dotted grid to expand the hole. Hold A while moving to paint a stretch of cells.
+Choose **Hole Editor** from the title mode menu for a blank starter patch, or
+choose **Edit This Hole** below **Play This Hole** in Practice to copy the
+selected built-in hole into the editor. Course-pack holes cannot be imported.
+The canvas is 64×64 cells, bounded by the game's 2,048-cell collision planes.
+Move into the dotted grid to expand the hole. Hold A while moving to paint a
+stretch of cells.
 
 Use the D-pad to move, L/R to change toolbar categories, and A to paint.
 Press Y to open the Land, Enemy, or Hazards submenu. Use L/R to switch brush
@@ -249,14 +252,13 @@ you leave it. Save before quitting the game.
 The original solo rules need a tee and at least two goal enemies. Use up to
 eight distinct goal enemy types and 16 total enemies and sprite hazards.
 Goal enemies can stand on flat ground or south- and east-facing slopes.
-Build a connected track in the travel direction of moving Gordos and place
-matching warps in each color and number you use. Water and conveyor belts
+Place matching warps in each color and number you use. Water and conveyor belts
 share the same graphics slots, as do Whispy Woods and Kracko. Choose one
 from each pair per hole. King Dedede and the starting line belong to the
 finale's dedicated map.
 
 A solid 28×28 grass board fits the original tile buffers. A layout can
-reach the full 40×40 canvas with thinner land. Play checks the actual
+reach the full 64×64 canvas with thinner land. Play checks the actual
 rendered tile count, so elevation and the spacing between islands affect
 how much land fits. Drafts can still be edited and saved if they exceed
 the playtest limit.
@@ -278,8 +280,13 @@ and a reserved zero byte, followed by 144 three-byte cells.
 Version 2 uses version 2 and width and height 40, followed by 1,600
 four-byte cells in row-major order. The bytes are the terrain ID,
 elevation (0–4), object ID, and edge bumper flags from south to west
-in bits 0–3. Practice uses these values to build the collision planes
-and visual tilemaps.
+in bits 0–3. Version 3 uses version 3 and width and height 64. Bytes
+8–9 are the hole's minimum width and height, bytes 10–11 are reserved
+zero bytes, and 4,096 four-byte cells follow. Its elevation byte allows
+the 0–15 range used by the built-in holes and all eight edge bits are
+preserved. Practice uses these values to build the collision planes and
+visual tilemaps. Compatible drafts continue to use the smallest older
+format they fit.
 
 
 ### Replaying the editor verification

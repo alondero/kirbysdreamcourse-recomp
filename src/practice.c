@@ -3,12 +3,14 @@
  * observed entry points. */
 #include "practice.h"
 #include "hole_editor.h"
+#include "hole_import.h"
 #include "course_pack.h"
 #include "dev_start.h"
 #include "cpu_opponent.h"
 #include "common_rtl.h"
 #include "cpu_state.h"
 #include "snes/interp_bridge.h"
+#include "snes/snes.h"
 #include "snes_overlay_draw.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +26,7 @@ static bool ability_pending, picker_reset, choosing, in_hole;
 static bool editor_from_title;
 static bool editor_music_active;
 static bool custom_2p_boot, custom_2p_committed;
+extern Snes *g_snes;
 static const char *const modes[] = {"normal", "extra", "multi", "multi-extra"};
 /* Root-menu and 2P-submenu return values this extension adds. */
 enum {
@@ -548,6 +551,33 @@ void KdcPracticeStateLoaded(void)
     KdcPracticeReset();
 }
 
+static unsigned PracticeRomMap(void)
+{
+    unsigned course = (unsigned)view.course;
+    if (view.mode >= 2) course += 16;
+    if (view.mode & 1) course += 8;
+    return course * 8 + (unsigned)view.hole;
+}
+
+static bool OpenSelectedHoleEditor(void)
+{
+    if (view.mode >= 4) {
+        view.error = "PACK HOLE IMPORT UNAVAILABLE";
+        return false;
+    }
+    const char *error = "ROM HOLE UNAVAILABLE";
+    if (g_snes && g_snes->cart && g_snes->cart->rom)
+        error = KdcEditorImportRomHole(g_snes->cart->rom, g_snes->cart->romImageSize,
+                                       PracticeRomMap());
+    if (error) {
+        view.error = error;
+        return false;
+    }
+    view.screen = KDC_EDITOR_BOARD;
+    view.error = NULL;
+    return true;
+}
+
 static bool StartHole(void)
 {
     char selector[64];
@@ -731,11 +761,8 @@ bool KdcPracticeFrame(uint32_t *inputs)
         }
         if (pressed & (SNES_PAD_A | SNES_PAD_START)) {
             if (view.row == 4) { StartHole(); return false; }
-            else if (view.row == 5) {
-                KdcEditorOpen();
-                view.screen = KDC_EDITOR_BOARD;
-                view.error = NULL;
-            } else ++view.row;
+            else if (view.row == 5) OpenSelectedHoleEditor();
+            else ++view.row;
         }
     } else if (view.screen == 3) {
         int direction = !!(pressed & SNES_PAD_RIGHT) - !!(pressed & SNES_PAD_LEFT);
