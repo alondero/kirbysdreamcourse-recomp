@@ -221,6 +221,10 @@ const char *KdcPrepareRegionalScenes(const uint8_t *data, size_t size, const cha
         return "Developer hole starts require the USA ROM.";
     KdcSetActiveRegion(primary);
     images[primary] = (RomImage){data, size};
+    free(primary_title_state);
+    primary_title_state = NULL;
+    primary_title_state_size = 0;
+    primary_title_state_valid = false;
     KdcRegionSettings settings = KdcReadRegionSettings();
     if (!settings.enabled) settings.title = settings.intro = KDC_ROM_UNKNOWN;
     if (override_title) settings.title = overrides.title;
@@ -435,16 +439,21 @@ static bool RestorePrimaryTitle(void)
     const uint8_t music_control = g_ram[0x1003];
     const uint16_t music_id = (uint16_t)(g_ram[0x1004] | g_ram[0x1005] << 8);
     LiveAudioState audio;
+    bool ok;
+    RtlApuLock();
     CaptureLiveAudio(&audio);
-    if (!SwapCartridgeImage(primary)) return false;
-    if (!RtlRollbackLoadFromMemory(primary_title_state, primary_title_state_size)) return false;
-    snes_frame_counter = live_frame;
-    memcpy(g_sram, primary_sram, sizeof(primary_sram));
-    g_ram[0x1003] = music_control;
-    g_ram[0x1004] = (uint8_t)music_id;
-    g_ram[0x1005] = (uint8_t)(music_id >> 8);
-    RestoreLiveAudio(&audio);
-    return true;
+    ok = SwapCartridgeImage(primary);
+    if (ok) ok = RtlRollbackLoadFromMemory(primary_title_state, primary_title_state_size);
+    if (ok) {
+        snes_frame_counter = live_frame;
+        memcpy(g_sram, primary_sram, sizeof(primary_sram));
+        g_ram[0x1003] = music_control;
+        g_ram[0x1004] = (uint8_t)music_id;
+        g_ram[0x1005] = (uint8_t)(music_id >> 8);
+        RestoreLiveAudio(&audio);
+    }
+    RtlApuUnlock();
+    return ok;
 }
 
 void KdcRegionalBeforeFrame(uint32_t *inputs)
