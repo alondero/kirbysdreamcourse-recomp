@@ -163,6 +163,7 @@ $patches += 'snesrecomp-transition-pacing.patch'
 $patches += 'snesrecomp-hd-perf-opt.patch'
 $patches += 'snesrecomp-hd-gpu-compose.patch'
 $patches += 'snesrecomp-regional-roms.patch'
+$patches += 'snesrecomp-rewind-hotkey-close.patch'
 foreach ($patchName in $patches) {
     $patch = Join-Path $root "patches/$patchName"
     $check = Invoke-NativeCommand -FilePath 'git' -ArgumentList @('-C', $framework, 'apply', '--check', $patch) -Quiet

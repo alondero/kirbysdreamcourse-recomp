@@ -26,6 +26,7 @@ Japan gameplay uses the interpreter and saves to saves/japan/save.srm.
 Keyboard: arrows, X for A, Z for B, Return for Start, Right Shift for Select.
 Configure controllers/player two in the launcher. Ctrl+L or Select+L3 opens
 settings during play. Alt+Return toggles fullscreen.
+F11 opens save states. F12 opens/closes rewind; Escape or B also leaves rewind.
 Choose PRACTICE on the game's title menu to select a course and hole.
 During practice, Start opens resume, restart, hole selection and exit.
 Choose a starting ability in the picker. Its music/background keep running.
