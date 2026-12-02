@@ -34,6 +34,9 @@ static struct {
     bool present, down, was_down;
     bool dragging, press_valid;
     int press_x, press_y;
+    float press_pointer_x, press_pointer_y;
+    float last_x, last_y;
+    bool have_last;
     bool armed;
     int armed_x, armed_y;
     uint64_t painted[64];
@@ -711,6 +714,7 @@ static bool OpenSelectedHoleEditor(void)
     }
     view.screen = KDC_EDITOR_BOARD;
     view.error = NULL;
+    pointer.armed = false;
     return true;
 }
 
@@ -725,6 +729,7 @@ static bool StartHole(void)
      * ordinary session with no save file. Never import practice SRAM. */
     if (!view.active && !BeginSession("saves/practice", true)) return false;
     if (kdc_editor_playing || view.mode < 4) KdcCoursePackClearActive();
+    pointer.armed = false;
     KdcDevSelect(selector);
     RtlReset(1);
     KdcPracticeReset();
@@ -762,6 +767,7 @@ static void ExitPractice(void)
     bool cpu = view.cpu != 0;
     bool custom = view.custom_match;
     if (!EndSession(false)) return;
+    pointer.armed = false;
     view.screen = 0;
     RtlReset(1);
     KdcPracticeReset();
@@ -830,13 +836,14 @@ static bool PointerExitEditor(void)
         return true;
     }
     kdc_editor_playing = false;
+    pointer.armed = false;
     view.title_background = !editor_from_title;
     view.screen = editor_from_title ? 0 : 1;
     view.row = 5;
     return false;
 }
 
-static bool PointerBoard(int y, int ui_x, bool press, bool release)
+static bool PointerBoard(int y, int ui_x, bool press, bool release, bool frame_moved)
 {
     static const int positions[] = {3, 47, 86, 142, 208, 253};
     if (press && PointerIn(ui_x, y, 0, 16, 256, 17)) {
@@ -861,6 +868,16 @@ static bool PointerBoard(int y, int ui_x, bool press, bool release)
         return false;
     }
 
+    if (release && pointer.press_valid && !pointer.dragging) {
+        kdc_editor.x = pointer.press_x;
+        kdc_editor.y = pointer.press_y;
+        pointer.armed = true;
+        pointer.armed_x = pointer.press_x;
+        pointer.armed_y = pointer.press_y;
+        pointer.press_valid = false;
+        return false;
+    }
+
     int cell_x, cell_y;
     bool hit = y >= 37 && y < 198 &&
         KdcEditorViewCellAt(pointer.x, pointer.y, pointer.frame_width, &cell_x, &cell_y);
@@ -874,22 +891,24 @@ static bool PointerBoard(int y, int ui_x, bool press, bool release)
         pointer.press_valid = true;
         pointer.press_x = cell_x;
         pointer.press_y = cell_y;
+        pointer.press_pointer_x = pointer.x;
+        pointer.press_pointer_y = pointer.y;
         pointer.dragging = false;
         memset(pointer.painted, 0, sizeof(pointer.painted));
         if (pointer.armed && pointer.armed_x == cell_x && pointer.armed_y == cell_y) {
             PointerPaintCell(cell_x, cell_y);
             pointer.dragging = true;
         }
-    } else if (pointer.down && pointer.press_valid &&
-               (cell_x != pointer.press_x || cell_y != pointer.press_y)) {
-        pointer.dragging = true;
-        PointerPaintCell(pointer.press_x, pointer.press_y);
-        PointerPaintCell(cell_x, cell_y);
-    } else if (release && pointer.press_valid && !pointer.dragging &&
-               cell_x == pointer.press_x && cell_y == pointer.press_y) {
-        pointer.armed = true;
-        pointer.armed_x = cell_x;
-        pointer.armed_y = cell_y;
+    } else if (pointer.down && pointer.press_valid) {
+        bool drag_motion = fabsf(pointer.x - pointer.press_pointer_x) >= 1.0f ||
+            fabsf(pointer.y - pointer.press_pointer_y) >= 1.0f;
+        if (!pointer.dragging && drag_motion) {
+            pointer.dragging = true;
+            PointerPaintCell(pointer.press_x, pointer.press_y);
+            PointerPaintCell(cell_x, cell_y);
+        } else if (pointer.dragging && frame_moved) {
+            PointerPaintCell(cell_x, cell_y);
+        }
     }
     if (!pointer.down) pointer.press_valid = false;
     return false;
@@ -941,6 +960,7 @@ static void PointerFiles(int x, int y)
         view.screen = KDC_EDITOR_BOARD;
     } else if (PointerIn(x, y, 43, 105, 170, 17)) {
         view.error = KdcEditorFile(false);
+        pointer.armed = false;
         view.screen = KDC_EDITOR_BOARD;
     } else if (PointerIn(x, y, 43, 132, 170, 20)) {
         view.screen = KDC_EDITOR_BOARD;
@@ -957,9 +977,14 @@ static bool ProcessEditorPointer(void)
         pointer.dragging = false;
         return false;
     }
+    bool frame_moved = pointer.have_last &&
+        (pointer.x != pointer.last_x || pointer.y != pointer.last_y);
+    pointer.last_x = pointer.x;
+    pointer.last_y = pointer.y;
+    pointer.have_last = true;
     int x = (int)floorf(pointer.x), y = (int)floorf(pointer.y);
     int ui_x = x - (pointer.frame_width - 256)/2;
-    if (view.screen == KDC_EDITOR_BOARD) return PointerBoard(y, ui_x, press, release);
+    if (view.screen == KDC_EDITOR_BOARD) return PointerBoard(y, ui_x, press, release, frame_moved);
     if (press && view.screen == KDC_EDITOR_BRUSHES) PointerBrushes(ui_x, y);
     else if (press && view.screen == KDC_EDITOR_FILES) PointerFiles(ui_x, y);
     return false;
@@ -997,6 +1022,7 @@ bool KdcPracticeFrame(uint32_t *inputs)
         if (pressed & (SNES_PAD_UP | SNES_PAD_DOWN)) view.row ^= 1;
         if (pressed & SNES_PAD_A) {
             view.error = KdcEditorFile(view.row == 0);
+            if (view.row == 1) pointer.armed = false;
             view.screen = KDC_EDITOR_BOARD;
         }
         if (pressed & SNES_PAD_B) view.screen = KDC_EDITOR_BOARD;
@@ -1057,6 +1083,7 @@ bool KdcPracticeFrame(uint32_t *inputs)
                 return false;
             }
             kdc_editor_playing = false;
+            pointer.armed = false;
             view.title_background = !editor_from_title;
             view.screen = editor_from_title ? 0 : 1;
             view.row = 5;

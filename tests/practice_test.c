@@ -465,6 +465,23 @@ static void CheckEditorPointerControls(void)
     uint32_t input = 0;
     CHECK(KdcPracticeFrame(&input));
 
+    /* A stationary press near the camera pan boundary still counts as one
+     * click even after the camera recentres the newly-selected cell. It arms
+     * that cell without painting; the following click paints it. */
+    int pan_x, pan_y;
+    CellPoint(4, 4, &pan_x, &pan_y);
+    CHECK(PointerFrame((float)pan_x, (float)pan_y, true, true));
+    for (int i = 0; i < 4; ++i)
+        CHECK(PointerFrame((float)pan_x, (float)pan_y, true, true));
+    CHECK(PointerFrame((float)pan_x, (float)pan_y, true, false));
+    CHECK(kdc_editor.x == 4 && kdc_editor.y == 4 && !kdc_editor.cells[4][4].object);
+    CellPoint(4, 4, &pan_x, &pan_y);
+    CHECK(PointerTap((float)pan_x, (float)pan_y));
+    CHECK(kdc_editor.cells[4][4].object == 0x0c);
+    kdc_editor.cells[4][4].object = 0;
+    kdc_editor.x = 4;
+    kdc_editor.y = 5;
+
     /* With a flat 12x12 hole the initial camera is fixed at (256,928). The
      * centres of cells (4,5), (5,5), (6,5), (7,5) and (8,5) are therefore
      * logical frame coordinates (64,96), (96,112), (128,128), (160,144) and
@@ -525,12 +542,30 @@ static void CheckEditorPointerControls(void)
     CHECK(PointerFrame((float)end_x, (float)end_y, true, false));
     CHECK(kdc_editor.cells[5][4].terrain && kdc_editor.cells[5][8].terrain);
 
-    /* The file menu supports slot arrows and the bottom cancel area. */
+    /* The file menu supports slot arrows, save/load rows and the bottom
+     * cancel area. Loading a hole also clears any previously armed cell. */
+    CellPoint(4, 5, &start_x, &start_y);
+    CHECK(PointerTap((float)start_x, (float)start_y));
+    CHECK(kdc_editor.cells[5][4].terrain);
     CHECK(PointerTap(155, 216));
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
     int slot = kdc_editor.slot;
     CHECK(PointerTap(180, 76));
     CHECK(kdc_editor.slot == slot + 1);
+    CHECK(PointerTap(120, 96));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    CHECK(PointerTap(155, 216));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
+    CHECK(PointerTap(120, 113));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    CellPoint(4, 5, &start_x, &start_y);
+    CHECK(PointerTap((float)start_x, (float)start_y));
+    CHECK(kdc_editor.cells[5][4].terrain);
+    CellPoint(4, 5, &start_x, &start_y);
+    CHECK(PointerTap((float)start_x, (float)start_y));
+    CHECK(!kdc_editor.cells[5][4].terrain);
+    CHECK(PointerTap(155, 216));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
     CHECK(PointerTap(120, 143));
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
 
