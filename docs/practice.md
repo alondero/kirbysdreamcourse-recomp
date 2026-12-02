@@ -239,6 +239,15 @@ submenu. The board remembers your last brush in each category. On the default
 keyboard layout, C/V cycle categories, A opens the submenu, X selects or
 paints, Return plays, and Right Shift opens files.
 
+Mouse and touch input can edit the board directly. Moving the mouse or touching
+a cell selects it. The first click or tap only arms the cell; pressing the armed
+cell paints it, while pressing and dragging paints the starting cell and each
+new cell entered. This avoids unintended edits from a single tap. Category tabs,
+the Brush/Play/Files/Back buttons, brush rows and group headers, file slots and
+save/load rows are also clickable or touchable. On Android the virtual gamepad
+hides while the editor is open so touches reach the board; the menu button stays
+available, and Back acts as B.
+
 Land brushes include grass, gaps, peaks, dips, and all cardinal, corner,
 and diagonal slopes. Raise and Lower adjust elevation by one step. The tee
 brush moves the start. The eraser clears objects and edge bumpers while

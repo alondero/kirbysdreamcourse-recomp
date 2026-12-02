@@ -319,7 +319,17 @@ static void DrawEditorPanel(Canvas *c, const KdcPracticeView *v, uint32_t white,
                v->error ? yellow : white);
         bool palette = kdc_editor_palettes[kdc_editor.category].count > 1 ||
             kdc_editor_palettes[kdc_editor.category].groups[0].count > 1;
-        Center(c, 214, palette ? "Y BRUSHES START PLAY SEL FILES" : "START PLAY   SELECT FILES", pink);
+        static const int action_x[] = {2, 66, 130, 194};
+        static const char *const action_label[] = {"BRUSH", "PLAY", "FILES", "BACK"};
+        for (int i = 0; i < 4; ++i) {
+            bool enabled = i != 0 || palette;
+            uint32_t border = enabled ? pink : 0xff51427d;
+            RoundedBox(c, action_x[i], 209, 60, 14, border);
+            Box(c, action_x[i]+1, 210, 58, 12, enabled ? 0xff392e5b : 0xff302468);
+            const char *label = action_label[i];
+            Text(c, action_x[i] + (60 - (int)strlen(label)*8)/2, 212, label,
+                 enabled ? white : 0xff776f91);
+        }
     }
 }
 

@@ -23,6 +23,10 @@ unsigned KdcPracticeGuestGlyph(char c);
 const KdcPracticeView *KdcPracticeCurrentView(void);
 void KdcPracticeInitialize(void);
 bool KdcPracticeFrame(uint32_t *inputs);
+/* Supplies the host pointer in logical composed-frame coordinates. The state
+ * is sampled once per frame; present is false outside the presented image. */
+void KdcPracticePointerInput(float x, float y, bool present, bool primary_down,
+                             int frame_width);
 bool KdcPracticeSnapshotsAllowed(void);
 void KdcPracticeReset(void);
 void KdcPracticeStateLoaded(void);

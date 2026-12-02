@@ -141,15 +141,66 @@ static int Pan(int distance, int margin)
     return 0;
 }
 
+static void CameraOrigin(int width, int *left, int *top)
+{
+    int u, v;
+    KdcEditorPreviewCenter(kdc_editor.x, kdc_editor.y, &u, &v);
+    int mid_x = 32*KDC_EDITOR_START_SIZE;
+    int mid_y = v - 16*(kdc_editor.x - kdc_editor.y - kdc_editor.cells[kdc_editor.y][kdc_editor.x].height);
+    *left = mid_x + Pan(u - mid_x, width/4) - width/2;
+    *top = mid_y + Pan(v - mid_y, 44) - 112;
+}
+
+bool KdcEditorViewCellAt(float x, float y, int width, int *cell_x, int *cell_y)
+{
+    if (!cell_x || !cell_y || width < 256) return false;
+    KdcEditorPreparePreview();
+    int left, top;
+    CameraOrigin(width, &left, &top);
+    int u = (int)x + left, v = (int)y + top;
+    /* Terrain and objects are drawn from back to front in ascending depth.
+     * Scanning in reverse finds the visible cell under the pointer first. The
+     * board is small enough that this simple exact-order scan is inexpensive. */
+    for (int depth = 2*KDC_EDITOR_SIZE-1; depth > 0; --depth) {
+        for (int xcell = 0; xcell < KDC_EDITOR_SIZE; ++xcell) {
+            int ycell = xcell + KDC_EDITOR_SIZE - depth;
+            if (ycell < 0 || ycell >= KDC_EDITOR_SIZE) continue;
+            int cx, cy;
+            KdcEditorPreviewCenter(xcell, ycell, &cx, &cy);
+            int dx = u - cx, dy = v - cy;
+            int adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+            if (adx + 2*ady <= 32) {
+                *cell_x = xcell;
+                *cell_y = ycell;
+                return true;
+            }
+            unsigned object = kdc_editor.cells[ycell][xcell].object;
+            if (object) {
+                int sprite_width, sprite_height;
+                if (KdcEditorObjectPose(object, &sprite_width, &sprite_height)) {
+                    int sprite_top = cy - sprite_height + 4;
+                    if (object >= 0x50 && object <= 0x52) sprite_top -= 16;
+                    if (object >= 0xac && object <= 0xae) sprite_top -= 16;
+                    if (u >= cx - sprite_width/2 && u < cx - sprite_width/2 + sprite_width &&
+                        v >= sprite_top && v < sprite_top + sprite_height) {
+                        *cell_x = xcell;
+                        *cell_y = ycell;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
 static void Compose(int width)
 {
     KdcEditorPreparePreview();
     int u, v;
     KdcEditorPreviewCenter(kdc_editor.x, kdc_editor.y, &u, &v);
-    int mid_x = 32*KDC_EDITOR_START_SIZE;
-    int mid_y = v - 16*(kdc_editor.x - kdc_editor.y - kdc_editor.cells[kdc_editor.y][kdc_editor.x].height);
-    int left = mid_x + Pan(u - mid_x, width/4) - width/2;
-    int top = mid_y + Pan(v - mid_y, 44) - 112;
+    int left, top;
+    CameraOrigin(width, &left, &top);
     KdcEditorPreviewMap(map, left, top, width, 224);
     const KdcTerrain *land = KdcTerrainFromTiles(chars, terrain_palette, map, false);
     const KdcScenery *sky = KdcSceneryFromTiles(chars, palette, map, false);

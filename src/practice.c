@@ -3,6 +3,7 @@
  * observed entry points. */
 #include "practice.h"
 #include "hole_editor.h"
+#include "editor_view.h"
 #include "hole_import.h"
 #include "course_pack.h"
 #include "dev_start.h"
@@ -12,6 +13,7 @@
 #include "snes/interp_bridge.h"
 #include "snes/snes.h"
 #include "snes_overlay_draw.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +28,16 @@ static bool ability_pending, picker_reset, choosing, in_hole;
 static bool editor_from_title;
 static bool editor_music_active;
 static bool custom_2p_boot, custom_2p_committed;
+static struct {
+    float x, y;
+    int frame_width;
+    bool present, down, was_down;
+    bool dragging, press_valid;
+    int press_x, press_y;
+    bool armed;
+    int armed_x, armed_y;
+    uint64_t painted[64];
+} pointer;
 extern Snes *g_snes;
 static const char *const modes[] = {"normal", "extra", "multi", "multi-extra"};
 /* Root-menu and 2P-submenu return values this extension adds. */
@@ -758,6 +770,201 @@ static void ExitPractice(void)
                    "Practice: returned to ordinary title\n", stderr);
 }
 
+void KdcPracticePointerInput(float x, float y, bool present, bool primary_down,
+                             int frame_width)
+{
+    pointer.x = x;
+    pointer.y = y;
+    pointer.present = present;
+    pointer.down = primary_down;
+    pointer.frame_width = frame_width > 0 ? frame_width : 256;
+}
+
+static bool PointerIn(int x, int y, int left, int top, int width, int height)
+{
+    return x >= left && x < left+width && y >= top && y < top+height;
+}
+
+static bool EditorPaletteAvailable(void)
+{
+    const KdcEditorPalette *palette = &kdc_editor_palettes[kdc_editor.category];
+    return palette->count > 1 || palette->groups[0].count > 1;
+}
+
+static void PointerPaintCell(int x, int y)
+{
+    if (x < 0 || x >= KDC_EDITOR_SIZE || y < 0 || y >= KDC_EDITOR_SIZE) return;
+    uint64_t bit = 1ull << x;
+    if (pointer.painted[y] & bit) return;
+    pointer.painted[y] |= bit;
+    int old_x = kdc_editor.x, old_y = kdc_editor.y;
+    kdc_editor.x = x;
+    kdc_editor.y = y;
+    KdcEditorPaint();
+    kdc_editor.x = old_x;
+    kdc_editor.y = old_y;
+}
+
+static void PointerOpenBrushes(void)
+{
+    if (!EditorPaletteAvailable()) return;
+    view.screen = KDC_EDITOR_BRUSHES;
+    view.editor_group = kdc_editor.group[kdc_editor.category];
+    view.row = kdc_editor.brush[kdc_editor.category];
+}
+
+static bool PointerPlayEditor(void)
+{
+    view.error = KdcEditorCheck();
+    if (view.error || (!view.active && !BeginSession("saves/practice", true))) return false;
+    kdc_editor_playing = true;
+    view.screen = 0;
+    StartHole();
+    return true;
+}
+
+static bool PointerExitEditor(void)
+{
+    if (editor_from_title && view.active) {
+        ExitPractice();
+        return true;
+    }
+    kdc_editor_playing = false;
+    view.title_background = !editor_from_title;
+    view.screen = editor_from_title ? 0 : 1;
+    view.row = 5;
+    return false;
+}
+
+static bool PointerBoard(int y, int ui_x, bool press, bool release)
+{
+    static const int positions[] = {3, 47, 86, 142, 208, 253};
+    if (press && PointerIn(ui_x, y, 0, 16, 256, 17)) {
+        for (int i = 0; i < EDIT_CATEGORY_COUNT; ++i) {
+            if (ui_x >= positions[i] && ui_x < positions[i+1]-2) {
+                kdc_editor.category = (KdcEditorCategory)i;
+                pointer.armed = false;
+                view.error = NULL;
+                return false;
+            }
+        }
+    }
+    if (press && PointerIn(ui_x, y, 0, 209, 256, 14)) {
+        if (PointerIn(ui_x, y, 2, 209, 60, 14)) PointerOpenBrushes();
+        else if (PointerIn(ui_x, y, 66, 209, 60, 14)) return PointerPlayEditor();
+        else if (PointerIn(ui_x, y, 130, 209, 60, 14)) {
+            view.screen = KDC_EDITOR_FILES;
+            view.row = 0;
+        } else if (PointerIn(ui_x, y, 194, 209, 60, 14)) return PointerExitEditor();
+        pointer.press_valid = false;
+        pointer.dragging = false;
+        return false;
+    }
+
+    int cell_x, cell_y;
+    bool hit = y >= 37 && y < 198 &&
+        KdcEditorViewCellAt(pointer.x, pointer.y, pointer.frame_width, &cell_x, &cell_y);
+    if (!hit) {
+        if (!pointer.down) pointer.press_valid = false;
+        return false;
+    }
+    kdc_editor.x = cell_x;
+    kdc_editor.y = cell_y;
+    if (press) {
+        pointer.press_valid = true;
+        pointer.press_x = cell_x;
+        pointer.press_y = cell_y;
+        pointer.dragging = false;
+        memset(pointer.painted, 0, sizeof(pointer.painted));
+        if (pointer.armed && pointer.armed_x == cell_x && pointer.armed_y == cell_y) {
+            PointerPaintCell(cell_x, cell_y);
+            pointer.dragging = true;
+        }
+    } else if (pointer.down && pointer.press_valid &&
+               (cell_x != pointer.press_x || cell_y != pointer.press_y)) {
+        pointer.dragging = true;
+        PointerPaintCell(pointer.press_x, pointer.press_y);
+        PointerPaintCell(cell_x, cell_y);
+    } else if (release && pointer.press_valid && !pointer.dragging &&
+               cell_x == pointer.press_x && cell_y == pointer.press_y) {
+        pointer.armed = true;
+        pointer.armed_x = cell_x;
+        pointer.armed_y = cell_y;
+    }
+    if (!pointer.down) pointer.press_valid = false;
+    return false;
+}
+
+static void PointerBrushes(int x, int y)
+{
+    KdcEditorCategory category = kdc_editor.category;
+    const KdcEditorPalette *palette = &kdc_editor_palettes[category];
+    const KdcEditorBrushGroup *group = &palette->groups[view.editor_group];
+    enum { VISIBLE = 8 };
+    if (PointerIn(x, y, 13, 44, 230, 15) && palette->count > 1) {
+        view.editor_group = (view.editor_group + 1) % palette->count;
+        view.row = view.editor_group == kdc_editor.group[category] ? kdc_editor.brush[category] : 0;
+        return;
+    }
+    if (y >= 176 && y < 195) {
+        view.screen = KDC_EDITOR_BOARD;
+        return;
+    }
+    int first = view.row < VISIBLE ? 0 : view.row - VISIBLE + 1;
+    if (first + VISIBLE > group->count)
+        first = group->count > VISIBLE ? group->count - VISIBLE : 0;
+    if (PointerIn(x, y, 239, 62, 4, 14*VISIBLE) && group->count > VISIBLE) {
+        int range = group->count - VISIBLE;
+        int offset = (y - 62) * range / (14*VISIBLE - 1);
+        view.row = offset + VISIBLE/2;
+        if (view.row >= group->count) view.row = group->count - 1;
+        return;
+    }
+    if (!PointerIn(x, y, 15, 62, 222, 14*VISIBLE)) return;
+    int row = first + (y - 62)/14;
+    if (row >= group->count) return;
+    view.row = row;
+    kdc_editor.group[category] = view.editor_group;
+    kdc_editor.brush[category] = view.row;
+    view.screen = KDC_EDITOR_BOARD;
+}
+
+static void PointerFiles(int x, int y)
+{
+    if (PointerIn(x, y, 43, 68, 170, 16)) {
+        if (x < 107) kdc_editor.slot = (kdc_editor.slot+8)%9;
+        else if (x >= 149) kdc_editor.slot = (kdc_editor.slot+1)%9;
+        return;
+    }
+    if (PointerIn(x, y, 43, 88, 170, 17)) {
+        view.error = KdcEditorFile(true);
+        view.screen = KDC_EDITOR_BOARD;
+    } else if (PointerIn(x, y, 43, 105, 170, 17)) {
+        view.error = KdcEditorFile(false);
+        view.screen = KDC_EDITOR_BOARD;
+    } else if (PointerIn(x, y, 43, 132, 170, 20)) {
+        view.screen = KDC_EDITOR_BOARD;
+    }
+}
+
+static bool ProcessEditorPointer(void)
+{
+    bool down = pointer.down, press = down && !pointer.was_down;
+    bool release = !down && pointer.was_down;
+    pointer.was_down = down;
+    if (!pointer.present || view.screen < KDC_EDITOR_BOARD) {
+        pointer.press_valid = false;
+        pointer.dragging = false;
+        return false;
+    }
+    int x = (int)floorf(pointer.x), y = (int)floorf(pointer.y);
+    int ui_x = x - (pointer.frame_width - 256)/2;
+    if (view.screen == KDC_EDITOR_BOARD) return PointerBoard(y, ui_x, press, release);
+    if (press && view.screen == KDC_EDITOR_BRUSHES) PointerBrushes(ui_x, y);
+    else if (press && view.screen == KDC_EDITOR_FILES) PointerFiles(ui_x, y);
+    return false;
+}
+
 bool KdcPracticeFrame(uint32_t *inputs)
 {
     uint32_t held = *inputs & 0xffffff, pressed = held & ~previous;
@@ -776,6 +983,9 @@ bool KdcPracticeFrame(uint32_t *inputs)
         return false;
     }
     swallowed |= held;
+    /* Pointer helpers only return true for transitions that replace this
+     * guest frame; ordinary pointer edits still let the frame continue. */
+    if (ProcessEditorPointer()) return false;
     /* Both controller seats belong to the overlay while the title runs. */
     *inputs = 0;
     uint32_t directions = held & (SNES_PAD_UP | SNES_PAD_DOWN | SNES_PAD_LEFT | SNES_PAD_RIGHT);
