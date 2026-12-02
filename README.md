@@ -68,8 +68,9 @@ Start and Right Shift for Select. Use the **Controller** page for player-one and
 player-two input sources and bindings; changes persist in `config.ini` and
 `keybinds.ini`. On a hole, player one's **right stick** orbits the camera and
 zooms, **R3** restores the original view, and keypad **4/6**, **8/2** and **5**
-do the same from the keyboard. In practice and the hole editor, Y opens the
-brush menus, Start plays and Select saves or loads.
+do the same from the keyboard. F11 opens the save-state browser. F12 opens
+and closes rewind; Escape or B also leaves rewind. In practice and the hole
+editor, Y opens the brush menus, Start plays and Select saves or loads.
 
 For two players on the keyboard, choose Keyboard for both players on the
 Controller page and assign different keys to player two. The same sources can

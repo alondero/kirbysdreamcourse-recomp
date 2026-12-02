@@ -1,0 +1,241 @@
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -1976,12 +1976,18 @@
+   return inputs & ~g_overlay_release_mask;
+ }
+ 
++static void SavestateMenuKeyDown(int key, int mod, int repeat) {
++  (void)mod;
++  snes_savestate_menu_handle_key(key, repeat);
++}
++
+ /* The overlays' event pump. Quit ends the run; a key press goes to the panel
+  * through `key_down` and never through HandleInput; a key release still
+  * reaches HandleInput so a direction held across the close does not stick
+  * in the guest afterwards; and every controller event is handled exactly as
+  * the main loop handles it. */
+-static void PumpOverlayEvents(bool *running, void (*key_down)(int key, int repeat)) {
++static void PumpOverlayEvents(bool *running, void (*key_down)(int key, int mod, int repeat),
++                              bool forward_controls) {
+   SDL_Event event;
+   while (SDL_PollEvent(&event)) {
+     if (HandleDeviceEvent(&event))
+@@ -1993,13 +1999,14 @@
+     case SDL_KEYDOWN:
+       /* The browser consumes SNES control bits too. Dispatch only controls;
+        * slot/reset hotkeys must not change the guest behind a modal panel. */
+-      if (key_down == snes_savestate_menu_handle_key) {
++      if (forward_controls) {
+         int cmd = FindCmdForSdlKey(SNESRECOMP_SDL_EVENT_KEY(event),
+                                   SNESRECOMP_SDL_EVENT_MOD(event));
+         if (cmd >= kKeys_Controls && cmd <= kKeys_Controls_Last)
+           HandleCommand(cmd, true);
+       }
+-      key_down(SNESRECOMP_SDL_EVENT_KEY(event), SNESRECOMP_SDL_EVENT_REPEAT(event));
++      key_down(SNESRECOMP_SDL_EVENT_KEY(event), SNESRECOMP_SDL_EVENT_MOD(event),
++               SNESRECOMP_SDL_EVENT_REPEAT(event));
+       break;
+     case SDL_KEYUP:
+       HandleInput(SNESRECOMP_SDL_EVENT_KEY(event), SNESRECOMP_SDL_EVENT_MOD(event), false);
+@@ -2214,6 +2221,113 @@
+   }
+ }
+ 
++/* Keyboard overlay self-test (SNESRECOMP_OVERLAY_SELFTEST_KEYS=<frame>, off
++ * by default). SDL keyboard events are process-local, so an external harness
++ * cannot drive this modal path the way a player does. At <frame> this pushes
++ * the default Rewind hotkey, closes the first filmstrip with Escape, opens it
++ * again with the hotkey, and closes that second filmstrip with the hotkey.
++ * The checked property is not merely that close runs once: the guest must
++ * advance afterwards, proving the same hotkey press did not reopen the panel. */
++static long g_selftest_keys_frame = -2;
++static unsigned g_selftest_keys_now;
++static unsigned g_selftest_keys_close_frame;
++static int g_selftest_keys_openings;
++static int g_selftest_keys_closes;
++static int g_selftest_keys_reopen_pressed;
++static int g_selftest_keys_failed;
++static int g_selftest_keys_passed;
++
++static int OverlaySelftestKeysActive(void) {
++  if (g_selftest_keys_frame == -2) {
++    const char *v = HostGetenv("OVERLAY_SELFTEST_KEYS");
++    g_selftest_keys_frame = v ? strtol(v, NULL, 0) : -1;
++  }
++  return g_selftest_keys_frame >= 0;
++}
++
++static void OverlaySelftestPushKey(SDL_Keycode key, bool down) {
++  SDL_Event event;
++  memset(&event, 0, sizeof(event));
++  event.type = down ? SDL_KEYDOWN : SDL_KEYUP;
++#if SNESRECOMP_SDL3
++  event.key.key = key;
++  event.key.mod = SDL_GetModState();
++#else
++  event.key.keysym.sym = key;
++  event.key.keysym.mod = SDL_GetModState();
++#endif
++  if (SDL_PushEvent(&event) <= 0) {
++    fprintf(stderr, "[overlay_selftest_keys] FAIL: could not queue %s: %s\n",
++            SDL_GetKeyName(key), SDL_GetError());
++    g_selftest_keys_failed = 1;
++  }
++}
++
++static void OverlaySelftestPressKey(SDL_Keycode key) {
++  OverlaySelftestPushKey(key, true);
++  OverlaySelftestPushKey(key, false);
++}
++
++static void OverlaySelftestKeysMainTick(unsigned frame) {
++  g_selftest_keys_now = frame;
++  if (!OverlaySelftestKeysActive()) return;
++  if ((long)frame == g_selftest_keys_frame && !g_selftest_keys_openings &&
++      !g_selftest_keys_closes) {
++    fprintf(stderr, "[overlay_selftest_keys] frame %u: pressing F12 to open rewind\n", frame);
++    OverlaySelftestPressKey(SDLK_F12);
++  }
++  if ((long)frame == g_selftest_keys_frame + 20 && !g_selftest_keys_openings) {
++    fprintf(stderr, "[overlay_selftest_keys] FAIL: rewind never opened from F12\n");
++    g_selftest_keys_failed = 1;
++  }
++  if (g_selftest_keys_closes == 1 && !g_selftest_keys_reopen_pressed &&
++      frame > g_selftest_keys_close_frame + 1) {
++    g_selftest_keys_reopen_pressed = 1;
++    fprintf(stderr, "[overlay_selftest_keys] frame %u: pressing F12 to reopen rewind\n", frame);
++    OverlaySelftestPressKey(SDLK_F12);
++  }
++  if (g_selftest_keys_closes == 2 && !g_selftest_keys_passed &&
++      !g_selftest_keys_failed && frame > g_selftest_keys_close_frame) {
++    g_selftest_keys_passed = 1;
++    fprintf(stderr, "[overlay_selftest_keys] ok: rewind closed with Escape and its hotkey, and stayed closed\n");
++  }
++}
++
++static void OverlaySelftestKeysOpen(void) {
++  if (!OverlaySelftestKeysActive()) return;
++  g_selftest_keys_openings++;
++  if ((g_selftest_keys_openings == 2 && !g_selftest_keys_reopen_pressed) ||
++      g_selftest_keys_openings > 2) {
++    fprintf(stderr, "[overlay_selftest_keys] FAIL: rewind reopened immediately after it closed\n");
++    g_selftest_keys_failed = 1;
++  }
++}
++
++static void OverlaySelftestKeysTick(unsigned pump) {
++  if (!OverlaySelftestKeysActive() || !g_selftest_keys_openings) return;
++  if (pump == 4) {
++    const int close_with_hotkey = g_selftest_keys_openings == 2 &&
++        g_selftest_keys_reopen_pressed && !g_selftest_keys_failed;
++    fprintf(stderr, "[overlay_selftest_keys] pressing %s to close rewind\n",
++            close_with_hotkey ? "F12" : "Escape");
++    OverlaySelftestPressKey(close_with_hotkey ? SDLK_F12 : SDLK_ESCAPE);
++  }
++  if (pump == 40) {
++    fprintf(stderr, "[overlay_selftest_keys] FAIL: rewind did not close within 40 pumps\n");
++    g_selftest_keys_failed = 1;
++    snes_rewind_close();
++  }
++}
++
++static void OverlaySelftestKeysClosed(void) {
++  if (!OverlaySelftestKeysActive() || !g_selftest_keys_openings) return;
++  g_selftest_keys_closes++;
++  g_selftest_keys_close_frame = g_selftest_keys_now;
++  /* Keep an already diagnosed failure finite: without this, the broken host
++   * reopens forever and the regression harness cannot reach its process exit. */
++  if (g_selftest_keys_failed) g_rewind_hotkey = 0;
++}
++
+ /* Present a frozen field with an overlay on top, WITHOUT running guest code.
+  *
+  * The draw buffer is requested at the panel's own resolution (512x448, twice
+@@ -2324,7 +2438,7 @@
+      * game's own hotkeys must not fire while a panel owns the screen (F1
+      * would load a state behind the browser that is asking which state to
+      * load). */
+-    PumpOverlayEvents(running, &snes_savestate_menu_handle_key);
++    PumpOverlayEvents(running, &SavestateMenuKeyDown, true);
+     if (!*running)
+       snes_savestate_menu_close();
+     OverlaySelftestPadTick(frames);
+@@ -2341,8 +2455,13 @@
+                          frames);
+ }
+ 
+-static void RewindKeyDown(int key, int repeat) {
+-  (void)repeat;
++static void RewindKeyDown(int key, int mod, int repeat) {
++  /* The configured Rewind key toggles the panel it opened. Ignore key repeat:
++   * holding F12 across the opening frame is one press, not an instant close. */
++  if (!repeat && FindCmdForSdlKey((SDL_Keycode)key, (SDL_Keymod)mod) == kKeys_Rewind) {
++    snes_rewind_close();
++    return;
++  }
+   switch (key) {
+   case SDLK_LEFT:   snes_rewind_step(-1); break;
+   case SDLK_RIGHT:  snes_rewind_step(+1); break;
+@@ -2356,21 +2475,23 @@
+ /* Rewind's modal pump. It needs its own: snes_rewind exposes step/commit/close
+  * rather than the browser's handle_key/poll_nav. Controls match the other
+  * ports: Left/Right scrub (hold to keep scrubbing), Enter or Space commits,
+- * Escape cancels, and the pad mirrors them. */
++ * Escape or the Rewind key cancels, and the pad mirrors them. */
+ static void RunRewindLoop(bool *running) {
+   uint32 prev_pad = 0;
+   uint32 held_dir = 0;
+   uint32 held_since = 0, last_repeat = 0;
+   unsigned frames = 0;
+   host_report_breadcrumb("rewind filmstrip OPEN - guest frozen until it closes "
+-                         "(pad B, or Escape; Left/Right scrub, A or Enter commits)");
++                         "(pad B, Escape, or the Rewind key; Left/Right scrub, A or Enter commits)");
++  OverlaySelftestKeysOpen();
+   g_overlay_modal = true;
+   SetAudioPaused(true);
+   while (snes_rewind_is_open() && *running) {
+-    PumpOverlayEvents(running, &RewindKeyDown);
++    PumpOverlayEvents(running, &RewindKeyDown, false);
+     if (!*running)
+       snes_rewind_close();
+     OverlaySelftestPadTick(frames);
++    OverlaySelftestKeysTick(frames);
+     {
+       /* Edge-triggered, with a hold-to-repeat: holding Left must not sprint
+        * through the whole ring in a single pass of this loop. */
+@@ -2406,6 +2527,7 @@
+   SetAudioPaused(g_paused);
+   g_state_generation = RtlStateGeneration(); /* keep the trimmed rewind history */
+   OverlayNoteClosed();
++  OverlaySelftestKeysClosed();
+   host_report_breadcrumb("rewind filmstrip CLOSED after %u pumps - guest resuming",
+                          frames);
+   GameReset();
+@@ -4365,6 +4487,7 @@
+     /* Inert unless SNESRECOMP_CRASH_TEST is set — support drill for the
+      * whole crash-capture pipeline (minidump + report + crash copy). */
+     host_report_crash_test_tick();
++    OverlaySelftestKeysMainTick(frameCtr);
+ 
+     double event_profile_start = ProfileStart();
+     while (SDL_PollEvent(&event)) {
+@@ -4726,6 +4849,10 @@
+     g_open_launcher_hotkey = 0;
+     if ((g_rewind_hotkey || PadGesturePressed(&g_rewind_gesture)) && !snes_rewind_is_open() &&
+         !snes_savestate_menu_is_open()) {
++      /* Consume the hotkey before the modal loop: that loop ends with a
++       * continue, so clearing it below would let the opening press reopen the
++       * filmstrip immediately after Escape or pad B closed it. */
++      g_rewind_hotkey = 0;
+       /* Refused during netplay by snes_rewind_open() itself: one machine
+        * cannot move its own clock backwards while a peer is watching. */
+       if (snes_rewind_open()) {
+@@ -4975,7 +5102,7 @@
+     }
+     host_report_breadcrumb("in-game launcher: restarted");
+   }
+-  return g_script_failed ? 3 : 0;
++  return (g_script_failed || g_selftest_keys_failed) ? 3 : 0;
+ }
+ 
+ /* ── Input plumbing ───────────────────────────────────────────────────────── */
