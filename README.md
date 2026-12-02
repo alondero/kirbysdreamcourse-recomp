@@ -70,7 +70,8 @@ player-two input sources and bindings; changes persist in `config.ini` and
 zooms, **R3** restores the original view, and keypad **4/6**, **8/2** and **5**
 do the same from the keyboard. F11 opens the save-state browser. F12 opens
 and closes rewind; Escape or B also leaves rewind. In practice and the hole
-editor, Y opens the brush menus, Start plays and Select saves or loads.
+editor, Y opens the brush menus, Start plays and Select saves or loads. The
+editor also supports direct mouse and touch input.
 
 For two players on the keyboard, choose Keyboard for both players on the
 Controller page and assign different keys to player two. The same sources can
@@ -97,9 +98,12 @@ options.
 
 Choose **Hole Editor** on the title mode menu to build a hole on a 64×64
 isometric canvas, or choose **Edit This Hole** in Practice to copy the selected
-built-in hole as a starting point. Use Y to open the terrain, enemy, or obstacle
-brushes. Press Start to play and Select to save or load a shareable `.kdchole`
-file. Practice saves are separate from ordinary progress. See
+built-in hole as a starting point. Move the mouse or touch the board to select a
+cell. A first click or tap arms the cell, pressing an armed cell paints it, and
+dragging paints each new cell. The category tabs, action buttons, brush lists,
+groups, file slots and save/load rows all respond directly. Controller input is
+unchanged: Y opens brushes, Start plays and Select saves or loads a shareable
+`.kdchole` file. Practice saves are separate from ordinary progress. See
 [hole practice](docs/practice.md) for controls and limitations.
 
 ## One player versus CPU

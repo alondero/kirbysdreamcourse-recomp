@@ -1,5 +1,6 @@
 #include "practice.h"
 #include "hole_editor.h"
+#include "editor_view.h"
 #include "course_pack.h"
 #include "course_hud.h"
 #include "dev_start.h"
@@ -425,6 +426,158 @@ static void CheckPortraitPackChange(void)
     g_snes = NULL;
 }
 
+
+static bool PointerFrame(float x, float y, bool present, bool down)
+{
+    KdcPracticePointerInput(x, y, present, down, 256);
+    uint32_t input = 0;
+    return KdcPracticeFrame(&input);
+}
+
+static bool PointerTap(float x, float y)
+{
+    bool down_continue = PointerFrame(x, y, true, true);
+    bool up_continue = PointerFrame(x, y, true, false);
+    return down_continue && up_continue;
+}
+
+static void CellPoint(int wanted_x, int wanted_y, int *point_x, int *point_y)
+{
+    for (int y = 37; y < 198; ++y)
+        for (int x = 0; x < 256; ++x) {
+            int cell_x, cell_y;
+            if (KdcEditorViewCellAt((float)x, (float)y, 256, &cell_x, &cell_y) &&
+                cell_x == wanted_x && cell_y == wanted_y) {
+                *point_x = x;
+                *point_y = y;
+                return;
+            }
+        }
+    CHECK(!"cell point not found");
+}
+
+static void CheckEditorPointerControls(void)
+{
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    memset(&kdc_editor, 0, sizeof(kdc_editor));
+    KdcEditorOpen();
+    CHECK(kdc_editor.x == 4 && kdc_editor.y == 5);
+    uint32_t input = 0;
+    CHECK(KdcPracticeFrame(&input));
+
+    /* A stationary press near the camera pan boundary still counts as one
+     * click even after the camera recentres the newly-selected cell. It arms
+     * that cell without painting; the following click paints it. */
+    int pan_x, pan_y;
+    CellPoint(4, 4, &pan_x, &pan_y);
+    CHECK(PointerFrame((float)pan_x, (float)pan_y, true, true));
+    for (int i = 0; i < 4; ++i)
+        CHECK(PointerFrame((float)pan_x, (float)pan_y, true, true));
+    CHECK(PointerFrame((float)pan_x, (float)pan_y, true, false));
+    CHECK(kdc_editor.x == 4 && kdc_editor.y == 4 && !kdc_editor.cells[4][4].object);
+    CellPoint(4, 4, &pan_x, &pan_y);
+    CHECK(PointerTap((float)pan_x, (float)pan_y));
+    CHECK(kdc_editor.cells[4][4].object == 0x0c);
+    kdc_editor.cells[4][4].object = 0;
+    kdc_editor.x = 4;
+    kdc_editor.y = 5;
+
+    /* With a flat 12x12 hole the initial camera is fixed at (256,928). The
+     * centres of cells (4,5), (5,5), (6,5), (7,5) and (8,5) are therefore
+     * logical frame coordinates (64,96), (96,112), (128,128), (160,144) and
+     * (192,160). */
+    CHECK(PointerFrame(96, 112, true, false));
+    CHECK(kdc_editor.x == 5 && kdc_editor.y == 5 && !kdc_editor.cells[5][5].object);
+    kdc_editor.x = 4;
+    CHECK(PointerFrame(120, 112, true, false));
+    CHECK(kdc_editor.x == 5 && kdc_editor.y == 5);
+
+    /* The first press and release only confirms the touched cell. Pressing the
+     * already-selected cell applies the active brush. */
+    CHECK(PointerTap(96, 112));
+    CHECK(!kdc_editor.cells[5][5].object);
+    CHECK(PointerFrame(96, 112, true, true));
+    CHECK(kdc_editor.cells[5][5].object == 0x0c);
+    CHECK(PointerFrame(96, 112, true, false));
+
+    /* Category tabs are direct controls. */
+    CHECK(PointerTap(20, 24));
+    CHECK(kdc_editor.category == EDIT_TERRAIN);
+
+    /* The brush button opens the brush menu, and rows choose directly. Row two
+     * of the GROUND group is GAP. */
+    CHECK(PointerTap(30, 216));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BRUSHES);
+    CHECK(PointerTap(100, 82));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    CHECK(kdc_editor.brush[kdc_editor.category] == 1);
+
+    /* Moving while pressed paints the starting cell and every newly-entered
+     * cell even when the starting cell was not already selected. */
+    CHECK(PointerFrame(128, 128, true, true));
+    CHECK(PointerFrame(160, 144, true, true));
+    CHECK(PointerFrame(160, 144, true, false));
+    CHECK(!kdc_editor.cells[5][6].terrain && !kdc_editor.cells[5][7].terrain);
+
+    /* Brush-menu group text cycles through terrain groups without closing. */
+    CHECK(PointerTap(30, 216));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BRUSHES);
+    unsigned group = kdc_editor.group[kdc_editor.category];
+    CHECK(PointerTap(100, 52));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BRUSHES);
+    CHECK(KdcPracticeCurrentView()->editor_group == (int)group + 1);
+    CHECK(PointerFrame(100, 185, true, true));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    CHECK(PointerFrame(100, 185, true, false));
+
+    /* Releasing a simple board tap ends that press. A later category-tab drag
+     * must not reuse its cell as the start of a paint stroke. */
+    int start_x, start_y, end_x, end_y;
+    CellPoint(4, 5, &start_x, &start_y);
+    CellPoint(8, 5, &end_x, &end_y);
+    CHECK(PointerTap((float)start_x, (float)start_y));
+    CHECK(kdc_editor.cells[5][4].terrain);
+    CHECK(PointerFrame(20, 24, true, true));
+    CHECK(PointerFrame((float)end_x, (float)end_y, true, true));
+    CHECK(PointerFrame((float)end_x, (float)end_y, true, false));
+    CHECK(kdc_editor.cells[5][4].terrain && kdc_editor.cells[5][8].terrain);
+
+    /* The file menu supports slot arrows, save/load rows and the bottom
+     * cancel area. Loading a hole also clears any previously armed cell. */
+    CellPoint(4, 5, &start_x, &start_y);
+    CHECK(PointerTap((float)start_x, (float)start_y));
+    CHECK(kdc_editor.cells[5][4].terrain);
+    CHECK(PointerTap(155, 216));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
+    int slot = kdc_editor.slot;
+    CHECK(PointerTap(180, 76));
+    CHECK(kdc_editor.slot == slot + 1);
+    CHECK(PointerTap(120, 96));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    CHECK(PointerTap(155, 216));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
+    CHECK(PointerTap(120, 113));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    CellPoint(4, 5, &start_x, &start_y);
+    CHECK(PointerTap((float)start_x, (float)start_y));
+    CHECK(kdc_editor.cells[5][4].terrain);
+    CellPoint(4, 5, &start_x, &start_y);
+    CHECK(PointerTap((float)start_x, (float)start_y));
+    CHECK(!kdc_editor.cells[5][4].terrain);
+    CHECK(PointerTap(155, 216));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
+    CHECK(PointerTap(120, 143));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+
+    /* Bottom-row editor actions remain directly clickable. Back from the
+     * title editor ends the practice session, so that transition replaces the
+     * guest frame just like the controller B path. */
+    CHECK(!PointerFrame(220, 216, true, true));
+    CHECK(KdcPracticeCurrentView()->screen != KDC_EDITOR_BOARD);
+    CHECK(PointerFrame(220, 216, true, false));
+    PointerFrame(0, 0, false, false);
+}
+
 int main(void)
 {
     kdc_editor.slot = 1;
@@ -485,7 +638,9 @@ int main(void)
     cpu.A = 6; Observe(&cpu, 0x83b74e);
     CHECK(redirect == 0x83b720 && !KdcPracticeSnapshotsAllowed());
     uint32_t menu_input = (SNES_PAD_A << 12);
-    CHECK(KdcPracticeFrame(&menu_input) && menu_input == 0);
+    bool menu_continue = KdcPracticeFrame(&menu_input);
+    CHECK(menu_continue);
+    CHECK(menu_input == 0);
     /* Ability carousel wraps through all eleven entries. */
     for (int i = 0; i < 3; ++i) Tap(SNES_PAD_DOWN);
     Tap(SNES_PAD_LEFT); CHECK(KdcPracticeCurrentView()->ability == 10);
@@ -714,5 +869,6 @@ int main(void)
     CHECK(redirect == 0x80b4ac && cpu.A == 0x99);
     CHECK(cpu.S == (uint16_t)(input_sp - 3));
     CHECK(ram[cpu.S + 1] == 0x5a && ram[cpu.S + 2] == 0x8f && ram[cpu.S + 3] == 0x80);
+    CheckEditorPointerControls();
     return 0;
 }

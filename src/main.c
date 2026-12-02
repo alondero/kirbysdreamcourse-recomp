@@ -45,6 +45,7 @@
 #include "course_orbit_raster.h"
 #endif
 #include "practice.h"
+#include "editor_pointer_host.h"
 #include "regional_scenes.h"
 #include "widescreen.h"
 #include <stdio.h>
@@ -107,17 +108,27 @@ static bool SDLCALL SetLinuxWindowIcon(void *unused, SDL_Event *event)
 /* SDLActivity loads libmain.so and dlsyms its SDL_main. */
 #define main SDL_main
 
-static void SetGameplayControlsVisible(int visible)
+static void CallAndroidControls(const char *method, int visible)
 {
     JNIEnv *env = SDL_GetAndroidJNIEnv();
     if (!env) return;
     jobject activity = SDL_GetAndroidActivity();
     if (!activity) return;
     jclass activity_class = (*env)->GetObjectClass(env, activity);
-    jmethodID setter = (*env)->GetMethodID(env, activity_class, "setGameplayControlsVisible", "(Z)V");
+    jmethodID setter = (*env)->GetMethodID(env, activity_class, method, "(Z)V");
     if (setter) (*env)->CallVoidMethod(env, activity, setter, (jboolean)(visible != 0));
     (*env)->DeleteLocalRef(env, activity_class);
     (*env)->DeleteLocalRef(env, activity);
+}
+
+static void SetGameplayControlsVisible(int visible)
+{
+    CallAndroidControls("setGameplayControlsVisible", visible);
+}
+
+static void SetEditorDirectControls(int active)
+{
+    CallAndroidControls("setEditorDirectControls", active);
 }
 #endif
 
@@ -194,6 +205,17 @@ static void BeforePresentationFrame(void)
 {
     if (!KdcUseUsEnhancements()) return;
     if (!snesrecomp_host_frame_is_live()) return;
+    KdcEditorPointerSample();
+#ifdef __ANDROID__
+    /* Direct editor touches need the SDL surface unobstructed; ordinary play
+     * keeps the virtual controller. */
+    static int direct_controls = -1;
+    int direct = KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD;
+    if (direct != direct_controls) {
+        SetEditorDirectControls(direct);
+        direct_controls = direct;
+    }
+#endif
     KdcOrbitConfigure(KdcHighRefreshEnabled(), KdcOrbitEnabled());
     if (KdcOrbitEnabled()) KdcOrbitBeforeFrame();
     else if (KdcHighRefreshEnabled()) KdcOrbitInput(0, 0, false);

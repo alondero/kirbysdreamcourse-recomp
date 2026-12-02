@@ -22,6 +22,7 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
     private FrameLayout menuOverlay;
     private InputManager inputs;
     private boolean gameplayControlsVisible;
+    private boolean editorDirectControls;
 
     @Override protected String[] getLibraries() { return new String[]{"main"}; }
     @Override protected String[] getArguments() {
@@ -46,7 +47,8 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
             super.onBackPressed();
             return;
         }
-        sendShortcut(gameplayControlsVisible ? KeyEvent.KEYCODE_MENU : KeyEvent.KEYCODE_ESCAPE);
+        sendShortcut(editorDirectControls ? KeyEvent.KEYCODE_Z :
+                gameplayControlsVisible ? KeyEvent.KEYCODE_MENU : KeyEvent.KEYCODE_ESCAPE);
     }
 
     private void sendShortcut(int key) {
@@ -59,6 +61,15 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         runOnUiThread(() -> {
             if (controls == null || isFinishing()) return;
             gameplayControlsVisible = visible;
+            updateControls();
+        });
+    }
+
+    // Called by the SDL thread when direct editor touch input replaces the pad overlay.
+    public void setEditorDirectControls(boolean active) {
+        runOnUiThread(() -> {
+            if (controls == null || isFinishing()) return;
+            editorDirectControls = active;
             updateControls();
         });
     }
@@ -127,7 +138,7 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
 
     private void updateControls() {
         menuOverlay.setVisibility(gameplayControlsVisible ? View.VISIBLE : View.GONE);
-        if (!gameplayControlsVisible) {
+        if (!gameplayControlsVisible || editorDirectControls) {
             controls.release();
             controls.setVisibility(View.GONE);
             return;
