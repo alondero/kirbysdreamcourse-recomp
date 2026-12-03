@@ -19,7 +19,7 @@ Use the host prerequisites from the desktop build, JDK 17 or newer, and the Andr
 ```sh
 sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
 python tools/build_android.py --rom "/private/Kirby.sfc" --version v0.0.0-dev
-adb install -r local/releases/v0.0.0-dev/kirbysdreamcourse-recomp-<version>-android-arm64.apk
+adb install -r local/releases/v0.0.0-dev/kirbysdreamcourse-recomp-v0.0.0-dev-android-arm64.apk
 ```
 
 On Windows use a native Windows CMake, passing `--cmake <path-to-cmake.exe>` if MSYS CMake comes first on PATH. The builder reuses `tools/setup.py` to verify the ROM, apply the guarded framework patches, generate C on the host, and cross-compile for `arm64-v8a`. The APK links the same interpreter fallback, static SDL3 and C++ runtime into `libmain.so`. Gradle compiles SDLActivity from the matching SDL source tree. The packager checks the APK contents against an allowlist and runs `apksigner verify` before staging the result under `local/releases/<version>/`.
