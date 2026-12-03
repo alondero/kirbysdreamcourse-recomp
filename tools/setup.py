@@ -36,7 +36,7 @@ PATCHES = (
     "hud-presentation", "hd-tiles", "hd-tile-context", "hd-present", "hd-tile-perf", "hd-composition",
     "presentation-budget", "hd-hitches", "hd-rgba", "bridge-diagnostic-cache", "transition-pacing",
     "hd-perf-opt", "hd-gpu-compose", "regional-roms", "aot-trace",
-    "rewind-hotkey-close",
+    "rewind-hotkey-close", "launcher-integration",
 )
 STATE_OPTIONS = (
     "STATE", "RASTER_STATE", "FIELD_STATE", "DSP_STATE", "BEAM_HDMA_STATE",

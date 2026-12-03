@@ -1,18 +1,18 @@
 # Binary releases
 
-The release deliverable is `kirbysdreamcourse-recomp-windows-x64.zip` containing
+The release deliverable is `kirbysdreamcourse-recomp-<version>-windows-x64.zip` containing
 `KirbyDreamCourseRecomp.exe`, launcher resources, required DLLs and notices.
 Players provide the supported ROM beside the EXE. They do not need a compiler,
 Python or code generation.
 
-Linux releases add `kirbysdreamcourse-recomp-linux-x64.zip`, containing the
+Linux releases add `kirbysdreamcourse-recomp-<version>-linux-x64.tar.gz`, containing the
 native x86-64 executable, `start.sh`, the same launcher resources and notices.
 Build prerequisites, system-library requirements and Steam Deck verification
 are recorded in [Linux support](linux.md). Both platforms use `tools/setup.py`
 for the guarded patch stack; Windows retains its PowerShell entry points.
 
 The Linux runner also cross-compiles the arm64 Android library and packages
-`kirbysdreamcourse-recomp-android-arm64.apk`. Dry runs produce a debug-signed
+`kirbysdreamcourse-recomp-<version>-android-arm64.apk`. Dry runs produce a debug-signed
 APK. Publishing requires the persistent signing key and the four Actions
 secrets in [Android support](android.md#release-signing). The publish job
 verifies all three downloaded assets against the built files.
@@ -58,7 +58,7 @@ Use a clean checkout. In PowerShell, with MinGW GCC. Setup locates a native Wind
 
 ```powershell
 ./tools/build_release.ps1 -Version v0.1.2 -Rom 'C:/private/Kirby.sfc'
-python .agents/skills/release/scripts/release.py smoke-windows --archive local/releases/v0.1.2/kirbysdreamcourse-recomp-windows-x64.zip --rom 'C:/private/Kirby.sfc'
+python .agents/skills/release/scripts/release.py smoke-windows --archive local/releases/v0.1.2/kirbysdreamcourse-recomp-v0.1.2-windows-x64.zip --rom 'C:/private/Kirby.sfc'
 ```
 
 The shared build calls ordinary setup with release version/defaults enabled.

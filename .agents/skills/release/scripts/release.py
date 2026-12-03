@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tarfile
 from urllib.parse import quote
 import zipfile
 
@@ -48,6 +49,44 @@ def version(value):
 def sha256(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def windows_archive_name(tag):
+    return f"kirbysdreamcourse-recomp-{tag}-windows-x64.zip"
+
+
+def linux_archive_name(tag):
+    return f"kirbysdreamcourse-recomp-{tag}-linux-x64.tar.gz"
+
+
+def inspect_tar(path):
+    names = []
+    executables = {}
+    with tarfile.open(path, "r:gz") as archive:
+        members = archive.getmembers()
+        if not members:
+            raise ValueError("Empty TAR archive")
+        for member in members:
+            raw_name = member.name
+            name = PurePosixPath(raw_name)
+            if (name.is_absolute() or ".." in name.parts or "\\" in raw_name
+                    or ":" in raw_name or "\0" in raw_name):
+                raise ValueError(f"Unsafe TAR path: {raw_name}")
+            if member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
+                raise ValueError(f"Unreviewed TAR entry type: {raw_name}")
+            if member.isfile():
+                names.append(name.as_posix())
+                executables[name.as_posix()] = bool(member.mode & 0o100)
+    for name in ("KirbyDreamCourseRecomp", "start.sh"):
+        if name in executables and not executables[name]:
+            raise ValueError(f"Executable permission was not preserved: {name}")
+    return names
+
+
+def inspect_archive(path):
+    if path.suffixes[-2:] == [".tar", ".gz"]:
+        return inspect_tar(path)
+    return inspect_zip(path)
 
 
 def inspect_zip(path, source=False):
@@ -133,7 +172,7 @@ def windows_files(stage, target, tag):
     """Check binary staging; generated source and ROM inputs remain private."""
     # Resolve the root too: Windows TEMP may use an 8.3 alias such as RUNNER~1.
     stage = stage.resolve(strict=True)
-    required = NOTICES | {"KirbyDreamCourseRecomp.exe", "README.txt", "build-info.json"}
+    required = NOTICES | {"KirbyDreamCourseRecomp.exe", "README.txt", "build-info.json", "recomplauncher.json"}
     files = []
     names = set()
     for path in sorted(stage.rglob("*")):
@@ -187,7 +226,7 @@ def windows_package(args):
     root = Path(run("git", "rev-parse", "--show-toplevel"))
     destination = root / "local" / "releases" / args.version
     destination.mkdir(parents=True, exist_ok=True)
-    path = destination / "kirbysdreamcourse-recomp-windows-x64.zip"
+    path = destination / windows_archive_name(args.version)
     if path.exists():
         raise ValueError(f"Refusing to overwrite {path}")
     with tempfile.TemporaryDirectory(prefix="kdc-windows-") as temporary:
@@ -264,6 +303,7 @@ def stage_windows(args):
     }
     (stage / "build-info.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
     shutil.copy2(root / "tools/release-readme.txt", stage / "README.txt")
+    shutil.copy2(root / "recomplauncher.json", stage / "recomplauncher.json")
     windows_files(stage, target, args.version)
     print(f"Staged Windows EXE and inspected DLL imports: {stage}")
 
@@ -271,7 +311,7 @@ def stage_windows(args):
 def linux_files(stage, target, tag):
     """Allow only reviewed runtime resources, notices and an x86-64 ELF."""
     stage = stage.resolve(strict=True)
-    required = NOTICES | {"KirbyDreamCourseRecomp", "start.sh", "README.txt", "build-info.json"}
+    required = NOTICES | {"KirbyDreamCourseRecomp", "start.sh", "README.txt", "build-info.json", "recomplauncher.json"}
     files = []
     names = set()
     forbidden = PRIVATE_SUFFIXES | {".c", ".h", ".cpp", ".o", ".a", ".so"}
@@ -351,6 +391,7 @@ def package_linux(args):
     shutil.copy2(root / "tools/linux-start.sh", stage / "start.sh")
     (stage / "start.sh").chmod(0o755)
     shutil.copy2(root / "tools/release-readme-linux.txt", stage / "README.txt")
+    shutil.copy2(root / "recomplauncher.json", stage / "recomplauncher.json")
     info = {
         "source_commit": target, "version": args.version,
         "build_command": f"python3 tools/build_release.py --version {args.version} --rom <private-input>",
@@ -365,11 +406,11 @@ def package_linux(args):
     files = linux_files(stage, target, args.version)
     destination = root / "local/releases" / args.version
     destination.mkdir(parents=True, exist_ok=True)
-    archive_path = destination / "kirbysdreamcourse-recomp-linux-x64.zip"
-    with zipfile.ZipFile(archive_path, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+    archive_path = destination / linux_archive_name(args.version)
+    with tarfile.open(archive_path, "x:gz", format=tarfile.PAX_FORMAT) as archive:
         for file in files:
-            archive.write(file, file.relative_to(stage).as_posix())
-    inspect_zip(archive_path)
+            archive.add(file, arcname=file.relative_to(stage).as_posix(), recursive=False)
+    inspect_tar(archive_path)
     print(f"Archive: {archive_path}\nSHA-256: {sha256(archive_path)}\n" + json.dumps(info, indent=2))
 
 
@@ -409,28 +450,36 @@ def smoke_binary(args, windows):
             logs = []
             for explicit in (False, True):
                 case = workspace / f"{mode}-{explicit}"
-                with zipfile.ZipFile(archive) as zipped:
-                    zipped.extractall(case)
+                if archive.suffixes[-2:] == [".tar", ".gz"]:
+                    with tarfile.open(archive, "r:gz") as packed:
+                        packed.extractall(case, filter="data")
+                else:
+                    with zipfile.ZipFile(archive) as zipped:
+                        zipped.extractall(case)
                 if not windows:
                     (case / binary_name).chmod(0o755)
-                (case / "config.ini").write_text(
+                data = workspace / f"{mode}-{explicit}-data"
+                data.mkdir()
+                (data / "config.ini").write_text(
                     "[General]\nSkipLauncher = 1\nAutosave = 0\n"
                     "[Graphics]\nOutputMethod = SDL-Software\n"
                     "[Sound]\nEnableAudio = 1\nAudioFreq = 32000\n"
                     "[Controller]\nSourceP1 = 0\nSourceP2 = 0\n", encoding="utf-8")
-                log = case / "cpu.log"
+                log = data / "cpu.log"
                 env = {**base, "KDC_FRAME_LOG": str(log)}
                 if explicit:
                     env.update(defaults)
                 if mode == "fallback":
                     env["SNESRECOMP_LLE_BOUNCE"] = "0"
-                command = (str(case / binary_name), "--rom", str(rom))
+                command = (str(case / binary_name), "--game", str(rom), "--data", str(data))
                 result = subprocess.run(command, cwd=case, env=env, capture_output=True, timeout=90)
                 if result.returncode != 0:
                     raise ValueError(f"{mode} clean-PATH launch failed ({result.returncode}): {result.stderr.decode(errors='replace')}")
                 lines = log.read_text().splitlines()
                 if len(lines) != args.frames:
                     raise ValueError(f"{mode} expected {args.frames} frames, got {len(lines)}")
+                if (case / "config.ini").exists() or (case / "saves").exists():
+                    raise ValueError("Frontend data mode wrote settings or saves into the install folder")
                 logs.append(lines)
             for frame, (direct, explicit) in enumerate(zip(*logs), 1):
                 if direct != explicit:
@@ -440,8 +489,11 @@ def smoke_binary(args, windows):
         invalid.write_bytes(bytes(1048576))  # Correct length, deliberately wrong SHA-256.
         case = workspace / "native-False"
         invalid_log = workspace / "invalid.log"
+        invalid_data = workspace / "invalid-data"
+        invalid_data.mkdir(exist_ok=True)
         env = {**base, "KDC_FRAME_LOG": str(invalid_log)}
-        result = subprocess.run((str(case / binary_name), "--no-launcher", "--rom", str(invalid)),
+        result = subprocess.run((str(case / binary_name), "--no-launcher", "--game", str(invalid),
+                                 "--data", str(invalid_data)),
                                 cwd=case, env=env, capture_output=True, timeout=30)
         refusal = ("Choose a supported headerless Kirby's Dream Course (USA) "
                    "or Kirby Bowl (Japan) ROM.")
@@ -463,7 +515,7 @@ def verify_metadata(release, tag, title, prerelease, archive, extra_archives=())
     assets = release.get("assets", [])
     archives = [archive, *extra_archives]
     if len(assets) != len(archives) or {a.get("name") for a in assets} != {a.name for a in archives}:
-        raise ValueError("Expected exactly the tested ZIP assets; unexpected or missing assets")
+        raise ValueError("Expected exactly the tested archive assets; unexpected or missing assets")
     for path in archives:
         asset = next(a for a in assets if a.get("name") == path.name)
         if asset.get("state") != "uploaded" or asset.get("size") != path.stat().st_size:
@@ -474,7 +526,7 @@ def verify(args):
     archive = Path(args.archive).resolve(strict=True)
     extra_archives = [Path(p).resolve(strict=True) for p in getattr(args, "extra_archive", [])]
     for path in [archive, *extra_archives]:
-        inspect_zip(path)
+        inspect_archive(path)
     target = commit(args.target)
     refs = run("git", "ls-remote", "--tags", f"{REPO_URL}.git",
                f"refs/tags/{args.version}", f"refs/tags/{args.version}^{{}}")
@@ -489,7 +541,7 @@ def verify(args):
             run("gh", "release", "download", args.version, "--repo", REPO, "--pattern", path.name,
                 "--dir", temporary)
             downloaded = Path(temporary) / path.name
-            inspect_zip(downloaded)
+            inspect_archive(downloaded)
             digest = sha256(path)
             if sha256(downloaded) != digest:
                 raise ValueError("Downloaded asset SHA-256 differs from the tested archive")
