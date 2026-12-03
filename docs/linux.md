@@ -44,7 +44,7 @@ From a clean checkout, the full release command is:
 ```bash
 python3 tools/build_release.py --version v0.1.2 --rom /private/Kirby.sfc
 python3 -m unittest discover -s tests -p 'test_*.py' -v
-python3 .agents/skills/release/scripts/release.py smoke-linux --archive local/releases/v0.1.2/kirbysdreamcourse-recomp-linux-x64.zip --rom /private/Kirby.sfc
+python3 .agents/skills/release/scripts/release.py smoke-linux --archive local/releases/v0.1.2/kirbysdreamcourse-recomp-<version>-linux-x64.tar.gz --rom /private/Kirby.sfc
 ```
 
 Packaging checks ELF architecture, reviewed system dependencies, absence of

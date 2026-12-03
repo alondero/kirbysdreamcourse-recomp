@@ -5,9 +5,9 @@ Kirby's Dream Course Recomp - pre-release Windows x64 build
    next to KirbyDreamCourseRecomp.exe.
 3. Double-click KirbyDreamCourseRecomp.exe. Keep assets/ and licenses/ in place.
 
-USA ROM (1,048,576 bytes), SHA-256
+USA ROM (1,048,576 bytes), CRC32 df8153d9, SHA-256
 0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b
-Japan ROM (1,310,720 bytes), SHA-256
+Japan ROM (1,310,720 bytes), CRC32 2a24fc9b, SHA-256
 6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a
 Supply your own ROM. This build runs without a compiler or code generation.
 With both ROMs, choose the title and idle intro under Mods > Regional scenes.
@@ -23,7 +23,11 @@ Choose a starting ability in the picker. Its music/background keep running.
 Finishing the selected hole returns to the picker for replay or another hole.
 Practice uses saves/practice; ordinary progress is kept separate.
 Save states and rewind are unavailable during practice.
-Settings and saves are stored beside the EXE. Back them up before upgrading;
+Settings and saves default beside the EXE. Frontends may pass:
+  --game <rom> --data <directory> --no-update-check
+RECOMPLAUNCHER_DATA selects the same data directory; portable.txt beside the
+EXE selects recompdata/. config.ini is generated on first run and is not
+shipped in the archive. Back up the data directory before upgrading;
 save-state compatibility between builds is not qualified.
 
 The EXE uses the guarded timing/native-dispatch defaults without a script.

@@ -1,0 +1,147 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Kirby's Dream Course: Recompiled",
+  "repo": "alondero/kirbysdreamcourse-recomp",
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "opengl": "3.3"
+      }
+    },
+    "linux": {
+      "glibc": "2.39",
+      "graphics": {
+        "opengl": "3.3"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your Kirby's Dream Course (USA) or Kirby Bowl (Japan) ROM (.sfc/.smc)",
+      "help": "Use a headerless USA or Japan dump; copier headers are not accepted.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "sfc",
+            "smc"
+          ]
+        }
+      ],
+      "dumps": [
+        {
+          "name": "Kirby's Dream Course (USA)",
+          "size": 1048576,
+          "crc32": "df8153d9"
+        },
+        {
+          "name": "Kirby Bowl (Japan)",
+          "size": 1310720,
+          "crc32": "2a24fc9b"
+        }
+      ]
+    }
+  ],
+  "start": {
+    "program": [
+      "KirbyDreamCourseRecomp.exe",
+      "start.sh"
+    ],
+    "args": [
+      "--game",
+      "{input:game}",
+      "--data",
+      "{data}",
+      "--no-update-check"
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/config.ini"
+        }
+      ]
+    }
+  ],
+  "saves": [
+    "{data}/saves"
+  ],
+  "settings": [
+    {
+      "id": "display_mode",
+      "label": "Display Mode",
+      "in": "main",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Windowed",
+          "set": {
+            "Graphics/Fullscreen": "0"
+          }
+        },
+        {
+          "label": "Fullscreen",
+          "set": {
+            "Graphics/Fullscreen": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Graphics/Fullscreen": "0"
+      }
+    },
+    {
+      "id": "widescreen",
+      "label": "Widescreen",
+      "in": "main",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Original 4:3",
+          "set": {
+            "Graphics/Widescreen": "0"
+          }
+        },
+        {
+          "label": "Widescreen",
+          "set": {
+            "Graphics/Widescreen": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "Graphics/Widescreen": "0"
+      }
+    },
+    {
+      "id": "audio",
+      "label": "Audio",
+      "in": "main",
+      "group": "Sound",
+      "choices": [
+        {
+          "label": "Enabled",
+          "set": {
+            "Sound/EnableAudio": "1"
+          }
+        },
+        {
+          "label": "Muted",
+          "set": {
+            "Sound/EnableAudio": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "Sound/EnableAudio": "1"
+      }
+    }
+  ]
+}

@@ -1,18 +1,18 @@
 # Binary releases
 
-The release deliverable is `kirbysdreamcourse-recomp-windows-x64.zip` containing
+The release deliverable is `kirbysdreamcourse-recomp-<version>-windows-x64.zip` containing
 `KirbyDreamCourseRecomp.exe`, launcher resources, required DLLs and notices.
 Players provide the supported ROM beside the EXE. They do not need a compiler,
 Python or code generation.
 
-Linux releases add `kirbysdreamcourse-recomp-linux-x64.zip`, containing the
+Linux releases add `kirbysdreamcourse-recomp-<version>-linux-x64.tar.gz`, containing the
 native x86-64 executable, `start.sh`, the same launcher resources and notices.
 Build prerequisites, system-library requirements and Steam Deck verification
 are recorded in [Linux support](linux.md). Both platforms use `tools/setup.py`
 for the guarded patch stack; Windows retains its PowerShell entry points.
 
 The Linux runner also cross-compiles the arm64 Android library and packages
-`kirbysdreamcourse-recomp-android-arm64.apk`. Dry runs produce a debug-signed
+`kirbysdreamcourse-recomp-<version>-android-arm64.apk`. Dry runs produce a debug-signed
 APK. Publishing requires the persistent signing key and the four Actions
 secrets in [Android support](android.md#release-signing). The publish job
 verifies all three downloaded assets against the built files.
@@ -58,7 +58,7 @@ Use a clean checkout. In PowerShell, with MinGW GCC. Setup locates a native Wind
 
 ```powershell
 ./tools/build_release.ps1 -Version v0.1.2 -Rom 'C:/private/Kirby.sfc'
-python .agents/skills/release/scripts/release.py smoke-windows --archive local/releases/v0.1.2/kirbysdreamcourse-recomp-windows-x64.zip --rom 'C:/private/Kirby.sfc'
+python .agents/skills/release/scripts/release.py smoke-windows --archive local/releases/v0.1.2/kirbysdreamcourse-recomp-<version>-windows-x64.zip --rom 'C:/private/Kirby.sfc'
 ```
 
 The shared build calls ordinary setup with release version/defaults enabled.
@@ -210,7 +210,7 @@ direct defaults matching explicit settings and rejected the wrong ROM.
 The Windows job also completed its full suite and packaged native/fallback
 smoke checks, verifying the move to the shared guarded Python recipe.
 
-The downloaded Linux archive is `kirbysdreamcourse-recomp-linux-x64.zip`,
+The downloaded Linux archive is `kirbysdreamcourse-recomp-<version>-linux-x64.tar.gz`,
 SHA-256 `f17b36fc096870dd37c3c1d715e72164c9930ee0c374c7d63978982ff76868b0`.
 Its digest matches the runner's packaging log; ZIP integrity, reviewed
 resource/notice inventory, x86-64 ELF and source/version metadata checks pass.
@@ -233,7 +233,7 @@ links to private inputs through the actual staging path.
 [run 41937752098](https://github.com/alondero/kirbysdreamcourse-recomp/actions/runs/41937752098).
 It is a full release rather than a prerelease, so GitHub's `/releases/latest`
 now resolves to it. The asset is
-`kirbysdreamcourse-recomp-windows-x64.zip`, 5,755,912 bytes, SHA-256
+`kirbysdreamcourse-recomp-<version>-windows-x64.zip`, 5,755,912 bytes, SHA-256
 `c2e75047bfca352b0e0763b653a6ab06695afcfa020cb2148ff7d53a0555bde0`.
 The published body was replaced with the reviewed notes and the title was set
 to `Kirby's Dream Course Recompiled v0.1.0 (Windows x64)`.

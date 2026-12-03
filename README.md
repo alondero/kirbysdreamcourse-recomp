@@ -9,10 +9,21 @@ runtime dependencies and notices.
 
 The launcher verifies the SHA-256 of either supported headerless image.
 
-| Edition | Bytes | SHA-256 |
-| --- | ---: | --- |
-| Kirby's Dream Course (USA) | 1,048,576 | `0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b` |
-| Kirby Bowl (Japan) | 1,310,720 | `6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a` |
+| Edition | Bytes | CRC32 | SHA-256 |
+| --- | ---: | ---: | --- |
+| Kirby's Dream Course (USA) | 1,048,576 | `df8153d9` | `0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b` |
+| Kirby Bowl (Japan) | 1,310,720 | `2a24fc9b` | `6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a` |
+
+Accepted ROM file extensions are `.sfc` and `.smc`; the image itself must be a
+headerless copy matching one row exactly. Copier headers and other regions are
+rejected before gameplay starts.
+
+Feature and status summary: mostly playable pre-release; original SNES frame
+rate; optional widescreen; high-definition rendering; mods through the shared
+mod menu; local two-player play; experimental online play through the framework;
+Steam Deck works as a Linux target but remains verified only for the tested
+setup; Android touch controls. Significant implementation and verification work
+is AI-assisted, with human review and automated evidence gates.
 
 Source builds generate native code from the USA ROM. Kirby Bowl runs through the
 interpreter with its original presentation. USA-specific enhancements apply
@@ -33,12 +44,39 @@ source, saves and recordings local.
    - **Linux:** `./start.sh`; keep `assets/` and `licenses/` in place. If your
      extractor loses executable permissions, run
      `chmod +x start.sh KirbyDreamCourseRecomp` first.
-   - **Android:** install `kirbysdreamcourse-recomp-android-arm64.apk`.
+   - **Android:** install the versioned `kirbysdreamcourse-recomp-<version>-android-arm64.apk`.
 
 The executable also accepts a ROM path, for example
 `KirbyDreamCourseRecomp.exe --rom "../My ROMs/Kirby's Dream Course (USA).sfc"`.
 Binary packages do not require a compiler or a code-generation step. The older
 `*-source-*.zip` releases require the source-build steps below.
+
+### Launcher / CLI integration
+
+Desktop executable names are `KirbyDreamCourseRecomp.exe` on Windows and
+`KirbyDreamCourseRecomp` on Linux; use `./start.sh` for the Linux launcher
+shortcut. Desktop builds accept:
+
+```text
+--game <path>   ROM path for frontend launchers (alias of --rom)
+--rom <path>    ROM path anywhere on disk
+--data <path>   put settings, saves, caches and logs in this directory
+--no-update-check  accepted for frontend launchers; this build has no self-updater
+```
+
+`RECOMPLAUNCHER_DATA=<path>` is equivalent to `--data` when the flag is absent;
+the flag wins when both are present. A `portable.txt` file beside the desktop
+executable selects `recompdata/` beside that executable. Invalid or unsupported
+ROM copies exit non-zero with a one-line error before gameplay.
+
+Without an override, desktop settings, saves, caches and logs are beside the
+executable in the extracted install folder. With `--data`, `RECOMPLAUNCHER_DATA`
+or portable mode they are kept only inside the selected data folder. Android
+uses app-private storage and does not expose these desktop paths. macOS is not
+currently a supported release platform. Release packages intentionally do not
+contain a populated `config.ini`; defaults are generated on first run. Desktop
+archives include `recomplauncher.json` beside the executable for compatible
+frontend launchers.
 
 **Linux** builds target x86-64, Ubuntu 24.04 or newer and SteamOS; SDL3 is
 included in the executable, and system OpenGL and C++ runtime libraries are

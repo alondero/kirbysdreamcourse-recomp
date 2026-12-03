@@ -23,6 +23,50 @@ release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
 
 
+class LauncherManifestTests(unittest.TestCase):
+    MANIFEST = Path(__file__).resolve().parents[1] / "recomplauncher.json"
+
+    def test_manifest_is_valid_frontend_metadata(self):
+        data = json.loads(self.MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual(data["format"], 1)
+        self.assertEqual(data["repo"], "alondero/kirbysdreamcourse-recomp")
+        self.assertNotIn("game", data)
+        self.assertNotIn("prepare", data)
+        game = data["inputs"][0]
+        self.assertEqual((game["id"], game["role"]), ("game", "game"))
+        self.assertEqual(game["dumps"], [
+            {"name": "Kirby's Dream Course (USA)", "size": 1048576, "crc32": "df8153d9"},
+            {"name": "Kirby Bowl (Japan)", "size": 1310720, "crc32": "2a24fc9b"},
+        ])
+        self.assertEqual(data["start"]["args"],
+                         ["--game", "{input:game}", "--data", "{data}", "--no-update-check"])
+        self.assertEqual(data["config"][0]["file"], [{"path": "{data}/config.ini"}])
+        self.assertEqual(data["saves"], ["{data}/saves"])
+
+    def test_release_asset_names_include_version_platform_and_format(self):
+        self.assertEqual(release.windows_archive_name("v1.2.3"),
+                         "kirbysdreamcourse-recomp-v1.2.3-windows-x64.zip")
+        self.assertEqual(release.linux_archive_name("v1.2.3"),
+                         "kirbysdreamcourse-recomp-v1.2.3-linux-x64.tar.gz")
+
+    def test_tar_inspection_requires_safe_files_and_executable_bits(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as directory:
+            archive_path = Path(directory) / "linux.tar.gz"
+            for mode, expect_error in ((0o755, False), (0o644, True)):
+                with tarfile.open(archive_path, "w:gz") as archive:
+                    entry = tarfile.TarInfo("start.sh")
+                    payload = b"#!/bin/sh\n"
+                    entry.size = len(payload)
+                    entry.mode = mode
+                    archive.addfile(entry, io.BytesIO(payload))
+                if expect_error:
+                    with self.assertRaisesRegex(ValueError, "Executable permission"):
+                        release.inspect_tar(archive_path)
+                else:
+                    self.assertEqual(release.inspect_tar(archive_path), ["start.sh"])
+
+
 class ReleaseSkillTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -158,7 +202,7 @@ class ReleaseSkillTests(unittest.TestCase):
     def windows_stage(self):
         stage = self.root / "windows-stage"
         stage.mkdir()
-        for name in release.NOTICES | {"README.txt", "assets/launcher.txt", "licenses/ui.txt"}:
+        for name in release.NOTICES | {"README.txt", "recomplauncher.json", "assets/launcher.txt", "licenses/ui.txt"}:
             path = stage / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("Synthetic fixture\n", encoding="utf-8")
@@ -183,7 +227,7 @@ class ReleaseSkillTests(unittest.TestCase):
             return str(self.root) if "--show-toplevel" in command else self.target
         with patch.object(release, "run", side_effect=fake_run), redirect_stdout(io.StringIO()):
             release.windows_package(args)
-            archive = self.root / "local/releases" / self.tag / "kirbysdreamcourse-recomp-windows-x64.zip"
+            archive = self.root / "local/releases" / self.tag / release.windows_archive_name(self.tag)
             names = release.inspect_zip(archive)
             self.assertIn("KirbyDreamCourseRecomp.exe", names)
             self.assertIn("build-info.json", names)
@@ -270,6 +314,7 @@ class ReleaseSkillTests(unittest.TestCase):
             shutil.copy2(build / name, self.root / name)
         (self.root / "tools").mkdir()
         (self.root / "tools/release-readme.txt").write_text("Synthetic player instructions")
+        (self.root / "recomplauncher.json").write_text("{}", encoding="utf-8")
         for name in ("gcc", "mingw-w64"):
             directory = self.root / "toolchain-notices" / name
             directory.mkdir(parents=True)
@@ -377,7 +422,7 @@ class LinuxReleaseTests(unittest.TestCase):
         self.stage = Path(self.temporary.name)
         self.target = "a" * 40
         self.tag = "v0.1.2"
-        for name in release.NOTICES | {"start.sh", "README.txt"}:
+        for name in release.NOTICES | {"start.sh", "README.txt", "recomplauncher.json"}:
             (self.stage / name).write_text("Synthetic fixture\n", encoding="utf-8")
         header = bytearray(64)
         header[:6] = b"\x7fELF\x02\x01"

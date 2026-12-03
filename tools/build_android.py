@@ -13,7 +13,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 NDK = "28.2.13676358"
 TOOLS = "35.0.0"
-APK = "kirbysdreamcourse-recomp-android-arm64.apk"
+APK = "kirbysdreamcourse-recomp-{version}-android-arm64.apk"
 RELEASE_CERT_SHA256 = "17778ffb0a101469d202c21639516ed3987d122904bfa90807b41b81cbad4a89"
 ASSETS = {
     "assets/fonts/LatoLatin-Regular.ttf", "assets/fonts/LatoLatin-Bold.ttf",
@@ -85,7 +85,7 @@ def main():
     verify_apk(apk)
     signer = sdk / "build-tools" / TOOLS / ("apksigner.bat" if os.name == "nt" else "apksigner")
     verify_signature(signer, apk, args.release)
-    out = ROOT / "local/releases" / args.version / APK
+    out = ROOT / "local/releases" / args.version / APK.format(version=args.version)
     out.parent.mkdir(exist_ok=True, parents=True)
     shutil.copyfile(apk, out)
     with out.open("rb") as stream:
