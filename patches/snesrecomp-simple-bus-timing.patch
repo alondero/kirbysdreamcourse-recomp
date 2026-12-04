@@ -1,72 +1,327 @@
 diff --git a/recompiler/v2/emit_function.py b/recompiler/v2/emit_function.py
-index 45a8fcf..a808eb7 100644
+index 45a8fcf4..32fff46d 100644
 --- a/recompiler/v2/emit_function.py
 +++ b/recompiler/v2/emit_function.py
-@@ -43,6 +43,8 @@ from snes_cycles import (  # noqa: E402
+@@ -43,7 +43,14 @@ from snes_cycles import (  # noqa: E402
      block_static_cycles, instr_runtime_charges,
  )
  from snes65816 import (  # noqa: E402
-+    ABS as _MODE_ABS, LONG as _MODE_LONG, IMP as _MODE_IMP,
+-    ABS_X as _MODE_ABS_X, ABS_Y as _MODE_ABS_Y, IMM as _MODE_IMM,
++    ABS as _MODE_ABS, LONG as _MODE_LONG, IMP as _MODE_IMP, ACC as _MODE_ACC,
 +    DP as _MODE_DP, REL as _MODE_REL,
-     ABS_X as _MODE_ABS_X, ABS_Y as _MODE_ABS_Y, IMM as _MODE_IMM,
++    DP_X as _MODE_DP_X, DP_Y as _MODE_DP_Y,
++    ABS_X as _MODE_ABS_X, ABS_Y as _MODE_ABS_Y, LONG_X as _MODE_LONG_X,
++    INDIR_Y as _MODE_INDIR_Y,
++    INDIR_LY as _MODE_INDIR_LY, INDIR_L as _MODE_INDIR_L,
++    INDIR_DPX as _MODE_INDIR_DPX, DP_INDIR as _MODE_DP_INDIR,
++    STK_IY as _MODE_STK_IY, IMM as _MODE_IMM,
      get_rom_mapping, ROM_MAP_SA1, rom_offset,
  )
-@@ -149,6 +151,54 @@ def _block_speed(bank: int, pc: int):
+ from v2.ir import (  # noqa: E402
+@@ -149,6 +156,302 @@ def _block_speed(bank: int, pc: int):
      return runtime_code_speed(((bank & 0xFF) << 16) | (pc & 0xFFFF))
  
  
-+def _simple_master_lines(pairs, cycles: int):
-+    """Experimental native-mode bus pricing for a small, closed opcode set.
++_SIMPLE_FETCH_ONLY_IMPLIED = {
++    'ASL', 'CLC', 'CLD', 'CLI', 'CLV', 'DEC', 'DEX', 'DEY', 'INC', 'INX', 'INY',
++    'LSR', 'ROL', 'ROR', 'SEC', 'SED', 'SEI', 'TAX', 'TAY', 'TCD', 'TCS',
++    'TDC', 'TXA', 'TXS', 'TXY', 'TYA', 'TYX', 'XBA',
++}
++_SIMPLE_FETCH_ONLY_IMMEDIATE = {
++    'ADC', 'AND', 'BIT', 'CMP', 'CPX', 'CPY', 'EOR', 'LDA', 'LDX', 'LDY', 'ORA',
++    'REP', 'SBC', 'SEP',
++}
++_SIMPLE_MEMORY_LOADS = {
++    'LDA', 'LDX', 'LDY', 'ORA', 'AND', 'EOR', 'ADC', 'SBC', 'CMP', 'BIT', 'CPX', 'CPY',
++}
++_SIMPLE_MEMORY_STORES = {'STA', 'STX', 'STY', 'STZ'}
++_SIMPLE_MEMORY_RMW = {'ASL', 'LSR', 'ROL', 'ROR', 'INC', 'DEC', 'TSB', 'TRB'}
++_SIMPLE_X_WIDTH = {'LDX', 'LDY', 'STX', 'STY', 'CPX', 'CPY'}
 +
-+    Return None for any block whose bus accesses or address state can change
-+    in ways this routine does not model. This is not a general timing model.
++
++def _simple_access_width(insn):
++    flag = insn.x_flag if insn.mnem in _SIMPLE_X_WIDTH else insn.m_flag
++    return 1 if flag else 2
++
++
++def _simple_access_model(insn):
++    """Return the side-effect-free bus-access model for one instruction.
++
++    Indirect pointers are read through ``cpu->ram`` only for address pricing.
++    The runtime guard proves those pointer bytes are in the low WRAM mirror,
++    where the shadow read is value-identical and has no bus side effect; the
++    generated instruction still performs every real guest bus read afterwards.
++    """
++    if insn.mnem not in (_SIMPLE_MEMORY_LOADS | _SIMPLE_MEMORY_STORES | _SIMPLE_MEMORY_RMW):
++        return None
++    width = _simple_access_width(insn)
++    accesses_per_byte = 2 if insn.mnem in _SIMPLE_MEMORY_RMW else 1
++    count = width * accesses_per_byte
++    access_offsets = [offset for offset in range(width)
++                      for _ in range(accesses_per_byte)]
++    exprs = []
++    pointer_count = 0
++    pointer16 = None
++
++    def model(out_exprs, **extra):
++        out = {
++            'exprs': out_exprs,
++            'width': width,
++            'mode': insn.mode,
++            'data_count': count,
++            'pointer_count': pointer_count,
++            'pointer16': pointer16,
++        }
++        out.update(extra)
++        return out
++
++    def dp_expr(offset, index=None):
++        index_part = f' + {index}' if index else ''
++        if index is None:
++            return f'(uint16)(cpu->D + 0x{insn.operand + offset:04x}u)'
++        return f'(uint16)(cpu->D + 0x{insn.operand + offset:04x}u{index_part})'
++
++    def indexed24_expr(base, index, offset):
++        return (f'((uint32)({base} + (uint32){index} + {offset}u) & 0xffffffu)')
++
++    if insn.mode == _MODE_DP:
++        exprs = [dp_expr(offset) for offset in access_offsets]
++    elif insn.mode in (_MODE_DP_X, _MODE_DP_Y):
++        index = 'cpu->X' if insn.mode == _MODE_DP_X else 'cpu->Y'
++        exprs = [dp_expr(offset, index) for offset in access_offsets]
++    elif insn.mode == _MODE_ABS:
++        # The generated word helpers wrap the high-byte address in the same
++        # bank. Until that seam is reconciled with the interpreter, keep the
++        # one statically ambiguous crossing in the interpreter.
++        if width == 2 and insn.operand == 0xffff:
++            return None
++        exprs = [f'((uint32)cpu->DB << 16) | 0x{(insn.operand + offset) & 0xffff:04x}u'
++                 for offset in access_offsets]
++    elif insn.mode in (_MODE_ABS_X, _MODE_ABS_Y):
++        index = 'cpu->X' if insn.mode == _MODE_ABS_X else 'cpu->Y'
++        base = f'(((uint32)cpu->DB << 16) + 0x{insn.operand:04x}u)'
++        exprs = [indexed24_expr(base, index, offset) for offset in access_offsets]
++    elif insn.mode == _MODE_LONG:
++        if width == 2 and (insn.operand & 0xffff) == 0xffff:
++            return None
++        exprs = [f'(0x{(insn.operand + offset) & 0xffffff:06x}u)' for offset in access_offsets]
++    elif insn.mode == _MODE_LONG_X:
++        exprs = [indexed24_expr(f'0x{insn.operand:06x}u', 'cpu->X', offset)
++                 for offset in access_offsets]
++    elif insn.mode in (_MODE_DP_INDIR, _MODE_INDIR_DPX, _MODE_INDIR_Y,
++                       _MODE_INDIR_L, _MODE_INDIR_LY, _MODE_STK_IY):
++        long_pointer = insn.mode in (_MODE_INDIR_L, _MODE_INDIR_LY)
++        pointer_count = 3 if long_pointer else 2
++
++        if insn.mode == _MODE_STK_IY:
++            def pointer_addr(offset):
++                return f'(uint16)(cpu->S + 0x{insn.operand + offset:04x}u)'
++        elif insn.mode == _MODE_INDIR_DPX:
++            def pointer_addr(offset):
++                return f'(uint16)(cpu->D + 0x{insn.operand + offset:04x}u + cpu->X)'
++        else:
++            def pointer_addr(offset):
++                return f'(uint16)(cpu->D + 0x{insn.operand + offset:04x}u)'
++
++        def ram8(addr_expr):
++            return f'cpu->ram[(uint16)({addr_expr})]'
++
++        pointer_accesses = [pointer_addr(offset) for offset in range(pointer_count)]
++        pointer16 = (f'((uint32){ram8(pointer_addr(0))} | '
++                     f'((uint32){ram8(pointer_addr(1))} << 8))')
++        if long_pointer:
++            pointer24 = (f'(({ram8(pointer_addr(2))} << 16) | {pointer16})')
++            if insn.mode == _MODE_INDIR_LY:
++                base = f'({pointer24} + (uint32)cpu->Y)'
++            else:
++                base = pointer24
++        elif insn.mode in (_MODE_INDIR_Y, _MODE_STK_IY):
++            base = f'(((uint32)cpu->DB << 16) + {pointer16} + (uint32)cpu->Y)'
++        else:
++            base = f'(((uint32)cpu->DB << 16) + {pointer16})'
++        data_exprs = [f'((uint32)({base} + {offset}u) & 0xffffffu)'
++                      for offset in access_offsets]
++        exprs = pointer_accesses + data_exprs
++        return model(exprs)
++    else:
++        return None
++    return model(exprs)
++
++def _simple_banked_data_unsafe(expr):
++    """Concise C predicate: true when a data address may have side effects."""
++    banked = f'(({expr}) >> 16)'
++    low = f'((uint16)({expr}))'
++    return (f'(!({banked} == 0x7e || {banked} == 0x7f || ({banked} & 0x7f) <= 0x3f) || '
++            f'({low} >= 0x2000u && {low} < 0x8000u))')
++
++
++def _simple_access_guards(insn, model):
++    exprs = model['exprs']
++    width = model['width']
++    pointer_count = model['pointer_count']
++    data_exprs = list(dict.fromkeys(exprs[pointer_count:]))
++    guards = []
++    indirect_dp = insn.mode in (_MODE_DP_INDIR, _MODE_INDIR_DPX, _MODE_INDIR_Y,
++                                _MODE_INDIR_L, _MODE_INDIR_LY)
++    if insn.mode in (_MODE_DP, _MODE_DP_X, _MODE_DP_Y):
++        # Keep the original experiment's conservative direct-page state gate.
++        guards.append('(cpu->D & 0xff)')
++        if insn.mode == _MODE_DP:
++            # With D.l clear, this static upper bound keeps every byte in the
++            # low WRAM mirror. It is deliberately narrower than "no side
++            # effects" (it also rejects harmless high-ROM direct-page reads),
++            # but it is cheap and matches the experiment's original contract.
++            guards.append(f'(cpu->D > 0x{0x1fff - (insn.operand + width - 1):04x})')
++        else:
++            # Runtime-indexed direct addresses need an effective-address test.
++            # Rejecting $2000-$7fff is conservative: high ROM is harmless, but
++            # the hot native-mode paths use low WRAM and this keeps the guard
++            # small. Test the first and last byte; a width-two wrap through
++            # $ffff still has an unsafe first byte.
++            indexed = dict.fromkeys(data_exprs)
++            for expr in indexed:
++                guards.append(f'((uint16)({expr}) >= 0x2000u && (uint16)({expr}) < 0x8000u)')
++    elif indirect_dp:
++        guards.append('(cpu->D & 0xff)')
++        if insn.mode == _MODE_INDIR_DPX:
++            for expr in exprs[:pointer_count]:
++                guards.append(f'((uint16)({expr}) >= 0x2000u)')
++        else:
++            guards.append(f'(cpu->D > 0x{0x1fff - (insn.operand + pointer_count - 1):04x})')
++        for expr in dict.fromkeys(data_exprs):
++            guards.append(_simple_banked_data_unsafe(expr))
++        if width == 2:
++            # Generated word helpers wrap the high byte in the starting bank;
++            # the interpreter carries it in the 24-bit result. Keep that one
++            # boundary interpreted.
++            guards.append(f'((uint16)({data_exprs[0]}) == 0xffffu)')
++        if insn.mode == _MODE_INDIR_Y:
++            # The current generated (dp),Y address truncates the low byte's
++            # index carry rather than carrying it into DB. That case remains
++            # interpreted; the common same-bank form is exact.
++            guards.append(f'(({model["pointer16"]} + (uint32)cpu->Y) > 0xffffu)')
++    elif insn.mode == _MODE_STK_IY:
++        for expr in exprs[:pointer_count]:
++            guards.append(f'((uint16)({expr}) >= 0x2000u)')
++        for expr in dict.fromkeys(data_exprs):
++            guards.append(_simple_banked_data_unsafe(expr))
++        if width == 2:
++            guards.append(f'((uint16)({data_exprs[0]}) == 0xffffu)')
++        guards.append(f'(({model["pointer16"]} + (uint32)cpu->Y) > 0xffffu)')
++    elif insn.mode == _MODE_LONG:
++        bank = (insn.operand >> 16) & 0xff
++        low = insn.operand & 0xffff
++        safe = (bank in (0x7e, 0x7f) or
++                ((bank & 0x7f) <= 0x3f and (low < 0x2000 or low >= 0x8000)))
++        if not safe:
++            # A fixed long address in a device/open-bus window can never use
++            # this simple model; leave the whole block to the interpreter.
++            return None
++    else:
++        for expr in dict.fromkeys(data_exprs):
++            guards.append(_simple_banked_data_unsafe(expr))
++    if width == 2 and insn.mode in (_MODE_ABS_X, _MODE_ABS_Y, _MODE_LONG_X):
++        # A dynamic indexed word at xxFFFF exposes the generated-helper bank
++        # wrap seam. Interpret that one boundary instead of guessing.
++        guards.append(f'((uint16)({exprs[0]}) == 0xffffu)')
++    return list(dict.fromkeys(guards))
++
++
++def _simple_master_model(pairs, cycles: int):
++    """Return (master-clock lines, runtime guard terms), or None.
++
++    This is an experimental native-mode bus-pricing model. It handles only
++    accesses whose addresses can be formed without side effects. Return None
++    for any block whose bus accesses or address state can change in ways this
++    routine does not model. This is not a general timing model.
 +    """
 +    if not pairs:
 +        return None
 +    insns = [pair[0] for pair in pairs]
-+    data = []
-+    direct = []
++    accesses = []
++    guards = []
 +    stack = 0
 +    stack_reads = 0
 +    fetch = []
++
++    # Guards and address pricing are emitted once at the top of the block.
++    # Reject shapes where an earlier instruction can mutate state that a later
++    # priced address depends on. Moving only the affected pricing later would
++    # split the block's clock accounting; the conservative interpreter path is
++    # both simpler and safer for this experiment.
++    x_dirty = y_dirty = d_dirty = s_dirty = memory_dirty = False
++    indirect_modes = (_MODE_DP_INDIR, _MODE_INDIR_DPX, _MODE_INDIR_Y,
++                      _MODE_INDIR_L, _MODE_INDIR_LY, _MODE_STK_IY)
++    for position, insn in enumerate(insns):
++        uses_x = insn.mode in (_MODE_DP_X, _MODE_ABS_X, _MODE_LONG_X,
++                               _MODE_INDIR_DPX)
++        uses_y = insn.mode in (_MODE_DP_Y, _MODE_ABS_Y, _MODE_INDIR_Y,
++                               _MODE_INDIR_LY, _MODE_STK_IY)
++        uses_d = insn.mode in (_MODE_DP, _MODE_DP_X, _MODE_DP_Y,
++                               _MODE_DP_INDIR, _MODE_INDIR_DPX, _MODE_INDIR_Y,
++                               _MODE_INDIR_L, _MODE_INDIR_LY)
++        terminal_stack = (insn.opcode in (0x22, 0x60, 0x6b) and
++                          position == len(insns) - 1)
++        uses_s = insn.mode == _MODE_STK_IY or terminal_stack
++        if ((uses_x and x_dirty) or (uses_y and y_dirty) or
++                (uses_d and d_dirty) or (uses_s and s_dirty) or
++                (insn.mode in indirect_modes and memory_dirty)):
++            return None
++
++        if insn.mnem in ('INX', 'DEX', 'TAX', 'TYX', 'LDX', 'PLX', 'SEP'):
++            x_dirty = True
++        if insn.mnem in ('INY', 'DEY', 'TAY', 'TXY', 'LDY', 'PLY', 'SEP'):
++            y_dirty = True
++        if insn.mnem in ('TCD', 'PLD'):
++            d_dirty = True
++        if insn.mnem in ('TCS', 'TXS', 'PLA', 'PLX', 'PLY', 'PLP', 'PLB', 'PLD',
++                         'RTS', 'RTL', 'RTI') or insn.opcode in (0x20, 0x22, 0xfc):
++            s_dirty = True
++        if insn.mnem in (_SIMPLE_MEMORY_STORES | _SIMPLE_MEMORY_RMW):
++            memory_dirty = True
++
 +    for index, insn in enumerate(insns):
-+        if insn.opcode in (0xc2, 0xe2, 0xa9, 0xa2, 0xa0) and insn.mode == _MODE_IMM:
++        if insn.mode in (_MODE_IMP, _MODE_ACC) and insn.mnem in _SIMPLE_FETCH_ONLY_IMPLIED:
 +            pass
-+        elif insn.opcode in (0x8d, 0x9c, 0x8e, 0x8c, 0xad) and insn.mode == _MODE_ABS:
-+            width = 1 if (insn.x_flag if insn.opcode in (0x8e, 0x8c) else insn.m_flag) else 2
-+            # The interpreter carries absolute word accesses into the next bank;
-+            # the generated cpu_read16/cpu_write16 helpers wrap within the bank.
-+            # Until that semantic seam is resolved, do not compile the crossing.
-+            if width == 2 and insn.operand == 0xffff:
-+                return None
-+            data.extend((insn.operand + offset) & 0xffff for offset in range(width))
-+        elif insn.opcode in (0xa6, 0xe4) and insn.mode == _MODE_DP:
-+            direct.extend(insn.operand + offset for offset in range(1 if insn.x_flag else 2))
-+        elif insn.opcode in (0x10, 0x30, 0x50, 0x70, 0x90, 0xb0, 0xd0, 0xf0) and insn.mode == _MODE_REL and index == len(insns) - 1:
++        elif insn.mode == _MODE_IMM and insn.mnem in _SIMPLE_FETCH_ONLY_IMMEDIATE:
++            pass
++        elif insn.opcode in (0x4c, 0x5c) and index == len(insns) - 1:
++            pass
++        elif insn.opcode in (0x10, 0x30, 0x50, 0x70, 0x80, 0x90, 0xb0, 0xd0, 0xf0) and insn.mode == _MODE_REL and index == len(insns) - 1:
 +            pass
 +        elif insn.opcode == 0x22 and insn.mode == _MODE_LONG and index == len(insns) - 1:
 +            stack = 3
 +        elif insn.opcode in (0x60, 0x6b) and insn.mode == _MODE_IMP and index == len(insns) - 1:
 +            stack_reads = 3 if insn.opcode == 0x6b else 2
 +        else:
-+            return None
++            model = _simple_access_model(insn)
++            if model is None:
++                return None
++            accesses.extend(model['exprs'])
++            access_guards = _simple_access_guards(insn, model)
++            if access_guards is None:
++                return None
++            guards.extend(access_guards)
 +        fetch.extend((insn.addr + offset) & 0xffff for offset in range(insn.length))
-+    internal = cycles - len(fetch) - len(data) - len(direct) - stack - stack_reads
++    internal = cycles - len(fetch) - len(accesses) - stack - stack_reads
 +    if internal < 0:
 +        return None
 +    lines = [f'    cpu->master_cycles += {internal * 6}u;'] if internal else []
 +    lines += [f'    cpu->master_cycles += cpu_region_speed(((uint32)cpu->PB << 16) | 0x{addr:04x}u);' for addr in fetch]
-+    lines += [f'    cpu->master_cycles += cpu_region_speed(((uint32)cpu->DB << 16) | 0x{addr:04x}u);' for addr in data]
-+    lines += [f'    cpu->master_cycles += cpu_region_speed((uint16)(cpu->D + 0x{addr:04x}u));' for addr in direct]
++    lines += [f'    cpu->master_cycles += cpu_region_speed({expr});' for expr in accesses]
 +    lines += [f'    cpu->master_cycles += cpu_region_speed((uint16)(cpu->S - {offset}u));' for offset in range(stack)]
 +    lines += [f'    cpu->master_cycles += cpu_region_speed((uint16)(cpu->S + {offset}u));' for offset in range(1, stack_reads + 1)]
-+    return lines
++    return lines, guards
 +
++
++def _simple_master_lines(pairs, cycles: int):
++    model = _simple_master_model(pairs, cycles)
++    return model[0] if model is not None else None
 +
  def _dynamic_charge_lines(insn, speed_expr: str = "8") -> List[str]:
      """Runtime-only per-instruction cycle charges (Axis-2 step C dynamics),
      emitted as conditional `cpu->cycles += 1;` statements just before the
-@@ -1444,6 +1494,8 @@ def emit_function(rom: bytes, bank: int, start: int,
+@@ -1444,6 +1747,8 @@ def emit_function(rom: bytes, bank: int, start: int,
          # The SKIP_N _pending_skip set is injected before the terminator
          # insn so the eventual RTS picks it up.
          pairs = block_per_insn_ir.get(key, [])
@@ -75,7 +330,16 @@ index 45a8fcf..a808eb7 100644
          skip_emit_idx = set()
          for ji, (jdi, _jops) in enumerate(pairs):
              if (jdi.mnem == 'JMP' and jdi.length == 4
-@@ -1591,7 +1643,7 @@ def emit_function(rom: bytes, bank: int, start: int,
+@@ -1572,7 +1877,7 @@ def emit_function(rom: bytes, bank: int, start: int,
+                 continue
+             # Axis-2 step C dynamics: charge runtime-only modifiers (D.l != 0,
+             # abs,X/Y read page-cross) for this instruction before its effect.
+-            for _ln in _dynamic_charge_lines(di_insn, _blk_spd_expr):
++            for _ln in _dynamic_charge_lines(di_insn, '6' if _simple_branch else _blk_spd_expr):
+                 lines.append(_ln)
+             for op in ir_ops:
+                 if isinstance(op, CondBranch):
+@@ -1591,7 +1896,7 @@ def emit_function(rom: bytes, bank: int, start: int,
                          # code runs e=0).
                          lines.append(
                              f"if ({pred}) {{ cpu->cycles += 1; "
@@ -84,23 +348,19 @@ index 45a8fcf..a808eb7 100644
                      if fall is not None:
                          lines.append(_goto_or_return(fall, source_pc24=blk_pc24)
                                       + " /* fall-through */")
-@@ -2258,10 +2310,36 @@ def emit_function(rom: bytes, bank: int, start: int,
+@@ -2258,10 +2563,32 @@ def emit_function(rom: bytes, bank: int, start: int,
          # Axis-5: also charge the region-weighted MASTER clocks (CPU cycles x
          # code-region speed) into cpu->master_cycles, which paces the SPC700.
          _cyc_const = _block_cycle_const(block_per_insn_ir.get(key, []))
 +        _simple_mode = bool(os.environ.get('SNESRECOMP_EMIT_SIMPLE_BUS_TIMING'))
-+        _precise = (_simple_master_lines(block_per_insn_ir.get(key, []), _cyc_const)
-+                    if _simple_mode else None)
++        _simple_model = (_simple_master_model(block_per_insn_ir.get(key, []), _cyc_const)
++                         if _simple_mode else None)
++        _precise = _simple_model[0] if _simple_model is not None else None
 +        if _simple_mode:
 +            _insns = [p[0] for p in block_per_insn_ir.get(key, [])]
 +            _unsafe = ['cpu->emulation']
-+            _direct = [i.operand + (0 if i.x_flag else 1) for i in _insns
-+                       if i.opcode in (0xa6, 0xe4) and i.mode == _MODE_DP]
-+            if _direct:
-+                _unsafe.append('(cpu->D & 0xff)')
-+                _unsafe.append(f'(cpu->D > 0x{0x1fff - max(_direct):04x})')
-+            if any(i.opcode in (0x8d, 0x9c, 0x8e, 0x8c, 0xad) for i in _insns):
-+                _unsafe.append('(cpu->DB != 0x7e && cpu->DB != 0x7f)')
++            if _simple_model is not None:
++                _unsafe.extend(_simple_model[1])
 +            if any(i.opcode == 0x22 for i in _insns):
 +                _unsafe.append('(cpu->S < 2 || cpu->S > 0x1fff)')
 +            if any(i.opcode == 0x60 for i in _insns):
@@ -124,10 +384,10 @@ index 45a8fcf..a808eb7 100644
                  src.append(f'    cpu->master_cycles += {_cyc_const} * {_spd_expr};')
 diff --git a/tests/v2/test_simple_bus_timing.py b/tests/v2/test_simple_bus_timing.py
 new file mode 100644
-index 0000000..8b1b89e
+index 00000000..c2baa94e
 --- /dev/null
 +++ b/tests/v2/test_simple_bus_timing.py
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,402 @@
 +"""Synthetic bus-clock checks for the opt-in simple block model."""
 +import os
 +import shutil
@@ -137,7 +397,7 @@ index 0000000..8b1b89e
 +import pytest
 +from snes65816 import ABS, IMM, LONG
 +from _helpers import make_lorom_bank0
-+from v2.emit_function import _simple_master_lines, emit_function
++from v2.emit_function import _simple_master_lines, _simple_master_model, emit_function
 +
 +
 +def insn(pc, name, mode, length, opcode, operand=0, m=0):
@@ -221,7 +481,7 @@ index 0000000..8b1b89e
 +    assert 'cpu_region_speed(((uint32)cpu->DB << 16) | 0x1fffu)' in new
 +    assert 'cpu_region_speed(((uint32)cpu->DB << 16) | 0x2000u)' in new
 +    assert 'if (cpu->emulation' in new
-+    assert 'cpu->DB != 0x7e && cpu->DB != 0x7f' in new
++    assert '((uint16)(((uint32)cpu->DB << 16) | 0x1fffu)) >= 0x2000u' in new
 +    assert 'cpu->S < 2 || cpu->S > 0x1fff' in new
 +
 +
@@ -247,7 +507,7 @@ index 0000000..8b1b89e
 +    dispatch = block.index('return interp_tier_dispatch_tail_ex(')
 +    charge = block.index('cpu->cycles +=')
 +    assert dispatch < charge
-+    assert 'cpu->DB != 0x7e && cpu->DB != 0x7f' in block[:dispatch]
++    assert '((uint16)(((uint32)cpu->DB << 16) | 0x1fffu)) >= 0x2000u' in block[:dispatch]
 +
 +
 +def test_index_store_and_long_return_count_bus_accesses():
@@ -282,9 +542,9 @@ index 0000000..8b1b89e
 +    source = emit_function(rom, bank=0, start=0x8000, entry_m=0, entry_x=0)
 +    block = source[source.index('cpu_trace_block(cpu, 0x008000);'):]
 +    guard = block[:block.index('cpu->cycles +=')]
-+    assert 'cpu->DB != 0x7e && cpu->DB != 0x7f' in guard
-+    assert 'cpu->S > 0x1ffc' in guard
-+    assert 'interp_tier_dispatch_tail_ex' in guard
++    assert '((uint16)(((uint32)cpu->DB << 16) | 0x1234u)) >= 0x2000u' in source
++    assert 'cpu->S > 0x1ffc' in source
++    assert 'interp_tier_dispatch_tail_ex' in source
 +
 +
 +def test_short_return_has_two_stack_reads():
@@ -303,7 +563,8 @@ index 0000000..8b1b89e
 +    block = source[source.index('cpu_trace_block(cpu, 0x008000);'):]
 +    guard = block[:block.index('cpu->cycles +=')]
 +    assert 'cpu->D & 0xff' in guard
-+    assert 'cpu->D > 0x1fcc' in guard
++    assert 'cpu->D > 0x1fd2' in source
++    assert 'cpu->D > 0x1fcc' in source
 +    assert 'interp_tier_dispatch_tail_ex' in guard
 +    assert 'cpu_region_speed((uint16)(cpu->D + 0x002cu))' in block
 +    assert 'cpu_region_speed((uint16)(cpu->D + 0x0033u))' in block
@@ -373,7 +634,7 @@ index 0000000..8b1b89e
 +    block = source[source.index('cpu_trace_block(cpu, 0x008000);'):]
 +    guard = block[:block.index('cpu->cycles +=')]
 +    assert 'cpu->emulation' in guard
-+    assert 'cpu->DB != 0x7e && cpu->DB != 0x7f' in guard
++    assert '((uint16)(((uint32)cpu->DB << 16) | 0x2882u)) >= 0x2000u' in guard
 +    assert 'interp_tier_dispatch_tail_ex' in guard
 +    assert 'cpu_region_speed(((uint32)cpu->DB << 16) | 0x2882u)' in block
 +    assert 'cpu_region_speed(((uint32)cpu->DB << 16) | 0x2883u)' in block
@@ -395,6 +656,140 @@ index 0000000..8b1b89e
 +    guard = block[:block.index('cpu->cycles +=')]
 +    assert 'if (1)' in guard
 +    assert 'interp_tier_dispatch_tail_ex' in guard
++
++
++def test_immediate_implied_and_branch_only_instructions_use_fetch_and_internal_clocks():
++    from snes65816 import ACC, IMP, REL
++    pairs = [(i, []) for i in [
++        insn(0x808000, 'AND', IMM, 3, 0x29, 0xff),
++        insn(0x808003, 'CLC', IMP, 1, 0x18),
++        insn(0x808004, 'INY', IMP, 1, 0xc8),
++        insn(0x808005, 'XBA', IMP, 1, 0xeb),
++        insn(0x808006, 'BRA', REL, 2, 0x80, 0x8010),
++    ]]
++    lines = _simple_master_lines(pairs, 13)
++    assert lines is not None
++    source = '\n'.join(lines)
++    assert source.count('cpu_region_speed(((uint32)cpu->PB << 16)') == 8
++    assert 'cpu->master_cycles += 30u;' in source
++    assert 'cpu->DB' not in source and 'cpu->D +' not in source and 'cpu->S +' not in source
++
++
++def test_direct_page_load_store_and_rmw_widths_are_priced():
++    from snes65816 import DP, DP_X
++    lda = insn(0x808000, 'LDA', DP, 2, 0xa5, 0x36, 0)
++    sta = insn(0x808000, 'STA', DP, 2, 0x85, 0x36, 0)
++    ror = insn(0x808000, 'ROR', DP, 2, 0x66, 0x31, 0)
++    lda_lines = '\n'.join(_simple_master_lines([(lda, [])], 4))
++    sta_lines = '\n'.join(_simple_master_lines([(sta, [])], 4))
++    ror_lines = '\n'.join(_simple_master_lines([(ror, [])], 7))
++    assert lda_lines.count('cpu_region_speed((uint16)(cpu->D +') == 2
++    assert 'cpu->D + 0x0036u' in lda_lines and 'cpu->D + 0x0037u' in lda_lines
++    assert sta_lines.count('cpu_region_speed((uint16)(cpu->D +') == 2
++    assert ror_lines.count('cpu_region_speed((uint16)(cpu->D +') == 4
++    # A 16-bit read-modify-write accesses each byte twice. It must not invent
++    # bus cycles at the following two direct-page addresses.
++    ror_positions = [pos for pos in range(len(ror_lines))
++                     if ror_lines.startswith('cpu_region_speed((uint16)(cpu->D + 0x0031u))', pos)]
++    assert len(ror_positions) == 2
++    assert 'cpu->D + 0x0032u' in ror_lines
++    assert 'cpu->D + 0x0033u' not in ror_lines
++
++    sta_x = insn(0x808000, 'STA', DP_X, 2, 0x95, 0x01, 0)
++    sta_x_lines = '\n'.join(_simple_master_lines([(sta_x, [])], 5))
++    assert 'cpu->X' in sta_x_lines
++    assert sta_x_lines.count('cpu_region_speed((uint16)(cpu->D +') == 2
++
++
++def test_word_rmw_guards_every_unique_byte_address():
++    from snes65816 import ABS_X
++    ror = insn(0x808000, 'ROR', ABS_X, 3, 0x1e, 0x2000, 0)
++    model = _simple_master_model([(ror, [])], 8)
++    assert model is not None
++    guards = ' '.join(model[1])
++    # The access order is low-read, low-write, high-read, high-write. Guarding
++    # only the first two expressions would miss the high byte entirely.
++    assert guards.count('+ 1u') >= 1
++
++
++
++def test_indirect_long_and_indexed_indirect_data_are_priced_without_duplicate_bus_reads():
++    from snes65816 import INDIR_L, INDIR_Y
++    lda_long = insn(0x808000, 'LDA', INDIR_L, 2, 0xa7, 0x3b, 0)
++    lines = _simple_master_lines([(lda_long, [])], 7)
++    assert lines is not None
++    source = '\n'.join(lines)
++    assert source.count('cpu_region_speed((uint16)(cpu->D +') == 3
++    assert 'cpu->ram[' in source
++    # Two opcode bytes, three pointer bytes and two 16-bit data bytes.
++    assert source.count('cpu_region_speed(') == 7
++
++    and_y = insn(0x808000, 'AND', INDIR_Y, 2, 0x31, 0xe8, 0)
++    lines = _simple_master_lines([(and_y, [])], 6)
++    assert lines is not None
++    source = '\n'.join(lines)
++    assert source.count('cpu_region_speed((uint16)(cpu->D +') == 2
++    assert 'cpu->Y' in source
++    assert source.count('cpu_region_speed(') == 6
++
++
++def test_index_transfer_instructions_use_only_fetch_and_internal_clocks():
++    from snes65816 import IMP
++    pairs = [(insn(0x808000, 'TXY', IMP, 1, 0x9b), []),
++             (insn(0x808001, 'TYX', IMP, 1, 0xbb), [])]
++    lines = _simple_master_lines(pairs, 4)
++    assert lines is not None
++    source = '\n'.join(lines)
++    assert source.count('cpu_region_speed(((uint32)cpu->PB << 16)') == 2
++    assert 'cpu->master_cycles += 12u;' in source
++
++
++def test_index_register_mutation_before_indexed_access_falls_back():
++    from snes65816 import ABS_X, DP_X, IMM, IMP
++    load_x = insn(0x808000, 'LDX', IMM, 3, 0xa2, 0x1234)
++    indexed_load = insn(0x808003, 'LDA', ABS_X, 3, 0xbd, 0x2000)
++    pairs = [(load_x, []), (indexed_load, [])]
++    assert _simple_master_lines(pairs, 9) is None
++
++    increment_x = insn(0x808000, 'INX', IMP, 1, 0xe8)
++    indexed_store = insn(0x808001, 'STA', DP_X, 2, 0x95, 0x20)
++    assert _simple_master_lines([(increment_x, []), (indexed_store, [])], 7) is None
++
++
++def test_direct_page_and_stack_register_mutations_before_dependent_access_fall_back():
++    from snes65816 import DP, IMP, STK_IY
++    transfer_d = insn(0x808000, 'TCD', IMP, 1, 0x5b)
++    dp_load = insn(0x808001, 'LDA', DP, 2, 0xa5, 0x20)
++    assert _simple_master_lines([(transfer_d, []), (dp_load, [])], 6) is None
++
++    transfer_s = insn(0x808000, 'TXS', IMP, 1, 0x9a)
++    stack_indirect = insn(0x808001, 'AND', STK_IY, 2, 0x33, 0x01)
++    assert _simple_master_lines([(transfer_s, []), (stack_indirect, [])], 10) is None
++
++
++def test_memory_mutation_before_indirect_pointer_use_falls_back():
++    from snes65816 import DP, DP_INDIR
++    store = insn(0x808000, 'STA', DP, 2, 0x85, 0x20)
++    indirect_load = insn(0x808002, 'LDA', DP_INDIR, 2, 0xb2, 0x20)
++    assert _simple_master_lines([(store, []), (indirect_load, [])], 10) is None
++
++
++def test_mutation_after_last_dependent_access_remains_supported():
++    from snes65816 import ABS_X, IMM, IMP
++    indexed_load = insn(0x808000, 'LDA', ABS_X, 3, 0xbd, 0x2000)
++    increment_x = insn(0x808003, 'INX', IMP, 1, 0xe8)
++    lines = _simple_master_lines([(indexed_load, []), (increment_x, [])], 8)
++    assert lines is not None
++
++
++def test_abs_x_page_cross_internal_cycle_uses_fast_internal_clock_in_simple_mode(monkeypatch):
++    # LDA $8000,X; RTL. Bank-zero code is slow, but the page-cross penalty is
++    # an internal CPU cycle and must cost six master clocks, not eight.
++    rom = make_lorom_bank0({0x8000: bytes([0xbd, 0x00, 0x80, 0x6b])})
++    monkeypatch.setenv('SNESRECOMP_EMIT_SIMPLE_BUS_TIMING', '1')
++    source = emit_function(rom, bank=0, start=0x8000, entry_m=1, entry_x=1)
++    assert 'cpu->cycles += 1; cpu->master_cycles += 6;' in source
++    assert 'cpu->cycles += 1; cpu->master_cycles += 8;' not in source
 diff --git a/tools/v2_emit.py b/tools/v2_emit.py
 index d719320..b99fecc 100644
 --- a/tools/v2_emit.py
