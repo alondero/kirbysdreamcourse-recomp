@@ -1,5 +1,5 @@
 diff --git a/recompiler/v2/emit_function.py b/recompiler/v2/emit_function.py
-index 45a8fcf4..270ce939 100644
+index 45a8fcf4..32fff46d 100644
 --- a/recompiler/v2/emit_function.py
 +++ b/recompiler/v2/emit_function.py
 @@ -43,7 +43,14 @@ from snes_cycles import (  # noqa: E402
@@ -18,7 +18,7 @@ index 45a8fcf4..270ce939 100644
      get_rom_mapping, ROM_MAP_SA1, rom_offset,
  )
  from v2.ir import (  # noqa: E402
-@@ -149,6 +156,265 @@ def _block_speed(bank: int, pc: int):
+@@ -149,6 +156,302 @@ def _block_speed(bank: int, pc: int):
      return runtime_code_speed(((bank & 0xFF) << 16) | (pc & 0xFFFF))
  
  
@@ -243,6 +243,43 @@ index 45a8fcf4..270ce939 100644
 +    stack = 0
 +    stack_reads = 0
 +    fetch = []
++
++    # Guards and address pricing are emitted once at the top of the block.
++    # Reject shapes where an earlier instruction can mutate state that a later
++    # priced address depends on. Moving only the affected pricing later would
++    # split the block's clock accounting; the conservative interpreter path is
++    # both simpler and safer for this experiment.
++    x_dirty = y_dirty = d_dirty = s_dirty = memory_dirty = False
++    indirect_modes = (_MODE_DP_INDIR, _MODE_INDIR_DPX, _MODE_INDIR_Y,
++                      _MODE_INDIR_L, _MODE_INDIR_LY, _MODE_STK_IY)
++    for position, insn in enumerate(insns):
++        uses_x = insn.mode in (_MODE_DP_X, _MODE_ABS_X, _MODE_LONG_X,
++                               _MODE_INDIR_DPX)
++        uses_y = insn.mode in (_MODE_DP_Y, _MODE_ABS_Y, _MODE_INDIR_Y,
++                               _MODE_INDIR_LY, _MODE_STK_IY)
++        uses_d = insn.mode in (_MODE_DP, _MODE_DP_X, _MODE_DP_Y,
++                               _MODE_DP_INDIR, _MODE_INDIR_DPX, _MODE_INDIR_Y,
++                               _MODE_INDIR_L, _MODE_INDIR_LY)
++        terminal_stack = (insn.opcode in (0x22, 0x60, 0x6b) and
++                          position == len(insns) - 1)
++        uses_s = insn.mode == _MODE_STK_IY or terminal_stack
++        if ((uses_x and x_dirty) or (uses_y and y_dirty) or
++                (uses_d and d_dirty) or (uses_s and s_dirty) or
++                (insn.mode in indirect_modes and memory_dirty)):
++            return None
++
++        if insn.mnem in ('INX', 'DEX', 'TAX', 'TYX', 'LDX', 'PLX', 'SEP'):
++            x_dirty = True
++        if insn.mnem in ('INY', 'DEY', 'TAY', 'TXY', 'LDY', 'PLY', 'SEP'):
++            y_dirty = True
++        if insn.mnem in ('TCD', 'PLD'):
++            d_dirty = True
++        if insn.mnem in ('TCS', 'TXS', 'PLA', 'PLX', 'PLY', 'PLP', 'PLB', 'PLD',
++                         'RTS', 'RTL', 'RTI') or insn.opcode in (0x20, 0x22, 0xfc):
++            s_dirty = True
++        if insn.mnem in (_SIMPLE_MEMORY_STORES | _SIMPLE_MEMORY_RMW):
++            memory_dirty = True
++
 +    for index, insn in enumerate(insns):
 +        if insn.mode in (_MODE_IMP, _MODE_ACC) and insn.mnem in _SIMPLE_FETCH_ONLY_IMPLIED:
 +            pass
@@ -284,7 +321,7 @@ index 45a8fcf4..270ce939 100644
  def _dynamic_charge_lines(insn, speed_expr: str = "8") -> List[str]:
      """Runtime-only per-instruction cycle charges (Axis-2 step C dynamics),
      emitted as conditional `cpu->cycles += 1;` statements just before the
-@@ -1444,6 +1710,8 @@ def emit_function(rom: bytes, bank: int, start: int,
+@@ -1444,6 +1747,8 @@ def emit_function(rom: bytes, bank: int, start: int,
          # The SKIP_N _pending_skip set is injected before the terminator
          # insn so the eventual RTS picks it up.
          pairs = block_per_insn_ir.get(key, [])
@@ -293,7 +330,16 @@ index 45a8fcf4..270ce939 100644
          skip_emit_idx = set()
          for ji, (jdi, _jops) in enumerate(pairs):
              if (jdi.mnem == 'JMP' and jdi.length == 4
-@@ -1591,7 +1859,7 @@ def emit_function(rom: bytes, bank: int, start: int,
+@@ -1572,7 +1877,7 @@ def emit_function(rom: bytes, bank: int, start: int,
+                 continue
+             # Axis-2 step C dynamics: charge runtime-only modifiers (D.l != 0,
+             # abs,X/Y read page-cross) for this instruction before its effect.
+-            for _ln in _dynamic_charge_lines(di_insn, _blk_spd_expr):
++            for _ln in _dynamic_charge_lines(di_insn, '6' if _simple_branch else _blk_spd_expr):
+                 lines.append(_ln)
+             for op in ir_ops:
+                 if isinstance(op, CondBranch):
+@@ -1591,7 +1896,7 @@ def emit_function(rom: bytes, bank: int, start: int,
                          # code runs e=0).
                          lines.append(
                              f"if ({pred}) {{ cpu->cycles += 1; "
@@ -302,7 +348,7 @@ index 45a8fcf4..270ce939 100644
                      if fall is not None:
                          lines.append(_goto_or_return(fall, source_pc24=blk_pc24)
                                       + " /* fall-through */")
-@@ -2258,10 +2526,32 @@ def emit_function(rom: bytes, bank: int, start: int,
+@@ -2258,10 +2563,32 @@ def emit_function(rom: bytes, bank: int, start: int,
          # Axis-5: also charge the region-weighted MASTER clocks (CPU cycles x
          # code-region speed) into cpu->master_cycles, which paces the SPC700.
          _cyc_const = _block_cycle_const(block_per_insn_ir.get(key, []))
@@ -338,10 +384,10 @@ index 45a8fcf4..270ce939 100644
                  src.append(f'    cpu->master_cycles += {_cyc_const} * {_spd_expr};')
 diff --git a/tests/v2/test_simple_bus_timing.py b/tests/v2/test_simple_bus_timing.py
 new file mode 100644
-index 00000000..c3815313
+index 00000000..c2baa94e
 --- /dev/null
 +++ b/tests/v2/test_simple_bus_timing.py
-@@ -0,0 +1,354 @@
+@@ -0,0 +1,402 @@
 +"""Synthetic bus-clock checks for the opt-in simple block model."""
 +import os
 +import shutil
@@ -696,6 +742,54 @@ index 00000000..c3815313
 +    source = '\n'.join(lines)
 +    assert source.count('cpu_region_speed(((uint32)cpu->PB << 16)') == 2
 +    assert 'cpu->master_cycles += 12u;' in source
++
++
++def test_index_register_mutation_before_indexed_access_falls_back():
++    from snes65816 import ABS_X, DP_X, IMM, IMP
++    load_x = insn(0x808000, 'LDX', IMM, 3, 0xa2, 0x1234)
++    indexed_load = insn(0x808003, 'LDA', ABS_X, 3, 0xbd, 0x2000)
++    pairs = [(load_x, []), (indexed_load, [])]
++    assert _simple_master_lines(pairs, 9) is None
++
++    increment_x = insn(0x808000, 'INX', IMP, 1, 0xe8)
++    indexed_store = insn(0x808001, 'STA', DP_X, 2, 0x95, 0x20)
++    assert _simple_master_lines([(increment_x, []), (indexed_store, [])], 7) is None
++
++
++def test_direct_page_and_stack_register_mutations_before_dependent_access_fall_back():
++    from snes65816 import DP, IMP, STK_IY
++    transfer_d = insn(0x808000, 'TCD', IMP, 1, 0x5b)
++    dp_load = insn(0x808001, 'LDA', DP, 2, 0xa5, 0x20)
++    assert _simple_master_lines([(transfer_d, []), (dp_load, [])], 6) is None
++
++    transfer_s = insn(0x808000, 'TXS', IMP, 1, 0x9a)
++    stack_indirect = insn(0x808001, 'AND', STK_IY, 2, 0x33, 0x01)
++    assert _simple_master_lines([(transfer_s, []), (stack_indirect, [])], 10) is None
++
++
++def test_memory_mutation_before_indirect_pointer_use_falls_back():
++    from snes65816 import DP, DP_INDIR
++    store = insn(0x808000, 'STA', DP, 2, 0x85, 0x20)
++    indirect_load = insn(0x808002, 'LDA', DP_INDIR, 2, 0xb2, 0x20)
++    assert _simple_master_lines([(store, []), (indirect_load, [])], 10) is None
++
++
++def test_mutation_after_last_dependent_access_remains_supported():
++    from snes65816 import ABS_X, IMM, IMP
++    indexed_load = insn(0x808000, 'LDA', ABS_X, 3, 0xbd, 0x2000)
++    increment_x = insn(0x808003, 'INX', IMP, 1, 0xe8)
++    lines = _simple_master_lines([(indexed_load, []), (increment_x, [])], 8)
++    assert lines is not None
++
++
++def test_abs_x_page_cross_internal_cycle_uses_fast_internal_clock_in_simple_mode(monkeypatch):
++    # LDA $8000,X; RTL. Bank-zero code is slow, but the page-cross penalty is
++    # an internal CPU cycle and must cost six master clocks, not eight.
++    rom = make_lorom_bank0({0x8000: bytes([0xbd, 0x00, 0x80, 0x6b])})
++    monkeypatch.setenv('SNESRECOMP_EMIT_SIMPLE_BUS_TIMING', '1')
++    source = emit_function(rom, bank=0, start=0x8000, entry_m=1, entry_x=1)
++    assert 'cpu->cycles += 1; cpu->master_cycles += 6;' in source
++    assert 'cpu->cycles += 1; cpu->master_cycles += 8;' not in source
 diff --git a/tools/v2_emit.py b/tools/v2_emit.py
 index d719320..b99fecc 100644
 --- a/tools/v2_emit.py
