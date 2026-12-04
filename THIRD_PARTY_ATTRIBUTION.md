@@ -28,6 +28,20 @@ and [Creative Commons legal code](https://creativecommons.org/licenses/by-sa/4.0
 Upstream component details and exact project pins are in
 [the menu research](docs/menu-research.md).
 
+## Online multiplayer networking
+
+Kirby links [recomp-net](https://github.com/RetroPortingToolKit/recomp-net) at
+`8c76fb643339144a3a84d5ba8f5defe6250dcd26` and
+[retcomm-rbengine](https://github.com/RetroPortingToolKit/retcomm-rbengine) at
+`2a03e73693acee0fb78076ea058642c931bef12e` for the lobby, transport, lockstep
+and rollback session runtime. Both are MIT licensed (copyright 2026 their
+contributors). Wide-area connectivity also statically bundles
+[libjuice](https://github.com/paullouisageneau/libjuice) v1.7.2 when the
+CMake dependency fetch is used. CMake stages each license beside the executable
+under `licenses/recomp-net/`, `licenses/retcomm-rbengine/` and, when present,
+`licenses/libjuice/`; those notices belong in every package containing the
+networked executable.
+
 ## Hyllian xBR-lv2-noblend scaler
 
 `src/hd_scaler.c` ports Hyllian's xBR-lv2-noblend shader to palette-indexed

@@ -138,7 +138,7 @@ target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
     src/course_sprite_view.c src/cpu_opponent.c src/cpu_preview.c src/cpu_label.c
     src/hd_scaler.c src/hd_tile_source.c src/hd_textures.c src/hd_pack.c src/course_checker.c
     src/course_terrain.c src/hd_image.c src/host_parallel.c src/transitions.c
-    src/rom_region.c src/regional_scenes.c)
+    src/rom_region.c src/regional_scenes.c src/netplay.c)
 snesrecomp_rom_identity(KirbyDreamCourseRecomp ${CMAKE_SOURCE_DIR}/rom_identity.txt)
 set(KDC_GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated" CACHE PATH "Local generated game code")
 set(KDC_FUNCTIONS_DIR "${CMAKE_SOURCE_DIR}/recomp" CACHE PATH "Local generated function declarations")
@@ -152,8 +152,21 @@ if(NOT WIN32)
     find_package(Threads REQUIRED)
     target_link_libraries(KirbyDreamCourseRecomp PRIVATE Threads::Threads)
 endif()
+execute_process(COMMAND git -C "${CMAKE_SOURCE_DIR}" rev-parse HEAD
+    OUTPUT_VARIABLE KDC_SOURCE_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE KDC_REVISION_RESULT ERROR_QUIET)
+if(NOT KDC_REVISION_RESULT EQUAL 0 OR NOT KDC_SOURCE_REVISION)
+    set(KDC_SOURCE_REVISION "unknown")
+endif()
+execute_process(COMMAND git -C "${CMAKE_SOURCE_DIR}" status --porcelain
+    OUTPUT_VARIABLE KDC_SOURCE_DIRTY OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE KDC_DIRTY_RESULT ERROR_QUIET)
+if(KDC_DIRTY_RESULT EQUAL 0 AND KDC_SOURCE_DIRTY)
+    string(APPEND KDC_SOURCE_REVISION "-dirty")
+endif()
 target_compile_definitions(KirbyDreamCourseRecomp PRIVATE
-    SNES_GAME_VERSION="${KDC_BUILD_VERSION}" SNES_GAME_TITLE="Kirby Dream Course")
+    SNES_GAME_VERSION="${KDC_BUILD_VERSION}" SNES_GAME_TITLE="Kirby Dream Course"
+    SNES_GAME_REVISION="${KDC_SOURCE_REVISION}")
 if(KDC_RELEASE_DEFAULTS)
     target_compile_definitions(KirbyDreamCourseRecomp PRIVATE KDC_RELEASE_DEFAULTS=1)
 endif()
@@ -362,6 +375,11 @@ endforeach()
 set(RECOMP_UI_ROOT "${kdc_recomp_ui_SOURCE_DIR}" CACHE PATH "Pinned launcher UI" FORCE)
 include("${RECOMP_UI_ROOT}/recomp_ui.cmake")
 recomp_target_launcher_ui(KirbyDreamCourseRecomp CONSOLE snes)
+# Online play uses the framework's recomp-net lobby/transport. ICE is required
+# for WAN peers; rollback is included by this helper and remains the session default,
+# with SNES_NET_MODE=delay as the runtime lockstep fallback.
+set(SNESRECOMP_NET_ICE ON CACHE BOOL "Enable ICE/libjuice transport in recomp-net" FORCE)
+snesrecomp_enable_recomp_net(KirbyDreamCourseRecomp)
 target_sources(KirbyDreamCourseRecomp PRIVATE src/launcher_settings.c)
 
 # Upstream stages chrome and fonts, but leaves notice staging to consumers.
@@ -377,7 +395,21 @@ add_custom_command(TARGET KirbyDreamCourseRecomp POST_BUILD
         "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/recomp-ui/images.md"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/licenses/recomp-ui"
         "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/recomp-ui"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/recomp-net"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SNESRECOMP_RECOMP_NET_ROOT}/LICENSE"
+        "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/recomp-net/LICENSE.txt"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/retcomm-rbengine"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SNESRECOMP_RBENGINE_ROOT}/LICENSE"
+        "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/retcomm-rbengine/LICENSE.txt"
     VERBATIM)
+
+if(EXISTS "${CMAKE_BINARY_DIR}/_deps/libjuice-src/LICENSE")
+    add_custom_command(TARGET KirbyDreamCourseRecomp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/libjuice"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_BINARY_DIR}/_deps/libjuice-src/LICENSE"
+            "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/libjuice/LICENSE.txt"
+        VERBATIM)
+endif()
 
 if(ANDROID)
     # The pinned UI uses SDL2's spelling of the Android storage getter.

@@ -20,6 +20,7 @@ class PracticeTest(unittest.TestCase):
                 compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
                 '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
                 str(root / 'tests/practice_test.c'), str(root / 'src/practice.c'),
+                str(root / 'src/netplay.c'),
                 str(root / 'src/editor_view.c'), str(root / 'src/course_terrain.c'),
                 str(root / 'src/hd_image.c'), str(root / 'src/hd_scaler.c'), str(root / 'src/host_parallel.c'),
                 str(root / 'src/practice_draw.c'), str(root / 'src/hd_pack.c'),

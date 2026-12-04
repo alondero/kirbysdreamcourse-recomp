@@ -47,6 +47,7 @@
 #include "practice.h"
 #include "editor_pointer_host.h"
 #include "regional_scenes.h"
+#include "netplay.h"
 #include "widescreen.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -175,9 +176,25 @@ static int AllowRomPlugins(void)
 static int PrepareNetplay(int from_lobby, char *reason, size_t size)
 {
     (void)from_lobby;
-    if (AllowRomPlugins()) return 1;
-    snprintf(reason, size, "Netplay requires the USA ROM with regional scene mixing disabled.");
-    return 0;
+    if (!AllowRomPlugins()) {
+        snprintf(reason, size, "Netplay requires the USA ROM with regional scene mixing disabled.");
+        return 0;
+    }
+    if (KdcDevEnabled() || KdcDevUsesCoursePack()) {
+        snprintf(reason, size, "Netplay starts from the stock game boot, not a developer hole or course-pack start.");
+        return 0;
+    }
+    return KdcNetplayPrepare(reason, size);
+}
+
+static int NetplayReady(char *reason, size_t size)
+{
+    return KdcNetplayReady(reason, size);
+}
+
+static void Shutdown(void)
+{
+    KdcNetplayShutdown();
 }
 
 static void OnRomLoaded(const uint8_t *rom, size_t size)
@@ -348,6 +365,8 @@ static const SnesDesktopHostGame kGameHost = {
     .prepare_rom       = KdcPrepareRegionalScenes,
     .allow_rom_plugins = AllowRomPlugins,
     .prepare_netplay   = PrepareNetplay,
+    .netplay_ready     = NetplayReady,
+    .on_shutdown       = Shutdown,
     .on_rom_loaded      = OnRomLoaded,
     .display_aspect_supported = 1,
     .mods_provider      = LauncherSettings,

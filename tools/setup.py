@@ -36,8 +36,12 @@ PATCHES = (
     "hud-presentation", "hd-tiles", "hd-tile-context", "hd-present", "hd-tile-perf", "hd-composition",
     "presentation-budget", "hd-hitches", "hd-rgba", "bridge-diagnostic-cache", "transition-pacing",
     "hd-perf-opt", "hd-gpu-compose", "regional-roms", "aot-trace",
-    "rewind-hotkey-close", "launcher-integration",
+    "rewind-hotkey-close", "launcher-integration", "netplay-ready-modset",
 )
+NETPLAY_SUBMODULES = {
+    "lib/recomp-net": "8c76fb643339144a3a84d5ba8f5defe6250dcd26",
+    "lib/retcomm-rbengine": "2a03e73693acee0fb78076ea058642c931bef12e",
+}
 STATE_OPTIONS = (
     "STATE", "RASTER_STATE", "FIELD_STATE", "DSP_STATE", "BEAM_HDMA_STATE",
     "LATE_NMI_STATE", "PPU2_BUS_STATE", "AUTOJOY_STATE", "SPC_D4_STATE",
@@ -86,6 +90,12 @@ def prepare_framework(name, *, android=False, apu_boundary_sync=False):
     else:
         run("git", "clone", "-c", "core.autocrlf=false", "--no-hardlinks", "--no-checkout", pristine, framework)
         run("git", "-C", framework, "checkout", "--detach", FRAMEWORK_REV)
+    for submodule, pin in NETPLAY_SUBMODULES.items():
+        run("git", "-C", framework, "submodule", "update", "--init", "--recursive", submodule)
+        status = git_output(framework, "submodule", "status", submodule)
+        revision = status.split()[0].lstrip("+-U") if status.split() else ""
+        if revision != pin:
+            raise ValueError(f"{submodule} is not at the pinned revision")
     patches = list(PATCHES)
     if android:
         patches.extend(("android-window", "android-launcher"))
@@ -132,8 +142,12 @@ def build(args):
         "--project-root", project, "--cfg-dir", "recomp", "--out-dir", "generated",
         "--funcs-h", "recomp/funcs.h", "--expected-crc32", "df8153d9",
         "--expected-sha256", ROM_SHA256, env=env)
+    ninja = shutil.which("ninja")
+    if not ninja:
+        raise ValueError("Ninja is required for the generated CMake build")
     options = [
-        "-DCMAKE_BUILD_TYPE=Release", f"-DKDC_BUILD_VERSION={args.version}",
+        "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_MAKE_PROGRAM={Path(ninja).resolve()}",
+        f"-DKDC_BUILD_VERSION={args.version}",
         f"-DKDC_RELEASE_DEFAULTS={'ON' if args.release_defaults else 'OFF'}",
         f"-DSNESRECOMP_ROOT={framework}", f"-DKDC_GENERATED_DIR={project / 'generated'}",
         f"-DKDC_FUNCTIONS_DIR={config}",
@@ -151,7 +165,18 @@ def build(args):
             "-DANDROID_STL=c++_static", "-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON",
         ]
     elif sys.platform == "win32":
-        windres = Path(shutil.which("gcc")).parent / "windres.exe"
+        # CMake otherwise inherits whichever POSIX-ish paths an MSYS shell put
+        # in its cache, which cannot be executed by the native Windows tool.
+        gcc = Path(shutil.which("gcc")).resolve()
+        gxx = Path(shutil.which("g++")).resolve()
+        bin_dir = gcc.parent
+        options += [
+            f"-DCMAKE_C_COMPILER={gcc.as_posix()}",
+            f"-DCMAKE_CXX_COMPILER={gxx.as_posix()}",
+            f"-DCMAKE_AR={(bin_dir / 'ar.exe').as_posix()}",
+            f"-DCMAKE_RANLIB={(bin_dir / 'ranlib.exe').as_posix()}",
+        ]
+        windres = bin_dir / "windres.exe"
         if windres.is_file():
             options.append(f"-DCMAKE_RC_COMPILER={windres.as_posix()}")
     else:

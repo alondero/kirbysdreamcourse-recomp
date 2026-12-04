@@ -8,6 +8,7 @@
 #include "course_pack.h"
 #include "dev_start.h"
 #include "cpu_opponent.h"
+#include "netplay.h"
 #include "common_rtl.h"
 #include "cpu_state.h"
 #include "snes/interp_bridge.h"
@@ -439,7 +440,7 @@ static void RootMenu(CpuState *cpu, uint8_t *ram)
         fputs(was_cpu ? "CPU match: returned to title menu\n"
                       : "Custom 2P: returned to title menu\n", stderr);
     }
-    RootMenuOrder(ram, n, count_address);
+    if (!KdcNetplayGated()) RootMenuOrder(ram, n, count_address);
     view.title = true;
 }
 
@@ -447,7 +448,7 @@ static void RootMenu(CpuState *cpu, uint8_t *ram)
  * enabled. PLAY COURSE (0) and EXTRA COURSE (1) remain unchanged. */
 static void TwoPlayerSubmenu(CpuState *cpu, uint8_t *ram)
 {
-    if (!KdcCoursePacksMenuEnabled() || !KdcCoursePackCount()) return;
+    if (KdcNetplayGated() || !KdcCoursePacksMenuEnabled() || !KdcCoursePackCount()) return;
     unsigned count_address = (cpu->D + 0x4a) & 0xffff;
     unsigned n = Word(ram, count_address);
     if (n < 1 || n > 4) return;
