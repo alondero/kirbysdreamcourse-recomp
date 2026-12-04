@@ -43,6 +43,7 @@
 #include "snes/saveload.h"
 #endif
 #include "common_rtl.h"
+#include "crc32.h"
 #include "widescreen.h"
 #include "snes/ws_shadow.h"
 #include "course_view.h"
@@ -399,9 +400,8 @@ static bool GameSnapshotPreflight(const void *data, size_t size)
            state[2] <= 1u && (state[1] != 0 || state[2] == 0);
 }
 
-static void GameSaveExtra(struct SaveLoadInfo *sli)
+static void GameWriteHardwareExtra(struct SaveLoadInfo *sli)
 {
-    RtlSaveExecutionState(sli);
 #ifdef KDC_EXPERIMENTAL_RASTER_STATE
     PpuRasterSnapshot raster;
     if (!ppu_rasterSnapshotCapture(&raster)) {
@@ -439,6 +439,43 @@ static void GameSaveExtra(struct SaveLoadInfo *sli)
     snes_beam_frame_driver_get_state(&pc, &wai);
     uint32_t state[3] = {0x4b444353u, pc, wai ? 1u : 0u};
     sli->func(sli, state, sizeof(state));
+}
+
+static void GameWriteExtra(struct SaveLoadInfo *sli)
+{
+    RtlSaveExecutionState(sli);
+    GameWriteHardwareExtra(sli);
+}
+
+/* Rollback's timing residue is local host bookkeeping and is deliberately not
+ * part of the cross-peer digest. The deterministic raster/field hardware
+ * extension remains in both the snapshot and digest domains. */
+static void GameWriteDigestExtra(struct SaveLoadInfo *sli)
+{
+    GameWriteHardwareExtra(sli);
+}
+
+static void GameSaveExtra(struct SaveLoadInfo *sli)
+{
+    GameWriteExtra(sli);
+}
+
+typedef struct {
+    SaveLoadInfo base;
+    uint32_t crc;
+} KdcExtraDigestStream;
+
+static void KdcExtraDigestWrite(SaveLoadInfo *sli, void *data, size_t size)
+{
+    KdcExtraDigestStream *stream = (KdcExtraDigestStream *)sli;
+    stream->crc = crc32_update(stream->crc, (const uint8_t *)data, size);
+}
+
+uint32_t KdcGameDigestExtra(void)
+{
+    KdcExtraDigestStream stream = {{&KdcExtraDigestWrite, NULL}, CRC32_INIT};
+    GameWriteDigestExtra(&stream.base);
+    return crc32_final(stream.crc);
 }
 
 static void GameLoadExtra(struct SaveLoadInfo *sli, uint32_t version)
@@ -547,6 +584,11 @@ static void GameStateLoaded(uint32_t version)
     saved_beam_valid = false;
 }
 #else
+uint32_t KdcGameDigestExtra(void)
+{
+    return 0;
+}
+
 static const char *GameSnapshotIdentity(void)
 {
     return KdcActiveRegion() == KDC_ROM_JAPAN ? "jp-kirby-legacy-v1" : NULL;

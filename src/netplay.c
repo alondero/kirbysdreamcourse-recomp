@@ -1,0 +1,113 @@
+#include "netplay.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#if defined(SNES_HAS_LOBBY_CLIENT)
+#include "common_rtl.h"
+#include "crc32.h"
+#include "game_rtl.h"
+#include "mod_runtime.h"
+#include "snes_netplay_rb.h"
+#include "snes_state_digest.h"
+#endif
+
+#ifndef SNES_GAME_REVISION
+#define SNES_GAME_REVISION "unknown"
+#endif
+#ifndef SNES_GAME_VERSION
+#define SNES_GAME_VERSION "dev"
+#endif
+
+static bool gated;
+
+bool KdcNetplayGated(void)
+{
+    return gated;
+}
+
+int KdcNetplayPrepare(char *reason, size_t reason_cap)
+{
+#if defined(SNES_HAS_LOBBY_CLIENT)
+#if defined(KDC_EXPERIMENTAL_STATE)
+    gated = true;
+    return 1;
+#else
+    snprintf(reason, reason_cap, "Netplay requires the guarded save-state build.");
+    return 0;
+#endif
+#else
+    snprintf(reason, reason_cap, "This build does not include netplay support.");
+    return 0;
+#endif
+}
+
+#if defined(SNES_HAS_LOBBY_CLIENT)
+static char modset[1024];
+
+static uint32_t HashText(const char *text)
+{
+    return crc32_final(crc32_update(CRC32_INIT, (const uint8_t *)text, strlen(text)));
+}
+
+static int CheckModset(const char *want, char *reason, uint32_t cap)
+{
+    if (want && !strcmp(want, modset)) return 0;
+    snprintf(reason, cap, "Kirby netplay requires the same build, stock-course gate and enabled mod set on both peers.");
+    return 1;
+}
+#endif
+
+int KdcNetplayReady(char *reason, size_t reason_cap)
+{
+#if defined(SNES_HAS_LOBBY_CLIENT)
+    if (!gated) return 1;
+#if defined(SNESRECOMP_ENABLE_MODS)
+    char mods[768] = {0};
+    int mod_len = snes_mod_runtime_effective_set_c(mods, sizeof(mods));
+    if (mod_len < 0 || mod_len >= (int)sizeof(mods)) {
+        snprintf(reason, reason_cap, "The enabled mod set is too large to verify for netplay.");
+        return 0;
+    }
+#else
+    const char *mods = "";
+#endif
+    int len = snprintf(modset, sizeof(modset),
+                       "kdc-netplay-v1;version=%s;revision=%s;stock-2p;no-practice;no-cpu;no-editor;no-course-packs;mods=%s",
+                       SNES_GAME_VERSION, SNES_GAME_REVISION, mods);
+    if (len < 0 || len >= (int)sizeof(modset)) {
+        snprintf(reason, reason_cap, "The netplay compatibility identity is too large.");
+        return 0;
+    }
+    snes_netplay_rb_set_identity(HashText(SNES_GAME_REVISION), HashText(modset));
+    snes_netplay_rb_set_modset(modset, CheckModset, NULL);
+    snes_state_digest_set_extra(KdcGameDigestExtra);
+
+    /* Netplay boots from identical zeroed SRAM. Synchronized save-state files
+     * still need a namespace that cannot overwrite either player's offline saves. */
+    RtlSetSaveRoot("saves");
+    RtlEnsureSaveDir();
+    RtlSetSaveRoot("saves/netplay");
+    RtlEnsureSaveDir();
+    RtlSetSaveRoot("saves/netplay/kirby");
+    RtlSetQuickSaveRoot("saves/netplay/kirby");
+    RtlEnsureSaveDir();
+    return 1;
+#else
+    (void)reason;
+    (void)reason_cap;
+    return 0;
+#endif
+}
+
+void KdcNetplayShutdown(void)
+{
+#if defined(SNES_HAS_LOBBY_CLIENT)
+    if (gated) {
+        snes_state_digest_set_extra(NULL);
+        RtlSetQuickSaveRoot(NULL);
+        RtlSetSaveRoot("saves");
+    }
+#endif
+    gated = false;
+}

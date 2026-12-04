@@ -1,0 +1,88 @@
+diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -4241,52 +4241,52 @@
+     char buf[256];
+     snprintf(buf, sizeof(buf), "unable to load rom");
+     Die(buf);
+     return 1;
+   }
+ #if SNESRECOMP_ENABLE_MODS
+   /* Plugins act on a machine that exists: after SnesInit, before frame 1. */
+   if (g_mods_ready && (!game->allow_rom_plugins || game->allow_rom_plugins()))
+     snes_mod_runtime_activate_plugins_c();
+ #endif
+ #if defined(SNES_HAS_LOBBY_CLIENT)
+   if (g_netplay_pending) {
+-    if (game->netplay_ready) {
+-      char reason[512] = {0};
+-      if (!game->netplay_ready(reason, sizeof(reason))) {
+-        fprintf(stderr, "netplay: required mod failed to activate: %s\n", reason);
+-        return 1;
+-      }
+-    }
+ #if defined(SNESRECOMP_NET_ROLLBACK)
+     snes_netplay_rb_set_replay_frame(NetplayReplayFrame);
+ #endif
+ #if SNESRECOMP_ENABLE_MODS && defined(SNESRECOMP_NET_ROLLBACK)
+     /* A mod that patches guest memory is simulation state. The host
+      * publishes its effective set and every peer must confirm it before
+      * the match may start; two peers on different sets cannot stay in
+      * sync, so the netcode refuses with a reason instead of desyncing. */
+     if (g_mods_ready) {
+       static char s_modset[2048];
+       int need = snes_mod_runtime_effective_set_c(s_modset, sizeof(s_modset));
+       if (need >= 0 && need < (int)sizeof(s_modset))
+         snes_netplay_rb_set_modset(s_modset, &snes_mod_runtime_check_set_c,
+                                    &snes_mod_runtime_adopt_set_c);
+       else {
+         fprintf(stderr, "mods: effective set is %d bytes, too large "
+                 "to publish -- refusing netplay\n", need);
+         return 1;
+       }
+     }
+ #endif
++    if (game->netplay_ready) {
++      char reason[512] = {0};
++      if (!game->netplay_ready(reason, sizeof(reason))) {
++        fprintf(stderr, "netplay: required mod failed to activate: %s\n", reason);
++        return 1;
++      }
++    }
+     int nrc = snes_netplay_start(&g_netplay_cfg);
+     if (nrc != 0) {
+       fprintf(stderr, "netplay: snes_netplay_start failed (%d)\n", nrc);
+       return 1;
+     }
+     g_netplay_pending = 0;
+   }
+ #endif
+ 
+   // Connect debug server to SNES RAM
+   debug_server_set_ram(snes->ram, 0x20000);
+ 
+diff --git a/runner/src/netplay/snes_netplay.c b/runner/src/netplay/snes_netplay.c
+index 1185aeab..477cc9dc 100644
+--- a/runner/src/netplay/snes_netplay.c
++++ b/runner/src/netplay/snes_netplay.c
+@@ -1241,12 +1241,16 @@ int snes_netplay_start(const SnesNetplayConfig *cfg)
+                 "wire, relay slot %u, contributing no input\n",
+                 g_np.slot_count, (unsigned)rcfg.wire_slot);
+ 
+-    /* Guest: sandbox SRAM/savestate paths so host sync never touches personal saves. */
+-    if (g_np.local_slot != 0) {
+-        RtlSetSaveRoot("saves/netplay");
++    /* Sandbox SRAM/savestate paths so host sync never touches personal saves.
++     * A game may install a narrower netplay namespace from netplay_ready;
++     * preserve it on both seats rather than overwriting it here. */
++    const int game_save_root = strcmp(RtlSaveRoot(), "saves") != 0;
++    if (game_save_root || g_np.local_slot != 0) {
++        if (!game_save_root)
++            RtlSetSaveRoot("saves/netplay");
+         RtlEnsureSaveDir();
+         g_np.guest_sandbox = 1;
+-        fprintf(stderr, "snes_netplay: guest save root -> %s\n", RtlSaveRoot());
++        fprintf(stderr, "snes_netplay: save root -> %s\n", RtlSaveRoot());
+     } else {
+         RtlSetSaveRoot(NULL);
+         g_np.guest_sandbox = 0;
