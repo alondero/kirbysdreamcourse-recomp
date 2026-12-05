@@ -21,7 +21,7 @@ static bool LoadStream(const uint8_t *rom, size_t offset, uint8_t *dst, size_t s
                             &written, NULL) && written == size;
 }
 
-static bool PrepareArt(const uint8_t *rom)
+static bool LoadArt(const uint8_t *rom)
 {
     uint8_t bytes[sizeof(chars)] = {0};
     if (!LoadStream(rom, 0x81e9e, bytes, 0x2000) ||
@@ -56,6 +56,22 @@ static uint32_t Color(unsigned rgb)
 }
 
 #include "editor_poses.inc"
+
+static bool art_ready;
+
+bool KdcEditorPrepareCourseArt(const uint8_t *rom, size_t rom_size)
+{
+    if (art_ready) return true;
+    if (!rom || rom_size != 0x100000 || !LoadArt(rom)) return false;
+    PreparePoses(rom);
+    art_ready = true;
+    return true;
+}
+
+const uint16_t *KdcEditorCourseChars(void) { return chars; }
+const uint16_t *KdcEditorCoursePalette(void) { return palette; }
+const uint16_t *KdcEditorCourseTerrainPalette(void) { return terrain_palette; }
+
 
 static unsigned TerrainInk(const KdcTerrain *land, int u, int v)
 {
@@ -229,15 +245,10 @@ static void Compose(int width)
 void KdcEditorDrawCourse(uint32_t *dst, int stride, int width, int height,
                          int scale, const uint8_t *rom, size_t rom_size)
 {
-    static bool ready;
     static unsigned last_revision;
     static int last_width, last_x, last_y;
     if (!rom || rom_size != 0x100000 || width < 256 || width > kPpuBufWidth || height < 224) return;
-    if (!ready) {
-        if (!PrepareArt(rom)) return;
-        PreparePoses(rom);
-        ready = true;
-    }
+    if (!KdcEditorPrepareCourseArt(rom, rom_size)) return;
     if (last_width != width || last_x != kdc_editor.x || last_y != kdc_editor.y ||
         last_revision != kdc_editor.revision) {
         Compose(width);

@@ -82,5 +82,6 @@ const char *KdcEditorImportRomHole(const uint8_t *rom, size_t rom_size, unsigned
                 kdc_editor.y = (int)y;
             }
     ++kdc_editor.revision;
+    KdcEditorHistoryReset();
     return NULL;
 }

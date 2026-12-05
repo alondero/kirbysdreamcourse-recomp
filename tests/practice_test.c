@@ -441,6 +441,24 @@ static bool PointerTap(float x, float y)
     return down_continue && up_continue;
 }
 
+static bool EditorInputFrame(float x, float y, bool present, unsigned buttons,
+                             float wheel_y, uint32_t keys)
+{
+    KdcEditorInput input = {
+        .x = x, .y = y, .frame_width = 256, .present = present,
+        .buttons = buttons, .wheel_y = wheel_y, .keys = keys
+    };
+    KdcPracticeEditorInput(&input);
+    uint32_t pads = 0;
+    return KdcPracticeFrame(&pads);
+}
+
+static void EditorKeyTap(uint32_t keys)
+{
+    CHECK(EditorInputFrame(0, 0, false, 0, 0, keys));
+    CHECK(EditorInputFrame(0, 0, false, 0, 0, 0));
+}
+
 static void CellPoint(int wanted_x, int wanted_y, int *point_x, int *point_y)
 {
     for (int y = 37; y < 198; ++y)
@@ -568,6 +586,99 @@ static void CheckEditorPointerControls(void)
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
     CHECK(PointerTap(120, 143));
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+
+    /* A right-click erase is independent of the active category. Undo and
+     * redo are keyboard-level editor operations and reverse that stroke. */
+    memset(&kdc_editor, 0, sizeof(kdc_editor));
+    KdcEditorOpen();
+    kdc_editor.cells[5][5].object = 0x40;
+    kdc_editor.cells[5][5].edges = 15;
+    ++kdc_editor.revision;
+    CHECK(EditorInputFrame(96, 112, true, KDC_EDITOR_MOUSE_SECONDARY, 0, 0));
+    CHECK(EditorInputFrame(96, 112, true, 0, 0, 0));
+    CHECK(!kdc_editor.cells[5][5].object && !kdc_editor.cells[5][5].edges &&
+          kdc_editor.cells[5][5].terrain && kdc_editor.category == EDIT_TEE);
+    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
+    CHECK(kdc_editor.cells[5][5].object == 0x40 && kdc_editor.cells[5][5].edges == 15);
+    EditorKeyTap(KDC_EDITOR_KEY_REDO);
+    CHECK(!kdc_editor.cells[5][5].object && !kdc_editor.cells[5][5].edges);
+
+    /* Keyboard view, category, brush and height controls act directly on the
+     * board without opening the controller-oriented brush menu. */
+    EditorKeyTap(KDC_EDITOR_KEY_TOGGLE_ORBIT);
+    CHECK(KdcPracticeCurrentView()->editor_orbit);
+    EditorKeyTap(KDC_EDITOR_KEY_TOGGLE_ORBIT);
+    CHECK(!KdcPracticeCurrentView()->editor_orbit);
+    EditorKeyTap(KDC_EDITOR_KEY_CATEGORY_TERRAIN);
+    CHECK(kdc_editor.category == EDIT_TERRAIN);
+    EditorKeyTap(KDC_EDITOR_KEY_CATEGORY_CLEAR);
+    CHECK(kdc_editor.category == EDIT_CLEAR);
+    EditorKeyTap(KDC_EDITOR_KEY_CATEGORY_TERRAIN);
+    int brush = kdc_editor.brush[EDIT_TERRAIN];
+    EditorKeyTap(KDC_EDITOR_KEY_BRUSH_NEXT);
+    CHECK(kdc_editor.brush[EDIT_TERRAIN] == brush + 1);
+    int terrain_group = kdc_editor.group[EDIT_TERRAIN];
+    EditorKeyTap(KDC_EDITOR_KEY_GROUP_NEXT);
+    CHECK(kdc_editor.group[EDIT_TERRAIN] == terrain_group + 1 &&
+          kdc_editor.brush[EDIT_TERRAIN] == 0);
+    kdc_editor.x = 5;
+    kdc_editor.y = 5;
+    kdc_editor.cells[5][5].height = 0;
+    EditorKeyTap(KDC_EDITOR_KEY_RAISE);
+    CHECK(kdc_editor.cells[5][5].height == 1);
+    EditorKeyTap(KDC_EDITOR_KEY_LOWER);
+    CHECK(kdc_editor.cells[5][5].height == 0);
+    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
+    CHECK(kdc_editor.cells[5][5].height == 1);
+
+    /* The mouse wheel adjusts elevation in the fixed 2D board view. Ordinary
+     * left-button paint strokes are part of the same undo history. */
+    memset(&kdc_editor, 0, sizeof(kdc_editor));
+    KdcEditorOpen();
+    kdc_editor.x = 5;
+    kdc_editor.y = 5;
+    CHECK(EditorInputFrame(96, 112, true, 0, 1, 0));
+    CHECK(kdc_editor.cells[5][5].height == 1);
+    CHECK(EditorInputFrame(96, 112, true, 0, -1, 0));
+    CHECK(kdc_editor.cells[5][5].height == 0);
+    CHECK(EditorInputFrame(96, 112, true, 0, 0, 0));
+    CHECK(PointerTap(96, 112));
+    CHECK(PointerFrame(96, 112, true, true));
+    CHECK(kdc_editor.cells[5][5].object == 0x0c);
+    CHECK(PointerFrame(96, 112, true, false));
+    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
+    CHECK(!kdc_editor.cells[5][5].object);
+
+    /* Right-click erase remains available immediately after painting the same
+     * cell, and clicks in the bottom action row do not erase through the UI. */
+    memset(&kdc_editor, 0, sizeof(kdc_editor));
+    KdcEditorOpen();
+    CHECK(PointerTap(96, 112));
+    CHECK(PointerFrame(96, 112, true, true));
+    CHECK(kdc_editor.cells[5][5].object == 0x0c);
+    CHECK(PointerFrame(96, 112, true, false));
+    CHECK(EditorInputFrame(96, 112, true, KDC_EDITOR_MOUSE_SECONDARY, 0, 0));
+    CHECK(EditorInputFrame(96, 112, true, 0, 0, 0));
+    CHECK(!kdc_editor.cells[5][5].object);
+    kdc_editor.cells[5][5].object = 0x40;
+    ++kdc_editor.revision;
+    CHECK(EditorInputFrame(96, 216, true, KDC_EDITOR_MOUSE_SECONDARY, 0, 0));
+    CHECK(EditorInputFrame(96, 216, true, 0, 0, 0));
+    CHECK(kdc_editor.cells[5][5].object == 0x40);
+
+    /* A keyboard chord used for an editor command must not simultaneously act
+     * as the SNES key physically underneath it (Z is keyboard B by default). */
+    KdcEditorInput chord = {
+        .frame_width = 256, .keys = KDC_EDITOR_KEY_UNDO
+    };
+    KdcPracticeEditorInput(&chord);
+    uint32_t pads = SNES_PAD_B;
+    CHECK(KdcPracticeFrame(&pads));
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    chord.keys = 0;
+    KdcPracticeEditorInput(&chord);
+    pads = 0;
+    CHECK(KdcPracticeFrame(&pads));
 
     /* Bottom-row editor actions remain directly clickable. Back from the
      * title editor ends the practice session, so that transition replaces the

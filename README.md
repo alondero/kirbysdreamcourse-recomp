@@ -109,7 +109,12 @@ zooms, **R3** restores the original view, and keypad **4/6**, **8/2** and **5**
 do the same from the keyboard. F11 opens the save-state browser. F12 opens
 and closes rewind; Escape or B also leaves rewind. In practice and the hole
 editor, Y opens the brush menus, Start plays and Select saves or loads. The
-editor also supports direct mouse and touch input.
+editor also supports direct mouse and touch input. On PC, O switches between
+its 2D board and the orbiting 3D editor, right-click erases object details,
+right-drag rotates the 3D camera, middle-drag pans it and the mouse wheel zooms
+it (or adjusts elevation in the 2D view). Keys 1-5 choose editor categories,
+[ and ] cycle brushes, comma and period cycle brush groups, Page Up/Page Down
+adjust elevation, Ctrl+Z/Ctrl+Y undo and redo, Ctrl+S saves and Space playtests.
 
 For two players on the keyboard, choose Keyboard for both players on the
 Controller page and assign different keys to player two. The same sources can
@@ -139,9 +144,11 @@ isometric canvas, or choose **Edit This Hole** in Practice to copy the selected
 built-in hole as a starting point. Move the mouse or touch the board to select a
 cell. A first click or tap arms the cell, pressing an armed cell paints it, and
 dragging paints each new cell. The category tabs, action buttons, brush lists,
-groups, file slots and save/load rows all respond directly. Controller input is
-unchanged: Y opens brushes, Start plays and Select saves or loads a shareable
-`.kdchole` file. Practice saves are separate from ordinary progress. See
+groups, file slots and save/load rows all respond directly. Press O for the
+full 3D editor: painting still uses the mouse position, while right-drag orbits,
+middle-drag pans and the wheel zooms. Controller input is unchanged: Y opens
+brushes, Start plays and Select saves or loads a shareable `.kdchole` file.
+Practice saves are separate from ordinary progress. See
 [hole practice](docs/practice.md) for controls and limitations.
 
 ## One player versus CPU
