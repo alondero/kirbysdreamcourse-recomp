@@ -190,9 +190,8 @@ void KdcEditorPaint(void)
     if (memcmp(&before, c, sizeof(before))) ++kdc_editor.revision;
 }
 
-bool KdcEditorAdjustHeight(int direction)
+static bool ApplyHeightAdjustment(KdcEditorCell *c, int direction)
 {
-    KdcEditorCell *c = &kdc_editor.cells[kdc_editor.y][kdc_editor.x];
     KdcEditorCell before = *c;
     if (direction > 0) {
         if (!c->terrain) c->terrain = 1;
@@ -200,9 +199,23 @@ bool KdcEditorAdjustHeight(int direction)
     } else if (direction < 0 && c->height > (c->terrain > 1)) {
         --c->height;
     }
-    if (!memcmp(&before, c, sizeof(before))) return false;
+    return memcmp(&before, c, sizeof(before)) != 0;
+}
+
+bool KdcEditorAdjustHeight(int direction)
+{
+    if (!ApplyHeightAdjustment(&kdc_editor.cells[kdc_editor.y][kdc_editor.x], direction))
+        return false;
     ++kdc_editor.revision;
     return true;
+}
+
+bool KdcEditorAdjustHeightWithHistory(int direction)
+{
+    KdcEditorCell probe = kdc_editor.cells[kdc_editor.y][kdc_editor.x];
+    if (!ApplyHeightAdjustment(&probe, direction)) return false;
+    KdcEditorHistoryCheckpoint();
+    return KdcEditorAdjustHeight(direction);
 }
 
 const char *KdcEditorCheck(void)

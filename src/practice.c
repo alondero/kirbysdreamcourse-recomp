@@ -822,32 +822,32 @@ static bool EditorPaletteAvailable(void)
     return palette->count > 1 || palette->groups[0].count > 1;
 }
 
-static void PointerPaintCell(int x, int y)
+static void PointerApplyCell(int x, int y, KdcEditorCategory category)
 {
-    if (x < 0 || x >= KDC_EDITOR_SIZE || y < 0 || y >= KDC_EDITOR_SIZE) return;
     int old_x = kdc_editor.x, old_y = kdc_editor.y;
+    KdcEditorCategory old_category = kdc_editor.category;
     kdc_editor.x = x;
     kdc_editor.y = y;
+    kdc_editor.category = category;
     KdcEditorPaint();
+    kdc_editor.category = old_category;
     kdc_editor.x = old_x;
     kdc_editor.y = old_y;
 }
 
-static void PointerEraseCell(int x, int y)
+static void PointerPaintCell(int x, int y)
 {
     if (x < 0 || x >= KDC_EDITOR_SIZE || y < 0 || y >= KDC_EDITOR_SIZE) return;
     uint64_t bit = 1ull << x;
     if (pointer.painted[y] & bit) return;
     pointer.painted[y] |= bit;
-    int old_x = kdc_editor.x, old_y = kdc_editor.y;
-    KdcEditorCategory category = kdc_editor.category;
-    kdc_editor.x = x;
-    kdc_editor.y = y;
-    kdc_editor.category = EDIT_CLEAR;
-    KdcEditorPaint();
-    kdc_editor.category = category;
-    kdc_editor.x = old_x;
-    kdc_editor.y = old_y;
+    PointerApplyCell(x, y, kdc_editor.category);
+}
+
+static void PointerEraseCell(int x, int y)
+{
+    if (x < 0 || x >= KDC_EDITOR_SIZE || y < 0 || y >= KDC_EDITOR_SIZE) return;
+    PointerApplyCell(x, y, EDIT_CLEAR);
 }
 
 static void PointerOpenBrushes(void)
@@ -1028,6 +1028,8 @@ static bool ProcessEditorPointer(void)
     if (!pointer.present || view.screen < KDC_EDITOR_BOARD) {
         pointer.press_valid = false;
         pointer.dragging = false;
+        pointer.secondary_dragging = false;
+        pointer.secondary_orbiting = false;
         return false;
     }
     bool frame_moved = pointer.have_last &&
@@ -1127,8 +1129,7 @@ static bool ProcessEditorKeys(void)
     if (pressed & KDC_EDITOR_KEY_GROUP_PREVIOUS) CycleEditorGroup(-1);
     if (pressed & KDC_EDITOR_KEY_GROUP_NEXT) CycleEditorGroup(1);
     if (pressed & (KDC_EDITOR_KEY_RAISE | KDC_EDITOR_KEY_LOWER)) {
-        KdcEditorHistoryCheckpoint();
-        KdcEditorAdjustHeight(pressed & KDC_EDITOR_KEY_RAISE ? 1 : -1);
+        KdcEditorAdjustHeightWithHistory(pressed & KDC_EDITOR_KEY_RAISE ? 1 : -1);
         pointer.armed = false;
     }
     if (pressed & KDC_EDITOR_KEY_UNDO) {
@@ -1155,12 +1156,12 @@ static bool ProcessEditorKeys(void)
         if (pointer.wheel_y) KdcEditorOrbitZoom(pointer.wheel_y);
     } else if (pointer.wheel_y && pointer.present) {
         int cell_x, cell_y;
-        if (EditorBoardCellAt(pointer.x, pointer.y, pointer.frame_width,
+        if (pointer.y >= 37 && pointer.y < 198 &&
+            EditorBoardCellAt(pointer.x, pointer.y, pointer.frame_width,
                               &cell_x, &cell_y)) {
             kdc_editor.x = cell_x;
             kdc_editor.y = cell_y;
-            KdcEditorHistoryCheckpoint();
-            KdcEditorAdjustHeight(pointer.wheel_y > 0 ? 1 : -1);
+            KdcEditorAdjustHeightWithHistory(pointer.wheel_y > 0 ? 1 : -1);
             pointer.armed = false;
         }
     }

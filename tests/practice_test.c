@@ -649,6 +649,74 @@ static void CheckEditorPointerControls(void)
     EditorKeyTap(KDC_EDITOR_KEY_UNDO);
     CHECK(!kdc_editor.cells[5][5].object);
 
+    /* A cumulative brush is applied once per cell during a drag, not once per
+     * mouse-movement frame spent inside that cell. */
+    memset(&kdc_editor, 0, sizeof(kdc_editor));
+    KdcEditorOpen();
+    kdc_editor.category = EDIT_TERRAIN;
+    kdc_editor.group[EDIT_TERRAIN] = 0;
+    kdc_editor.brush[EDIT_TERRAIN] = 2; /* RAISE */
+    CHECK(EditorInputFrame(96, 112, true, KDC_EDITOR_MOUSE_PRIMARY, 0, 0));
+    CHECK(EditorInputFrame(97, 112, true, KDC_EDITOR_MOUSE_PRIMARY, 0, 0));
+    CHECK(EditorInputFrame(97.5f, 112, true, KDC_EDITOR_MOUSE_PRIMARY, 0, 0));
+    CHECK(EditorInputFrame(96.5f, 112.5f, true, KDC_EDITOR_MOUSE_PRIMARY, 0, 0));
+    CHECK(EditorInputFrame(96.5f, 112.5f, true, 0, 0, 0));
+    CHECK(kdc_editor.cells[5][5].height == 1);
+
+    /* Wheel elevation is a board control, not an action for the top or bottom
+     * UI bars even when board geometry projects underneath them. */
+    memset(&kdc_editor, 0, sizeof(kdc_editor));
+    KdcEditorOpen();
+    int bar_x = -1, bar_y = -1, bar_cell_x = -1, bar_cell_y = -1;
+    for (int y = 0; y < 224 && bar_x < 0; ++y) {
+        if (y >= 37 && y < 198) continue;
+        for (int x = 0; x < 256; ++x) {
+            int cell_x, cell_y;
+            if (KdcEditorViewCellAt((float)x, (float)y, 256, &cell_x, &cell_y)) {
+                bar_x = x;
+                bar_y = y;
+                bar_cell_x = cell_x;
+                bar_cell_y = cell_y;
+                break;
+            }
+        }
+    }
+    CHECK(bar_x >= 0);
+    CHECK(EditorInputFrame((float)bar_x, (float)bar_y, true, 0, 1, 0));
+    CHECK(kdc_editor.cells[bar_cell_y][bar_cell_x].height == 0);
+
+    /* A no-op LOWER at height zero must not erase the redo branch. */
+    memset(&kdc_editor, 0, sizeof(kdc_editor));
+    KdcEditorOpen();
+    kdc_editor.x = 5;
+    kdc_editor.y = 5;
+    kdc_editor.cells[5][5].height = 0;
+    EditorKeyTap(KDC_EDITOR_KEY_RAISE);
+    CHECK(kdc_editor.cells[5][5].height == 1);
+    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
+    CHECK(kdc_editor.cells[5][5].height == 0);
+    EditorKeyTap(KDC_EDITOR_KEY_LOWER);
+    CHECK(kdc_editor.cells[5][5].height == 0);
+    EditorKeyTap(KDC_EDITOR_KEY_REDO);
+    CHECK(kdc_editor.cells[5][5].height == 1);
+
+    /* No-op height commands do not fill the fixed-size undo history with
+     * duplicate snapshots. Sixty-four of them would otherwise evict the real
+     * checkpoint for the successful RAISE. */
+    memset(&kdc_editor, 0, sizeof(kdc_editor));
+    KdcEditorOpen();
+    kdc_editor.x = 5;
+    kdc_editor.y = 5;
+    kdc_editor.cells[5][5].height = 0;
+    kdc_editor.cells[5][6].height = 0;
+    EditorKeyTap(KDC_EDITOR_KEY_RAISE);
+    CHECK(kdc_editor.cells[5][5].height == 1);
+    kdc_editor.x = 6;
+    for (int i = 0; i < 64; ++i)
+        EditorKeyTap(KDC_EDITOR_KEY_LOWER);
+    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
+    CHECK(kdc_editor.cells[5][5].height == 0);
+
     /* Right-click erase remains available immediately after painting the same
      * cell, and clicks in the bottom action row do not erase through the UI. */
     memset(&kdc_editor, 0, sizeof(kdc_editor));
@@ -657,6 +725,11 @@ static void CheckEditorPointerControls(void)
     CHECK(PointerFrame(96, 112, true, true));
     CHECK(kdc_editor.cells[5][5].object == 0x0c);
     CHECK(PointerFrame(96, 112, true, false));
+    CHECK(EditorInputFrame(96, 112, true, KDC_EDITOR_MOUSE_SECONDARY, 0, 0));
+    CHECK(EditorInputFrame(96, 112, true, 0, 0, 0));
+    CHECK(!kdc_editor.cells[5][5].object);
+    kdc_editor.cells[5][5].object = 0x40;
+    ++kdc_editor.revision;
     CHECK(EditorInputFrame(96, 112, true, KDC_EDITOR_MOUSE_SECONDARY, 0, 0));
     CHECK(EditorInputFrame(96, 112, true, 0, 0, 0));
     CHECK(!kdc_editor.cells[5][5].object);

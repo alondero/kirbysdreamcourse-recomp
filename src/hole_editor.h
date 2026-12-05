@@ -35,6 +35,7 @@ void KdcEditorOpen(void);
 void KdcEditorDimensions(int *width, int *height);
 void KdcEditorPaint(void);
 bool KdcEditorAdjustHeight(int direction);
+bool KdcEditorAdjustHeightWithHistory(int direction);
 void KdcEditorHistoryReset(void);
 void KdcEditorHistoryCheckpoint(void);
 bool KdcEditorUndo(void);
