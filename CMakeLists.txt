@@ -325,7 +325,7 @@ endif()
 
 # The framework owns the host; games select and pin the shared launcher UI.
 include(FetchContent)
-set(KDC_RECOMP_UI_REV "3f1d6f122a58823614abce14f5b86f4d165a629c")
+set(KDC_RECOMP_UI_REV "3f1d6f122a58823614abce14f5b86f4d165a629c" CACHE INTERNAL "Pinned recomp-ui revision" FORCE)
 FetchContent_Declare(kdc_recomp_ui
     GIT_REPOSITORY https://github.com/RetroPortingToolKit/recomp-ui.git
     GIT_TAG ${KDC_RECOMP_UI_REV}
@@ -333,46 +333,28 @@ FetchContent_Declare(kdc_recomp_ui
     # Consume its helper only; the top-level project builds standalone demos.
     SOURCE_SUBDIR cmake)
 FetchContent_MakeAvailable(kdc_recomp_ui)
-execute_process(COMMAND git -C "${kdc_recomp_ui_SOURCE_DIR}" rev-parse HEAD
-    OUTPUT_VARIABLE KDC_RECOMP_UI_HEAD OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE UI_GIT_RESULT)
-if(NOT UI_GIT_RESULT EQUAL 0 OR NOT KDC_RECOMP_UI_HEAD STREQUAL KDC_RECOMP_UI_REV)
-    message(FATAL_ERROR "recomp-ui revision does not match the tested pin")
-endif()
 # Built-in providers hide external package management. Android borrows the SDLActivity window.
 set(KDC_UI_PATCHES recomp-ui-builtin-settings.patch recomp-ui-resource-status.patch
     recomp-ui-resource-clear-status.patch recomp-ui-regional-saves.patch)
 if(ANDROID)
     list(APPEND KDC_UI_PATCHES recomp-ui-android-launcher.patch)
 endif()
+set(KDC_UI_PATCH_FILES)
 foreach(KDC_UI_PATCH_NAME IN LISTS KDC_UI_PATCHES)
-    set(KDC_UI_PATCH "${CMAKE_SOURCE_DIR}/patches/${KDC_UI_PATCH_NAME}")
-    execute_process(COMMAND git -C "${kdc_recomp_ui_SOURCE_DIR}" apply --reverse --check "${KDC_UI_PATCH}"
-        RESULT_VARIABLE KDC_UI_PATCHED OUTPUT_QUIET ERROR_QUIET)
-    if(KDC_UI_PATCHED EQUAL 0)
-        continue()
-    endif()
-    if(FETCHCONTENT_SOURCE_DIR_KDC_RECOMP_UI)
-        message(FATAL_ERROR
-            "The supplied recomp-ui checkout needs patches/${KDC_UI_PATCH_NAME}. "
-            "It was left unchanged. Apply that patch explicitly, or omit "
-            "FETCHCONTENT_SOURCE_DIR_KDC_RECOMP_UI to use the managed checkout.")
-    endif()
-    execute_process(COMMAND git -C "${kdc_recomp_ui_SOURCE_DIR}" apply --check "${KDC_UI_PATCH}"
-        RESULT_VARIABLE KDC_UI_PATCH_CHECK)
-    if(NOT KDC_UI_PATCH_CHECK EQUAL 0)
-        message(FATAL_ERROR
-            "${KDC_UI_PATCH_NAME} does not apply to the managed checkout: "
-            "${kdc_recomp_ui_SOURCE_DIR}. An older project patch or local edits may be present. "
-            "Preserve any edits, then use a fresh build directory or recreate this managed "
-            "checkout before configuring again.")
-    endif()
-    execute_process(COMMAND git -C "${kdc_recomp_ui_SOURCE_DIR}" apply "${KDC_UI_PATCH}"
-        RESULT_VARIABLE KDC_UI_PATCH_RESULT)
-    if(NOT KDC_UI_PATCH_RESULT EQUAL 0)
-        message(FATAL_ERROR "Could not apply ${KDC_UI_PATCH_NAME}")
-    endif()
+    list(APPEND KDC_UI_PATCH_FILES "${CMAKE_SOURCE_DIR}/patches/${KDC_UI_PATCH_NAME}")
 endforeach()
-set(RECOMP_UI_ROOT "${kdc_recomp_ui_SOURCE_DIR}" CACHE PATH "Pinned launcher UI" FORCE)
+include("${CMAKE_SOURCE_DIR}/tools/recomp_ui_patch.cmake")
+set(KDC_UI_PATCH_SOURCE_MODE)
+if(FETCHCONTENT_SOURCE_DIR_KDC_RECOMP_UI)
+    set(KDC_UI_PATCH_SOURCE_MODE USE_WORKING_TREE)
+endif()
+kdc_prepare_recomp_ui(KDC_RECOMP_UI_PATCHED_ROOT
+    ${KDC_UI_PATCH_SOURCE_MODE}
+    SOURCE_DIR "${kdc_recomp_ui_SOURCE_DIR}"
+    REVISION "${KDC_RECOMP_UI_REV}"
+    OUTPUT_ROOT "${CMAKE_BINARY_DIR}/kdc-recomp-ui"
+    PATCHES ${KDC_UI_PATCH_FILES})
+set(RECOMP_UI_ROOT "${KDC_RECOMP_UI_PATCHED_ROOT}" CACHE PATH "Pinned launcher UI" FORCE)
 include("${RECOMP_UI_ROOT}/recomp_ui.cmake")
 recomp_target_launcher_ui(KirbyDreamCourseRecomp CONSOLE snes)
 # Online play uses the framework's recomp-net lobby/transport. ICE is required

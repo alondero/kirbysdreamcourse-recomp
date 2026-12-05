@@ -309,6 +309,7 @@ class ReleaseSkillTests(unittest.TestCase):
         build = self.windows_stage()
         (build / "CMakeCache.txt").write_text(
             f"KDC_BUILD_VERSION:STRING={self.tag}\nKDC_RELEASE_DEFAULTS:BOOL=ON\n"
+            f"KDC_RECOMP_UI_REV:INTERNAL={'e' * 40}\n"
             f"RECOMP_UI_ROOT:PATH={self.root / 'ui'}\nCMAKE_COMMAND:INTERNAL=cmake\n")
         for name in release.NOTICES:
             shutil.copy2(build / name, self.root / name)
@@ -348,6 +349,7 @@ class ReleaseSkillTests(unittest.TestCase):
         info = json.loads((stage / "build-info.json").read_text())
         self.assertEqual(info["dependencies"]["SDL3.dll"], ["support.dll"])
         self.assertEqual(info["source_commit"], self.target)
+        self.assertEqual(info["ui_revision"], 'e' * 40)
 
     def test_staging_fails_when_a_required_runtime_dll_is_missing(self):
         with self.assertRaisesRegex(ValueError, "Required runtime DLL not found: SDL3.dll"):

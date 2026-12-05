@@ -32,6 +32,11 @@ def run(*args):
     return subprocess.run(args, check=True, capture_output=True, encoding="utf-8").stdout.strip()
 
 
+def cache_value(cache, name):
+    match = re.search(rf"^{re.escape(name)}:[^=]+=(.+)$", cache, re.MULTILINE)
+    return match[1].strip() if match else ""
+
+
 def api(endpoint):
     return json.loads(run("gh", "api", endpoint))
 
@@ -296,7 +301,8 @@ def stage_windows(args):
         "build_command": f"./tools/build_release.ps1 -Version {args.version} -Rom <private-input>",
         "toolchain": run(str(Path(args.objdump).parent / "gcc.exe"), "--version").splitlines()[0],
         "framework_revision": run("git", "-C", str(framework), "rev-parse", "HEAD"),
-        "ui_revision": run("git", "-C", ui[1].strip(), "rev-parse", "HEAD"),
+        "ui_revision": cache_value(cache, "KDC_RECOMP_UI_REV") or
+        run("git", "-C", ui[1].strip(), "rev-parse", "HEAD"),
         "cmake_version": run(re.search(r"^CMAKE_COMMAND:INTERNAL=(.+)$", cache, re.MULTILINE)[1].strip(), "--version").splitlines()[0],
         "dependencies": dependencies,
         "release_defaults": True,
@@ -397,7 +403,8 @@ def package_linux(args):
         "build_command": f"python3 tools/build_release.py --version {args.version} --rom <private-input>",
         "toolchain": run(setting("CMAKE_C_COMPILER"), "--version").splitlines()[0],
         "framework_revision": run("git", "-C", setting("SNESRECOMP_ROOT"), "rev-parse", "HEAD"),
-        "ui_revision": run("git", "-C", setting("RECOMP_UI_ROOT"), "rev-parse", "HEAD"),
+        "ui_revision": cache_value(cache, "KDC_RECOMP_UI_REV") or
+        run("git", "-C", setting("RECOMP_UI_ROOT"), "rev-parse", "HEAD"),
         "cmake_version": run(setting("CMAKE_COMMAND"), "--version").splitlines()[0],
         "required_glibc": max(versions, key=lambda v: tuple(map(int, v.split(".")))),
         "dependencies": dependencies, "release_defaults": True,
