@@ -161,6 +161,15 @@ static void Draw(void)
     assert(!memcmp(&ppu, &saved_ppu, sizeof(ppu)));
 }
 
+static void DrawScale2(void)
+{
+    static uint32_t hd_pixels[width * 2 * height * 2];
+    Fill(hd_pixels, sizeof(hd_pixels) / sizeof(*hd_pixels));
+    assert(KdcOrbitDrawHd((uint8_t *)hd_pixels, width * 2 * 4, NULL, width, height, 1, 2));
+    assert(!memcmp(g_ram, saved_ram, sizeof(g_ram)));
+    assert(!memcmp(&ppu, &saved_ppu, sizeof(ppu)));
+}
+
 /* Large courses build their enlarged terrain one strip per update, falling
  * back to native-resolution sampling until every strip is complete. Pump the
  * same update entry point the renderer uses so the assertions below observe
@@ -261,7 +270,8 @@ static int failures;
     fprintf(stderr, "line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
 
 static const uint32_t red = 0xffff0000, cyan = 0xff00ffff, blue = 0xff0000ff,
-                      green = 0xff00ff00, white = 0xffffffff;
+                      green = 0xff00ff00, white = 0xffffffff,
+                      silhouette_red = 0xffff7f7f;
 
 static KdcOrbitSprite Body(double x, double y, double z, int offset_y)
 {
@@ -553,6 +563,12 @@ static int Scenarios(void)
     QuarterTurn();
     Draw();
     EXPECT(CountColor(pixels, red, &cx, &cy) == 64);
+    custom[0].motion_id = 0x100;
+    Draw();
+    EXPECT(CountColor(pixels, red, &cx, &cy) == 64);
+    EXPECT(CountColor(pixels, silhouette_red, &cx, &cy) == 0);
+    DrawScale2();
+    custom[0].motion_id = 0;
     QuarterTurn();
     Draw();
     EXPECT(CountColor(pixels, red, &cx, &cy) == 0);
@@ -564,6 +580,34 @@ static int Scenarios(void)
     Snapshot();
     Draw();
     EXPECT(CountColor(pixels, red, &cx, &cy) == 0);
+    /* The same hidden piece remains invisible when it is not a verified
+     * player body. A verified ball or attachment draws a brightened,
+     * output-pixel checker silhouette through the occluding terrain. */
+    EXPECT(CountColor(pixels, silhouette_red, &cx, &cy) == 0);
+    custom[0].large = false;
+    custom[0].motion_id = 0x100;
+    Snapshot();
+    Draw();
+    unsigned silhouette = CountColor(pixels, silhouette_red, &cx, &cy);
+    EXPECT(CountColor(pixels, red, &cx, &cy) == 0);
+    EXPECT(silhouette > 0 && silhouette < 64);
+    DrawScale2();
+    custom[0].motion_id = 0x300;
+    Snapshot();
+    Draw();
+    EXPECT(CountColor(pixels, silhouette_red, &cx, &cy) == silhouette);
+    DrawScale2();
+    custom[0].motion_id = 0x102;
+    Draw();
+    EXPECT(CountColor(pixels, silhouette_red, &cx, &cy) == silhouette);
+    custom[0].motion_id = 0x302;
+    Draw();
+    EXPECT(CountColor(pixels, silhouette_red, &cx, &cy) == silhouette);
+    custom[0].motion_id = 0x101;
+    Snapshot();
+    Draw();
+    EXPECT(CountColor(pixels, silhouette_red, &cx, &cy) == 0);
+    DrawScale2();
     TerrainElevation(0);
     custom_count = 0;
 

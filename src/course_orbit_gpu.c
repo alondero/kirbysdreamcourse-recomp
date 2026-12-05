@@ -77,7 +77,7 @@ static struct {
     GLint colors, backdrop, scale, extra, hscroll, vscroll, has_scenery, scenery_hd;
 } u_bg;
 static struct {
-    GLint output_size, base_instance, terrain_origin, has_terrain_mask;
+    GLint output_size, base_instance, terrain_origin, has_terrain_mask, silhouette;
 } u_decal, u_world_body, u_screen_body;
 static struct {
     GLint output_size, color;
@@ -256,6 +256,7 @@ static bool Init(void)
         u_world_body.base_instance = glGetUniformLocation(programs[kProgWorldBody], "baseInstance");
         u_world_body.terrain_origin = glGetUniformLocation(programs[kProgWorldBody], "terrainOrigin");
         u_world_body.has_terrain_mask = glGetUniformLocation(programs[kProgWorldBody], "hasTerrainMask");
+        u_world_body.silhouette = glGetUniformLocation(programs[kProgWorldBody], "silhouettePass");
         SetSamplers(programs[kProgScreenBody], n, u, 4);
         u_screen_body.output_size = glGetUniformLocation(programs[kProgScreenBody], "outputSize");
         u_screen_body.base_instance = glGetUniformLocation(programs[kProgScreenBody], "baseInstance");
@@ -408,6 +409,7 @@ void KdcOrbitGlPrewarm(int width, int height)
     glUniform2i(u_world_body.output_size, 16, 16);
     glUniform1ui(u_world_body.base_instance, 0);
     glUniform1i(u_world_body.has_terrain_mask, 0);
+    glUniform1i(u_world_body.silhouette, 0);
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1);
     glUseProgram(programs[kProgScreenBody]);
     glUniform2i(u_screen_body.output_size, 16, 16);
@@ -972,7 +974,21 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
         glUniform1ui(u_world_body.base_instance, scene->decal_count);
         glUniform2i(u_world_body.terrain_origin, scene->terrain_left, scene->terrain_top);
         glUniform1i(u_world_body.has_terrain_mask, scene->terrain_mask != NULL ? 1 : 0);
+        glUniform1i(u_world_body.silhouette, 0);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)scene->body_count);
+
+        /* Pass 4b: bright checker pixels only where a verified player piece
+         * lost the resolved depth test. GL_LESS is strict, so visible pixels
+         * (including OBJ-order ties) do not acquire a duplicate silhouette. */
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_FALSE);
+        glUniform1i(u_world_body.silhouette, 1);
+        for (unsigned i = 0; i < scene->body_count; ++i) {
+            if (!scene->bodies[i].silhouette) continue;
+            glUniform1ui(u_world_body.base_instance, scene->decal_count + i);
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1);
+        }
+        glUniform1i(u_world_body.silhouette, 0);
     }
 
     /* Pass 5: HUD & Screen Sprites (no depth test). */

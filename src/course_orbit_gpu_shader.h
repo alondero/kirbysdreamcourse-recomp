@@ -103,9 +103,9 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
     uvec3 mixRgb(uvec3 a, uvec3 b, uint w) { return (a * (256u - w) + b * w) >> 8; }
 
     uvec3 texturedColor(uint base, ivec2 p, int left, uvec3 fallback) {
-        const bool wallOnly = word(base + 7u) != 0u;
+        bool wallOnly = word(base + 7u) != 0u;
         double u = along(base, 12u, p, left), v = along(base, 15u, p, left);
-        const double wallLimit = along(base, 20u, p, left);
+        double wallLimit = along(base, 20u, p, left);
         if (wallOnly && samples == 1 && v < wallLimit - 0.001lf) return fallback;
         if (samples > 1) {
             uvec3 total = uvec3(0);
@@ -130,10 +130,10 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         uint i10 = texelFetch(terrain, cell + ivec2(1, 0), 0).r;
         uint i01 = texelFetch(terrain, cell + ivec2(0, 1), 0).r;
         uint i11 = texelFetch(terrain, cell + ivec2(1, 1), 0).r;
-        const bool w00 = !wallOnly || wallTexel(cell);
-        const bool w10 = !wallOnly || wallTexel(cell + ivec2(1, 0));
-        const bool w01 = !wallOnly || wallTexel(cell + ivec2(0, 1));
-        const bool w11 = !wallOnly || wallTexel(cell + ivec2(1, 1));
+        bool w00 = !wallOnly || wallTexel(cell);
+        bool w10 = !wallOnly || wallTexel(cell + ivec2(1, 0));
+        bool w01 = !wallOnly || wallTexel(cell + ivec2(0, 1));
+        bool w11 = !wallOnly || wallTexel(cell + ivec2(1, 1));
         if (i00 == i10 && i00 == i01 && i00 == i11 && w00 == w10 && w00 == w01 && w00 == w11)
             return indexColor(i00, cell, fallback, wallOnly);
         precise double fx = (a - cell.x - 0.5lf) * coefficient(base, 18u) + 0.5lf;
@@ -377,6 +377,13 @@ static const char kOrbitDecalFragment[] = KDC_GLSL(
 );
 
 static const char kOrbitWorldBodyFragment[] = KDC_GLSL(
+    uniform bool silhouettePass;
+    uint silhouetteColor(uint c) {
+        uint r = (((c >> 16) & 255u) + 255u) >> 1;
+        uint g = (((c >> 8) & 255u) + 255u) >> 1;
+        uint b = ((c & 255u) + 255u) >> 1;
+        return 0xff000000u | (r << 16) | (g << 8) | b;
+    }
     void main() {
         ivec2 p = ivec2(gl_FragCoord.xy);
         int x0 = int(pword(pieceBase));
@@ -386,6 +393,10 @@ static const char kOrbitWorldBodyFragment[] = KDC_GLSL(
         for (int x = x0; x < p.x; ++x) sxSrc += invScale;
         uint c = filtered(pieceBase, sxSrc, sySrc, pcoeff(pieceBase, 10u));
         if (c == 0u) discard;
+        if (silhouettePass) {
+            if (((uint(p.x) + uint(p.y)) & 1u) == 0u) discard;
+            c = silhouetteColor(c);
+        }
         double below = (double(p.y) + 0.5lf - pcoeff(pieceBase, 5u)) * invScale;
         double d = pcoeff(pieceBase, 6u) + (below >= 0.0lf ? 2.0lf * below : -0.5lf * below) +
                    0.25lf + 4.0lf;
