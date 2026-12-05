@@ -16,6 +16,9 @@ class OrbitRendererTest(unittest.TestCase):
     def test_sprite_art_cache_reuse_updates_and_pressure(self):
         self.run_fixture("course_orbit_art_cache_test.c", embedded=True)
 
+    def test_smooth_terrain_ownership_blending_and_source_depth_cache(self):
+        self.run_fixture("course_orbit_smooth_test.c", embedded=True)
+
     def test_correspondence_identity_ambiguity_and_capacity(self):
         compiler = shutil.which('gcc')
         if compiler is None:

@@ -12,6 +12,9 @@ typedef struct KdcOrbitFace {
     double weight[3][3], inv_slope[3];
     int8_t slope_sign[3];
     double depth[3], u[3], v[3];
+    /* Affine viewing depth in the original projection, used to decide whether
+     * this surface owns the flattened atlas texel it samples. */
+    double source_depth[3];
     /* Affine original-atlas v coordinate where reusable wall strip art starts.
      * Earlier rows belong to surface/rim metatiles rather than the cliff. */
     double wall_limit[3];
@@ -70,6 +73,11 @@ typedef struct KdcOrbitGpuScene {
     int terrain_left, terrain_top, terrain_width, terrain_height;
     int terrain_dirty_y0, terrain_dirty_y1;
     uint64_t terrain_mask_revision;
+    /* Maximum original-projection depth for each native terrain texel, or NULL
+     * when geometric texel ownership is unavailable. */
+    const float *terrain_owner_depth;
+    int terrain_owner_width, terrain_owner_height;
+    uint64_t terrain_owner_revision;
     /* Background / scenery. */
     uint32_t backdrop;
     bool has_scenery;
