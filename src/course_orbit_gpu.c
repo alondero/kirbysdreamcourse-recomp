@@ -400,6 +400,7 @@ void KdcOrbitGlPrewarm(int width, int height)
     glUniform1i(u_terrain.columns, 1);
     glUniform1i(u_terrain.samples, 1);
     glUniform1i(u_terrain.smooth, 1);
+    glUniform1i(u_terrain.has_owner, 0);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDrawBuffer(GL_COLOR_ATTACHMENT0);
     glUseProgram(programs[kProgBg]);

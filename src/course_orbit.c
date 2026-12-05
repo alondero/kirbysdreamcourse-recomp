@@ -964,7 +964,7 @@ static void TerrainRows(const Render *render, unsigned band, int y0, int y1)
                     depth_row[x] = (float)depth;
                     const double a = u - 0.5, b = v - 0.5;
                     const int tx = Floor(a), ty = Floor(b);
-                    if (!face->wall_art && tx == last_tx && ty == last_ty && last_is_flat) {
+                    if (!face->wall_art && !mesh.owner_valid && tx == last_tx && ty == last_ty && last_is_flat) {
                         row[x] = last_flat;
                         continue;
                     }
@@ -977,8 +977,13 @@ static void TerrainRows(const Render *render, unsigned band, int y0, int y1)
                         const bool w10 = !face->wall_art || WallTexelCovered(render, texture, tx + 1, ty);
                         const bool w01 = !face->wall_art || WallTexelCovered(render, texture, tx, ty + 1);
                         const bool w11 = !face->wall_art || WallTexelCovered(render, texture, tx + 1, ty + 1);
+                        const bool o00 = face->wall_art || SampleOwned(texture, tx, ty, source_depth);
+                        const bool o10 = face->wall_art || SampleOwned(texture, tx + 1, ty, source_depth);
+                        const bool o01 = face->wall_art || SampleOwned(texture, tx, ty + 1, source_depth);
+                        const bool o11 = face->wall_art || SampleOwned(texture, tx + 1, ty + 1, source_depth);
                         if (t00 == t10 && t00 == t01 && t00 == t11 &&
-                            w00 == w10 && w00 == w01 && w00 == w11) {
+                            w00 == w10 && w00 == w01 && w00 == w11 &&
+                            o00 == o10 && o00 == o01 && o00 == o11) {
                             last_is_flat = true;
                             last_flat = TexelIndex(render, texture, t00, tx, ty, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2], source_depth);
                             row[x] = last_flat;

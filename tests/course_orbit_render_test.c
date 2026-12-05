@@ -932,6 +932,61 @@ static void HdWallBoundary(void)
     hd_enabled = false; use_custom = false;
 }
 
+static unsigned CountPixels(const uint32_t *buffer, size_t count, uint32_t color)
+{
+    unsigned total = 0;
+    for (size_t i = 0; i < count; ++i) total += buffer[i] == color;
+    return total;
+}
+
+static bool RedGreenMix(uint32_t color)
+{
+    return (color & 0xff000000u) == 0xff000000u &&
+        ((color >> 16) & 255) != 0 && ((color >> 8) & 255) != 0 && !(color & 255);
+}
+
+static void HdOwnerBoundary(void)
+{
+    enum { w = 342 * 4, h = height * 4 };
+    static uint32_t output[w * h];
+    TerrainElevation(2);
+    memset(g_ram + 0x7390, 0, 16);
+    g_ram[0x7390 + 1 * 4 + 2] = 2;
+    ppu.cgram[2] = 0x001f;
+    for (unsigned y = 0; y < 8; ++y) {
+        ppu.vram[1 * 16 + y] = 0x00ff;
+        ppu.vram[1 * 16 + 8 + y] = 0;
+        ppu.vram[2 * 16 + y] = 0xff00;
+        ppu.vram[2 * 16 + 8 + y] = 0;
+    }
+    for (unsigned row = 0; row < 64; ++row)
+        for (unsigned column = 0; column < 64; ++column)
+            Word(0x13000 + (row * 64 + column) * 2, 1);
+    Word(0x13000 + (10 * 64 + 16) * 2, 2);
+    use_custom = true;
+    custom_count = 0;
+    hd_enabled = true;
+    Scroll(32, -1);
+    Snapshot();
+    NativeAngle();
+    PrewarmTerrain();
+    assert(KdcOrbitDrawHd((uint8_t *)output, w * 4, NULL, 342, height, 1, 4));
+    EXPECT(CountPixels(output, (size_t)w * h, red) > 0);
+    NativeAngle();
+    QuarterTurn();
+    QuarterTurn();
+    assert(KdcOrbitDrawHd((uint8_t *)output, w * 4, NULL, 342, height, 1, 4));
+    EXPECT(RedGreenMix(output[576 * w + 689]));
+    EXPECT(RedGreenMix(output[580 * w + 697]));
+    EXPECT(RedGreenMix(output[575 * w + 937]));
+    EXPECT(RedGreenMix(output[579 * w + 929]));
+    Word(0x13000 + (10 * 64 + 16) * 2, 1);
+    ppu.cgram[2] = 0;
+    TerrainElevation(0);
+    hd_enabled = false;
+    use_custom = false;
+}
+
 static void HdEdgeHud(void)
 {
     static Ppu before;
@@ -1273,6 +1328,7 @@ int main(void)
     Draw();
     assert(CountColor(pixels, 0xffff0000, &other_x, &other_y) == 64);
     assert(other_x == red_x && other_y == red_y);
+    HdOwnerBoundary();
     const int result = Scenarios();
     HdWallBoundary();
 #ifdef KDC_TEST_GPU_ORBIT

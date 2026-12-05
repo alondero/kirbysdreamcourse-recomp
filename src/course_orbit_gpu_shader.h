@@ -149,7 +149,12 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         bool w10 = !wallOnly || wallTexel(cell + ivec2(1, 0));
         bool w01 = !wallOnly || wallTexel(cell + ivec2(0, 1));
         bool w11 = !wallOnly || wallTexel(cell + ivec2(1, 1));
-        if (i00 == i10 && i00 == i01 && i00 == i11 && w00 == w10 && w00 == w01 && w00 == w11)
+        bool o00 = wallOnly || ownedTexel(cell, sourceDepth);
+        bool o10 = wallOnly || ownedTexel(cell + ivec2(1, 0), sourceDepth);
+        bool o01 = wallOnly || ownedTexel(cell + ivec2(0, 1), sourceDepth);
+        bool o11 = wallOnly || ownedTexel(cell + ivec2(1, 1), sourceDepth);
+        if (i00 == i10 && i00 == i01 && i00 == i11 && w00 == w10 && w00 == w01 && w00 == w11 &&
+            o00 == o10 && o00 == o01 && o00 == o11)
             return indexColor(i00, cell, fallback, wallOnly, sourceDepth);
         precise double fx = (a - cell.x - 0.5lf) * coefficient(base, 18u) + 0.5lf;
         precise double fy = (b - cell.y - 0.5lf) * coefficient(base, 19u) + 0.5lf;
