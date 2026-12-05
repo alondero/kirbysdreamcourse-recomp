@@ -44,6 +44,7 @@ typedef struct KdcOrbitGpuPiece {
     double sprite_z;
     double inverse[4][3], plane[3][2], step;
     double point_y, point_depth, left, top, scale;
+    bool silhouette;
 } KdcOrbitGpuPiece;
 
 typedef struct KdcOrbitGpuRect {

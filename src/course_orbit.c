@@ -83,6 +83,7 @@ typedef struct Piece {
     struct Art *const *art;   /* enlarged cache entry per 8x8 cell, or NULL */
     unsigned base;             /* OBJ character base in VRAM words */
     const uint32_t *colors;    /* the piece's 16 palette colours */
+    bool silhouette;           /* verified player body/attachment occlusion cue */
 } Piece;
 
 typedef struct Render {
@@ -150,6 +151,15 @@ static bool PlayerPiece(const KdcOrbitSprite *sprite)
     return sprite->world && !sprite->ground && sprite->bucket < kAttachmentBuckets &&
         (player == 0 || player == 2) && (sprite->view_tiles[0] || sprite->view_order) &&
         (sprite->motion_id == 0x100u + player || sprite->motion_id == 0x300u + player);
+}
+
+/* Anchors in these identity ranges are the verified ball and its held-object
+ * attachment. Ground shadows share the ball identity but remain decals. */
+static bool PlayerOcclusionPiece(const KdcOrbitSprite *sprite)
+{
+    const uint64_t id = sprite->motion_id;
+    return sprite->world && !sprite->ground &&
+        (id == 0x100u || id == 0x102u || id == 0x300u || id == 0x302u);
 }
 
 static void OrderAttachments(void)
@@ -1479,6 +1489,38 @@ static void BodyRows(const Render *render, const Piece *piece, bool world, int b
     }
 }
 
+static inline uint32_t SilhouetteColor(uint32_t color)
+{
+    const unsigned r = (((color >> 16) & 255) + 255) >> 1;
+    const unsigned g = (((color >> 8) & 255) + 255) >> 1;
+    const unsigned b = ((color & 255) + 255) >> 1;
+    return 0xff000000u | r << 16 | g << 8 | b;
+}
+
+/* After terrain and all bodies have resolved depth, redraw only the hidden
+ * half of verified player pieces. The checker cue keeps Kirby locatable
+ * without pretending that the occluder is transparent. */
+static void SilhouetteRows(const Render *render, const Piece *piece, int band0, int band1)
+{
+    const double inv_scale = 1.0 / piece->scale;
+    const double step_f = inv_scale / piece->samples;
+    const int y0 = piece->y0 > band0 ? piece->y0 : band0;
+    const int y1 = piece->y1 < band1 ? piece->y1 : band1;
+    for (int y = y0; y < y1; ++y) {
+        uint32_t *row = (uint32_t *)(render->pixels + (size_t)y * render->pitch);
+        const float *depth_row = render->depth + (size_t)y * render->width;
+        const double below = (y + 0.5 - piece->point.y) * inv_scale;
+        const double depth = piece->point.depth + (below >= 0 ? 2 * below : -0.5 * below) + 0.25 + 4.0;
+        const double sy_src = (y + 0.5 - piece->top) * inv_scale;
+        double sx_src = (piece->x0 + 0.5 - piece->left) * inv_scale;
+        for (int x = piece->x0; x < piece->x1; ++x, sx_src += inv_scale) {
+            if (!((x + y) & 1) || !((float)depth < depth_row[x])) continue;
+            const uint32_t color = Filtered(render, piece, sx_src, sy_src, step_f);
+            if (color) row[x] = SilhouetteColor(color);
+        }
+    }
+}
+
 static Piece piece_buffer[sizeof(sprite_buffer) / sizeof(sprite_buffer[0])];
 static struct Art *art_cells[16384];
 
@@ -1496,7 +1538,8 @@ static void PreparePieces(Render *render)
             const unsigned kind = !sprite->world ? 2 : sprite->ground ? 0 : 1;
             if (kind != pass) continue;
             Piece *piece = &piece_buffer[count];
-            *piece = (Piece){.sprite = sprite, .size = SpriteSize(render->ppu, sprite), .samples = 1, .step = 1};
+            *piece = (Piece){.sprite = sprite, .size = SpriteSize(render->ppu, sprite),
+                .samples = 1, .step = 1, .silhouette = PlayerOcclusionPiece(sprite)};
             const int size = piece->size;
             const unsigned attr = sprite->attributes;
             piece->base = attr & 0x100 ? PPU_objTileAdr2(render->ppu) : PPU_objTileAdr1(render->ppu);
@@ -1883,6 +1926,8 @@ static void DrawBand(void *context, unsigned index)
     BackgroundRows(render, row0, row1);
     for (unsigned i = 0; i < render->decal_count; ++i) DecalRows(render, &render->decals[i], y0, y1);
     for (unsigned i = 0; i < render->body_count; ++i) BodyRows(render, &render->bodies[i], true, y0, y1);
+    for (unsigned i = 0; i < render->body_count; ++i)
+        if (render->bodies[i].silhouette) SilhouetteRows(render, &render->bodies[i], y0, y1);
     if (render->hd_hud) {
         HudWindowRows(render, row0, row1);
         for (unsigned i = 0; i < render->screen_count; ++i) BodyRows(render, &render->screen[i], false, y0, y1);
@@ -2145,6 +2190,7 @@ static bool AppendGpuPieces(const Render *render, const KdcOrbitGpuAtlas *atlas,
             .step = p->step,
             .point_y = p->point.y, .point_depth = p->point.depth,
             .left = p->left, .top = p->top, .scale = p->scale,
+            .silhouette = p->silhouette,
         };
         memcpy(g->inverse, p->inverse, sizeof(g->inverse));
         memcpy(g->plane, p->plane, sizeof(g->plane));

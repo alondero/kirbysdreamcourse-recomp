@@ -502,14 +502,26 @@ shot. This family shares direction-independent source art and retains its
 native animation through the existing fallback. No directional remapping is
 justified for it; other rolling/spin states remain unqualified.
 
-Tall scenery or terrain nearer the camera can hide the player at some angles
-(for example the tree on hole 1-3 at 135 degrees); no see-through silhouette
-is drawn. Ground shadows that the original game draws as background artwork,
-such as tree shadows, are not reproduced by the orbit renderer. OBJ
-priority masks are tested at each texel's original screen position, which is
-correct for artwork-relative masks such as the cup; a priority-2 sprite behind
-high-priority scenery would keep that scenery's outline after turning. No such
-sprite was observed in the sampled aiming frames of the 64 normal holes.
+Player-occlusion follow-up on 2026-12-05: verified ball and held-object pieces
+(motion identities `0x100/0x102` and `0x300/0x302`) redraw as a brightened
+output-pixel checker only where final terrain/body depth hides them. Ground
+shadows and unverified sprites do not use the cue. ROM-free fixtures cover
+visible rejection, all four hidden identities and an unverified negative
+control, and compare CPU and OpenGL output. A 730-frame
+developer-hole run on normal 1:3 rotated the camera 135 degrees; the OpenGL
+and SDL/software captures at frame 715 were byte-identical 1024x896 images
+showing Kirby's checker silhouette through the tree. The cue does not write
+guest WRAM.
+
+Tall scenery or terrain nearer the camera can still hide other objects (for
+example the tree on hole 1-3 at 135 degrees). The player silhouette does not
+make the occluder transparent or identify non-player objects. Ground shadows
+that the original game draws as background artwork, such as tree shadows, are
+not reproduced by the orbit renderer. OBJ priority masks are tested at each
+texel's original screen position, which is correct for artwork-relative masks
+such as the cup; a priority-2 sprite behind high-priority scenery would keep
+that scenery's outline after turning. No such sprite was observed in the
+sampled aiming frames of the 64 normal holes.
 
 Every power, moving object, two-player turn and map combination has not been
 played through. Save/load anchor recovery has fixture coverage, not a full
