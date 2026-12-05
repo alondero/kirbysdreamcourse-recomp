@@ -12,7 +12,15 @@ class LauncherSettingsTest(unittest.TestCase):
     def test_widescreen_staging_and_commit(self):
         root = Path(__file__).resolve().parents[1]
         compiler = shutil.which('gcc')
-        ui = Path(os.environ.get('RECOMP_UI_ROOT', root / 'local/guarded-build/_deps/kdc_recomp_ui-src'))
+        ui = os.environ.get('RECOMP_UI_ROOT')
+        if not ui:
+            cache = root / 'local/guarded-build/CMakeCache.txt'
+            if cache.is_file():
+                for line in cache.read_text(errors='replace').splitlines():
+                    if line.startswith('RECOMP_UI_ROOT:PATH='):
+                        ui = line.split('=', 1)[1]
+                        break
+        ui = Path(ui or root / 'local/guarded-build/_deps/kdc_recomp_ui-src')
         framework = Path(os.environ.get('SNESRECOMP_ROOT', root / 'local/guarded-framework'))
         if (compiler is None or not (ui / 'src/recomp_launcher.h').is_file() or
                 not (framework / 'runner/src/snes/ppu.h').is_file()):
