@@ -548,6 +548,31 @@ static int Scenarios(void)
     for (unsigned column = 20; column <= 22; ++column)
         Word(0x13000 + (16 * 64 + column) * 2, 1);
 
+    /* The flattened atlas has only one pixel at a position where a raised
+     * cell's front cliff covers lower terrain behind it. Tile row 12,
+     * column 12 is inside that cliff and contains no visible top surface in
+     * this synthetic geometry. After a half turn the covered lower terrain
+     * is the visible surface, but it must not carry the cliff's red texels
+     * with it; the occluder owns those texels in the original projection. */
+    TerrainElevation(2);
+    memset(g_ram + 0x7390, 0, 16);
+    g_ram[0x7390 + 1 * 4 + 2] = 2;
+    ppu.cgram[2] = 0x001f;
+    Word(0x13000 + (12 * 64 + 12) * 2, 2);
+    custom_count = 0;
+    Snapshot();
+    Draw();
+    EXPECT(CountColor(pixels, red, &cx, &cy) > 0);
+    KdcOrbitInput(0, 0, true);
+    NativeAngle();
+    QuarterTurn();
+    QuarterTurn();
+    Draw();
+    EXPECT(CountColor(pixels, red, &cx, &cy) == 0);
+    Word(0x13000 + (12 * 64 + 12) * 2, 1);
+    ppu.cgram[2] = 0;
+    TerrainElevation(0);
+
     /* A sprite anchored just in front of a two-step plateau must keep its
      * camera-facing edge at native and quarter-turn angles, while both small
      * and large pieces remain occluded after rotating behind the wall. */

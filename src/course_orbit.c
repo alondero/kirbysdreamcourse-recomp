@@ -430,7 +430,7 @@ static uint32_t SourceColor(const KdcTerrain *terrain, double u, double v, bool 
 /* The course as world-space triangles with original projected texture
  * coordinates. It depends only on the collision planes, so it is rebuilt
  * when they change, not for every camera position. */
-typedef struct MeshVertex { double x, y, z, u, v, wall_limit; } MeshVertex;
+typedef struct MeshVertex { double x, y, z, u, v, wall_limit, source_depth; } MeshVertex;
 enum { kMeshTop, kMeshWallArt, kMeshWallFlat };
 typedef struct MeshTriangle {
     MeshVertex vertex[3];
@@ -453,7 +453,21 @@ static struct Mesh {
     uint32_t *band_faces;
     unsigned band_capacity;
     unsigned band_offset[kMaxBands + 1];
+    /* Maximum original-projection depth per native atlas texel. */
+    float *owner_depth;
+    size_t owner_capacity;
+    int owner_width, owner_height, owner_left, owner_top;
+    bool owner_valid;
+    uint64_t owner_revision;
 } mesh;
+
+static double SourceDepth(double x, double y, double z)
+{
+    /* The native view is the orbit projection at yaw zero, without its screen
+     * origin: forward cell depth plus the height contribution. Larger values
+     * are nearer the original camera. */
+    return 32 * (x - y) + 8 * z;
+}
 
 static bool MeshPush(MeshVertex a, MeshVertex b, MeshVertex c, unsigned cell, int kind)
 {
@@ -491,6 +505,7 @@ static bool MeshUpdate(const KdcCourseGeometry *geometry)
     if (MeshMatches(geometry))
         return true;
     mesh.valid = false;
+    mesh.owner_valid = false;
     mesh.count = mesh.wall_count = 0;
     double (*centers)[2] = realloc(mesh.centers, cells * sizeof(*centers));
     if (!centers) return false;
@@ -533,6 +548,7 @@ static bool MeshUpdate(const KdcCourseGeometry *geometry)
                 if (!KdcCourseCellHeight(geometry, x, y,
                     corners[i][0], corners[i][1], &v->z)) { valid = false; break; }
                 KdcCourseGeometryProject(geometry, v->x, v->y, v->z, &v->u, &v->v);
+                v->source_depth = SourceDepth(v->x, v->y, v->z);
                 /* Rows above the flat full-height surface are surface/rim
                  * metatiles, never reusable cliff strip art. Compound slopes
                  * can project a vertical face into them while orbiting. */
@@ -560,6 +576,8 @@ static bool MeshUpdate(const KdcCourseGeometry *geometry)
                         lower_b.x - nx, lower_b.y - ny, &zb);
                 }
                 lower_a.z = fmin(lower_a.z, za); lower_b.z = fmin(lower_b.z, zb);
+                lower_a.source_depth = SourceDepth(lower_a.x, lower_a.y, lower_a.z);
+                lower_b.source_depth = SourceDepth(lower_b.x, lower_b.y, lower_b.z);
                 KdcCourseGeometryProject(geometry, lower_a.x, lower_a.y, lower_a.z,
                                          &lower_a.u, &lower_a.v);
                 KdcCourseGeometryProject(geometry, lower_b.x, lower_b.y, lower_b.z,
@@ -586,6 +604,100 @@ static bool MeshUpdate(const KdcCourseGeometry *geometry)
     return true;
 }
 
+static double OwnerEdge(double ax, double ay, double bx, double by, double x, double y)
+{
+    return (x - ax) * (by - ay) - (y - ay) * (bx - ax);
+}
+
+/* Rasterize the collision mesh once in the original isometric projection.
+ * The flattened terrain atlas is that projection's final image, so a texel is
+ * attributable to a surface only when no nearer mesh surface covers the same
+ * original pixel. */
+static bool OwnerUpdate(const KdcTerrain *terrain)
+{
+    if (!terrain || terrain->width <= 0 || terrain->height <= 0) {
+        mesh.owner_valid = false;
+        return true;
+    }
+    if (mesh.owner_valid && mesh.owner_width == terrain->width &&
+        mesh.owner_height == terrain->height && mesh.owner_left == terrain->left &&
+        mesh.owner_top == terrain->top)
+        return true;
+    const size_t count = (size_t)terrain->width * terrain->height;
+    if (count > mesh.owner_capacity) {
+        float *grown = realloc(mesh.owner_depth, count * sizeof(*grown));
+        if (!grown) {
+            mesh.owner_valid = false;
+            return false;
+        }
+        mesh.owner_depth = grown;
+        mesh.owner_capacity = count;
+    }
+    for (size_t i = 0; i < count; ++i) mesh.owner_depth[i] = -FLT_MAX;
+    for (unsigned i = 0; i < mesh.count; ++i) {
+        const MeshTriangle *triangle = &mesh.triangles[i];
+        double x[3], y[3], depth[3];
+        for (unsigned k = 0; k < 3; ++k) {
+            x[k] = triangle->vertex[k].u - terrain->left;
+            y[k] = triangle->vertex[k].v - terrain->top;
+            depth[k] = triangle->vertex[k].source_depth;
+        }
+        const int left = (int)fmax(0, floor(fmin(x[0], fmin(x[1], x[2]))));
+        const int right = (int)fmin(terrain->width - 1, ceil(fmax(x[0], fmax(x[1], x[2]))));
+        const int top = (int)fmax(0, floor(fmin(y[0], fmin(y[1], y[2]))));
+        const int bottom = (int)fmin(terrain->height - 1, ceil(fmax(y[0], fmax(y[1], y[2]))));
+        if (left > right || top > bottom) continue;
+        const double area = OwnerEdge(x[0], y[0], x[1], y[1], x[2], y[2]);
+        if (fabs(area) < 0.000001) continue;
+        for (int py = top; py <= bottom; ++py) {
+            for (int px = left; px <= right; ++px) {
+                const double sx = px + 0.5, sy = py + 0.5;
+                const double w0 = OwnerEdge(x[1], y[1], x[2], y[2], sx, sy) / area;
+                const double w1 = OwnerEdge(x[2], y[2], x[0], y[0], sx, sy) / area;
+                const double w2 = 1 - w0 - w1;
+                if (w0 < -0.000001 || w1 < -0.000001 || w2 < -0.000001) continue;
+                const double d = w0 * depth[0] + w1 * depth[1] + w2 * depth[2];
+                const size_t at = (size_t)py * terrain->width + px;
+                if (d > mesh.owner_depth[at]) mesh.owner_depth[at] = (float)d;
+            }
+        }
+    }
+    mesh.owner_width = terrain->width;
+    mesh.owner_height = terrain->height;
+    mesh.owner_left = terrain->left;
+    mesh.owner_top = terrain->top;
+    mesh.owner_valid = true;
+    ++mesh.owner_revision;
+    return true;
+}
+
+static bool OwnerDepthAt(const Texture *t, int x, int y, float *depth)
+{
+    if (!mesh.owner_valid) return false;
+    const double scale = t->scale > 0 ? t->scale : 1;
+    const int x0 = Floor((x + 0.5) / scale), y0 = Floor((y + 0.5) / scale);
+    if (x0 < 0 || y0 < 0 || x0 >= mesh.owner_width || y0 >= mesh.owner_height) return false;
+    const float value = mesh.owner_depth[(size_t)y0 * mesh.owner_width + x0];
+    if (value == -FLT_MAX) return false;
+    *depth = value;
+    return true;
+}
+
+static const double kOwnerDepthTolerance = 1.5;
+
+static bool SampleOwned(const Texture *t, int x, int y, double source_depth)
+{
+    float owner;
+    /* Outside the mesh projection there is no positive evidence of an
+     * occluder. Keep the sample so authored outlines and shadows are not
+     * stripped merely because the reconstructed mesh is approximate. */
+    if (!OwnerDepthAt(t, x, y, &owner)) return true;
+    /* The owner map is rasterized at native texel centres while the mesh
+     * sample is continuous. The tolerance accounts for that quantisation;
+     * occluding cliffs differ by whole collision heights instead. */
+    return source_depth + kOwnerDepthTolerance >= owner;
+}
+
 /* Project the mesh for this camera. The projection is affine, so three
  * multiplications replace trigonometry per vertex. */
 static bool ProjectFaces(Render *render, bool build_bands)
@@ -597,6 +709,7 @@ static bool ProjectFaces(Render *render, bool build_bands)
     const KdcCameraPoint py = KdcCameraProject(&render->camera, 0, 1, 0, width, height);
     const KdcCameraPoint pz = KdcCameraProject(&render->camera, 0, 0, 1, width, height);
     const Texture *texture = &render->texture;
+    if (!OwnerUpdate(render->terrain)) return false;
 
     unsigned r = 0, g = 0, b = 0, samples = 0;
     for (unsigned i = 0; i < mesh.wall_count; ++i) {
@@ -644,15 +757,16 @@ static bool ProjectFaces(Render *render, bool build_bands)
             else if (slope < 0) { face->slope_sign[k] = -1; face->inv_slope[k] = -1.0 / slope; }
             else { face->slope_sign[k] = 0; face->inv_slope[k] = 0.0; }
         }
-        double value[3][3], limit_value[3];
+        double value[4][3], limit_value[3];
         for (unsigned k = 0; k < 3; ++k) {
             value[0][k] = p[k].depth;
             value[1][k] = (triangle->vertex[k].u - texture->left) * texture->scale;
             value[2][k] = (triangle->vertex[k].v - texture->top) * texture->scale;
+            value[3][k] = triangle->vertex[k].source_depth;
             limit_value[k] = (triangle->vertex[k].wall_limit - texture->top) * texture->scale;
         }
-        double *plane[3] = {face->depth, face->u, face->v};
-        for (unsigned n = 0; n < 3; ++n)
+        double *plane[4] = {face->depth, face->u, face->v, face->source_depth};
+        for (unsigned n = 0; n < 4; ++n)
             for (unsigned k = 0; k < 3; ++k)
                 plane[n][k] = value[n][0] * face->weight[0][k] + value[n][1] * face->weight[1][k] +
                               value[n][2] * face->weight[2][k];
@@ -744,19 +858,24 @@ static inline bool WallTexelCovered(const Render *render, const Texture *t, int 
 
 static inline uint32_t TexelIndex(const Render *render, const Texture *t, unsigned index,
                                   int x, int y, uint32_t fallback, bool wall,
-                                  double sample_v, double wall_limit)
+                                  double sample_v, double wall_limit, double source_depth)
 {
-    if (wall && (sample_v < wall_limit - 0.001 || !WallTexelCovered(render, t, x, y))) return fallback;
+    /* Wall faces deliberately reuse characters already proven to be cliff
+     * strip art, including on newly exposed backs. Applying ownership there
+     * would discard that reconstruction wholesale; top faces have no such
+     * reusable hidden artwork and therefore use the stricter ownership test. */
+    if ((wall && (sample_v < wall_limit - 0.001 || !WallTexelCovered(render, t, x, y))) ||
+        (!wall && !SampleOwned(t, x, y, source_depth))) return fallback;
     const uint32_t color = index ? t->colors[index] : 0;
     return color ? color : fallback;
 }
 
 static inline uint32_t Texel(const Render *render, const Texture *t, double u, double v,
-                             uint32_t fallback, bool wall, double wall_limit)
+                             uint32_t fallback, bool wall, double wall_limit, double source_depth)
 {
     const int x = Floor(u), y = Floor(v);
     if ((unsigned)x >= (unsigned)t->width || (unsigned)y >= (unsigned)t->height) return fallback;
-    return TexelIndex(render, t, t->texels[(size_t)y * t->stride + x], x, y, fallback, wall, v, wall_limit);
+    return TexelIndex(render, t, t->texels[(size_t)y * t->stride + x], x, y, fallback, wall, v, wall_limit, source_depth);
 }
 
 /* Rasterize the faces binned into this band, covering rows [y0,y1). */
@@ -807,13 +926,14 @@ static void TerrainRows(const Render *render, unsigned band, int y0, int y1)
             }
             double u = face->u[0] * x0 + face->u[1] * y + face->u[2];
             double v = face->v[0] * x0 + face->v[1] * y + face->v[2];
-            const double u_step = face->u[0], v_step = face->v[0];
+            double source_depth = face->source_depth[0] * x0 + face->source_depth[1] * y + face->source_depth[2];
+            const double u_step = face->u[0], v_step = face->v[0], source_step = face->source_depth[0];
             if (samples > 1) {
                 /* Zoomed out, one output pixel spans several source texels.
                  * Average a grid across its footprint instead of
                  * point-sampling one, which makes fine checkerboards
                  * shimmer. The texture is affine in screen space. */
-                for (int x = x0; x <= x1; ++x, depth += depth_step, u += u_step, v += v_step) {
+                for (int x = x0; x <= x1; ++x, depth += depth_step, u += u_step, v += v_step, source_depth += source_step) {
                     if (depth < depth_row[x]) continue;
                     depth_row[x] = (float)depth;
                     unsigned red = 0, g = 0, blue = 0;
@@ -822,7 +942,8 @@ static void TerrainRows(const Render *render, unsigned band, int y0, int y1)
                             const double dx = (k + 0.5) / samples - 0.5, dy = (j + 0.5) / samples - 0.5;
                             const uint32_t sample = Texel(render, texture, u + dx * face->u[0] + dy * face->u[1],
                                 v + dx * face->v[0] + dy * face->v[1], face->color, face->wall_art,
-                                face->wall_art ? face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2] : 0);
+                                face->wall_art ? face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2] : 0,
+                                source_depth + dx * face->source_depth[0] + dy * face->source_depth[1]);
                             red += (sample >> 16) & 255; g += (sample >> 8) & 255; blue += sample & 255;
                         }
                     }
@@ -838,7 +959,7 @@ static void TerrainRows(const Render *render, unsigned band, int y0, int y1)
                 int last_tx = INT32_MIN, last_ty = INT32_MIN;
                 uint32_t last_flat = 0;
                 bool last_is_flat = false;
-                for (int x = x0; x <= x1; ++x, depth += depth_step, u += u_step, v += v_step) {
+                for (int x = x0; x <= x1; ++x, depth += depth_step, u += u_step, v += v_step, source_depth += source_step) {
                     if (depth < depth_row[x]) continue;
                     depth_row[x] = (float)depth;
                     const double a = u - 0.5, b = v - 0.5;
@@ -859,7 +980,7 @@ static void TerrainRows(const Render *render, unsigned band, int y0, int y1)
                         if (t00 == t10 && t00 == t01 && t00 == t11 &&
                             w00 == w10 && w00 == w01 && w00 == w11) {
                             last_is_flat = true;
-                            last_flat = TexelIndex(render, texture, t00, tx, ty, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2]);
+                            last_flat = TexelIndex(render, texture, t00, tx, ty, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2], source_depth);
                             row[x] = last_flat;
                             continue;
                         }
@@ -870,23 +991,23 @@ static void TerrainRows(const Render *render, unsigned band, int y0, int y1)
                         fy = fy < 0 ? 0 : fy > 1 ? 1 : fy;
                         const unsigned wx = (unsigned)(fx * 256 + 0.5);
                         const unsigned wy = (unsigned)(fy * 256 + 0.5);
-                        const uint32_t c00 = TexelIndex(render, texture, t00, tx, ty, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2]);
-                        const uint32_t c10 = TexelIndex(render, texture, t10, tx + 1, ty, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2]);
-                        const uint32_t c01 = TexelIndex(render, texture, t01, tx, ty + 1, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2]);
-                        const uint32_t c11 = TexelIndex(render, texture, t11, tx + 1, ty + 1, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2]);
+                        const uint32_t c00 = TexelIndex(render, texture, t00, tx, ty, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2], source_depth);
+                        const uint32_t c10 = TexelIndex(render, texture, t10, tx + 1, ty, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2], source_depth);
+                        const uint32_t c01 = TexelIndex(render, texture, t01, tx, ty + 1, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2], source_depth);
+                        const uint32_t c11 = TexelIndex(render, texture, t11, tx + 1, ty + 1, fallback, face->wall_art, v, face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2], source_depth);
                         row[x] = Mix(Mix(c00, c10, wx), Mix(c01, c11, wx), wy);
                     } else {
                         last_is_flat = false;
                         row[x] = Texel(render, texture, u, v, fallback, face->wall_art,
-                            face->wall_art ? face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2] : 0);
+                            face->wall_art ? face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2] : 0, source_depth);
                     }
                 }
             } else {
-                for (int x = x0; x <= x1; ++x, depth += depth_step, u += u_step, v += v_step) {
+                for (int x = x0; x <= x1; ++x, depth += depth_step, u += u_step, v += v_step, source_depth += source_step) {
                     if (depth < depth_row[x]) continue;
                     depth_row[x] = (float)depth;
                     row[x] = Texel(render, texture, u, v, face->color, face->wall_art,
-                        face->wall_art ? face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2] : 0);
+                        face->wall_art ? face->wall_limit[0] * x + face->wall_limit[1] * y + face->wall_limit[2] : 0, source_depth);
                 }
             }
         }
@@ -2536,6 +2657,10 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
         .terrain_dirty_y0 = render.terrain ? render.terrain->dirty_y0 : 0,
         .terrain_dirty_y1 = render.terrain ? render.terrain->dirty_y1 : 0,
         .terrain_mask_revision = render.terrain ? render.terrain->texture_revision : 0,
+        .terrain_owner_depth = mesh.owner_valid ? mesh.owner_depth : NULL,
+        .terrain_owner_width = mesh.owner_width,
+        .terrain_owner_height = mesh.owner_height,
+        .terrain_owner_revision = mesh.owner_revision,
         .backdrop = render.backdrop,
         .has_scenery = render.scenery != NULL,
         .scenery_texels = render.scenery
