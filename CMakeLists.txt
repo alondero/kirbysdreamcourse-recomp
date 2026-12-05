@@ -132,7 +132,7 @@ else()
     endif()
 endif()
 target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
-    src/main.c src/host_contract.c src/game_rtl.c src/course_view.c src/course_sprites.c src/course_pack.c src/course_pack_runtime.c src/dev_start.c src/practice.c src/hole_editor.c src/hole_import.c src/editor_map.c src/editor_view.c src/editor_pointer.c src/editor_pointer_host.c src/practice_draw.c src/gen_stubs.c
+    src/main.c src/host_contract.c src/game_rtl.c src/course_view.c src/course_sprites.c src/course_pack.c src/course_pack_runtime.c src/dev_start.c src/practice.c src/hole_editor.c src/hole_import.c src/editor_map.c src/editor_view.c src/editor_orbit.c src/editor_pointer.c src/editor_pointer_host.c src/practice_draw.c src/gen_stubs.c
     src/course_camera.c src/course_geometry.c src/course_orbit.c src/course_camera_host.c src/course_hud.c
     src/course_orbit_correspondence.c
     src/course_sprite_view.c src/cpu_opponent.c src/cpu_preview.c src/cpu_label.c

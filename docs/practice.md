@@ -248,6 +248,23 @@ save/load rows are also clickable or touchable. On Android the virtual gamepad
 hides while the editor is open so touches reach the board; the menu button stays
 available, and Back acts as B.
 
+On PC, **O** switches between the fixed 2D board and the orbiting 3D editor.
+The 3D view is editable rather than just a preview: mouse picking follows the
+rotated terrain, including void cells on the expandable ground plane. In either
+view, left-click and drag paints and a right-click without dragging clears
+objects and edge bumpers from the cell. In the 3D view, right-drag rotates and
+zooms the camera, middle-drag pans it, and the mouse wheel zooms. In the 2D
+view the wheel raises or lowers the pointed cell. Keypad **4/6** rotate,
+**8/2** zoom and **5** resets the 3D camera, matching gameplay orbit controls.
+
+Keyboard shortcuts are **1-5** for the Land, Tee, Enemy, Hazards and Erase
+categories, **[** and **]** for brushes, **comma** and **period** for brush
+groups, **Page Up/Page Down** for elevation, **Ctrl+Z** undo, **Ctrl+Y** or
+**Ctrl+Shift+Z** redo, **Ctrl+S** save and **Space** quick playtest. Plain keys
+already assigned to SNES controls or host commands remain assigned to those functions.
+Undo history covers paint and erase strokes, elevation changes and edits made
+with the controller; loading a hole starts a fresh history.
+
 Land brushes include grass, gaps, peaks, dips, and all cardinal, corner,
 and diagonal slopes. Raise and Lower adjust elevation by one step. The tee
 brush moves the start. The eraser clears objects and edge bumpers while

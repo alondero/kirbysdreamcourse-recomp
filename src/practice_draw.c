@@ -3,6 +3,7 @@
 #include "practice.h"
 #include "hole_editor.h"
 #include "editor_view.h"
+#include "editor_orbit.h"
 #include "course_pack.h"
 #include "hd_textures.h"
 #include "hd_pack.h"
@@ -466,9 +467,14 @@ static bool DrawEditor(uint8_t *dst, size_t pitch, int width, int height, int sc
     int screen = KdcPracticeCurrentView()->screen;
     if (screen < KDC_EDITOR_BOARD) return false;
     Canvas c = {(uint32_t *)dst, (int)(pitch / 4), height * scale, (width - 256) / 2, scale};
-    if (g_snes && g_snes->cart)
-        KdcEditorDrawCourse(c.pixels, c.stride, width, height, scale,
-                            g_snes->cart->rom, g_snes->cart->romImageSize);
+    if (g_snes && g_snes->cart) {
+        if (KdcPracticeCurrentView()->editor_orbit)
+            KdcEditorOrbitDrawCourse(c.pixels, c.stride, width, height, scale,
+                                     g_snes->cart->rom, g_snes->cart->romImageSize);
+        else
+            KdcEditorDrawCourse(c.pixels, c.stride, width, height, scale,
+                                g_snes->cart->rom, g_snes->cart->romImageSize);
+    }
     DrawPracticeCanvas(&c);
     return true;
 }

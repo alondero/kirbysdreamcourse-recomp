@@ -20,6 +20,51 @@ enum { N = KDC_EDITOR_SIZE, LEGACY = KDC_EDITOR_START_SIZE };
 KdcHoleEditor kdc_editor;
 bool kdc_editor_playing;
 
+enum { HISTORY_CAPACITY = 64 };
+static KdcHoleEditor undo_stack[HISTORY_CAPACITY], redo_stack[HISTORY_CAPACITY];
+static int undo_count, redo_count;
+
+void KdcEditorHistoryReset(void)
+{
+    undo_count = redo_count = 0;
+}
+
+static void HistoryPush(KdcHoleEditor *stack, int *count, const KdcHoleEditor *state)
+{
+    if (*count == HISTORY_CAPACITY) {
+        memmove(stack, stack + 1, (HISTORY_CAPACITY - 1) * sizeof(*stack));
+        --*count;
+    }
+    stack[(*count)++] = *state;
+}
+
+void KdcEditorHistoryCheckpoint(void)
+{
+    HistoryPush(undo_stack, &undo_count, &kdc_editor);
+    redo_count = 0;
+}
+
+static bool HistoryRestore(KdcHoleEditor *from, int *from_count,
+                           KdcHoleEditor *to, int *to_count)
+{
+    if (!*from_count) return false;
+    HistoryPush(to, to_count, &kdc_editor);
+    unsigned revision = kdc_editor.revision + 1;
+    kdc_editor = from[--*from_count];
+    kdc_editor.revision = revision;
+    return true;
+}
+
+bool KdcEditorUndo(void)
+{
+    return HistoryRestore(undo_stack, &undo_count, redo_stack, &redo_count);
+}
+
+bool KdcEditorRedo(void)
+{
+    return HistoryRestore(redo_stack, &redo_count, undo_stack, &undo_count);
+}
+
 const KdcEditorBrush *KdcEditorActiveBrush(void)
 {
     KdcEditorCategory category = kdc_editor.category;
@@ -30,6 +75,7 @@ const KdcEditorBrush *KdcEditorActiveBrush(void)
 void KdcEditorOpen(void)
 {
     if (kdc_editor.revision) return;
+    KdcEditorHistoryReset();
     for (int y = 1; y < LEGACY - 1; ++y)
         for (int x = 1; x < LEGACY - 1; ++x)
             kdc_editor.cells[y][x].terrain = 1;
@@ -142,6 +188,34 @@ void KdcEditorPaint(void)
         return;
     }
     if (memcmp(&before, c, sizeof(before))) ++kdc_editor.revision;
+}
+
+static bool ApplyHeightAdjustment(KdcEditorCell *c, int direction)
+{
+    KdcEditorCell before = *c;
+    if (direction > 0) {
+        if (!c->terrain) c->terrain = 1;
+        if (c->height < KDC_EDITOR_MAX_HEIGHT) ++c->height;
+    } else if (direction < 0 && c->height > (c->terrain > 1)) {
+        --c->height;
+    }
+    return memcmp(&before, c, sizeof(before)) != 0;
+}
+
+bool KdcEditorAdjustHeight(int direction)
+{
+    if (!ApplyHeightAdjustment(&kdc_editor.cells[kdc_editor.y][kdc_editor.x], direction))
+        return false;
+    ++kdc_editor.revision;
+    return true;
+}
+
+bool KdcEditorAdjustHeightWithHistory(int direction)
+{
+    KdcEditorCell probe = kdc_editor.cells[kdc_editor.y][kdc_editor.x];
+    if (!ApplyHeightAdjustment(&probe, direction)) return false;
+    KdcEditorHistoryCheckpoint();
+    return KdcEditorAdjustHeight(direction);
 }
 
 const char *KdcEditorCheck(void)
@@ -326,5 +400,6 @@ const char *KdcEditorFile(bool save)
     kdc_editor.min_width = minimum_width;
     kdc_editor.min_height = minimum_height;
     ++kdc_editor.revision;
+    KdcEditorHistoryReset();
     return "HOLE LOADED";
 }
