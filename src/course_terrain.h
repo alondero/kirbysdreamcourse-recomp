@@ -15,6 +15,7 @@ struct Ppu;
 enum { kKdcTerrainOpaque = 1, kKdcTerrainPriority = 2, kKdcTerrainWallArt = 4 };
 /* Texels per source pixel, per axis, in the enlarged images. */
 enum { kKdcTerrainScale = 4 };
+enum { kKdcTerrainWallWidth = 128, kKdcTerrainWallHeight = 32 };
 
 typedef struct KdcTerrain {
     /* Map position, in source pixels, of pixel (0,0), and the image size.
@@ -30,6 +31,9 @@ typedef struct KdcTerrain {
     /* The image enlarged by kKdcTerrainScale (hd_image.h), or NULL when it
      * was not requested. */
     const uint8_t *hd;
+    /* Repeating wall and foot strips decoded from their original characters. */
+    const uint8_t *wall_native;
+    const uint8_t *wall_hd;
     uint64_t texture_revision; /* changes when cached texel storage is updated */
     int dirty_y0, dirty_y1;    /* native pixel rows touched by latest revision */
     /* 0xffRRGGBB for each palette index, from the live palette. */

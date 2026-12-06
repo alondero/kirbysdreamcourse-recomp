@@ -7,6 +7,12 @@
 
 /* A projected terrain triangle. Barycentric weights, depth and texture
  * coordinates are all a*x + b*y + c at the centre of output pixel (x,y). */
+enum {
+    kKdcOrbitTextureTop,
+    kKdcOrbitTextureWall,
+    kKdcOrbitTextureWallBack
+};
+
 typedef struct KdcOrbitFace {
     int left, right, top, bottom;
     double weight[3][3], inv_slope[3];
@@ -18,13 +24,12 @@ typedef struct KdcOrbitFace {
     /* Affine original-atlas v coordinate where reusable wall strip art starts.
      * Earlier rows belong to surface/rim metatiles rather than the cliff. */
     double wall_limit[3];
+    /* Affine original-atlas v coordinate of the lower edge of wall faces. */
+    double wall_bottom[3];
     double sharp_u, sharp_v;
     uint32_t color;
     bool textured;
-    /* True only for the two original camera-facing wall edges. Those faces may
-     * sample the flattened atlas, but only pixels marked as original cliff art;
-     * foreground top artwork overwritten into the strip is not wall material. */
-    bool wall_art;
+    unsigned texture_mode;
 } KdcOrbitFace;
 
 typedef struct KdcOrbitTexture {
@@ -78,6 +83,10 @@ typedef struct KdcOrbitGpuScene {
     const float *terrain_owner_depth;
     int terrain_owner_width, terrain_owner_height;
     uint64_t terrain_owner_revision;
+    /* Reusable original cliff-strip art for newly exposed wall backs. */
+    const uint8_t *wall_art;
+    int wall_art_width, wall_art_height;
+    uint64_t wall_art_revision;
     /* Background / scenery. */
     uint32_t backdrop;
     bool has_scenery;
