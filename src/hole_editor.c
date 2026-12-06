@@ -299,75 +299,29 @@ static bool IsV2Compatible(void)
     return true;
 }
 
-/* Keep v1 and v2 for compatible drafts. V3 adds fixed source dimensions,
- * original elevation indices, edge bytes and space for long holes. A failed
- * read never replaces the current draft. */
-const char *KdcEditorFile(bool save)
+bool KdcEditorStoragePath(const char *leaf, char *out, size_t out_size)
 {
-    char leaf[32], path[1024], temp[sizeof(path) + 32];
-    snprintf(leaf, sizeof(leaf), "hole-%02d.kdchole", kdc_editor.slot + 1);
+    if (!leaf || !out || !out_size) return false;
 #ifdef __ANDROID__
     const char *storage = SDL_GetAndroidExternalStoragePath();
-    if (!storage || snprintf(path, sizeof(path), "%s/%s", storage, leaf) >= (int)sizeof(path))
+    if (!storage) return false;
+    int written = snprintf(out, out_size, "%s/%s", storage, leaf);
+    return written >= 0 && (size_t)written < out_size;
 #else
-    if (!snesrecomp_exe_dir_path(leaf, path, sizeof(path)))
+    return snesrecomp_exe_dir_path(leaf, out, out_size);
 #endif
-        return save ? "CANNOT WRITE FILE" : "CANNOT OPEN SLOT";
-#ifdef _WIN32
-    unsigned long pid = GetCurrentProcessId();
-#else
-    unsigned long pid = (unsigned long)getpid();
-#endif
-    snprintf(temp, sizeof(temp), "%s.%lu.tmp", path, pid);
-    if (save) {
-        int width, height;
-        KdcEditorDimensions(&width, &height);
-        if (width * height > KDC_EDITOR_MAX_CELLS) return "HOLE USES TOO MANY CELLS";
-    }
-    FILE *f = fopen(save ? temp : path, save ? "wb" : "rb");
-    if (!f) return save ? "CANNOT WRITE FILE" : "CANNOT OPEN SLOT";
-    enum { V2_SIZE = 40, V3_HEADER = 12 };
+}
+
+static const char *DecodeHoleFile(const uint8_t *bytes, size_t length, KdcHoleEditor *out)
+{
+    enum { V2_SIZE = 40 };
     static const uint8_t v1[] = {'K','D','C','H',1,LEGACY,LEGACY,0};
     static const uint8_t v2[] = {'K','D','C','H',2,V2_SIZE,V2_SIZE,0};
     static const uint8_t v3[] = {'K','D','C','H',3,N,N,0,0,0,0,0};
-    uint8_t bytes[V3_HEADER + N*N*4];
-    if (save) {
-        bool legacy = IsLegacy();
-        bool v2_format = !legacy && IsV2Compatible();
-        int size = legacy ? LEGACY : v2_format ? V2_SIZE : N;
-        int fields = legacy ? 3 : 4;
-        size_t header = legacy || v2_format ? sizeof(v1) : sizeof(v3);
-        memcpy(bytes, legacy ? v1 : v2_format ? v2 : v3, header);
-        if (!legacy && !v2_format) {
-            bytes[8] = (uint8_t)kdc_editor.min_width;
-            bytes[9] = (uint8_t)kdc_editor.min_height;
-        }
-        size_t at = header;
-        for (int y = 0; y < size; ++y)
-            for (int x = 0; x < size; ++x) {
-                KdcEditorCell c = kdc_editor.cells[y][x];
-                bytes[at++] = c.terrain;
-                bytes[at++] = c.height;
-                bytes[at++] = c.object;
-                if (fields == 4) bytes[at++] = c.edges;
-            }
-        bool ok = fwrite(bytes, 1, at, f) == at;
-        if (fclose(f)) ok = false;
-#ifdef _WIN32
-        if (ok) ok = MoveFileExA(temp, path, MOVEFILE_REPLACE_EXISTING) != 0;
-#else
-        if (ok) ok = rename(temp, path) == 0;
-#endif
-        if (!ok) remove(temp);
-        return ok ? "HOLE SAVED" : "SAVE FAILED";
-    }
-    size_t length = fread(bytes, 1, sizeof(bytes), f);
-    bool ok = fgetc(f) == EOF && !ferror(f);
-    fclose(f);
     bool legacy = length == sizeof(v1) + LEGACY*LEGACY*3 && !memcmp(bytes, v1, sizeof(v1));
     bool v2_format = length == sizeof(v2) + V2_SIZE*V2_SIZE*4 && !memcmp(bytes, v2, sizeof(v2));
     bool v3_format = length == sizeof(v3) + N*N*4 && !memcmp(bytes, v3, sizeof(v1));
-    if (!ok || (!legacy && !v2_format && !v3_format) ||
+    if ((!legacy && !v2_format && !v3_format) ||
         (v3_format && (bytes[10] || bytes[11])))
         return "INVALID HOLE FILE";
     KdcEditorCell cells[N][N] = {0};
@@ -396,10 +350,88 @@ const char *KdcEditorFile(bool save)
     DimensionsFor(cells, minimum_width, minimum_height, &width, &height);
     if (tees > 1 || (legacy && enemies > 8) || width * height > KDC_EDITOR_MAX_CELLS)
         return "INVALID HOLE FILE";
-    memcpy(kdc_editor.cells, cells, sizeof(cells));
-    kdc_editor.min_width = minimum_width;
-    kdc_editor.min_height = minimum_height;
-    ++kdc_editor.revision;
-    KdcEditorHistoryReset();
-    return "HOLE LOADED";
+    memcpy(out->cells, cells, sizeof(cells));
+    out->min_width = minimum_width;
+    out->min_height = minimum_height;
+    return NULL;
+}
+
+const char *KdcEditorReadSlot(int slot, KdcHoleEditor *out)
+{
+    if (!out || slot < 0) return "INVALID HOLE FILE";
+    char leaf[32], path[1024];
+    snprintf(leaf, sizeof(leaf), "hole-%02d.kdchole", slot + 1);
+    if (!KdcEditorStoragePath(leaf, path, sizeof(path))) return "CANNOT OPEN SLOT";
+    FILE *f = fopen(path, "rb");
+    if (!f) return "CANNOT OPEN SLOT";
+    uint8_t bytes[12 + N*N*4];
+    size_t length = fread(bytes, 1, sizeof(bytes), f);
+    bool ok = fgetc(f) == EOF && !ferror(f);
+    fclose(f);
+    if (!ok) return "INVALID HOLE FILE";
+    return DecodeHoleFile(bytes, length, out);
+}
+
+/* Keep v1 and v2 for compatible drafts. V3 adds fixed source dimensions,
+ * original elevation indices, edge bytes and space for long holes. A failed
+ * read never replaces the current draft. */
+const char *KdcEditorFile(bool save)
+{
+    char leaf[32], path[1024], temp[sizeof(path) + 32];
+    snprintf(leaf, sizeof(leaf), "hole-%02d.kdchole", kdc_editor.slot + 1);
+    if (!KdcEditorStoragePath(leaf, path, sizeof(path)))
+        return save ? "CANNOT WRITE FILE" : "CANNOT OPEN SLOT";
+#ifdef _WIN32
+    unsigned long pid = GetCurrentProcessId();
+#else
+    unsigned long pid = (unsigned long)getpid();
+#endif
+    snprintf(temp, sizeof(temp), "%s.%lu.tmp", path, pid);
+    if (save) {
+        int width, height;
+        KdcEditorDimensions(&width, &height);
+        if (width * height > KDC_EDITOR_MAX_CELLS) return "HOLE USES TOO MANY CELLS";
+    }
+    if (!save) {
+        const char *read_error = KdcEditorReadSlot(kdc_editor.slot, &kdc_editor);
+        if (read_error) return read_error;
+        ++kdc_editor.revision;
+        KdcEditorHistoryReset();
+        return "HOLE LOADED";
+    }
+    FILE *f = fopen(temp, "wb");
+    if (!f) return "CANNOT WRITE FILE";
+    enum { V2_SIZE = 40, V3_HEADER = 12 };
+    static const uint8_t v1[] = {'K','D','C','H',1,LEGACY,LEGACY,0};
+    static const uint8_t v2[] = {'K','D','C','H',2,V2_SIZE,V2_SIZE,0};
+    static const uint8_t v3[] = {'K','D','C','H',3,N,N,0,0,0,0,0};
+    uint8_t bytes[V3_HEADER + N*N*4];
+    bool legacy = IsLegacy();
+    bool v2_format = !legacy && IsV2Compatible();
+    int size = legacy ? LEGACY : v2_format ? V2_SIZE : N;
+    int fields = legacy ? 3 : 4;
+    size_t header = legacy || v2_format ? sizeof(v1) : sizeof(v3);
+    memcpy(bytes, legacy ? v1 : v2_format ? v2 : v3, header);
+    if (!legacy && !v2_format) {
+        bytes[8] = (uint8_t)kdc_editor.min_width;
+        bytes[9] = (uint8_t)kdc_editor.min_height;
+    }
+    size_t at = header;
+    for (int y = 0; y < size; ++y)
+        for (int x = 0; x < size; ++x) {
+            KdcEditorCell c = kdc_editor.cells[y][x];
+            bytes[at++] = c.terrain;
+            bytes[at++] = c.height;
+            bytes[at++] = c.object;
+            if (fields == 4) bytes[at++] = c.edges;
+        }
+    bool ok = fwrite(bytes, 1, at, f) == at;
+    if (fclose(f)) ok = false;
+#ifdef _WIN32
+    if (ok) ok = MoveFileExA(temp, path, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    if (ok) ok = rename(temp, path) == 0;
+#endif
+    if (!ok) remove(temp);
+    return ok ? "HOLE SAVED" : "SAVE FAILED";
 }

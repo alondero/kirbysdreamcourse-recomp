@@ -19,6 +19,7 @@
 #include <windows.h>
 static void StretchWindow(void) { Sleep(2); }
 #else
+#include <pthread.h>
 #include <time.h>
 static void StretchWindow(void)
 {
@@ -31,7 +32,47 @@ static Ppu ppu;
 static uint8_t ram[0x20000];
 static atomic_bool observing;
 static atomic_size_t observed_bytes;
-static _Thread_local bool in_image_update;
+
+typedef struct ImageUpdateThread {
+    atomic_uintptr_t id;
+    atomic_bool inside;
+} ImageUpdateThread;
+static ImageUpdateThread image_update_threads[64];
+
+static uintptr_t CurrentThreadKey(void)
+{
+#ifdef _WIN32
+    return (uintptr_t)GetCurrentThreadId();
+#else
+    return (uintptr_t)pthread_self();
+#endif
+}
+
+static bool InImageUpdate(void)
+{
+    const uintptr_t key = CurrentThreadKey();
+    for (unsigned i = 0; i < 64; ++i)
+        if (atomic_load(&image_update_threads[i].id) == key)
+            return atomic_load(&image_update_threads[i].inside);
+    return false;
+}
+
+static void SetImageUpdate(bool inside)
+{
+    const uintptr_t key = CurrentThreadKey();
+    for (unsigned i = 0; i < 64; ++i) {
+        if (atomic_load(&image_update_threads[i].id) != key) continue;
+        atomic_store(&image_update_threads[i].inside, inside);
+        return;
+    }
+    if (!inside) return;
+    for (unsigned i = 0; i < 64; ++i) {
+        uintptr_t empty = 0;
+        if (!atomic_compare_exchange_strong(&image_update_threads[i].id, &empty, key)) continue;
+        atomic_store(&image_update_threads[i].inside, true);
+        return;
+    }
+}
 
 extern void *__real_malloc(size_t size);
 extern void __real_free(void *ptr);
@@ -55,9 +96,9 @@ size_t KdcTerrainCachePressureBytes(void)
 
 int __wrap_KdcHdImageUpdate(const KdcHdImage *image, int x0, int y0, int x1, int y1)
 {
-    in_image_update = true;
+    SetImageUpdate(true);
     int result = __real_KdcHdImageUpdate(image, x0, y0, x1, y1);
-    in_image_update = false;
+    SetImageUpdate(false);
     return result;
 }
 
@@ -83,7 +124,7 @@ void *__wrap_malloc(size_t size)
 {
     void *result = __real_malloc(size);
     if (!result) return NULL;
-    const bool count = atomic_load(&observing) && !in_image_update;
+    const bool count = atomic_load(&observing) && !InImageUpdate();
     if (count) StretchWindow();
     if (count) {
         TrackLock();

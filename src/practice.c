@@ -5,6 +5,7 @@
 #include "hole_editor.h"
 #include "editor_view.h"
 #include "editor_orbit.h"
+#include "editor_export.h"
 #include "hole_import.h"
 #include "course_pack.h"
 #include "dev_start.h"
@@ -1000,19 +1001,22 @@ static void PointerBrushes(int x, int y)
 
 static void PointerFiles(int x, int y)
 {
-    if (PointerIn(x, y, 43, 68, 170, 16)) {
+    if (PointerIn(x, y, 20, 50, 216, 18)) {
         if (x < 107) kdc_editor.slot = (kdc_editor.slot+8)%9;
         else if (x >= 149) kdc_editor.slot = (kdc_editor.slot+1)%9;
         return;
     }
-    if (PointerIn(x, y, 43, 88, 170, 17)) {
+    if (PointerIn(x, y, 20, 74, 216, 16)) {
         view.error = KdcEditorFile(true);
         view.screen = KDC_EDITOR_BOARD;
-    } else if (PointerIn(x, y, 43, 105, 170, 17)) {
+    } else if (PointerIn(x, y, 20, 90, 216, 16)) {
         view.error = KdcEditorFile(false);
         pointer.armed = false;
         view.screen = KDC_EDITOR_BOARD;
-    } else if (PointerIn(x, y, 43, 132, 170, 20)) {
+    } else if (PointerIn(x, y, 20, 106, 216, 16)) {
+        view.error = KdcEditorExportCourse();
+        view.screen = KDC_EDITOR_BOARD;
+    } else if (PointerIn(x, y, 20, 172, 216, 18)) {
         view.screen = KDC_EDITOR_BOARD;
     }
 }
@@ -1204,10 +1208,14 @@ bool KdcPracticeFrame(uint32_t *inputs)
     if (view.screen == KDC_EDITOR_FILES) {
         if (pressed & SNES_PAD_LEFT) kdc_editor.slot = (kdc_editor.slot+8)%9;
         if (pressed & SNES_PAD_RIGHT) kdc_editor.slot = (kdc_editor.slot+1)%9;
-        if (pressed & (SNES_PAD_UP | SNES_PAD_DOWN)) view.row ^= 1;
+        if (pressed & SNES_PAD_UP) view.row = (view.row + 2) % 3;
+        if (pressed & SNES_PAD_DOWN) view.row = (view.row + 1) % 3;
         if (pressed & SNES_PAD_A) {
-            view.error = KdcEditorFile(view.row == 0);
-            if (view.row == 1) pointer.armed = false;
+            if (view.row == 2) view.error = KdcEditorExportCourse();
+            else {
+                view.error = KdcEditorFile(view.row == 0);
+                if (view.row == 1) pointer.armed = false;
+            }
             view.screen = KDC_EDITOR_BOARD;
         }
         if (pressed & SNES_PAD_B) view.screen = KDC_EDITOR_BOARD;

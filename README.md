@@ -148,6 +148,8 @@ groups, file slots and save/load rows all respond directly. Press O for the
 full 3D editor: painting still uses the mouse position, while right-drag orbits,
 middle-drag pans and the wheel zooms. Controller input is unchanged: Y opens
 brushes, Start plays and Select saves or loads a shareable `.kdchole` file.
+The Files panel scrolls the exact save/export paths and can export saved slots
+1-8 as `custom-course.ips`, a standard USA ROM patch for emulator players.
 Practice saves are separate from ordinary progress. See
 [hole practice](docs/practice.md) for controls and limitations.
 

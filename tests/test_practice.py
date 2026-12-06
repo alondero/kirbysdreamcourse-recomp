@@ -28,6 +28,7 @@ class PracticeTest(unittest.TestCase):
                 str(root / 'src/practice_draw.c'), str(root / 'src/hd_pack.c'),
                 str(root / 'src/course_hud.c'), str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
                 str(root / 'src/hole_import.c'), str(root / 'src/editor_map.c'),
+                str(root / 'src/editor_export.c'),
                 str(framework / 'runner/src/host_paths.c'),
                 str(root / 'src/dev_start.c'),
                 str(framework / 'runner/src/snes_overlay_draw.c'),
@@ -167,6 +168,16 @@ class PracticeRuntimeTest(unittest.TestCase):
                 self.assertEqual((ready, hit, sink), previous)
             previous = (ready, hit, sink)
 
+    def test_editor_exports_slots_as_course_ips(self):
+        tap = self.tap
+        script = (self.editor_entry() + tap('select') +
+                  tap('down') * 2 + tap('a') + 'wait 90\n')
+        files, _ = self.run_case(script, shared_course=True, frames=1500)
+        patch = files['custom-course.ips']
+        self.assertTrue(patch.startswith(b'PATCH'))
+        self.assertTrue(patch.endswith(b'EOF'))
+        self.assertGreater(len(patch), 100)
+
     def test_editor_terrain_and_obstacles(self):
         tap = self.tap
         shared = (self.root / 'examples/two-enemies/hole-01.kdchole').read_bytes()
@@ -269,7 +280,7 @@ class PracticeRuntimeTest(unittest.TestCase):
                     self.assertEqual(files['ordinary.sram.bin'], files['saves/save.srm'])
 
     def run_case(self, script, bounce='1', executable=None, observe=False, frames=5000, extra_env=None,
-                 extra_args=(), shared_hole=None):
+                 extra_args=(), shared_hole=None, shared_course=False):
         with tempfile.TemporaryDirectory(prefix='practice-', dir=self.root / 'local') as directory:
             case = Path(directory)
             host = case / self.executable.name
@@ -284,6 +295,10 @@ class PracticeRuntimeTest(unittest.TestCase):
                 '[GamepadMap]\nEnableGamepad1=false\nEnableGamepad2=false\n')
             if shared_hole is not None:
                 (case / 'hole-01.kdchole').write_bytes(shared_hole)
+            if shared_course:
+                shared = (self.root / 'examples/two-enemies/hole-01.kdchole').read_bytes()
+                for index in range(1, 9):
+                    (case / f'hole-{index:02d}.kdchole').write_bytes(shared)
             (case / 'input.script').write_text(script + '\nquit\n')
             env = {k: v for k, v in os.environ.items()
                    if not k.startswith(('SNESRECOMP_', 'KDC_', 'SDL_', 'LNG_'))}
@@ -301,7 +316,7 @@ class PracticeRuntimeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('script quit', result.stderr)
             files = {str(p.relative_to(case)).replace('\\', '/'): p.read_bytes()
-                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.bmp', '.log', '.kdchole', '.ppm')}
+                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.bmp', '.log', '.kdchole', '.ppm', '.ips')}
             return files, result.stderr
 
     def check_map(self, files, tag, map_id, players):

@@ -265,6 +265,13 @@ already assigned to SNES controls or host commands remain assigned to those func
 Undo history covers paint and erase strokes, elevation changes and edits made
 with the controller; loading a hole starts a fresh history.
 
+The Files panel shows the exact save file and export locations as scrolling
+paths. Its **EXPORT 1-8 IPS** action reads saved slots 1 through 8 as one
+course and atomically writes `custom-course.ips` beside those files. Every
+slot must already contain a valid playable hole. The patch targets the USA
+ROM's first course and uses standard IPS records so emulator players can apply
+it to their own copy.
+
 Land brushes include grass, gaps, peaks, dips, and all cardinal, corner,
 and diagonal slopes. Raise and Lower adjust elevation by one step. The tee
 brush moves the start. The eraser clears objects and edge bumpers while

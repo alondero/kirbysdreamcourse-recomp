@@ -2,6 +2,7 @@
 #define KDC_HOLE_EDITOR_H
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 enum { KDC_EDITOR_START_SIZE = 12, KDC_EDITOR_SIZE = 64, KDC_EDITOR_MAX_HEIGHT = 15, KDC_EDITOR_MAX_CELLS = 2048 };
 typedef enum {
@@ -42,6 +43,8 @@ bool KdcEditorUndo(void);
 bool KdcEditorRedo(void);
 const char *KdcEditorCheck(void);
 const char *KdcEditorFile(bool save);
+bool KdcEditorStoragePath(const char *leaf, char *out, size_t out_size);
+const char *KdcEditorReadSlot(int slot, KdcHoleEditor *out);
 bool KdcEditorWaterObject(unsigned object);
 unsigned KdcEditorGordoEdges(unsigned object);
 #endif

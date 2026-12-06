@@ -568,13 +568,13 @@ static void CheckEditorPointerControls(void)
     CHECK(PointerTap(155, 216));
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
     int slot = kdc_editor.slot;
-    CHECK(PointerTap(180, 76));
+    CHECK(PointerTap(180, 58));
     CHECK(kdc_editor.slot == slot + 1);
-    CHECK(PointerTap(120, 96));
+    CHECK(PointerTap(120, 82));
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
     CHECK(PointerTap(155, 216));
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
-    CHECK(PointerTap(120, 113));
+    CHECK(PointerTap(120, 98));
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
     CellPoint(4, 5, &start_x, &start_y);
     CHECK(PointerTap((float)start_x, (float)start_y));
@@ -584,7 +584,7 @@ static void CheckEditorPointerControls(void)
     CHECK(!kdc_editor.cells[5][4].terrain);
     CHECK(PointerTap(155, 216));
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
-    CHECK(PointerTap(120, 143));
+    CHECK(PointerTap(120, 180));
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
 
     /* A right-click erase is independent of the active category. Undo and
