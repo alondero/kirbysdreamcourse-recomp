@@ -4,6 +4,8 @@
 #include "hole_editor.h"
 #include "editor_view.h"
 #include "editor_orbit.h"
+#include "editor_export.h"
+#include "ascii_font.h"
 #include "course_pack.h"
 #include "hd_textures.h"
 #include "hd_pack.h"
@@ -287,6 +289,43 @@ static void DrawEditorPalette(Canvas *c, const KdcPracticeView *v, uint32_t whit
     Center(c, 182, "A CHOOSE     B BACK", pink);
 }
 
+static void PathGlyph(Canvas *c, int x, int y, char ch, uint32_t color)
+{
+    unsigned glyph = (unsigned char)ch;
+    if (glyph < 32 || glyph > 126) glyph = '?';
+    const uint8_t *rows = KdcAsciiFont8x8[glyph - 32];
+    for (int py = 0; py < 8; ++py)
+        for (int px = 0; px < 8; ++px)
+            if (rows[py] & (1u << px)) Box(c, x + px, y + py, 1, 1, color);
+}
+
+static void PathText(Canvas *c, int x, int y, const char *text, uint32_t color)
+{
+    for (int i = 0; text[i]; ++i) {
+        PathGlyph(c, x + 8*i, y, text[i], color);
+    }
+}
+
+static void ScrollingPath(Canvas *c, int x, int y, const char *path,
+                          unsigned scroll, uint32_t color)
+{
+    enum { VISIBLE = 24 };
+    char window[VISIBLE + 1];
+    size_t length = strlen(path);
+    if (length <= VISIBLE) {
+        snprintf(window, sizeof(window), "%s", path);
+    } else {
+        size_t span = length + VISIBLE;
+        size_t start = (scroll / 4u) % span;
+        for (unsigned i = 0; i < VISIBLE; ++i) {
+            size_t at = start + i;
+            window[i] = at < length ? path[at] : ' ';
+        }
+        window[VISIBLE] = 0;
+    }
+    PathText(c, x, y, window, color);
+}
+
 static void DrawEditorPanel(Canvas *c, const KdcPracticeView *v, uint32_t white,
                             uint32_t yellow, uint32_t pink)
 {
@@ -307,13 +346,26 @@ static void DrawEditorPanel(Canvas *c, const KdcPracticeView *v, uint32_t white,
     if (v->screen == KDC_EDITOR_BRUSHES) {
         DrawEditorPalette(c, v, white, yellow, pink);
     } else if (v->screen == KDC_EDITOR_FILES) {
-        char slot[32];
-        RoundedBox(c, 43, 63, 170, 96, 0xff302468);
+        static unsigned path_scroll;
+        ++path_scroll;
+        char slot[32], hole_path[1024], ips_path[1024];
+        RoundedBox(c, 20, 45, 216, 145, 0xff302468);
         snprintf(slot, sizeof(slot), "< HOLE-%02d.KDCHOLE >", kdc_editor.slot + 1);
-        Center(c, 71, slot, yellow);
-        Center(c, 94, v->row == 0 ? "> SAVE" : "  SAVE", white);
-        Center(c, 109, v->row == 1 ? "> LOAD" : "  LOAD", white);
-        Center(c, 138, "A CONFIRM   B CANCEL", pink);
+        Center(c, 53, slot, yellow);
+        Center(c, 78, v->row == 0 ? "> SAVE" : "  SAVE", white);
+        Center(c, 94, v->row == 1 ? "> LOAD" : "  LOAD", white);
+        Center(c, 110, v->row == 2 ? "> EXPORT 1-8 IPS" : "  EXPORT 1-8 IPS", white);
+        char leaf[32];
+        snprintf(leaf, sizeof(leaf), "hole-%02d.kdchole", kdc_editor.slot + 1);
+        if (!KdcEditorStoragePath(leaf, hole_path, sizeof(hole_path)))
+            snprintf(hole_path, sizeof(hole_path), "PATH UNAVAILABLE");
+        if (!KdcEditorExportPath(ips_path, sizeof(ips_path)))
+            snprintf(ips_path, sizeof(ips_path), "PATH UNAVAILABLE");
+        Text(c, 31, 129, "SAVE PATH", pink);
+        ScrollingPath(c, 31, 139, hole_path, path_scroll, white);
+        Text(c, 31, 153, "IPS PATH", pink);
+        ScrollingPath(c, 31, 163, ips_path, path_scroll, white);
+        Center(c, 178, "A CONFIRM   B CANCEL", pink);
     } else {
         Box(c, 0, 198, 256, 26, 0xff302468);
         Center(c, 201, v->error ? v->error : "MOVE  L/R TOOL  A PAINT  B BACK",

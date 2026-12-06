@@ -47,6 +47,14 @@ bool KdcHalDecompress(const uint8_t *src, size_t src_size,
                       uint8_t *dst, size_t dst_cap,
                       size_t *out_size, size_t *out_consumed);
 
+/* Compresses into the same HAL-LZSS command stream accepted by the USA
+ * decoder. The encoder uses literal and byte-run commands; both are exact
+ * format operations, so compressed output is deterministic and round-trips
+ * through KdcHalDecompress. */
+bool KdcHalCompress(const uint8_t *src, size_t src_size,
+                    uint8_t *dst, size_t dst_cap,
+                    size_t *out_size);
+
 /* Catalog lifecycle: built-in 1P Normal/Extra packs plus optional external
  * IPS packs discovered in courses/ or supplied via --course-pack. */
 void KdcCoursePacksResetCatalog(void);

@@ -1,6 +1,7 @@
 #include "editor_map.h"
 #include "course_wall_art.h"
 #include "hole_editor.h"
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -139,10 +140,10 @@ static void DrawCell(Projection p, int x, int y)
     }
 }
 
-static Projection Compose(bool preview)
+static Projection Compose(bool preview, bool force)
 {
     Projection p = Layout(preview);
-    if (projected_revision == kdc_editor.revision &&
+    if (!force && projected_revision == kdc_editor.revision &&
         p.width == projected.width && p.height == projected.height) return projected;
     projected_revision = kdc_editor.revision;
     projected = p;
@@ -156,7 +157,8 @@ static Projection Compose(bool preview)
 static void Word(uint8_t *p, unsigned v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); }
 static bool Occupied(const Tile *tile) { return tile->ground || tile->overlay; }
 
-static bool Pack(uint8_t *ram, int left, int top, int right, int bottom, bool preview)
+static bool Pack(uint8_t *ram, int left, int top, int right, int bottom, bool preview,
+                 unsigned *out_used)
 {
     unsigned used = 0;
     if (ram) {
@@ -193,6 +195,7 @@ static bool Pack(uint8_t *ram, int left, int top, int right, int bottom, bool pr
         }
         used += count;
     }
+    if (out_used) *out_used = used;
     return true;
 }
 
@@ -201,18 +204,18 @@ static int Rows(Projection p) { return 2*(p.peak + p.width + p.height + 2); }
 
 bool KdcEditorMapFits(void)
 {
-    Projection p = Compose(false);
+    Projection p = Compose(false, false);
     return p.width * p.height <= KDC_EDITOR_MAX_CELLS &&
-        Pack(NULL, 0, 0, Columns(p), Rows(p), false);
+        Pack(NULL, 0, 0, Columns(p), Rows(p), false, NULL);
 }
 
 void KdcEditorLoadMap(uint8_t *ram, bool visual)
 {
-    Projection p = Compose(false);
+    Projection p = Compose(false, false);
     if (p.width * p.height > KDC_EDITOR_MAX_CELLS) return;
     int columns = Columns(p), rows = Rows(p);
     if (visual) {
-        Pack(ram, 0, 0, columns, rows, false);
+        Pack(ram, 0, 0, columns, rows, false, NULL);
         return;
     }
 
@@ -236,9 +239,67 @@ void KdcEditorLoadMap(uint8_t *ram, bool visual)
         }
 }
 
+
+bool KdcEditorMapExportData(KdcEditorMapData *out)
+{
+    if (!out) return false;
+    Projection p = Compose(false, true);
+    if (p.width * p.height > KDC_EDITOR_MAX_CELLS) return false;
+    int columns = Columns(p), rows = Rows(p);
+    unsigned used = 0;
+    if (!Pack(NULL, 0, 0, columns, rows, false, &used)) return false;
+    uint8_t *ram = calloc(1, 0x20000);
+    if (!ram) return false;
+    if (!Pack(ram, 0, 0, columns, rows, false, NULL)) {
+        free(ram);
+        return false;
+    }
+
+    memset(out, 0, sizeof(*out));
+    Word(out->header + 0, p.width*p.height);
+    Word(out->header + 2, p.width);
+    Word(out->header + 4, p.height);
+    Word(out->header + 6, columns*rows);
+    Word(out->header + 8, columns);
+    Word(out->header + 10, rows);
+    Word(out->header + 14, 16*(p.height + p.peak + 2));
+    for (int y = 0; y < p.height; ++y)
+        for (int x = 0; x < p.width; ++x) {
+            int i = y*p.width + x;
+            KdcEditorCell c = kdc_editor.cells[y][x];
+            out->shape[i] = c.terrain;
+            out->object[i] = c.object;
+            out->elevation[i] = c.height;
+            out->edges[i] = c.edges;
+        }
+    size_t row_bytes = (size_t)rows * 2u;
+    size_t tile_bytes = (size_t)used * 2u;
+    size_t occlusion_bytes = 2u * (size_t)(p.width + p.height);
+    memcpy(out->row_first, ram + 0x93b0, row_bytes);
+    memcpy(out->row_last, ram + 0x9bb0, row_bytes);
+    memcpy(out->tile_offset, ram + 0x8bb0, row_bytes);
+    memcpy(out->ground, ram + 0x13000, tile_bytes);
+    memcpy(out->overlay, ram + 0x19800, tile_bytes);
+    memset(out->occlusion, 0xff, occlusion_bytes);
+    free(ram);
+
+    out->stream_size[0] = sizeof(out->header);
+    out->stream_size[1] = out->stream_size[2] = out->stream_size[3] = out->stream_size[4] =
+        (size_t)(p.width * p.height);
+    out->stream_size[5] = out->stream_size[6] = out->stream_size[7] = row_bytes;
+    out->stream_size[8] = out->stream_size[9] = tile_bytes;
+    out->stream_size[10] = occlusion_bytes;
+    return true;
+}
+
+void KdcEditorMapInvalidate(void)
+{
+    projected.width = projected.height = -1;
+}
+
 void KdcEditorPreparePreview(void)
 {
-    Compose(true);
+    Compose(true, false);
 }
 
 void KdcEditorPreviewMap(uint8_t *ram, int left, int top, int width, int height)
@@ -248,7 +309,7 @@ void KdcEditorPreviewMap(uint8_t *ram, int left, int top, int width, int height)
     int last = (left + width + 7)/8, bottom = (top + height + 7)/8;
     if (last > Columns(projected)) last = Columns(projected);
     if (bottom > Rows(projected)) bottom = Rows(projected);
-    Pack(ram, first, row, last, bottom, true);
+    Pack(ram, first, row, last, bottom, true, NULL);
 }
 
 void KdcEditorPreviewCenter(int x, int y, int *u, int *v)

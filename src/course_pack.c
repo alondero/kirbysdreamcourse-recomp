@@ -161,6 +161,65 @@ bool KdcHalDecompress(const uint8_t *src, size_t src_size,
     return false;
 }
 
+static size_t SameByteRun(const uint8_t *src, size_t src_size, size_t at)
+{
+    size_t length = 1u;
+    while (at + length < src_size && length < 1024u && src[at + length] == src[at])
+        ++length;
+    return length;
+}
+
+static bool PutHalCommand(uint8_t *dst, size_t dst_cap, size_t *out,
+                          unsigned op, size_t count)
+{
+    if (!count || count > 1024u) return false;
+    if (count <= 32u) {
+        if (*out >= dst_cap) return false;
+        dst[(*out)++] = (uint8_t)(op | (count - 1u));
+        return true;
+    }
+    if (*out + 2u > dst_cap) return false;
+    size_t encoded = count - 1u;
+    dst[(*out)++] = (uint8_t)(0xe0u | ((op >> 3) & 0x1cu) | ((encoded >> 8) & 3u));
+    dst[(*out)++] = (uint8_t)(encoded & 0xffu);
+    return true;
+}
+
+bool KdcHalCompress(const uint8_t *src, size_t src_size,
+                    uint8_t *dst, size_t dst_cap,
+                    size_t *out_size)
+{
+    if (!src || !dst) return false;
+    size_t in = 0u, out = 0u;
+    while (in < src_size) {
+        size_t run = SameByteRun(src, src_size, in);
+        if (run >= 3u) {
+            if (!PutHalCommand(dst, dst_cap, &out, 0x20u, run) ||
+                out >= dst_cap) return false;
+            dst[out++] = src[in];
+            in += run;
+            continue;
+        }
+        size_t start = in;
+        in += run;
+        while (in < src_size && in - start < 1024u) {
+            run = SameByteRun(src, src_size, in);
+            if (run >= 3u) break;
+            size_t room = 1024u - (in - start);
+            in += run < room ? run : room;
+        }
+        size_t count = in - start;
+        if (!PutHalCommand(dst, dst_cap, &out, 0x00u, count) ||
+            count > dst_cap - out) return false;
+        memcpy(dst + out, src + start, count);
+        out += count;
+    }
+    if (out >= dst_cap) return false;
+    dst[out++] = 0xffu;
+    if (out_size) *out_size = out;
+    return true;
+}
+
 void KdcCoursePackSetRom(const uint8_t *rom, size_t rom_size)
 {
     if (!rom || rom_size < kUsaSoloMusicRomOffset + kUsaSoloMusicBytes) {
