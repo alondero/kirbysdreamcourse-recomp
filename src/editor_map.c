@@ -1,4 +1,5 @@
 #include "editor_map.h"
+#include "course_wall_art.h"
 #include "hole_editor.h"
 #include <string.h>
 
@@ -8,15 +9,6 @@ enum {
 };
 typedef struct { int id, adjacent; uint16_t words[8][8]; } Metatile;
 #include "editor_metatiles.inc"
-
-static const uint16_t wall[2][8] = {
-    {0x1cd6,0xdccb,0xdccd,0x1c01,0x1c02,0x1cca,0x1c5a,0x1cd7},
-    {0x1cb4,0x1ccd,0x1ccb,0xdccb,0x1c5a,0xdc5a,0xdcca,0x1cb5}
-};
-static const uint16_t foot[2][8] = {
-    {0x1c10,0x1c11,0x1c01,0x1ccd,0xdcca,0x1c02,0x1c12,0x1c13},
-    {0,0,0x1c10,0x1c11,0x1c12,0x1c13,0,0}
-};
 
 /* Back-facing edges on compound slopes use simpler metatiles. */
 static const uint8_t left_edge[] = {
@@ -118,7 +110,7 @@ static void DrawCell(Projection p, int x, int y)
         for (int dx = 0; dx < 8; ++dx) {
             unsigned base = 0, hazard = 0;
             if (dy >= 6)
-                base = dy >= 6 + 2*c.height ? foot[dy%2][dx] : wall[dy%2][dx];
+                base = dy >= 6 + 2*c.height ? kKdcCourseFootArt[dy%2][dx] : kKdcCourseWallArt[dy%2][dx];
             if (dy < 8 && surface && surface->words[dy][dx]) base = surface->words[dy][dx];
             int side = dx / 4, off = low ? dy - 2 : dy;
             if (off >= 0 && off < 8) {

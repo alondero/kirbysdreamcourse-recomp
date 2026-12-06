@@ -1,4 +1,5 @@
 #include "course_terrain.h"
+#include "course_wall_art.h"
 #include "course_view.h"
 #include "hd_image.h"
 #include "hd_scaler.h"
@@ -60,10 +61,14 @@ typedef struct TerrainBlockCache {
 static struct {
     KdcTerrain view;
     uint8_t *native, *mask, *hd, *dirty, *reach;
+    uint8_t wall_native[kKdcTerrainWallWidth * kKdcTerrainWallHeight];
+    uint8_t wall_hd[kKdcTerrainWallWidth * kKdcTerrainWallHeight *
+                    kKdcTerrainScale * kKdcTerrainScale];
     uint16_t *words;       /* both planes' tile word for every grid cell */
     int columns, rows;     /* grid size in characters, including the border */
     int first_column, first_row;
     bool valid, hd_valid, prewarm_active;
+    bool wall_native_valid, wall_hd_valid;
     unsigned prewarm_next_strip;
     uint8_t tables[3 * 2 * kRows];
     uint8_t map[kMapBytes];
@@ -247,6 +252,8 @@ static bool Layout(const uint8_t *ram)
     state.view.native = state.native;
     state.view.mask = state.mask;
     state.view.hd = NULL;
+    state.view.wall_native = state.wall_native;
+    state.view.wall_hd = NULL;
     return true;
 }
 
@@ -273,6 +280,48 @@ static bool WallArtCharacter(unsigned character)
     default:
         return false;
     }
+}
+
+static unsigned WallArtPixel(const uint16_t *vram, unsigned word, int x, int y)
+{
+    const unsigned at = (word & 1023) * 16 + (word & 0x8000 ? 7 - y : y);
+    const unsigned low = vram[at], high = vram[at + 8];
+    const int bit = word & 0x4000 ? x : 7 - x;
+    const unsigned pixel = (uint8_t)((low >> bit & 1) | (low >> (bit + 7) & 2) |
+                                     (high >> bit & 1) << 2 | (high >> (bit + 7) & 2) << 2);
+    return pixel ? ((word >> 10) & 7) * 16 + pixel : 0;
+}
+
+static void ComposeWallArt(const uint16_t *vram)
+{
+    for (int y = 0; y < kKdcTerrainWallHeight; ++y) {
+        for (int x = 0; x < kKdcTerrainWallWidth; ++x) {
+            const unsigned column = (x / 8) & 7;
+            const unsigned row = (y / 8) & 1;
+            const uint16_t word = y < 16 ? kKdcCourseWallArt[row][column] :
+                                           kKdcCourseFootArt[row][column];
+            state.wall_native[y * kKdcTerrainWallWidth + x] = word ?
+                (uint8_t)WallArtPixel(vram, word, x & 7, y & 7) : 0;
+        }
+    }
+    state.wall_native_valid = true;
+}
+
+static bool EnlargeWallArt(void)
+{
+    KdcHdImage image = {
+        .src = state.wall_native, .width = kKdcTerrainWallWidth,
+        .height = kKdcTerrainWallHeight, .src_stride = kKdcTerrainWallWidth,
+        .dst = state.wall_hd, .dst_stride = kKdcTerrainWallWidth * kKdcTerrainScale,
+        .luma = state.luma,
+    };
+    if (!KdcHdImageUpdate(&image, 0, 0, kKdcTerrainWallWidth, kKdcTerrainWallHeight)) {
+        state.wall_hd_valid = false;
+        return false;
+    }
+    state.wall_hd_valid = true;
+    state.view.wall_hd = state.wall_hd;
+    return true;
 }
 
 /* One character row of the grid: decode cells whose inputs changed. */
@@ -600,6 +649,8 @@ const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *pale
         free(state.hd);
         state.hd = NULL;
         state.view.hd = NULL;
+        state.view.wall_hd = NULL;
+        state.wall_hd_valid = false;
         state.hd_valid = false;
         state.prewarm_active = false;
         state.prewarm_next_strip = 0;
@@ -608,6 +659,12 @@ const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *pale
         state.view.dirty_y1 = state.view.height;
     }
     if (!hd) luma_dirty = 0;
+    if (chars_changed || !state.wall_native_valid) ComposeWallArt(vram);
+    if (hd && (chars_changed || luma_dirty || enlarge_all || !state.wall_hd_valid)) {
+        if (!EnlargeWallArt()) state.view.wall_hd = NULL;
+    } else if (hd && state.wall_hd_valid) {
+        state.view.wall_hd = state.wall_hd;
+    }
     if (!chars_changed && !map_changed && !luma_dirty && !enlarge_all)
         return &state.view;
     const bool texels_may_change = chars_changed || map_changed || luma_dirty || !progressive_initial;

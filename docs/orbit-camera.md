@@ -492,9 +492,12 @@ projection, giving each native terrain texel the depth of its visible owner.
 Top faces reject texels owned by a nearer original surface, so rotating no
 longer carries foreground cliff or floor art onto newly exposed terrain behind
 it. The hidden detail is still unrecoverable: rejected samples use the face's
-reconstructed colour, and cliff backs do not reproduce original textures.
-Vertical faces keep the existing wall-art provenance reuse rather than the
-ownership rejection. Characters remain original 2D billboards, not newly
+reconstructed colour. Newly exposed cliff backs remain a reconstruction, but
+now repeat the live wall-strip characters the original map composer uses, with
+the foot strip placed against the lower edge instead of filling the face with
+one flat colour. Original camera-facing vertical faces keep the existing
+wall-art provenance reuse rather than the ownership rejection. Characters
+remain original 2D billboards, not newly
 modeled characters.
 Unknown sprite producers retain a conservative screen-space fallback.
 Camera-relative artwork currently covers the normal ball and active parasol

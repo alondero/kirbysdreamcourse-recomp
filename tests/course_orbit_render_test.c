@@ -573,6 +573,40 @@ static int Scenarios(void)
     ppu.cgram[2] = 0;
     TerrainElevation(0);
 
+    /* Hidden cliff backs reuse the live characters the original composer
+     * writes into wall strips. Make every reusable character two-tone: even
+     * though this synthetic map never exposes those characters in the native
+     * atlas, a half turn must show both colours instead of one flat fill. */
+    static const unsigned wall_characters[] = {
+        0x001, 0x002, 0x010, 0x011, 0x012, 0x013, 0x05a,
+        0x0b4, 0x0b5, 0x0ca, 0x0cb, 0xcd, 0x0d6, 0x0d7
+    };
+    uint16_t wall_backup[sizeof(wall_characters) / sizeof(*wall_characters)][16];
+    const uint16_t cgram113 = ppu.cgram[113], cgram114 = ppu.cgram[114];
+    for (unsigned c = 0; c < sizeof(wall_characters) / sizeof(*wall_characters); ++c) {
+        memcpy(wall_backup[c], ppu.vram + wall_characters[c] * 16, sizeof(wall_backup[c]));
+        for (unsigned row = 0; row < 8; ++row) {
+            ppu.vram[wall_characters[c] * 16 + row] = row < 4 ? 0x00ff : 0xff00;
+            ppu.vram[wall_characters[c] * 16 + 8 + row] = 0;
+        }
+    }
+    ppu.cgram[113] = 0x001f;
+    ppu.cgram[114] = 0x03ff;
+    custom_count = 0;
+    Snapshot();
+    NativeAngle();
+    QuarterTurn();
+    QuarterTurn();
+    Draw();
+    EXPECT(CountColor(pixels, red, &cx, &cy) > 0);
+    EXPECT(CountColor(pixels, 0xffffff00, &cx, &cy) > 0);
+    DrawScale2();
+    for (unsigned c = 0; c < sizeof(wall_characters) / sizeof(*wall_characters); ++c)
+        memcpy(ppu.vram + wall_characters[c] * 16, wall_backup[c], sizeof(wall_backup[c]));
+    ppu.cgram[113] = cgram113;
+    ppu.cgram[114] = cgram114;
+    Snapshot();
+
     /* A sprite anchored just in front of a two-step plateau must keep its
      * camera-facing edge at native and quarter-turn angles, while both small
      * and large pieces remain occluded after rotating behind the wall. */

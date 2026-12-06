@@ -13,7 +13,7 @@ enum {
     kColumnPixels = 16,
     kRowPixels = 8,
     kWordColumns = 1024,
-    kFaceWords = 60,
+    kFaceWords = 66,
     kPieceWords = 64,
     kMaxColumns = (kPpuBufWidth * 4 + kColumnPixels - 1) / kColumnPixels,
     kMaxBins = kMaxColumns * (240 * 4 / kRowPixels),
@@ -40,6 +40,7 @@ enum {
     kColorOutput,
     kDepthOutput,
     kTerrainOwner,
+    kWallArt,
     kTextureCount
 };
 
@@ -72,7 +73,7 @@ static GLint max_size;
 
 /* Cached uniform locations. */
 static struct {
-    GLint columns, samples, smooth, has_owner;
+    GLint columns, samples, smooth, has_owner, terrain_origin;
 } u_terrain;
 static struct {
     GLint colors, backdrop, scale, extra, hscroll, vscroll, has_scenery, scenery_hd;
@@ -88,12 +89,13 @@ static struct {
 } u_hud;
 
 static int output_w, output_h;
-static int terrain_w, terrain_h, mask_w, mask_h, owner_w, owner_h;
+static int terrain_w, terrain_h, mask_w, mask_h, owner_w, owner_h, wall_w, wall_h;
 static int hud_w, hud_h;
 static uint64_t terrain_revision = UINT64_MAX;
 static uint64_t mask_revision = UINT64_MAX;
 static uint64_t owner_revision = UINT64_MAX;
-static const uint8_t *terrain_ptr, *mask_ptr;
+static uint64_t wall_revision = UINT64_MAX;
+static const uint8_t *terrain_ptr, *mask_ptr, *wall_ptr;
 static const float *owner_ptr;
 static bool unavailable, reported;
 
@@ -222,13 +224,14 @@ static bool Init(void)
         if (!programs[i]) return false;
 
     {
-        const char *n[] = {"faceData", "binData", "terrain", "palette", "terrainMask", "terrainOwner"};
-        const unsigned u[] = {kFaces, kBins, kTerrain, kPalette, kTerrainMask, kTerrainOwner};
-        SetSamplers(programs[kProgTerrain], n, u, 6);
+        const char *n[] = {"faceData", "binData", "terrain", "palette", "terrainMask", "terrainOwner", "wallArt"};
+        const unsigned u[] = {kFaces, kBins, kTerrain, kPalette, kTerrainMask, kTerrainOwner, kWallArt};
+        SetSamplers(programs[kProgTerrain], n, u, 7);
         u_terrain.columns = glGetUniformLocation(programs[kProgTerrain], "columns");
         u_terrain.samples = glGetUniformLocation(programs[kProgTerrain], "samples");
         u_terrain.smooth = glGetUniformLocation(programs[kProgTerrain], "smoothTexture");
         u_terrain.has_owner = glGetUniformLocation(programs[kProgTerrain], "hasOwner");
+        u_terrain.terrain_origin = glGetUniformLocation(programs[kProgTerrain], "terrainOrigin");
     }
     {
         const char *n[] = {"sceneryTex"};
@@ -321,6 +324,8 @@ static bool Init(void)
     const float zero_float = 0;
     Bind(kTerrainOwner);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 1, 1, 0, GL_RED, GL_FLOAT, &zero_float);
+    Bind(kWallArt);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8UI, 1, 1, 0, GL_RED_INTEGER, GL_UNSIGNED_BYTE, &zero8);
     active_scenery_tex = texture[kScenery];
     glActiveTexture(GL_TEXTURE0);
     return glGetError() == GL_NO_ERROR;
@@ -401,6 +406,7 @@ void KdcOrbitGlPrewarm(int width, int height)
     glUniform1i(u_terrain.samples, 1);
     glUniform1i(u_terrain.smooth, 1);
     glUniform1i(u_terrain.has_owner, 0);
+    glUniform2i(u_terrain.terrain_origin, 0, 0);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDrawBuffer(GL_COLOR_ATTACHMENT0);
     glUseProgram(programs[kProgBg]);
@@ -516,7 +522,7 @@ static void PackFace(uint32_t *dst, const KdcOrbitFace *face)
         dst[4] |= ((unsigned)face->slope_sign[edge] & 3u) << (edge * 2);
     dst[5] = face->color;
     dst[6] = face->textured;
-    dst[7] = face->wall_art ? 1u : 0u;
+    dst[7] = face->texture_mode;
     const double coefficient[] = {
         face->weight[0][1], face->weight[1][1], face->weight[2][1],
         face->weight[0][2], face->weight[1][2], face->weight[2][2],
@@ -525,6 +531,7 @@ static void PackFace(uint32_t *dst, const KdcOrbitFace *face)
         face->u[0], face->u[1], face->u[2], face->v[0], face->v[1], face->v[2],
         face->sharp_u, face->sharp_v,
         face->wall_limit[0], face->wall_limit[1], face->wall_limit[2],
+        face->wall_bottom[0], face->wall_bottom[1], face->wall_bottom[2],
         face->source_depth[0], face->source_depth[1], face->source_depth[2],
     };
     _Static_assert(sizeof(coefficient) == (kFaceWords - 8) * sizeof(uint32_t),
@@ -732,6 +739,35 @@ static bool UploadTerrainOwner(const KdcOrbitGpuScene *scene)
     return true;
 }
 
+static bool UploadWallArt(const KdcOrbitGpuScene *scene)
+{
+    const bool valid = scene->wall_art && scene->wall_art_width > 0 && scene->wall_art_height > 0;
+    const int w = valid ? scene->wall_art_width : 1;
+    const int h = valid ? scene->wall_art_height : 1;
+    const uint8_t zero = 0;
+    if (w > max_size || h > max_size) return false;
+    const uint8_t *data = valid ? scene->wall_art : NULL;
+    const uint64_t revision = valid ? scene->wall_art_revision : 0;
+    if (w == wall_w && h == wall_h && revision == wall_revision && data == wall_ptr)
+        return true;
+    Bind(kWallArt);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    if (w == wall_w && h == wall_h) {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED_INTEGER,
+                        GL_UNSIGNED_BYTE, valid ? data : &zero);
+    } else {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8UI, w, h, 0, GL_RED_INTEGER,
+                     GL_UNSIGNED_BYTE, valid ? data : &zero);
+    }
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (glGetError() != GL_NO_ERROR) return false;
+    wall_w = w;
+    wall_h = h;
+    wall_revision = revision;
+    wall_ptr = data;
+    return true;
+}
+
 static bool UploadScenery(const KdcOrbitGpuScene *scene)
 {
     active_scenery_tex = texture[kScenery];
@@ -928,7 +964,7 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
     }
 
     if (!UploadTerrain(scene->texture) || !UploadTerrainMask(scene) ||
-        !UploadTerrainOwner(scene) || !UploadScenery(scene) ||
+        !UploadTerrainOwner(scene) || !UploadWallArt(scene) || !UploadScenery(scene) ||
         !EnsureHudTextures(native_w, native_h)) {
         glActiveTexture(GL_TEXTURE0);
         return 0;
@@ -972,6 +1008,7 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
     glUniform1i(u_terrain.samples, scene->samples);
     glUniform1i(u_terrain.smooth, scene->smooth ? 1 : 0);
     glUniform1i(u_terrain.has_owner, scene->terrain_owner_depth ? 1 : 0);
+    glUniform2i(u_terrain.terrain_origin, scene->terrain_left, scene->terrain_top);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
     /* Subsequent passes only write Color (ATTACHMENT0). */
