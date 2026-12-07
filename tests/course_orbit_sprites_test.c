@@ -113,6 +113,64 @@ static void SpecialEnemies(Ppu *ppu)
     Word(0xb4b8, 0x80); /* A moving Gordo registry ID cannot identify this drawer. */
     assert(!SpecialEnemyAnchor(&cpu, 0, 384, 296, false).world);
 }
+static void GoalStar(Ppu *ppu)
+{
+    /* $84:D74E places the goal star from the cup task's screen origin and
+     * then animates it in screen pixels; $84:D91B adds a short-lived twin.
+     * Neither position is a projection-cache key, so an older coincident
+     * projection must not supply their course position. */
+    KdcResetSprites(ppu);
+    memset(ram, 0, sizeof(ram));
+    CpuState cpu = {.ram = ram, .DB = 0x7e};
+    Word(0x86, 284); Word(0x88, 85); Word(0x9e, 0x89); Word(0x8b9e, 200);
+    Word(0xb4b8, 0x4c); Word(0xb4f8, 6);
+    Word(0xb4ba, 8); Word(0xb4fa, 4); Word(0xb4bc, 0xffff);
+    Word(0xb53a, 7); Word(0xb57a, 6); Word(0xb5ba, 23170);
+    Word(0xb63a, 416); Word(0xb67a, 200);
+    Word(0x69fe, 4); Word(0x6a0a, 2);
+    Word(0x4e1c + 4, 0x49); Word(0x5f1c + 4, 416); Word(0x5f9c + 4, 200);
+    static const struct { uint16_t slot, type, table, x, y; } stars[] = {
+        {0x48, 0x61, 0xc885, 412, 219}, {0x50, 0x62, 0xc885, 418, 219},
+        {0x48, 0x61, 0xc895, 410, 201},
+    };
+    for (unsigned n = 0; n < sizeof(stars) / sizeof(stars[0]); ++n) {
+        unsigned s = stars[n].slot;
+        Word(0x4e1c + s, stars[n].type); Word(0x519c + s, 0xe96c); Word(0x521c + s, 0x80);
+        Word(0x5e1c + s, stars[n].table); Word(0x5e9c + s, 4); Word(0x5d9c + s, 2);
+        Word(0x5f1c + s, stars[n].x); Word(0x5f9c + s, stars[n].y);
+        Word(0xd2, s);
+        projections[0] = (OrbitAnchor){.x = 6.799, .y = 6.035, .z = 3, .world = true,
+                                       .origin_x = stars[n].x, .origin_y = stars[n].y};
+        projection_count = projection_next = 1;
+        KdcObserveSprites(&cpu, 0x80e55e);
+        assert(pending_anchor_valid && pending_anchor.world && !pending_anchor.unresolved);
+        assert(pending_anchor.x == 7.5 && pending_anchor.y == 6.5 && pending_anchor.z == 1);
+        assert(pending_anchor.origin_x == 448 && pending_anchor.origin_y == 200);
+        assert(!pending_anchor.ground && pending_anchor.motion_id == TaskMotion(s));
+    }
+
+    /* Only the verified goal-star producer, attached to the current cup
+     * registry entry and its projected origin, receives the cup anchor. */
+    unsigned s = 0x48;
+    Word(0xd2, s);
+    Word(0x519c + s, 0xe55a);
+    assert(!CupStarAnchor(&cpu, s).world);
+    Word(0x519c + s, 0xe96c); Word(0x5e1c + s, 0xc875);
+    assert(!CupStarAnchor(&cpu, s).world);
+    Word(0x5e1c + s, 0xc895); Word(0x4e1c + s, 0x49);
+    assert(!CupStarAnchor(&cpu, s).world);
+    Word(0x4e1c + s, 0x61); Word(0xb4ba, 0x40);
+    assert(!CupStarAnchor(&cpu, s).world);
+    Word(0xb4ba, 8); Word(0x69fe, 6);
+    assert(!CupStarAnchor(&cpu, s).world);
+    Word(0x69fe, 4); Word(0xb63a, 420);
+    assert(!CupStarAnchor(&cpu, s).world);
+    Word(0xb63a, 416); Word(0x9e, 0x84);
+    assert(!CupStarAnchor(&cpu, s).world);
+    Word(0x9e, 0x89);
+    assert(CupStarAnchor(&cpu, s).world);
+    assert(!CupStarAnchor(&cpu, 1).world && !CupStarAnchor(&cpu, 128).world);
+}
 int main(void)
 {
     Ppu *ppu = ppu_init();
@@ -392,6 +450,7 @@ int main(void)
     assert(visits == 1 && visited.view.family == KDC_SPRITE_VIEW_BALL);
     assert(visited.view.direction == 10 && !visited.view.attachment);
     SpecialEnemies(ppu);
+    GoalStar(ppu);
     ppu_free(ppu);
     return 0;
 }

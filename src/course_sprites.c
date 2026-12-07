@@ -360,6 +360,36 @@ static OrbitAnchor SpecialEnemyAnchor(const CpuState *cpu, unsigned slot, int x,
     return anchor;
 }
 
+static OrbitAnchor CupStarAnchor(const CpuState *cpu, unsigned slot)
+{
+    OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
+    if (slot >= 128 || (slot & 1) || (AbsoluteWord(cpu, 0x9e) & 0xff) != 0x89) return anchor;
+    unsigned type = AbsoluteWord(cpu, 0x4e1c + slot);
+    unsigned table = AbsoluteWord(cpu, 0x5e1c + slot);
+    if ((type != 0x61 && type != 0x62) || AbsoluteWord(cpu, 0x519c + slot) != 0xe96c ||
+        (AbsoluteWord(cpu, 0x521c + slot) & 0x7f) != 0 ||
+        (table != 0xc885 && table != 0xc895)) return anchor;
+    /* $84:D74E places the goal star from the cup task $69FE's corner origin
+     * and animates it in screen pixels; $84:D91B adds a short-lived twin.
+     * $82:8B05 pairs that task with registry entry $6A0A, which $82:8B7A
+     * marks as the cup. Keep the rise and bob as art displacement above
+     * the cell center. */
+    unsigned cup = AbsoluteWord(cpu, 0x69fe), i = AbsoluteWord(cpu, 0x6a0a);
+    if (cup >= 128 || (cup & 1) || i >= 64 || (i & 1) ||
+        AbsoluteWord(cpu, 0xb4b8 + i) != 8 || AbsoluteWord(cpu, 0xb4f8 + i) != cup) return anchor;
+    double u = AbsoluteWord(cpu, 0xb538 + i), v = AbsoluteWord(cpu, 0xb578 + i);
+    double z = Fixed(cpu->ram, 0xb5b8 + i, 0xb5f8 + i);
+    int x = (int16_t)AbsoluteWord(cpu, 0xb638 + i), y = (int16_t)AbsoluteWord(cpu, 0xb678 + i);
+    double px = 32 * (u + v) + (int16_t)AbsoluteWord(cpu, 0x8b9c);
+    double py = (int16_t)AbsoluteWord(cpu, 0x8b9e) - 16 * (v - u) - z * (11586.0 / 256);
+    if (px - x < -1 || px - x > 1 || py - y < -1 || py - y > 1) return anchor;
+    anchor.x = u + 0.5; anchor.y = v + 0.5; anchor.z = Elevation(z);
+    anchor.origin_x = (int16_t)(x + 32); anchor.origin_y = (int16_t)y;
+    anchor.world = true; anchor.unresolved = false;
+    anchor.motion_id = TaskMotion(slot);
+    return anchor;
+}
+
 static OrbitAnchor BallAnchor(const CpuState *cpu, unsigned player)
 {
     OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
@@ -704,6 +734,7 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
         y = (int16_t)AbsoluteWord(cpu, 0x5f9c + slot);
         if (address == 0xe55e) {
             OrbitAnchor anchor = EnemyBaseAnchor(cpu, slot);
+            if (!anchor.world) anchor = CupStarAnchor(cpu, slot);
             unsigned type = AbsoluteWord(cpu, 0x4e1c + slot);
             if (!anchor.world && (type == 0xbe || type == 0x5d || (type >= 0x54 && type <= 0x5b)))
                 anchor = RecoverEffectAnchor(cpu, slot);
