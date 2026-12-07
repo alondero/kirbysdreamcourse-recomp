@@ -181,6 +181,16 @@ onto the floor keeps its back rim from standing above Kirby when he first
 touches it; the ball still undergoes terrain depth testing as it sinks.
 Other actors and animation frames retain their original classification.
 
+The goal star above the open cup has no course position of its own.
+`$84:D74E` copies the screen origin of the cup task `$69FE`, and the star
+then rises and bobs in screen pixels. `$84:D91B` adds a short-lived twin
+while it rises. Both are types `$61/$62`, drawn through `$80:E96C` with
+layouts `$89:C885/$C895`. They are anchored to the cell center of registry
+entry `$6A0A` (kind 8, owned by `$69FE`), and their pixel motion is kept as
+displacement above it. A projection-cache match by screen origin is
+coincidental for these tasks: before this anchor, the star followed
+unrelated course points as the camera turned.
+
 The original game has no geometric depth test. It combines sprite enqueue
 ordering with per-request OBJ priority overrides: `$82:F4FD` classifies each
 ball against the collision heights and records its state in `$D96A/$D96C`,

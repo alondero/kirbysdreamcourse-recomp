@@ -1,3 +1,4 @@
+import os
 import re
 import unittest
 from pathlib import Path
@@ -31,7 +32,8 @@ def unmodified_host_keys():
 
 
 def default_player_keys():
-    source = (ROOT / 'local/guarded-framework/runner/src/keybinds.c').read_text(encoding='utf-8')
+    framework = Path(os.environ.get('SNESRECOMP_ROOT', ROOT / 'local/guarded-framework'))
+    source = (framework / 'runner/src/keybinds.c').read_text(encoding='utf-8')
     defaults = source.split('#define KEYBINDS_DEFAULTS', 1)[1].split('static KeyBinds', 1)[0]
     return {key_name(name) for name in re.findall(r'SDL_SCANCODE_([A-Z0-9_]+)', defaults)}
 
