@@ -1,0 +1,18 @@
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -3943,8 +3943,13 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+    * an empty one is valid. */
+   if (game->game_id && game->game_id[0]) {
+     char mods_dir[1024];
+-    if (config_file) snprintf(mods_dir, sizeof(mods_dir), SNES_MOD_CATALOG_ROOT);
+-    if (config_file || snesrecomp_exe_dir_path(SNES_MOD_CATALOG_ROOT, mods_dir, sizeof(mods_dir))) {
++    int mods_in_cwd = config_file != NULL;
++#ifdef __ANDROID__
++    /* The app process starts from read-only /system/bin; cwd is the app's files folder. */
++    mods_in_cwd = 1;
++#endif
++    if (mods_in_cwd) snprintf(mods_dir, sizeof(mods_dir), SNES_MOD_CATALOG_ROOT);
++    if (mods_in_cwd || snesrecomp_exe_dir_path(SNES_MOD_CATALOG_ROOT, mods_dir, sizeof(mods_dir))) {
+       g_mods_ready = snes_mod_runtime_initialize_c(
+           mods_dir, game->game_id,
+           game->expected_sha256_hex ? game->expected_sha256_hex : "");

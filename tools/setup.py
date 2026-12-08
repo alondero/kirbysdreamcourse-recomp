@@ -36,7 +36,8 @@ PATCHES = (
     "hud-presentation", "hd-tiles", "hd-tile-context", "hd-present", "hd-tile-perf", "hd-composition",
     "presentation-budget", "hd-hitches", "hd-rgba", "bridge-diagnostic-cache", "transition-pacing",
     "hd-perf-opt", "hd-gpu-compose", "regional-roms", "aot-trace",
-    "rewind-hotkey-close", "launcher-integration", "netplay-ready-modset",
+    "rewind-hotkey-close", "launcher-integration", "netplay-ready-modset", "netplay-signin-retry",
+    "netplay-ice-hub-diag",
 )
 NETPLAY_SUBMODULES = {
     "lib/recomp-net": "8c76fb643339144a3a84d5ba8f5defe6250dcd26",
@@ -91,14 +92,14 @@ def prepare_framework(name, *, android=False, apu_boundary_sync=False):
         run("git", "clone", "-c", "core.autocrlf=false", "--no-hardlinks", "--no-checkout", pristine, framework)
         run("git", "-C", framework, "checkout", "--detach", FRAMEWORK_REV)
     for submodule, pin in NETPLAY_SUBMODULES.items():
-        run("git", "-C", framework, "submodule", "update", "--init", "--recursive", submodule)
+        run("git", "-C", framework, "submodule", "update", "--init", "--recursive", "--force", submodule)
         status = git_output(framework, "submodule", "status", submodule)
         revision = status.split()[0].lstrip("+-U") if status.split() else ""
         if revision != pin:
             raise ValueError(f"{submodule} is not at the pinned revision")
     patches = list(PATCHES)
     if android:
-        patches.extend(("android-window", "android-launcher"))
+        patches.extend(("android-window", "android-launcher", "android-netplay", "android-mods"))
     if apu_boundary_sync:
         patches.append("apu-boundary-sync")
     for patch_name in patches:

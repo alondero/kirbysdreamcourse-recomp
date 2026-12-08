@@ -1,0 +1,77 @@
+--- a/runner/src/netplay/snes_netplay.c
++++ b/runner/src/netplay/snes_netplay.c
+@@ -1211,7 +1211,7 @@ int snes_netplay_start(const SnesNetplayConfig *cfg)
+     g_np.lobby_server[0] = '\0';
+     g_np.lobby_id[0] = '\0';
+ #if defined(SNES_HAS_LOBBY_CLIENT)
+-    if (use_ice && snes_lobby_connected() && snes_lobby_in_lobby()) {
++    if ((use_ice || cfg->transport_ice_hub) && snes_lobby_connected() && snes_lobby_in_lobby()) {
+         const char *url = snes_lobby_url();
+         const SnesLobbyJoinInfo *ji = snes_lobby_join_info();
+         snprintf(g_np.match_mode, sizeof(g_np.match_mode), "hosted_lobby");
+@@ -2511,7 +2511,7 @@ static void np_diag_escape(char *out, size_t out_len, const char *in)
+ 
+ static const char *np_diag_ice_path(const RNetSessionStats *st)
+ {
+-    if (!g_np.use_ice)
++    if (!g_np.use_ice && !g_np.ice_hub)
+         return "lan";
+     if (!st)
+         return "pending";
+@@ -2528,7 +2528,7 @@ static const char *np_diag_ice_path(const RNetSessionStats *st)
+ /* Map ICE candidate type → NAT family for soak triage. */
+ static const char *np_diag_ice_nat(const char *path)
+ {
+-    if (!g_np.use_ice)
++    if (!g_np.use_ice && !g_np.ice_hub)
+         return "lan";
+     if (!path || !path[0] || strcmp(path, "pending") == 0)
+         return "pending";
+@@ -2545,7 +2545,7 @@ static const char *np_diag_ice_nat(const char *path)
+ 
+ static int np_diag_path_ready(const RNetSessionStats *st)
+ {
+-    if (!g_np.use_ice)
++    if (!g_np.use_ice && !g_np.ice_hub)
+         return 1;
+     if (!st)
+         return 0;
+@@ -2600,7 +2600,7 @@ static void np_diag_write_summary(FILE *f, const RNetSessionStats *st, uint32_t
+             (unsigned)now, g_np.match_mode[0] ? g_np.match_mode : "unknown",
+             server_esc, lobby_esc, g_np.is_host, g_np.local_slot,
+             (unsigned)g_np.session_id, g_np.input_delay, g_np.force_input_relay,
+-            g_np.use_ice ? "ice" : "lan", bind_esc, peer_esc,
++            snes_netplay_transport_name(), bind_esc, peer_esc,
+             g_np.ice_has_turn ? 1 : 0, stun_esc, g_np.ice_stun_port, turn_esc,
+             g_np.ice_turn_port, ice_state ? ice_state : "idle", path, nat,
+             ice_local_esc, ice_remote_esc);
+--- a/lib/recomp-net/src/session/rnet_session.c
++++ b/lib/recomp-net/src/session/rnet_session.c
+@@ -3967,12 +3967,23 @@ void rnet_session_get_stats(const RNetSession *s, RNetSessionStats *out)
+         for (i = 1; i < RNET_MAX_SLOTS; ++i)
+             drops += rnet_ice_agent_recv_drops(s->ice_hub[i]);
+         out->ice_recv_drops = drops;
+-        if (out->ice_state == RNET_ICE_STATE_FAILED)
++        if (out->ice_state == RNET_ICE_STATE_FAILED) {
+             snprintf(out->ice_path, sizeof(out->ice_path), "failed");
+-        else if (out->ice_state == RNET_ICE_STATE_COMPLETED)
+-            snprintf(out->ice_path, sizeof(out->ice_path), "hub");
+-        else
++        } else if (out->ice_state == RNET_ICE_STATE_COMPLETED) {
++            /* Name the first seated guest's nominated pair (the only peer in a
++             * two-player match) so diagnostics can tell STUN from TURN. */
++            out->ice_path[0] = '\0';
++            for (i = 1; i < RNET_MAX_SLOTS && out->ice_path[0] == '\0'; ++i) {
++                if (s->ice_hub[i] == NULL) continue;
++                rnet_ice_agent_selected_info(s->ice_hub[i], out->ice_path, sizeof(out->ice_path),
++                                             out->ice_local, sizeof(out->ice_local),
++                                             out->ice_remote, sizeof(out->ice_remote));
++            }
++            if (out->ice_path[0] == '\0')
++                snprintf(out->ice_path, sizeof(out->ice_path), "hub");
++        } else {
+             snprintf(out->ice_path, sizeof(out->ice_path), "pending");
++        }
+     } else if (s->ice != NULL) {
+         out->ice_recv_drops = rnet_ice_agent_recv_drops(s->ice);
+         rnet_ice_agent_selected_info(s->ice, out->ice_path, sizeof(out->ice_path),

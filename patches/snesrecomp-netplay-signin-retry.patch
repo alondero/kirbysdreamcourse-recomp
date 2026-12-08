@@ -1,0 +1,51 @@
+--- a/lib/recomp-net/src/auth/rnet_auth.c
++++ b/lib/recomp-net/src/auth/rnet_auth.c
+@@ -428,7 +428,7 @@ static void auth_sleep_ms(int ms) {
+ 
+ static void job_login(void) {
+     char body[2048], url[1024];
+-    int st, tries;
++    int st, tries, lost = 0;
+ 
+     st = http_post("/auth/discord/start", "{}", body, sizeof(body));
+     if (st == 503) {
+@@ -477,10 +477,14 @@ static void job_login(void) {
+             g.state = RNET_ACCOUNT_SIGNED_IN;
+             return;
+         }
+-        if (st == 202) {
++        if (st == 202 || st < 0) {
+             /* Sleep in slices so a Retry is noticed in well under a second
+-             * rather than after the poll interval. */
++             * rather than after the poll interval. A transport failure is
++             * retried too: Android blocks a backgrounded app's network while
++             * the player is in the browser approving, and the pairing code
++             * stays valid on the server until it expires. */
+             int slice;
++            lost = st < 0;
+             for (slice = 0; slice < 8 && !g.cancel; ++slice) auth_sleep_ms(250);
+             continue;
+         }
+@@ -490,9 +494,6 @@ static void job_login(void) {
+         if (st == 403 && strstr(body, "expired")) {
+             set_err("That sign-in expired before it finished. "
+                     "Press Retry to start a new one.");
+-        } else if (st < 0) {
+-            set_err("Lost contact with the lobby server during sign-in. "
+-                    "Press Retry.");
+         } else {
+             set_err("Discord sign-in did not complete. Press Retry.");
+         }
+@@ -500,7 +501,11 @@ static void job_login(void) {
+         return;
+     }
+     if (g.cancel) return; /* superseded by a Retry; that job owns the state */
+-    set_err("Discord did not answer in time. Press Retry.");
++    if (lost)
++        set_err("Lost contact with the lobby server during sign-in. "
++                "Press Retry.");
++    else
++        set_err("Discord did not answer in time. Press Retry.");
+     g.state = RNET_ACCOUNT_FAILED;
+ }
+ 

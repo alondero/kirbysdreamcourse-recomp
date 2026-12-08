@@ -166,6 +166,85 @@ the match menu during a hole. CPU saves are isolated from ordinary progress.
 See [CPU opponents](docs/cpu-opponent.md) for controls, validation and tactical
 limitations, including copy abilities that the CPU does not yet activate.
 
+## Online and LAN play
+
+Two players on separate devices can play a two-player match together. Desktop
+and Android builds can play each other; a Windows PC against an Android phone
+on mobile data is the tested pairing. Both players need:
+
+- the same release version of the game (a mismatch is refused when the match
+  starts);
+- their own legal copy of the USA ROM;
+- the launcher open, rather than **Skip launcher on boot**.
+
+Open **NETPLAY** in the launcher, then choose either **Online Netplay** or **LAN /
+Direct IP**. The host picks the match's mods with **Mods** in the waiting room,
+and guests play with the host's choices. The host is Player 1 and the guest is
+Player 2; the host can drag a player to the other seat in the waiting room. Each
+player uses their own controller, keyboard or touch controls. Press **PLAY** once
+both players are seated. Both games start together and stay in sync with
+rollback: each side predicts the other's input and corrects quietly when it
+arrives.
+
+### Over the internet (Online Netplay)
+
+This is the easiest way to play across different networks, for example a PC on
+home broadband and a phone on mobile data. You do not need to forward any ports.
+
+1. Choose **Online Netplay** on both devices and select **Sign in with Discord**.
+   Approve the request in the browser, then return to the game. The first
+   device to sign in with a Discord account remembers it. Another device can
+   use the same account, but it asks you to sign in again each time it starts.
+2. On the host, select **Host Lobby**. Name the lobby, optionally set a
+   **Password**, and select **Create Lobby**.
+3. On the guest, find the lobby in the list, select **Join** and enter the
+   password.
+4. When the guest shows as **Connected**, the host presses **PLAY**.
+
+The two devices connect to each other directly. The lobby server helps them
+find a way through home routers and mobile networks (STUN, Session Traversal
+Utilities for NAT). If a network blocks a direct path, the game automatically
+relays traffic through the lobby's relay server (TURN, Traversal Using Relays
+around NAT), which adds some latency.
+
+### On the same network (LAN / Direct IP)
+
+LAN play needs no account and no lobby server.
+
+1. Connect both devices to the same network. Phones need Wi-Fi rather than
+   mobile data.
+2. On the host, choose **LAN / Direct IP**, select **Host Lobby**, check that
+   **Advertised IP Address** shows the network adapter both devices share, and
+   select **Create Lobby**. Leave the waiting room open.
+3. On the guest, choose **LAN / Direct IP** and select **Refresh**. The host's
+   lobby appears in the list within a few seconds; select **Join**. If it does
+   not appear, select **Join Direct** and enter the **LAN IP Address** and
+   **Port** shown under **Settings** in the host's waiting room.
+
+LAN games use UDP (User Datagram Protocol) port **7777** for play and UDP port
+**48777** for finding lobbies. When Windows asks whether to let the game use the
+network, allow it. Some routers block devices on the same network from seeing
+each other, for example on guest Wi-Fi networks. If that happens, use **Join
+Direct** or Online Netplay instead.
+
+**Join Direct** also works across the internet if the host forwards UDP port 7777
+on their router to the host device, and the guest enters the host's **Public IP
+Address**. Online Netplay does the same job without router changes.
+
+### Troubleshooting
+
+- **The lobby is missing from the list:** select **Refresh**. Both players must
+  run the same game version and be in the same mode (Online or LAN).
+- **The match refuses to start because the builds differ:** update both
+  devices to the same release.
+- **Sign-in fails:** select **Retry**. Android keeps waiting while you approve
+  in the browser, as long as you return to the game within a few minutes.
+- **Connection details on desktop:** start the game with the environment
+  variable `SNES_NET_DIAG=1` set. Each match then writes
+  `saves/netplay/net_diag.jsonl` beside the executable. Its first line names
+  the connection path: `ice_nat` is `stun` for a direct connection through the
+  internet and `turn` for a relayed one.
+
 ## Settings
 
 The launcher includes:
