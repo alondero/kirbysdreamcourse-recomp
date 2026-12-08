@@ -92,7 +92,8 @@ def prepare_framework(name, *, android=False, apu_boundary_sync=False):
         run("git", "clone", "-c", "core.autocrlf=false", "--no-hardlinks", "--no-checkout", pristine, framework)
         run("git", "-C", framework, "checkout", "--detach", FRAMEWORK_REV)
     for submodule, pin in NETPLAY_SUBMODULES.items():
-        run("git", "-C", framework, "submodule", "update", "--init", "--recursive", "--force", submodule)
+        run("git", "-c", "core.autocrlf=false", "-C", framework, "submodule", "update", "--init", "--recursive", "--force",
+            submodule)
         status = git_output(framework, "submodule", "status", submodule)
         revision = status.split()[0].lstrip("+-U") if status.split() else ""
         if revision != pin:

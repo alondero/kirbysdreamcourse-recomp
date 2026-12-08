@@ -29,7 +29,8 @@ class NetplaySignInTest(unittest.TestCase):
         if sys.platform == 'win32':
             command += ['-lws2_32', '-lbcrypt', '-liphlpapi']
         else:
-            command += ['-pthread']
+            # recomp-net's own Unix build defines these; strict C11 hides getaddrinfo and timeval.
+            command += ['-D_POSIX_C_SOURCE=200809L', '-D_DEFAULT_SOURCE', '-pthread']
         compiled = subprocess.run(command, capture_output=True, text=True, timeout=120)
         self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
         return executable

@@ -22,7 +22,8 @@ class NetplayBuildIntegrationTest(unittest.TestCase):
         self.assertIn('2a03e73693acee0fb78076ea058642c931bef12e', text)
         self.assertIn('submodule', text)
         # Patches edit submodule files, so each rebuild must restore their pinned contents.
-        self.assertIn('"submodule", "update", "--init", "--recursive", "--force"', text)
+        # LF patches must match LF submodule files even where git's global core.autocrlf is true.
+        self.assertIn('"-c", "core.autocrlf=false", "-C", framework, "submodule", "update", "--init", "--recursive", "--force"', text)
         for tool in ('CMAKE_MAKE_PROGRAM', 'CMAKE_C_COMPILER', 'CMAKE_CXX_COMPILER', 'CMAKE_AR', 'CMAKE_RANLIB'):
             self.assertIn(tool, text)
 
