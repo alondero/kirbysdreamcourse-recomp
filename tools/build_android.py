@@ -24,6 +24,7 @@ ASSETS = {
     "licenses/NDK.txt", "licenses/NDK-toolchain.txt", "licenses/THIRD_PARTY_ATTRIBUTION.md",
     *(f"licenses/recomp-ui/{name}" for name in ("LICENSE.txt", "ImGui.txt", "fonts.md",
       "images.md", "Lato-OFL.txt", "Noto-OFL.txt", "OpenMoji-CC-BY-SA-4.0.txt")),
+    *(f"licenses/{name}/LICENSE.txt" for name in ("recomp-net", "retcomm-rbengine", "libjuice")),
 }
 
 

@@ -105,9 +105,54 @@ static bool SDLCALL SetLinuxWindowIcon(void *unused, SDL_Event *event)
 }
 #endif
 #ifdef __ANDROID__
+#include <android/log.h>
 #include <jni.h>
+#include <pthread.h>
+#include <string.h>
+#include <unistd.h>
 /* SDLActivity loads libmain.so and dlsyms its SDL_main. */
 #define main SDL_main
+
+/* Android discards a native app's stdout and stderr, which is where the host,
+ * netplay, lobby and sign-in report. Forward each line to logcat instead. */
+static int log_pipe[2];
+
+static void *ForwardNativeLog(void *unused)
+{
+    char line[1024];
+    size_t used = 0;
+    ssize_t got;
+    (void)unused;
+    while ((got = read(log_pipe[0], line + used, sizeof(line) - 1 - used)) > 0) {
+        char *start = line, *end;
+        used += (size_t)got;
+        line[used] = '\0';
+        while ((end = strchr(start, '\n')) != NULL) {
+            *end = '\0';
+            __android_log_write(ANDROID_LOG_INFO, "KirbyDreamCourse", start);
+            start = end + 1;
+        }
+        used = strlen(start);
+        if (used == sizeof(line) - 1) {
+            __android_log_write(ANDROID_LOG_INFO, "KirbyDreamCourse", start);
+            used = 0;
+        }
+        memmove(line, start, used);
+    }
+    return NULL;
+}
+
+static void ForwardStdioToLogcat(void)
+{
+    pthread_t reader;
+    if (pipe(log_pipe) != 0) return;
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);
+    dup2(log_pipe[1], STDOUT_FILENO);
+    dup2(log_pipe[1], STDERR_FILENO);
+    if (pthread_create(&reader, NULL, ForwardNativeLog, NULL) == 0)
+        pthread_detach(reader);
+}
 
 static void CallAndroidControls(const char *method, int visible)
 {
@@ -414,6 +459,7 @@ static const SnesDesktopHostGame kGameHost = {
 int main(int argc, char **argv)
 {
 #ifdef __ANDROID__
+    ForwardStdioToLogcat();
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif

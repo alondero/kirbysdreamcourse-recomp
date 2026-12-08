@@ -19,6 +19,12 @@ class AndroidPackageTests(unittest.TestCase):
                 apk.writestr("assets/" + name, b"fixture")
             apk.writestr("lib/arm64-v8a/libmain.so", header)
 
+    def test_netplay_library_notices_ship_in_the_apk(self):
+        for name in ("licenses/recomp-net/LICENSE.txt", "licenses/retcomm-rbengine/LICENSE.txt",
+                     "licenses/libjuice/LICENSE.txt"):
+            with self.subTest(notice=name):
+                self.assertIn(name, ASSETS)
+
     def test_release_metadata_and_reviewed_payload(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "test.apk"
