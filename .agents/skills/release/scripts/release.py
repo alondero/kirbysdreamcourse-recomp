@@ -437,7 +437,7 @@ def smoke_binary(args, windows):
     if sha256(rom) != expected:
         raise ValueError("ROM SHA-256 mismatch before release smoke test")
     archive = Path(args.archive).resolve(strict=True)
-    inspect_zip(archive)
+    inspect_archive(archive)
     defaults = {"SNESRECOMP_APU_BEAM_ELAPSED": "1", "SNESRECOMP_APU_HANDOFF": "1",
                 "SNESRECOMP_APU_ABSOLUTE_PREANCHOR": "1", "SNESRECOMP_LLE_BOUNCE": "1"}
     base = {key: value for key, value in os.environ.items()
