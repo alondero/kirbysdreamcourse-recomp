@@ -2,6 +2,7 @@
 
 from contextlib import chdir, redirect_stdout
 import copy
+import hashlib
 import importlib.util
 import io
 import json
@@ -354,6 +355,22 @@ class ReleaseSkillTests(unittest.TestCase):
     def test_staging_fails_when_a_required_runtime_dll_is_missing(self):
         with self.assertRaisesRegex(ValueError, "Required runtime DLL not found: SDL3.dll"):
             self.stage_fixture(missing_dll=True)
+
+    def test_smoke_inspects_tarball_before_extracting(self):
+        # PR #159 moved Linux releases to .tar.gz. The smoke path must dispatch
+        # through inspect_archive instead of assuming every package is a ZIP.
+        rom = self.root / "game.sfc"
+        rom.write_bytes(b"synthetic ROM fixture")
+        (self.root / "rom_identity.txt").write_text(
+            f"expected_sha256 = {hashlib.sha256(rom.read_bytes()).hexdigest()}\n", encoding="utf-8")
+        archive = self.root / release.linux_archive_name("v1.2.3")
+        archive.write_bytes(b"synthetic tarball fixture")
+        args = SimpleNamespace(rom=str(rom), archive=str(archive), frames=400)
+        with patch.object(release, "run", return_value=str(self.root)), \
+                patch.object(release, "inspect_archive", side_effect=RuntimeError("inspected")) as inspected:
+            with self.assertRaisesRegex(RuntimeError, "inspected"):
+                release.smoke_linux(args)
+        inspected.assert_called_once_with(archive.resolve())
 
 
 class WorkflowPublishTests(unittest.TestCase):
