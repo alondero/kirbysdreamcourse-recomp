@@ -1,6 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="100" android:viewportHeight="100">
+    <!-- Scale 0.455 keeps the artwork inside the 66dp safe circle of the 108dp canvas; the
+         translate centres it on the 100-unit viewport. The artwork is the emblem in
+         assets/icon/kirby-bowl-emblem.svg, and tests/test_icon_assets.py pins both. -->
     <group android:scaleX="0.455" android:scaleY="0.455"
         android:translateX="-8.0125" android:translateY="0.0424">
         <path
