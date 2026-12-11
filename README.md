@@ -9,6 +9,8 @@ runtime dependencies and notices.
 
 The launcher verifies the SHA-256 of either supported headerless image.
 
+## Supported game copy
+
 | Edition | Bytes | CRC32 | SHA-256 |
 | --- | ---: | ---: | --- |
 | Kirby's Dream Course (USA) | 1,048,576 | `df8153d9` | `0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b` |
@@ -18,12 +20,24 @@ Accepted ROM file extensions are `.sfc` and `.smc`; the image itself must be a
 headerless copy matching one row exactly. Copier headers and other regions are
 rejected before gameplay starts.
 
-Feature and status summary: mostly playable pre-release; original SNES frame
-rate; optional widescreen; high-definition rendering; mods through the shared
-mod menu; local two-player play; experimental online play through the framework;
-Steam Deck works as a Linux target but remains verified only for the tested
-setup; Android touch controls. Significant implementation and verification work
-is AI-assisted, with human review and automated evidence gates.
+Feature and status summary:
+
+- Frame rate: the original SNES frame rate.
+- Widescreen: yes, optional, with an expanded view beyond 4:3.
+- HD textures: yes, optional high-definition rendering.
+- Mods: yes, through the shared launcher Mods page (regional scenes, extra
+  courses, widescreen, orbit camera, HD textures, faster transitions);
+  player-supplied packs are not shipped.
+- Local multiplayer: yes, two players, plus 1P vs CPU.
+- Online play: experimental, through the framework netplay (online lobbies
+  or LAN/direct IP).
+- Steam Deck: works as a Linux target, but remains verified only for the
+  tested setup; see [Linux support](docs/linux.md).
+- Completeness: mostly playable pre-release. Native and interpreter-fallback
+  modes run the games, with documented limits below.
+- AI-assisted: yes. Significant implementation and verification work is
+  AI-assisted, with human review and automated evidence gates.
+- Android: touch controls on arm64 builds.
 
 Source builds generate native code from the USA ROM. Kirby Bowl runs through the
 interpreter with its original presentation. USA-specific enhancements apply
@@ -53,30 +67,40 @@ Binary packages do not require a compiler or a code-generation step. The older
 
 ### Launcher / CLI integration
 
-Desktop executable names are `KirbyDreamCourseRecomp.exe` on Windows and
+Desktop releases include `recomplauncher.json` beside the executable. The
+executable is `KirbyDreamCourseRecomp.exe` on Windows and
 `KirbyDreamCourseRecomp` on Linux; use `./start.sh` for the Linux launcher
-shortcut. Desktop builds accept:
+shortcut (it forwards its arguments). A frontend launcher can start the game
+with the player's selected ROM and data folder, for example:
 
-```text
---game <path>   ROM path for frontend launchers (alias of --rom)
---rom <path>    ROM path anywhere on disk
---data <path>   put settings, saves, caches and logs in this directory
---no-update-check  accepted for frontend launchers; this build has no self-updater
+```powershell
+.\KirbyDreamCourseRecomp.exe --game "..\ROMs\Kirby's Dream Course (USA).sfc" --data "..\KirbyData" --no-update-check
 ```
 
-`RECOMPLAUNCHER_DATA=<path>` is equivalent to `--data` when the flag is absent;
-the flag wins when both are present. A `portable.txt` file beside the desktop
-executable selects `recompdata/` beside that executable. Invalid or unsupported
-ROM copies exit non-zero with a one-line error before gameplay.
+On Linux use `./start.sh` and a Linux path. The integration options are:
+
+| Option or variable | Effect |
+| --- | --- |
+| `--game PATH` / `--rom PATH` | Load the specified ROM copy and skip the ROM picker when the launcher is suppressed. A positional path also works. The `--flag=PATH` equals form is accepted. |
+| `--data PATH` / `--data-dir PATH` | Keep settings, saves (including save states and hole-editor slots), mod option files, caches and logs in this folder. The `--flag=PATH` form is accepted. |
+| `RECOMPLAUNCHER_DATA` | Select the same data folder when no `--data`/`--data-dir` argument is present; the flag wins when both are present. |
+| `--play` / `--no-launcher` | Boot straight into the game instead of showing the built-in launcher. |
+| `--no-update-check` | Accepted for launcher compatibility. This build has no self-updater. |
+| `--portable` / `portable.txt` | Keep the same files in `recompdata/` beside the executable. An empty `portable.txt` beside the executable selects it without a flag. `--portable` and a data-directory flag cannot be used together. |
+
+Giving the ROM or data flag twice, or two different ROM paths, is an error
+instead of silently picking one. Invalid or unsupported ROM copies exit
+non-zero with a one-line error before gameplay.
 
 Without an override, desktop settings, saves, caches and logs are beside the
-executable in the extracted install folder. With `--data`, `RECOMPLAUNCHER_DATA`
-or portable mode they are kept only inside the selected data folder. Android
-uses app-private storage and does not expose these desktop paths. macOS is not
+executable in the extracted install folder. With `--data`, `--data-dir`,
+`RECOMPLAUNCHER_DATA` or portable mode they are kept only inside the selected
+data folder. Two things stay install-side by design: the mod catalog
+(`mods/preloaded/`) and player course packs (`courses/`) beside the
+executable are part of the install, not the data folder. Android uses
+app-private storage and does not expose these desktop paths. macOS is not
 currently a supported release platform. Release packages intentionally do not
-contain a populated `config.ini`; defaults are generated on first run. Desktop
-archives include `recomplauncher.json` beside the executable for compatible
-frontend launchers.
+contain a populated `config.ini`; defaults are generated on first run.
 
 **Linux** builds target x86-64, Ubuntu 24.04 or newer and SteamOS; SDL3 is
 included in the executable, and system OpenGL and C++ runtime libraries are
@@ -255,21 +279,27 @@ The launcher includes:
 - regional scene choices, extra courses, widescreen, orbit camera and HD
   textures (Mods).
 
-Changes persist in `config.ini` and `keybinds.ini` beside the executable, and the
-launcher remembers **Skip launcher on boot**. Renderer and sample-rate controls
+Changes persist in `config.ini` and `keybinds.ini` beside the executable (or
+inside a `--data` folder when one is selected), and the launcher remembers
+**Skip launcher on boot**. Renderer and sample-rate controls
 are hidden during play while snapshot restart support remains unqualified; see
 [menu integration and validation](docs/menu-research.md) for tested paths and
 remaining limits.
 
 ## Saves and configuration
 
-On desktop, settings and saves are stored beside the local executable. USA
-progress lives in `saves/save.srm` and Japanese progress lives in
-`saves/japan/save.srm`. Extra-course and CPU matches use isolated files
-(`saves/custom/save.srm` and `saves/cpu/save.srm`), and developer starts keep
-their own saves and settings in `local/dev-play`.
+On desktop, settings and saves default to beside the local executable. With
+`--data`, `--data-dir`, `RECOMPLAUNCHER_DATA` or portable mode (see
+[Launcher / CLI integration](#launcher--cli-integration)) the same `saves/`
+tree, `config.ini`, `keybinds.ini` and mod option files live inside the
+selected data folder instead. USA progress lives in `saves/save.srm` and
+Japanese progress lives in `saves/japan/save.srm`. Extra-course and CPU
+matches use isolated files (`saves/custom/save.srm` and
+`saves/cpu/save.srm`), and developer starts keep their own saves and settings
+in `local/dev-play`.
 
-Mod options save to their own files beside the executable: `kdc-widescreen.cfg`,
+Mod options save to their own files in the active data folder (beside the
+executable by default): `kdc-widescreen.cfg`,
 `kdc-courses.cfg` and `kdc-transitions.cfg`. The launcher also remembers which HD
 interface pack was selected. Save-state compatibility across builds is not yet
 guaranteed.

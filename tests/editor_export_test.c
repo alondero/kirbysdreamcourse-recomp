@@ -13,6 +13,13 @@ bool snesrecomp_exe_dir_path(const char *leaf, char *out, size_t cap)
     return written >= 0 && (size_t)written < cap;
 }
 
+bool snesrecomp_user_dir_path(const char *leaf, char *out, size_t cap)
+{
+    /* No data directory is anchored in this stub, so it falls back to the
+     * executable directory exactly like the real host_paths.c. */
+    return snesrecomp_exe_dir_path(leaf, out, cap);
+}
+
 #define CHECK(x) do { \
     if (!(x)) { \
         fprintf(stderr, "CHECK failed: %s:%d: %s\n", __FILE__, __LINE__, #x); \

@@ -415,16 +415,22 @@ class WorkflowPublishTests(unittest.TestCase):
                 (Path(temporary) / "dist").mkdir()
                 environment = {**os.environ, "PRERELEASE": prerelease,
                                "RELEASE_TAG": "v0.1.0", "SOURCE_SHA": "a" * 40,
+                               "RELEASE_CHANGELOG": "Probe changelog line",
                                "LINUX_VERSION": "v0.1.0", "LINUX_SOURCE_SHA": "a" * 40}
                 result = subprocess.run((shell, "-NoProfile", "-Command", probe), cwd=temporary,
                                         env=environment, capture_output=True, encoding="utf-8")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.strip(), expected)
                 notes = (Path(temporary) / "dist/release-notes.md").read_text(encoding="utf-8")
+                self.assertTrue(notes.startswith("## Kirby's Dream Course Recompiled v0.1.0\n"))
+                self.assertIn("### Changelog\n\nProbe changelog line\n", notes)
+                self.assertIn("### Supported platforms", notes)
+                self.assertIn("### Required game copy", notes)
+                self.assertIn("df8153d9", notes)
                 if prerelease == "true":
-                    self.assertTrue(notes.startswith("Pre-release Windows x64, Linux x64 and Android arm64 builds from "))
+                    self.assertIn("Pre-release Windows x64, Linux x64 and Android arm64 builds from ", notes)
                 else:
-                    self.assertTrue(notes.startswith("Windows x64, Linux x64 and Android arm64 builds from "))
+                    self.assertIn("Release Windows x64, Linux x64 and Android arm64 builds from ", notes)
                     self.assertNotIn("Pre-release", notes)
 
     def test_publish_title_matches_the_documented_title(self):

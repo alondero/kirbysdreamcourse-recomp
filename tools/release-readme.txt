@@ -25,8 +25,10 @@ Practice uses saves/practice; ordinary progress is kept separate.
 Save states and rewind are unavailable during practice.
 Settings and saves default beside the EXE. Frontends may pass:
   --game <rom> --data <directory> --no-update-check
+(--rom, --data-dir and --flag=<path> forms also accepted; --play boots
+straight into the game.)
 RECOMPLAUNCHER_DATA selects the same data directory; portable.txt beside the
-EXE selects recompdata/. config.ini is generated on first run and is not
+EXE, or --portable, selects recompdata/. config.ini is generated on first run and is not
 shipped in the archive. Back up the data directory before upgrading;
 save-state compatibility between builds is not qualified.
 
