@@ -9,6 +9,10 @@ on:
         description: Release tag (required when publishing)
         type: string
         required: false
+      changelog:
+        description: Brief changelog for the release notes (required when publishing)
+        type: string
+        required: false
       publish:
         description: Publish a release (false builds the dispatched commit only)
         type: boolean
@@ -47,6 +51,7 @@ jobs:
         env:
           PUBLISH: ${{ inputs.publish }}
           RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_CHANGELOG: ${{ inputs.changelog }}
           ROM_ASSETS_REPO: ${{ vars.ROM_ASSETS_REPO }}
           ROM_ASSETS_PAT: ${{ secrets.ROM_ASSETS_PAT }}
         run: |
@@ -57,6 +62,9 @@ jobs:
           $source = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Cannot determine build target.' }
           if ($env:PUBLISH -eq 'true') {
+            if ([string]::IsNullOrWhiteSpace($env:RELEASE_CHANGELOG)) {
+              throw 'Publishing requires a changelog for the release notes.'
+            }
             if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?$') {
               throw 'Publishing requires an existing vMAJOR.MINOR.PATCH[-suffix] tag.'
             }
@@ -141,6 +149,7 @@ jobs:
         env:
           PUBLISH: ${{ inputs.publish }}
           RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_CHANGELOG: ${{ inputs.changelog }}
           ROM_ASSETS_REPO: ${{ vars.ROM_ASSETS_REPO }}
           ROM_ASSETS_PAT: ${{ secrets.ROM_ASSETS_PAT }}
         run: |
@@ -150,6 +159,8 @@ jobs:
               raise SystemExit('Configure ROM_ASSETS_REPO and read-only ROM_ASSETS_PAT; see docs/release.md.')
           source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
           if os.environ['PUBLISH'] == 'true':
+              if not os.environ.get('RELEASE_CHANGELOG', '').strip():
+                  raise SystemExit('Publishing requires a changelog for the release notes.')
               version = os.environ['RELEASE_TAG']
               if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?', version):
                   raise SystemExit('Publishing requires an existing vMAJOR.MINOR.PATCH[-suffix] tag.')
@@ -271,6 +282,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.build-windows.outputs.version }}
+          RELEASE_CHANGELOG: ${{ inputs.changelog }}
           SOURCE_SHA: ${{ needs.build-windows.outputs.source_sha }}
           LINUX_SOURCE_SHA: ${{ needs.build-linux.outputs.source_sha }}
           LINUX_VERSION: ${{ needs.build-linux.outputs.version }}
@@ -279,8 +291,32 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ($env:LINUX_SOURCE_SHA -ne $env:SOURCE_SHA -or $env:LINUX_VERSION -ne $env:RELEASE_TAG) { throw 'Platform builds do not match.' }
           $title = "Kirby's Dream Course Recompiled $env:RELEASE_TAG (Windows, Linux & Android)"
-          $lead = if ($env:PRERELEASE -eq 'true') { 'Pre-release Windows x64' } else { 'Windows x64' }
-          $notes = "$lead, Linux x64 and Android arm64 builds from $env:SOURCE_SHA.`n`nOn Android install the APK and choose your ROM in the app. On desktop download the Windows ZIP or Linux tar.gz for your platform. Supply your own headerless Kirby's Dream Course (USA) ROM beside the executable. On Linux run start.sh; on Windows launch the EXE. Packages contain no cartridge ROM, extracted game assets or generated source files. Keep assets/, licenses/ and any DLLs in place. See README.txt and build-info.json in each package. Compatibility limits are documented at the tagged docs/compatibility.md.`n"
+          $lead = if ($env:PRERELEASE -eq 'true') { 'Pre-release' } else { 'Release' }
+          $notesLines = @(
+            "## Kirby's Dream Course Recompiled $env:RELEASE_TAG"
+            ''
+            "$lead Windows x64, Linux x64 and Android arm64 builds from $env:SOURCE_SHA."
+            ''
+            '### Changelog'
+            ''
+            "$env:RELEASE_CHANGELOG"
+            ''
+            '### Supported platforms'
+            ''
+            '- Windows x64: portable ZIP archive. Run KirbyDreamCourseRecomp.exe.'
+            '- Linux x64: portable tar.gz archive. Run ./start.sh.'
+            '- Android arm64: signed APK. Install it and choose your ROM in the app.'
+            ''
+            '### Required game copy'
+            ''
+            'Supply your own headerless dump (.sfc or .smc); copier headers are rejected.'
+            ''
+            '- Kirby''s Dream Course (USA): 1048576 bytes, CRC32 df8153d9, SHA-256 0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b.'
+            '- Kirby Bowl (Japan): 1310720 bytes, CRC32 2a24fc9b, SHA-256 6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a.'
+            ''
+            'No game data is included. Packages contain no cartridge ROM, extracted game assets or generated source files. Keep assets/, licenses/ and any DLLs in place. See README.txt and build-info.json in each package. Compatibility limits are documented at the tagged docs/compatibility.md.'
+          )
+          $notes = ($notesLines -join "`n") + "`n"
           [IO.File]::WriteAllText((Join-Path $PWD 'dist/release-notes.md'), $notes, [Text.UTF8Encoding]::new($false))
           # Assign the array directly: an if-expression unrolls a single-element
           # array into a string, and splatting that string passes one argument

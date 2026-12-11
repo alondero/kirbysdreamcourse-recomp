@@ -185,8 +185,11 @@ Tag the tested commit and dispatch the implemented workflow explicitly:
 ```powershell
 git tag -a <version> <full-sha> -m "Kirby's Dream Course Recompiled <version>"
 git push origin 'refs/tags/<version>'
-gh workflow run build-release.yml --repo alondero/kirbysdreamcourse-recomp --ref main -f tag=<version> -f publish=true -f prerelease=true
+gh workflow run build-release.yml --repo alondero/kirbysdreamcourse-recomp --ref main -f tag=<version> -f publish=true -f prerelease=true -f changelog="<brief changelog>"
 ```
+
+Publish dispatches require `-f changelog=...`; both build jobs reject a
+publish without one, and the release job generates the initial notes from it.
 
 The workflow checks out the requested tag for publishing and the dispatched
 commit for dry runs. Confirm the workflow revision contains the tested build

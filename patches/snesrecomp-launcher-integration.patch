@@ -2,12 +2,16 @@ diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
 index 22d2a671..e52cb134 100644
 --- a/runner/src/desktop/host_main.c
 +++ b/runner/src/desktop/host_main.c
-@@ -3758,24 +3758,51 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+@@ -3758,24 +3758,54 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
    g_framedump_active = framedump_dir != NULL;
  #endif
    const char *config_file = args.config_file;
 -  if (!config_file) {
 +  const char *data_dir = args.data_dir;
++  static char portable_data[1024];
++  if (!data_dir && args.portable &&
++      snesrecomp_exe_dir_path("recompdata", portable_data, sizeof(portable_data)))
++    data_dir = portable_data;
 +  char env_data_buf[1024];
 +  if (!data_dir) {
 +    const char *env_data = getenv("RECOMPLAUNCHER_DATA");
@@ -15,7 +19,6 @@ index 22d2a671..e52cb134 100644
 +        snesrecomp_abspath(env_data, env_data_buf, sizeof(env_data_buf)))
 +      data_dir = env_data_buf;
 +  }
-+  static char portable_data[1024];
 +  if (!data_dir) {
 +    char marker[1024];
 +    FILE *portable = snesrecomp_exe_dir_path("portable.txt", marker, sizeof(marker))
@@ -91,19 +94,23 @@ diff --git a/runner/src/host_args.c b/runner/src/host_args.c
 index b1c580a6..a9edf674 100644
 --- a/runner/src/host_args.c
 +++ b/runner/src/host_args.c
-@@ -24,6 +24,11 @@ void snesrecomp_host_args_usage(const char *program, const char *extra) {
+@@ -24,6 +24,15 @@ void snesrecomp_host_args_usage(const char *program, const char *extra) {
            "                        cached rom.cfg supplies one otherwise.\n"
            "  --rom <path>          the same thing under a flag, for callers\n"
            "                        that build a command line programmatically.\n"
 +          "  --game <path>         alias for --rom, for frontend launchers.\n"
 +          "  --data <path>         keep settings, saves, caches and logs in this\n"
 +          "                        directory instead of beside the executable.\n"
++          "  --data-dir <path>     alias for --data.\n"
++          "  --portable            keep settings, saves and logs in recompdata/\n"
++          "                        beside the executable (like portable.txt).\n"
 +          "  --no-update-check     accepted for frontend launchers; this host has\n"
 +          "                        no self-updater to suppress.\n"
            "  --no-launcher         boot straight into the game.\n"
++          "  --play                alias for --no-launcher.\n"
            "  --launcher            force the launcher even with a ROM given.\n"
            "  --config <path>       use this config.ini instead of anchoring to\n"
-@@ -64,6 +69,7 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
+@@ -64,6 +73,7 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
    const char *rom_flag = NULL;   /* --rom */
    const char *rom_pos = NULL;    /* first bare positional */
    const char *config_raw = NULL;
@@ -111,36 +118,118 @@ index b1c580a6..a9edf674 100644
    const char *script_raw = NULL;
    const char *framedump_raw = NULL;
    const char *resume_raw = NULL;
-@@ -82,6 +88,7 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
+@@ -82,6 +92,9 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
      if (strcmp(a, "--no-launcher") == 0) { out->no_launcher = 1; continue; }
      if (strcmp(a, "--launcher") == 0) { out->force_launcher = 1; continue; }
      if (strcmp(a, "--paused") == 0) { out->start_paused = 1; continue; }
 +    if (strcmp(a, "--no-update-check") == 0) { out->no_update_check = 1; continue; }
++    if (strcmp(a, "--play") == 0) { out->no_launcher = 1; continue; }
++    if (strcmp(a, "--portable") == 0) { out->portable = 1; continue; }
  
      if (!strcmp(a, "--expose-coverage-mod")) {
        out->expose_coverage_mod = 1; continue;
-@@ -97,7 +104,8 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
+@@ -93,11 +106,45 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
+       else { fprintf(stderr, "--coverage-capture requires on or off\n"); return 0; }
+       continue;
+     }
+ 
++    /* Equals forms for the launcher-facing path flags: --game=PATH. */
++    {
++      const char *eq_value = NULL;
++      int eq_is_rom = 0;
++      if (!strncmp(a, "--rom=", 6)) { eq_value = a + 6; eq_is_rom = 1; }
++      else if (!strncmp(a, "--game=", 7)) { eq_value = a + 7; eq_is_rom = 1; }
++      else if (!strncmp(a, "--data=", 7)) { eq_value = a + 7; }
++      else if (!strncmp(a, "--data-dir=", 11)) { eq_value = a + 11; }
++      if (eq_value) {
++        if (!*eq_value) {
++          fprintf(stderr, "%s requires a path\n\n", a);
++          snesrecomp_host_args_usage(program, NULL);
++          return 0;
++        }
++        if (eq_is_rom) {
++          if (rom_flag) {
++            fprintf(stderr, "specify only one ROM path\n\n");
++            snesrecomp_host_args_usage(program, NULL);
++            return 0;
++          }
++          rom_flag = eq_value;
++        } else {
++          if (data_raw) {
++            fprintf(stderr, "specify only one data directory\n\n");
++            snesrecomp_host_args_usage(program, NULL);
++            return 0;
++          }
++          data_raw = eq_value;
++        }
++        continue;
++      }
++    }
      /* Flags taking a value. A missing value is a usage error rather than a
       * silently dropped flag, which is how `--script` with nothing after it
       * used to behave. */
 -    if (strcmp(a, "--rom") == 0 || strcmp(a, "--config") == 0 ||
 +    if (strcmp(a, "--rom") == 0 || strcmp(a, "--game") == 0 ||
 +        strcmp(a, "--config") == 0 || strcmp(a, "--data") == 0 ||
++        strcmp(a, "--data-dir") == 0 ||
          strcmp(a, "--script") == 0 || strcmp(a, "--framedump") == 0 ||
          strcmp(a, "--resume-state") == 0) {
        if (i + 1 >= argc || !argv[i + 1]) {
-@@ -106,8 +114,9 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
+@@ -106,8 +152,23 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
          return 0;
        }
        const char *v = argv[++i];
 -      if (strcmp(a, "--rom") == 0) rom_flag = v;
-+      if (strcmp(a, "--rom") == 0 || strcmp(a, "--game") == 0) rom_flag = v;
++      if (strcmp(a, "--rom") == 0 || strcmp(a, "--game") == 0) {
++        if (rom_flag) {
++          fprintf(stderr, "specify only one ROM path\n\n");
++          snesrecomp_host_args_usage(program, NULL);
++          return 0;
++        }
++        rom_flag = v;
++      }
        else if (strcmp(a, "--config") == 0) config_raw = v;
-+      else if (strcmp(a, "--data") == 0) data_raw = v;
++      else if (strcmp(a, "--data") == 0 || strcmp(a, "--data-dir") == 0) {
++        if (data_raw) {
++          fprintf(stderr, "specify only one data directory\n\n");
++          snesrecomp_host_args_usage(program, NULL);
++          return 0;
++        }
++        data_raw = v;
++      }
        else if (strcmp(a, "--script") == 0) script_raw = v;
        else if (strcmp(a, "--resume-state") == 0) resume_raw = v;
        else framedump_raw = v;
-@@ -141,6 +150,8 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
+@@ -126,15 +187,23 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
+   if (out->help) return 1;  /* the port prints usage and exits */
+ 
+   if (out->force_launcher && out->no_launcher) {
+     fprintf(stderr, "--launcher and --no-launcher are mutually exclusive\n\n");
+     snesrecomp_host_args_usage(program, NULL);
+     return 0;
+   }
+ 
++  if (out->portable && data_raw) {
++    fprintf(stderr, "--portable and --data/--data-dir cannot be used together\n\n");
++    snesrecomp_host_args_usage(program, NULL);
++    return 0;
++  }
++
+-  /* An explicit flag beats a positional. Warn rather than fail: harnesses do
+-   * pass both, and refusing to start is worse than picking the explicit one. */
++  /* A flag and a different positional name two ROM paths: refuse rather than
++   * silently picking one. The same path spelled both ways is fine. */
+   const char *rom_raw = rom_flag ? rom_flag : rom_pos;
+-  if (rom_flag && rom_pos && strcmp(rom_flag, rom_pos) != 0)
+-    fprintf(stderr, "note: --rom %s overrides the positional ROM %s\n",
+-            rom_flag, rom_pos);
++  if (rom_flag && rom_pos && strcmp(rom_flag, rom_pos) != 0) {
++    fprintf(stderr, "specify only one ROM path\n\n");
++    snesrecomp_host_args_usage(program, NULL);
++    return 0;
++  }
+ 
+@@ -141,6 +210,8 @@ int snesrecomp_host_args_parse(int *argc_io, char ***argv_io,
    out->rom = absolutize(rom_raw, out->rom_buf, sizeof(out->rom_buf));
    out->config_file = absolutize(config_raw, out->config_buf,
                                  sizeof(out->config_buf));
@@ -164,11 +253,12 @@ index 01dbd36e..3119d4ee 100644
    const char *script_file;    /* --script <path> */
    const char *framedump_dir;  /* --framedump <dir> */
    /* --resume-state <path>: a save state to load before the first frame and then
-@@ -66,11 +70,13 @@ typedef struct SnesrecompHostArgs {
+@@ -66,11 +70,14 @@ typedef struct SnesrecompHostArgs {
    int no_launcher;            /* --no-launcher */
    int expose_coverage_mod;
    int coverage_capture; /* -1 absent, 0 off, 1 on */
 +  int no_update_check;        /* --no-update-check; accepted for launchers */
++  int portable;               /* --portable; recompdata/ beside the EXE */
    int help;                   /* --help / -h: the port should print and exit 0 */
  
    /* Storage for the absolutized forms above. Not read directly. */

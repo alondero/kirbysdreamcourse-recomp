@@ -308,7 +308,7 @@ bool KdcEditorStoragePath(const char *leaf, char *out, size_t out_size)
     int written = snprintf(out, out_size, "%s/%s", storage, leaf);
     return written >= 0 && (size_t)written < out_size;
 #else
-    return snesrecomp_exe_dir_path(leaf, out, out_size);
+    return snesrecomp_user_dir_path(leaf, out, out_size);
 #endif
 }
 

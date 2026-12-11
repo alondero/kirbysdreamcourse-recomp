@@ -114,17 +114,26 @@ CI minutes. Editing the release skill alone does not authorize dispatch.
 After a tested commit is tagged and the tag pushed:
 
 ```powershell
-gh workflow run build-release.yml --repo alondero/kirbysdreamcourse-recomp --ref main -f tag=v0.1.2 -f publish=true -f prerelease=true
+gh workflow run build-release.yml --repo alondero/kirbysdreamcourse-recomp --ref main -f tag=v0.1.2 -f publish=true -f prerelease=true -f changelog="<brief changelog for the release notes>"
 ```
 
 Publication builds the requested tag, rather than whichever main commit is
 current when a runner starts. Both build jobs have read-only public-repo access;
 only the release job receives `contents: write`. A build or smoke-check failure
-prevents publication. The release job requires both platforms to agree on the
-source commit/version, publishes both tested ZIPs with initial notes and verifies
-the remote tag commit, exact asset inventory and each downloaded SHA-256.
+prevents publication. Publishing requires the `changelog` workflow input: both
+build jobs reject a publish dispatch without one (dry runs may omit it), and
+the release job generates structured notes from it — Supported platforms,
+Required game copy with both ROM hashes, and a Changelog section. The release
+job requires both platforms to agree on the source commit/version, publishes
+the tested assets with those notes and verifies the remote tag commit, exact
+asset inventory and each downloaded SHA-256.
 Use the release skill to replace the initial notes with the complete reviewed
 body. Never overwrite conflicting tags/assets while resuming a failed run.
+
+`recomplauncher.json` intentionally declares no `mods` loader: SNESRecomp
+`.snesmod` catalogs fit none of the schema's `nrm`/`otr`/`hmm` values. That
+declaration is tracked in
+[#183](https://github.com/alondero/kirbysdreamcourse-recomp/issues/183).
 
 ## Pins and verification status
 
