@@ -10,6 +10,7 @@ enum {
     KDC_PACK_STREAMS = 11,
     KDC_PACK_MAX_PACKS = 16,
     KDC_PACK_MAX_NAME = 32,
+    KDC_PACK_PATH_MAX = 1024,
 };
 
 typedef struct {
@@ -71,6 +72,10 @@ bool KdcCoursePackLoadIpsMemory(const uint8_t *ips, size_t ips_size,
                                 char *error_buf, size_t error_size);
 bool KdcCoursePackLoadIpsFile(const char *path,
                               char *error_buf, size_t error_size);
+bool KdcCoursePackValidateIpsFile(const char *path,
+                                  char *error_buf, size_t error_size);
+void KdcCoursePackReadConfig(bool *enabled, char *path, size_t path_cap);
+bool KdcCoursePackWriteConfig(bool enabled, const char *path);
 bool KdcCoursePacksAddCliPath(const char *path);
 void KdcCoursePackSetRom(const uint8_t *rom, size_t rom_size);
 bool KdcCoursePackResolveMusic(const KdcPackHole *hole, uint8_t *out_music_id);

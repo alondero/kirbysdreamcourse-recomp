@@ -1,4 +1,5 @@
 #include "launcher_settings.h"
+#include "course_pack.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
 #include "rom_region.h"
@@ -19,6 +20,8 @@ static unsigned rom_hashes;
 static const char package_id[] = "kdc.presentation";
 static const char pack_id[] = "hd-interface-pack";
 static const char regions_id[] = "regional-scenes";
+static const char courses_id[] = "extra-courses";
+static const char course_resource_id[] = "grumps-dream-course";
 static const char pack_path[] = "interface \xc3\xa9.pack";
 
 void __real_recompui_sha256_compute(const uint8_t *data, size_t size, uint8_t out[32]);
@@ -78,6 +81,7 @@ int main(int argc, char **argv)
     RecompLauncherCModPackage package;
     RecompLauncherCModOption option;
     RecompLauncherCModChoice choice;
+    RecompLauncherCModResource resource;
     bool widescreen = false;
     const RecompLauncherCModProvider *provider = KdcLauncherSettings(&widescreen, hash);
     if (argc == 6) {
@@ -105,8 +109,23 @@ int main(int argc, char **argv)
     CHECK(provider->feature_count(provider->ctx) == 9);
     CHECK(!KdcExtraCoursesEnabled());
     CHECK(provider->feature_get(provider->ctx, 5, &feature));
-    CHECK(!strcmp(feature.id, "extra-courses") && !feature.enabled && !feature.option_count);
+    CHECK(!strcmp(feature.id, courses_id) && !feature.enabled && !feature.option_count);
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
+    CHECK(provider->feature_resource_count(provider->ctx, package_id, courses_id) == 1);
+    CHECK(provider->feature_resource_get(provider->ctx, package_id, courses_id, 0, &resource));
+    CHECK(!strcmp(resource.id, course_resource_id));
+    CHECK(!strcmp(resource.label, "Grump’s Dream Course IPS"));
+    CHECK(!strchr(resource.label, '\'') && !strchr(resource.label, '\"') && !strchr(resource.label, '`'));
+    CHECK(!strcmp(resource.file_patterns, "*.ips"));
+    CHECK(!resource.required && !resource.verified && !resource.path[0]);
+    CHECK(!provider->feature_resource_set_path(provider->ctx, package_id, courses_id,
+                                                course_resource_id, "invalid course.ips"));
+    CHECK(provider->last_error(provider->ctx));
+    CHECK(provider->feature_resource_set_path(provider->ctx, package_id, courses_id,
+                                               course_resource_id, "valid course.ips"));
+    CHECK(provider->feature_resource_get(provider->ctx, package_id, courses_id, 0, &resource));
+    CHECK(resource.verified && !strcmp(resource.path, "valid course.ips"));
+    CHECK(KdcCoursePackExternalCount() == 0);
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "extra-courses", 1));
     CHECK(!KdcExtraCoursesEnabled());
     CHECK(!KdcFasterTransitionsEnabled());
@@ -156,7 +175,6 @@ int main(int argc, char **argv)
     CHECK(provider->feature_get(provider->ctx, 6, &feature));
     CHECK(!strcmp(feature.id, pack_id) && feature.enabled);
     CHECK(provider->feature_resource_count(provider->ctx, package_id, pack_id) == 1);
-    RecompLauncherCModResource resource;
     CHECK(provider->feature_resource_get(provider->ctx, package_id, pack_id, 0, &resource));
     CHECK(!strcmp(resource.file_patterns, "*.pack") && !resource.required && !resource.verified);
     CHECK(provider->feature_resource_set_path(provider->ctx, package_id, pack_id, "pack", pack_path));
@@ -217,6 +235,8 @@ int main(int argc, char **argv)
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "orbit", 0));
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "hd_textures", 1));
     CHECK(provider->feature_resource_set_path(provider->ctx, package_id, pack_id, "pack", pack_path));
+    CHECK(provider->feature_resource_set_path(provider->ctx, package_id, courses_id,
+                                               course_resource_id, "valid course.ips"));
     CHECK(provider->feature_enable(provider->ctx, package_id, regions_id, 1));
     CHECK(provider->feature_set_option(provider->ctx, package_id, regions_id, "title", "usa"));
     CHECK(provider->feature_set_option(provider->ctx, package_id, regions_id, "intro", "japan"));
@@ -235,6 +255,19 @@ int main(int argc, char **argv)
     CHECK(saved_regions.enabled && saved_regions.title == KDC_ROM_USA &&
           saved_regions.intro == KDC_ROM_JAPAN && !saved_regions.companion[0]);
     CHECK(KdcHdPackAvailable());
+    CHECK(KdcCoursePackExternalCount() == 1);
+    KdcCoursePacksResetCatalog();
+    KdcCoursePacksEnsureLoaded();
+    CHECK(KdcCoursePackExternalCount() == 1);
+    provider = KdcLauncherSettings(&widescreen, hash);
+    CHECK(provider->feature_resource_get(provider->ctx, package_id, courses_id, 0, &resource));
+    CHECK(resource.verified && !strcmp(resource.path, "valid course.ips"));
+    CHECK(provider->feature_resource_set_path(provider->ctx, package_id, courses_id,
+                                               course_resource_id, ""));
+    CHECK(provider->commit(provider->ctx, rom));
+    provider = KdcLauncherSettings(&widescreen, hash);
+    CHECK(provider->feature_resource_get(provider->ctx, package_id, courses_id, 0, &resource));
+    CHECK(!resource.verified && !resource.path[0]);
     const unsigned hashes_after_commit = rom_hashes;
     CHECK(!KdcValidateRomPath("./synthetic.sfc", hash));
     CHECK(KdcValidateRomPath("synthetic.sfc", "different expected hash"));
@@ -314,6 +347,17 @@ int main(int argc, char **argv)
     CHECK(provider->feature_set_option(provider->ctx, package_id, "replays", "practice-ghost", "off"));
     CHECK(provider->commit(provider->ctx, rom));
     CHECK(!KdcReplaysPracticeGhostEnabled());
+
+    char max_course_path[KDC_PACK_PATH_MAX];
+    memset(max_course_path, 'a', sizeof(max_course_path) - 1u);
+    max_course_path[sizeof(max_course_path) - 1u] = 0;
+    CHECK(strlen(max_course_path) == KDC_PACK_PATH_MAX - 1u);
+    CHECK(KdcCoursePackWriteConfig(true, max_course_path));
+    bool max_course_enabled = false;
+    char max_course_read[KDC_PACK_PATH_MAX];
+    KdcCoursePackReadConfig(&max_course_enabled, max_course_read, sizeof(max_course_read));
+    CHECK(max_course_enabled && !strcmp(max_course_read, max_course_path));
+    CHECK(KdcCoursePackWriteConfig(true, ""));
 
     /* Replace the ROM with a different image of the same size and mtime. */
     CHECK(remove(rom) == 0);

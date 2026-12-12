@@ -40,6 +40,9 @@ typedef struct {
     bool pack_available, pack_selected;
     int pending_transitions;
     int pending_extra_courses;
+    char saved_course_path[KDC_PACK_PATH_MAX], pending_course_path[KDC_PACK_PATH_MAX];
+    int pending_course_verified;
+    char course_path_error[160];
     int pending_replays;
     int pending_replays_auto, pending_replays_ghost;
     KdcRegionSettings saved_regions, pending_regions;
@@ -104,10 +107,9 @@ static int extra_courses = -1;
 bool KdcExtraCoursesEnabled(void)
 {
     if (extra_courses < 0) {
-        FILE *file = fopen("kdc-courses.cfg", "r");
-        int value = file ? fgetc(file) : '0';
-        if (file) fclose(file);
-        extra_courses = value == '1';
+        bool enabled = false;
+        KdcCoursePackReadConfig(&enabled, NULL, 0);
+        extra_courses = enabled != 0;
         KdcCoursePacksSetEnabled(extra_courses != 0);
     }
     return extra_courses != 0;
@@ -117,6 +119,17 @@ static int IsExtraCourses(const char *package, const char *feature)
 {
     return package && feature && !strcmp(package, "kdc.presentation") &&
            !strcmp(feature, "extra-courses");
+}
+
+static bool ValidateCoursePackPath(KdcLauncherSettingsState *state, const char *path)
+{
+    state->course_path_error[0] = '\0';
+    if (!path || !*path) return false;
+    char error[160] = {0};
+    if (KdcCoursePackValidateIpsFile(path, error, sizeof(error))) return true;
+    snprintf(state->course_path_error, sizeof(state->course_path_error), "%s",
+             *error ? error : "Choose a valid Grump's Dream Course IPS file.");
+    return false;
 }
 
 static int replays_auto = -1, replays_ghost = -1;
@@ -364,6 +377,7 @@ static const char *HdPackStatus(const KdcLauncherSettingsState *state)
 static int GetResourceCount(void *ctx, const char *package, const char *feature)
 {
     (void)ctx;
+    if (IsExtraCourses(package, feature)) return 1;
 #ifndef __ANDROID__
     if (IsRegionalScenes(package, feature)) return 1;
 #endif
@@ -374,6 +388,25 @@ static int GetResource(void *ctx, const char *package, const char *feature,
                        int index, RecompLauncherCModResource *out)
 {
     const KdcLauncherSettingsState *state = ctx;
+    if (IsExtraCourses(package, feature) && index == 0 && out) {
+        *out = (RecompLauncherCModResource){0};
+        snprintf(out->id, sizeof(out->id), "grumps-dream-course");
+        snprintf(out->label, sizeof(out->label), "Grump’s Dream Course IPS");
+        snprintf(out->description, sizeof(out->description),
+                 "Select GrumpsDreamCourse[1.01].ips. The file stays where it is; "
+                 "new selections load when settings are applied. Clearing or replacing "
+                 "a selection removes the previous file on the next launch.");
+        snprintf(out->file_patterns, sizeof(out->file_patterns), "*.ips");
+        snprintf(out->file_description, sizeof(out->file_description), "IPS course patches");
+        snprintf(out->path, sizeof(out->path), "%s", state->pending_course_path);
+        out->verified = state->pending_course_verified;
+        snprintf(out->status, sizeof(out->status), "%s",
+                 out->verified ? "IPS verified." :
+                 (state->course_path_error[0] ? state->course_path_error :
+                  (*state->pending_course_path ? "IPS unavailable or invalid." :
+                   "Optional. Choose the IPS to add 19 custom courses.")));
+        return 1;
+    }
     if (IsRegionalScenes(package, feature) && index == 0 && out) {
         const char *path = state->pending_regions.companion;
         *out = (RecompLauncherCModResource){0};
@@ -406,6 +439,28 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
                            const char *resource, const char *path)
 {
     KdcLauncherSettingsState *state = ctx;
+    if (IsExtraCourses(package, feature) && resource &&
+        !strcmp(resource, "grumps-dream-course") && path) {
+        if (strlen(path) >= sizeof(state->pending_course_path) || strpbrk(path, "\r\n")) {
+            state->last_error = "The Grump's Dream Course IPS path cannot be saved.";
+            return 0;
+        }
+        if (!*path) {
+            state->pending_course_path[0] = '\0';
+            state->pending_course_verified = 0;
+            state->course_path_error[0] = '\0';
+            state->last_error = NULL;
+            return 1;
+        }
+        if (!ValidateCoursePackPath(state, path)) {
+            state->last_error = state->course_path_error;
+            return 0;
+        }
+        strcpy(state->pending_course_path, path);
+        state->pending_course_verified = 1;
+        state->last_error = NULL;
+        return 1;
+    }
     if (IsRegionalScenes(package, feature) && resource && !strcmp(resource, "companion-rom") && path) {
         char *destination = state->pending_regions.companion;
         if (strlen(path) >= sizeof(state->pending_regions.companion) || strpbrk(path, "\r\n")) {
@@ -498,6 +553,10 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
         snprintf(out->group, sizeof(out->group), "Gameplay");
         KdcCoursePacksDescribeStatus(out->description, sizeof(out->description));
         out->enabled = state->pending_extra_courses;
+        out->has_error = state->pending_course_path[0] && !state->pending_course_verified;
+        if (out->has_error)
+            snprintf(out->status, sizeof(out->status), "%s",
+                     state->course_path_error[0] ? state->course_path_error : "IPS unavailable or invalid.");
         out->option_count = 0;
     } else if (index == 3) {
         snprintf(out->id, sizeof(out->id), "hd_textures");
@@ -944,13 +1003,26 @@ static int Commit(void *ctx, const char *rom)
         if (!ok) { state->last_error = "Could not save transition settings."; return 0; }
         transitions = state->pending_transitions;
     }
-    if (state->pending_extra_courses != KdcExtraCoursesEnabled()) {
-        FILE *file = fopen("kdc-courses.cfg", "w");
-        int ok = file && fprintf(file, "%d\n", state->pending_extra_courses) > 0;
-        if (file && fclose(file) != 0) ok = 0;
-        if (!ok) { state->last_error = "Could not save extra course settings."; return 0; }
+    const bool course_path_changed = strcmp(state->saved_course_path, state->pending_course_path) != 0;
+    if (state->pending_extra_courses != KdcExtraCoursesEnabled() || course_path_changed) {
+        if (state->pending_course_path[0] && !ValidateCoursePackPath(state, state->pending_course_path)) {
+            state->pending_course_verified = 0;
+            state->last_error = state->course_path_error;
+            return 0;
+        }
+        if (!KdcCoursePackWriteConfig(state->pending_extra_courses != 0, state->pending_course_path)) {
+            state->last_error = "Could not save extra course settings.";
+            return 0;
+        }
         extra_courses = state->pending_extra_courses;
         KdcCoursePacksSetEnabled(extra_courses != 0);
+        strcpy(state->saved_course_path, state->pending_course_path);
+        if (state->pending_course_path[0]) {
+            state->pending_course_verified = 1;
+            char error[160] = {0};
+            if (!KdcCoursePackLoadIpsFile(state->pending_course_path, error, sizeof(error)))
+                fprintf(stderr, "Course pack selected but not loaded in this session: %s\n", error);
+        }
     }
     if (state->pending_replays_auto != KdcReplaysAutoRecordEnabled() ||
         state->pending_replays_ghost != KdcReplaysPracticeGhostEnabled()) {
@@ -1052,6 +1124,9 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
     };
     state.saved_regions = KdcReadRegionSettings();
     state.pending_regions = state.saved_regions;
+    KdcCoursePackReadConfig(NULL, state.saved_course_path, sizeof(state.saved_course_path));
+    strcpy(state.pending_course_path, state.saved_course_path);
+    state.pending_course_verified = ValidateCoursePackPath(&state, state.pending_course_path);
 #ifndef __ANDROID__
     state.saved_pack = KdcHdPackReadSettings();
     state.pending_pack = state.saved_pack;

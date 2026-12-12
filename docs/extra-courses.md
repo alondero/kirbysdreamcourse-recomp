@@ -30,11 +30,16 @@ enable the 19 custom courses (152 holes) from **Grump's Dream Course**:
 1. Supply your verified headerless 1 MiB USA ROM as usual.
 2. Obtain `GrumpsDreamCourse[1.01].ips` (for example from
    [archive.org/details/grumps-dream-course](https://archive.org/details/grumps-dream-course)).
-3. Place the `.ips` file in a `courses/` directory beside the executable (for
-   example `local/guarded-build/courses/GrumpsDreamCourse[1.01].ips`), or pass
+3. Enable **Extra 2P courses** on the launcher's **Mods** page and use its
+   **Grump's Dream Course IPS** file picker to select your `.ips` copy. The
+   launcher remembers that location; it does not copy the file. New selections
+   load when the settings are applied, while clearing or replacing a
+   selection removes the previous file on the next launch.
+4. Alternatively, place the `.ips` file in a `courses/` directory beside the
+   executable (for example
+   `local/guarded-build/courses/GrumpsDreamCourse[1.01].ips`), or pass
    `--course-pack <path>` (or `-CoursePack <path>` to `tools/play.ps1`).
-4. Enable **Extra 2P courses** on the launcher's **Mods** page (passing
-   `--course-pack` enables it automatically for that launch).
+   Passing `--course-pack` enables the mod automatically for that launch.
 
 ### Technical notes and limits
 
@@ -57,8 +62,10 @@ enable the 19 custom courses (152 holes) from **Grump's Dream Course**:
   rewind remain disabled during custom sessions and custom developer starts.
 - Built-in 1P courses in 2P read the USA solo music table (`$80:C9D5..$80:CA14`)
   from the verified runtime ROM rather than storing ROM tables in source.
-- Drop-in packs are discovered from `courses/` beside the executable (independent
-  of the caller's working directory; `--course-pack-dir PATH` overrides this
+- Launcher-selected packs are remembered as a path in `kdc-courses.cfg` and
+  loaded from that location on each launch. Drop-in packs are discovered from
+  `courses/` beside the executable (independent of the caller's working
+  directory; `--course-pack-dir PATH` overrides this
   directory relative to the caller's working directory before the host anchors
   its working directory, and `tools/play.ps1` uses it for
   `-DevHole pack:*` / `pack-2p:*` launches to preserve the selected install's

@@ -370,9 +370,11 @@ unlocks all 16 single-player courses (1P Normal 1–8 and 1P Extra 1–8) for
 two-player and CPU matches.
 
 To also add the 19 custom courses (152 holes) from **Grump's Dream Course**,
-place your copy of `GrumpsDreamCourse[1.01].ips` in a `courses/` folder beside the
-executable (or pass `--course-pack PATH` / `-CoursePack PATH`). No Japanese ROM
-is required; loaded IPS packs also appear in **PRACTICE** and `--dev-hole`. See
+use the **Grump's Dream Course IPS** file picker in the mod's launcher entry and
+select your copy of `GrumpsDreamCourse[1.01].ips`. The file stays where it is.
+You can still place it in a `courses/` folder beside the executable instead (or
+pass `--course-pack PATH` / `-CoursePack PATH`). No Japanese ROM is required;
+loaded IPS packs also appear in **PRACTICE** and `--dev-hole`. See
 [extra courses](docs/extra-courses.md) for details, save isolation and limits.
 
 ### Widescreen
