@@ -278,6 +278,8 @@ static bool hook_scorecard_total, hook_title_return, hook_course_start;
 
 static struct {
     bool loaded;
+    bool attempted;        /* load tried this hole; do not rescan every frame */
+    bool hole_active;      /* hole-start hook seen; course renders before it */
     KdcReplayData data;
     char path[1100];
     unsigned hole_elapsed;
@@ -371,6 +373,7 @@ void KdcReplaySessionReset(void)
     hook_hole_start = hook_hole_end = hook_score_commit = false;
     hook_scorecard_total = hook_title_return = hook_course_start = false;
     manual_armed = false;
+    GhostCacheInvalidate();
 }
 
 void KdcReplayStateLoaded(void)
@@ -727,6 +730,9 @@ static void FinishRecording(bool save)
             snes_osd_push("Replay saved.", 2000);
         }
     }
+    /* A command-line record target is a single-run affair: once the hole or
+     * course is written the arm is spent, so later holes stay unrecorded. */
+    cli_record_path[0] = '\0';
     bool was_completed = (rec.data.header.flags & KDC_REPLAY_FLAG_COMPLETED) != 0;
     uint8_t mode = rec.data.header.mode;
     FreeRecording();
@@ -1124,15 +1130,29 @@ static void GhostFrameTick(void)
     /* Practice ghost: load the matching personal best when a practice hole
      * begins, then animate along the recorded timeline. */
     const KdcPracticeView *view = KdcPracticeCurrentView();
-    if (!KdcReplaysPracticeGhostEnabled()) return;
-    if (!view->active || view->cpu) {
-        if (ghost.loaded) GhostCacheInvalidate();
+    if (play.state != PLAY_NONE || !view->active || view->cpu) {
+        if (ghost.loaded || ghost.attempted || ghost.hole_active) GhostCacheInvalidate();
+        ghost.visible = false;
         return;
     }
+    if (hook_hole_start) {
+        /* A new hole (or a restart of the same hole) starts the timeline
+         * over and retries the disk scan once. The course can render before
+         * this hook fires, so loading is gated on it to avoid scanning twice.
+         * Tracked even while the ghost is off so a mid-hole toggle on knows
+         * the hole has already started. */
+        GhostCacheInvalidate();
+        ghost.hole_active = true;
+    }
+    if (!KdcReplaysPracticeGhostEnabled()) return;
     ghost.visible = true;
-    if (g_snes && g_snes->ppu && KdcIsCourse(g_snes->ppu)) {
-        if (!ghost.loaded) GhostTryLoad();
-        else ++ghost.hole_elapsed;
+    if (ghost.hole_active && g_snes && g_snes->ppu && KdcIsCourse(g_snes->ppu)) {
+        if (!ghost.loaded && !ghost.attempted) {
+            ghost.attempted = true;
+            GhostTryLoad();
+        } else if (ghost.loaded) {
+            ++ghost.hole_elapsed;
+        }
     }
 }
 
@@ -1193,7 +1213,8 @@ static void GhostCacheInvalidate(void)
 bool KdcReplayGhostVisible(void)
 {
     const KdcPracticeView *view = KdcPracticeCurrentView();
-    return ghost.visible && ghost.loaded && view->active && !view->cpu &&
+    return ghost.visible && ghost.loaded && play.state == PLAY_NONE &&
+           view->active && !view->cpu &&
            !KdcNetplayGated() && KdcReplaysPracticeGhostEnabled();
 }
 
@@ -1215,7 +1236,13 @@ void KdcReplayToggleGhost(void)
     if (enabled) ghost.hole_elapsed = 0;
     snes_osd_push(enabled ? "Practice ghost ON (recorded, not live)." :
                   "Practice ghost OFF.", 2000);
-    if (!enabled) GhostCacheInvalidate();
+    if (!enabled) {
+        /* Keep the hole-start flag so toggling back on mid-hole reloads
+         * immediately instead of waiting for a restart. */
+        bool was_active = ghost.hole_active;
+        GhostCacheInvalidate();
+        ghost.hole_active = was_active;
+    }
 }
 
 /* Scan support is shared with the browser; see replay_browser below. */
@@ -1254,7 +1281,10 @@ static void GhostTryLoad(void)
     uint16_t strokes = 0;
     if (!ScanReplayBest(NULL, mode, course, hole, pack_hash, path, sizeof(path), &strokes))
         return;
+    bool was_active = ghost.hole_active;
     GhostCacheInvalidate();
+    ghost.hole_active = was_active;
+    ghost.attempted = true;
     ghost.visible = true;
     if (KdcReplayLoadFile(path, &ghost.data, NULL, 0) == KDC_REPLAY_OK) {
         ghost.loaded = true;
@@ -1384,6 +1414,22 @@ static uint16_t BestStroke(const KdcReplayHeader *h)
 }
 
 
+/* Keeps the cursor inside the current list after scans shrink or grow it. */
+static void BrowserClampSelection(void)
+{
+    if (!browser.count) {
+        browser.selected = 0;
+        browser.scroll = 0;
+        return;
+    }
+    if (browser.selected < 0) browser.selected = 0;
+    if (browser.selected >= (int)browser.count) browser.selected = (int)browser.count - 1;
+    if (browser.scroll < 0) browser.scroll = 0;
+    if (browser.selected < browser.scroll) browser.scroll = browser.selected;
+    if (browser.selected >= browser.scroll + 11) browser.scroll = browser.selected - 10;
+}
+
+
 static void ScanReplays(void)
 {
     free(browser.entries);
@@ -1425,6 +1471,7 @@ static void ScanReplays(void)
         a->is_personal_best = best;
     }
     browser.dirty = false;
+    BrowserClampSelection();
 }
 
 /* Linear scan used by the practice ghost: find the completed personal best
@@ -1625,6 +1672,7 @@ static void ScanImportPicker(void)
     ScanDirectoryReplays("replay-import", false);
     browser.selected = 0;
     browser.scroll = 0;
+    BrowserClampSelection();
 }
 
 /* Returns true when the guest must freeze (modal browser mid-hole). */
@@ -1674,6 +1722,7 @@ static bool BrowserConsumeInput(uint32_t *inputs)
     if (browser.selected < browser.scroll) browser.scroll = browser.selected;
     if (browser.selected >= browser.scroll + 11) browser.scroll = browser.selected - 10;
 
+    BrowserClampSelection();
     const ReplayEntry *entry = &browser.entries[browser.selected];
     if (pressed & SNES_PAD_A) {
         if (browser.importing) {
@@ -1750,21 +1799,23 @@ void KdcReplayHostSample(void)
     r_was = r;
     g_was = g;
 
-    if (play.state == PLAY_ACTIVE || play.state == PLAY_PAUSED) {
+    if (play.state == PLAY_ACTIVE || play.state == PLAY_PAUSED ||
+        play.state == PLAY_FINISHED || play.state == PLAY_MISMATCH) {
+        bool ended = play.state == PLAY_FINISHED || play.state == PLAY_MISMATCH;
         bool space = plain && keys[SDL_SCANCODE_SPACE];
         bool dot = plain && keys[SDL_SCANCODE_PERIOD];
         bool lb = plain && keys[SDL_SCANCODE_LEFTBRACKET];
         bool rb = plain && keys[SDL_SCANCODE_RIGHTBRACKET];
         bool pkey = plain && keys[SDL_SCANCODE_P];
         bool esc = plain && keys[SDL_SCANCODE_ESCAPE];
-        if (space && !space_was)
+        if (space && !space_was && !ended)
             play.state = play.state == PLAY_ACTIVE ? PLAY_PAUSED : PLAY_ACTIVE;
-        if (dot && !dot_was && play.state == PLAY_PAUSED) {
+        if (dot && !dot_was && !ended && play.state == PLAY_PAUSED) {
             play.state = PLAY_ACTIVE;
             play.step_once = true;
         }
-        if (lb && !lb_was && play.speed > 0) --play.speed;
-        if (rb && !rb_was && play.speed < 4) ++play.speed;
+        if (lb && !lb_was && !ended && play.speed > 0) --play.speed;
+        if (rb && !rb_was && !ended && play.speed < 4) ++play.speed;
         if (pkey && !p_was) {
             play.manual_still = true;
             play.still_pending = true;

@@ -402,6 +402,119 @@ class ReplayRuntimeTest(unittest.TestCase):
             self.assertEqual(len(list(library.glob('*.kdcreplay'))), 1)
             self.assertEqual(list(library.glob('*.kdcreplay'))[0].read_bytes(), original)
 
+    @staticmethod
+    def tap(button):
+        return f'press {button} 2\nwait 12\n'
+
+    def practice_entry(self):
+        tap = self.tap
+        return ('wait 500\n' + tap('start') + 'wait 120\n' +
+                tap('down') * 3 + tap('a') + 'wait 30\n')
+
+    def practice_select(self):
+        # Mode -> course -> hole -> ability -> play, all default positions.
+        return self.tap('a') * 5
+
+    def seal_completed(self, blob, strokes, hole=None):
+        """Marks a frame-capped recording completed with a stroke count so the
+         personal-best ghost scan accepts it, re-sealing the SHA-256 trailer."""
+        blob = bytearray(blob)
+        flags = struct.unpack_from('<I', blob, 8)[0]
+        struct.pack_into('<I', blob, 8, flags | 1)
+        blob[OFF_STROKES_P1] = strokes
+        if hole is not None:
+            blob[22] = hole
+        blob[-32:] = hashlib.sha256(bytes(blob[:-32])).digest()
+        return bytes(blob)
+
+    def record_practice_hole1(self, case, replay_path):
+        tap = self.tap
+        shot = 'press a 1\nwait 60\npress a 1\nwait 30\npress a 1\n'
+        script = (self.practice_entry() + self.practice_select() +
+                  'wait 700\n' + shot + 'wait 500\n')
+        result = self.run_process(case, script, frames=2400, extra_args=[
+            '--replay-record', str(replay_path), '--replay-record-frames', '500'])
+        self.assertIn('Replay: recording started (prac c1 h1)', result.stderr)
+        return result
+
+    def test_practice_ghost_lifecycle_and_playback_suppression(self):
+        with tempfile.TemporaryDirectory(prefix='replay-ghost-', dir=self.root / 'local') as directory:
+            case = Path(directory)
+            raw = case / 'raw.kdcreplay'
+            recorded = self.record_practice_hole1(case, raw)
+            self.assertTrue(raw.is_file(),
+                            'practice recording must finalize: ' + recorded.stderr[-1500:])
+            blob = raw.read_bytes()
+            library = case / 'replays'
+            library.mkdir()
+            # Two completed practice replays: C1H1 with 2 strokes, C1H2 with 3.
+            (library / 'prac-c1h1.kdcreplay').write_bytes(self.seal_completed(blob, 2))
+            (library / 'prac-c1h2.kdcreplay').write_bytes(self.seal_completed(blob, 3, hole=2))
+            (case / 'kdc-replays.cfg').write_text('0 1\n')
+
+            # Sub-check A: hole start, hole restart and hole change each (re)load
+            # the matching personal best exactly once.
+            tap = self.tap
+            script = self.practice_entry() + self.practice_select() + 'wait 700\n'
+            script += tap('start') + 'wait 40\n' + tap('down') + tap('a') + 'wait 700\n'
+            script += tap('start') + 'wait 40\n' + tap('down') * 2 + tap('a') + 'wait 200\n'
+            # Picker: mode -> course -> hole (right once for hole 2) -> ability -> play.
+            script += tap('a') + tap('a') + tap('right') + tap('a') + tap('a') + tap('a')
+            script += 'wait 800\n'
+            result = self.run_process(case, script, frames=4200,
+                                      extra_args=['--replay-dir', str(library)])
+            err = result.stderr
+            self.assertEqual(err.count('practice ghost loaded (2 strokes)'), 2,
+                             'hole 1 start + restart must each load the ghost once: ' + err[-1500:])
+            self.assertIn('practice ghost loaded (3 strokes)', err,
+                          'hole 2 must load its own personal best: ' + err[-1500:])
+
+            # Sub-check B: playback never shows the practice ghost.
+            played = self.playback(case, library / 'prac-c1h1.kdcreplay', frames=1500)
+            self.assertEqual(played.returncode, 0, played.stdout + played.stderr)
+            self.assertIn('Replay verified:', played.stderr)
+            self.assertNotIn('practice ghost loaded', played.stderr)
+
+            # Sub-check C: entering with the ghost OFF tracks the hole start, so
+            # toggling ON mid-hole (pause + Y) loads without a hole restart.
+            (case / 'kdc-replays.cfg').write_text('0 0\n')
+            script = self.practice_entry() + self.practice_select() + 'wait 700\n'
+            script += tap('start') + 'wait 40\n' + tap('y') + 'wait 40\n' + tap('a')
+            script += 'wait 500\n'
+            toggled = self.run_process(case, script, frames=2400,
+                                       extra_args=['--replay-dir', str(library)])
+            self.assertEqual(toggled.stderr.count('practice ghost loaded (2 strokes)'), 1,
+                             'mid-hole toggle on must load the ghost once: ' +
+                             toggled.stderr[-1500:])
+
+    def test_browser_list_shrink_selection_clamp(self):
+        with tempfile.TemporaryDirectory(prefix='replay-clamp-', dir=self.root / 'local') as directory:
+            case = Path(directory)
+            raw = case / 'raw.kdcreplay'
+            result = self.record_1p(case, raw)
+            self.assertTrue(raw.is_file(),
+                            'recording must finalize: ' + result.stderr[-1500:])
+            blob = raw.read_bytes()
+            library = case / 'replays'
+            library.mkdir()
+            (library / 'lib-one.kdcreplay').write_bytes(blob)
+            incoming = case / 'replay-import'
+            incoming.mkdir()
+            for index in range(3):
+                (incoming / f'import-{index}.kdcreplay').write_bytes(blob)
+            # Title -> select: browser (1 entry). L: import picker (3 entries).
+            # Down x2 selects index 2. B returns to the 1-entry library, which
+            # used to index entries[2] out of bounds. A plays entry 0.
+            tap = self.tap
+            script = ('wait 500\n' + tap('start') + 'wait 130\n' + tap('select') +
+                      'wait 60\n' + tap('l') + 'wait 60\n' + tap('down') + tap('down') +
+                      'wait 40\n' + tap('b') + 'wait 60\n' + tap('a') + 'wait 200\n')
+            result = self.run_process(case, script, frames=1400,
+                                      extra_args=['--replay-dir', str(library)])
+            self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+            self.assertIn('Replay: playing', result.stderr)
+            self.assertIn('lib-one.kdcreplay', result.stderr)
+
     def test_no_overwrite_guard(self):
         with tempfile.TemporaryDirectory(prefix='replay-guard-', dir=self.root / 'local') as directory:
             case = Path(directory)
