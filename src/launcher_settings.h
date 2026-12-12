@@ -17,6 +17,12 @@ int KdcPresentationFps(void);
 bool KdcHdTexturesEnabled(void);
 bool KdcFasterTransitionsEnabled(void);
 bool KdcExtraCoursesEnabled(void);
+/* Replays (kdc-replays.cfg): both default off so an unconfigured boot is
+ * byte-identical to a build without the feature. */
+bool KdcReplaysAutoRecordEnabled(void);
+bool KdcReplaysPracticeGhostEnabled(void);
+/* Live in-game toggle: updates the cached setting and persists it. */
+void KdcReplaysSetPracticeGhostEnabled(bool enabled);
 
 /* NULL accepts the exact raw image; otherwise returns a player-facing reason. */
 const char *KdcValidateRomPath(const char *path, const char *rom_sha256);

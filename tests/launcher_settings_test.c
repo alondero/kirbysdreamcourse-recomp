@@ -102,7 +102,7 @@ int main(int argc, char **argv)
     CHECK(!provider->feature_set_option(provider->ctx, "kdc.presentation", "widescreen", "hud", "unknown"));
     CHECK(provider->feature_set_option(provider->ctx, "kdc.presentation", "widescreen", "hud", "edges"));
     CHECK(!KdcHudEdges());
-    CHECK(provider->feature_count(provider->ctx) == 8);
+    CHECK(provider->feature_count(provider->ctx) == 9);
     CHECK(!KdcExtraCoursesEnabled());
     CHECK(provider->feature_get(provider->ctx, 5, &feature));
     CHECK(!strcmp(feature.id, "extra-courses") && !feature.enabled && !feature.option_count);
@@ -164,12 +164,25 @@ int main(int argc, char **argv)
     CHECK(resource.verified && !strcmp(resource.path, pack_path));
     CHECK(!KdcHdPackAvailable());
     CHECK(provider->feature_get(provider->ctx, 7, &feature));
+    CHECK(!strcmp(feature.id, "replays") && !feature.enabled && feature.option_count == 2);
+    CHECK(!strcmp(feature.group, "Gameplay"));
+    CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
+    CHECK(provider->feature_option_get(provider->ctx, package_id, "replays", 0, &option));
+    CHECK(!strcmp(option.id, "auto-record") && !strcmp(option.value, "off") && option.choice_count == 2);
+    CHECK(provider->feature_option_get(provider->ctx, package_id, "replays", 1, &option));
+    CHECK(!strcmp(option.id, "practice-ghost") && !strcmp(option.value, "off"));
+    CHECK(!provider->feature_set_option(provider->ctx, package_id, "replays", "auto-record", "sometimes"));
+    CHECK(provider->feature_set_option(provider->ctx, package_id, "replays", "auto-record", "on"));
+    CHECK(!KdcReplaysAutoRecordEnabled()); /* staged, not applied */
+    CHECK(provider->feature_enable(provider->ctx, package_id, "replays", 1));
+    CHECK(!KdcReplaysAutoRecordEnabled());
+    CHECK(provider->feature_get(provider->ctx, 8, &feature));
     CHECK(!strcmp(feature.id, regions_id) && !feature.enabled && feature.option_count == 2);
     CHECK(provider->feature_option_get(provider->ctx, package_id, regions_id, 0, &option));
     CHECK(!strcmp(option.id, "title") && !strcmp(option.value, "default"));
     CHECK(provider->feature_choice_get(provider->ctx, package_id, regions_id, "intro", 2, &choice));
     CHECK(!strcmp(choice.value, "japan"));
-    CHECK(!provider->feature_get(provider->ctx, 8, &feature));
+    CHECK(!provider->feature_get(provider->ctx, 9, &feature));
     CHECK(!provider->feature_get(provider->ctx, 0, NULL));
     CHECK(!provider->feature_enable(provider->ctx, "foreign", "widescreen", 1));
     CHECK(!provider->feature_enable(provider->ctx, NULL, NULL, 1));
@@ -290,6 +303,17 @@ int main(int argc, char **argv)
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "extra-courses", 1));
     CHECK(provider->commit(provider->ctx, rom));
     CHECK(KdcExtraCoursesEnabled());
+    CHECK(provider->feature_enable(provider->ctx, package_id, "replays", 1));
+    CHECK(provider->feature_set_option(provider->ctx, package_id, "replays", "auto-record", "on"));
+    CHECK(provider->commit(provider->ctx, rom));
+    CHECK(KdcReplaysAutoRecordEnabled());
+    CHECK(!KdcReplaysPracticeGhostEnabled());
+    CHECK(provider->feature_set_option(provider->ctx, package_id, "replays", "practice-ghost", "on"));
+    CHECK(provider->commit(provider->ctx, rom));
+    CHECK(KdcReplaysPracticeGhostEnabled());
+    CHECK(provider->feature_set_option(provider->ctx, package_id, "replays", "practice-ghost", "off"));
+    CHECK(provider->commit(provider->ctx, rom));
+    CHECK(!KdcReplaysPracticeGhostEnabled());
 
     /* Replace the ROM with a different image of the same size and mtime. */
     CHECK(remove(rom) == 0);

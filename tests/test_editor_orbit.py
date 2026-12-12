@@ -25,6 +25,7 @@ class EditorOrbitTest(unittest.TestCase):
                 str(root / 'src/course_pack.c'),
                 str(root / 'src/hd_image.c'), str(root / 'src/hd_scaler.c'),
                 str(root / 'src/host_parallel.c'), str(framework / 'runner/src/host_paths.c'),
+                str(framework / 'runner/src/sha256.c'),
                 '-lm', '-lpthread', '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
             run = subprocess.run([str(exe)], capture_output=True, text=True)

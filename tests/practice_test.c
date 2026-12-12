@@ -45,6 +45,13 @@ static unsigned count;
 static unsigned cpu_selected, cpu_selections, cpu_frames;
 static bool planning, rollback_load;
 void KdcCpuReset(void) {}
+/* Replay integration is covered by tests/replay_test.c and the end-to-end
+ * driver; the practice harness only needs inert entry points. */
+static int replay_browser_opens, replay_record_toggles, replay_ghost_toggles;
+void KdcReplayOpenBrowser(bool over_title) { (void)over_title; ++replay_browser_opens; }
+void KdcReplayToggleRecord(void) { ++replay_record_toggles; }
+void KdcReplayToggleGhost(void) { ++replay_ghost_toggles; }
+bool KdcReplaysPracticeGhostEnabled(void) { return false; }
 void KdcCpuSelect(unsigned d) { cpu_selected = d; ++cpu_selections; }
 void KdcCpuFrame(uint32_t *inputs) { (void)inputs; ++cpu_frames; }
 bool KdcCpuPlanning(void) { return planning; }

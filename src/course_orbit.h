@@ -33,4 +33,10 @@ bool KdcOrbitComposing(void);
 bool KdcOrbitCanSkipNativeRaster(int width, int height);
 void KdcOrbitNoteNativeRasterSkipped(bool skipped);
 
+/* Read-only projection of a course-space point into composed screen
+ * coordinates, using the same interpolated camera as the current draw.
+ * Returns false when the orbit compositor is not presenting. */
+bool KdcOrbitProjectPoint(double x, double y, double z, int width, int height,
+                          double alpha, double *screen_x, double *screen_y);
+
 #endif

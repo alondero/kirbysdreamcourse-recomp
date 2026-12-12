@@ -55,6 +55,7 @@
 #include "transitions.h"
 #include "dev_start.h"
 #include "practice.h"
+#include "replay.h"
 #include "cpu_opponent.h"
 #include "cpu_label.h"
 #include "regional_scenes.h"
@@ -95,6 +96,7 @@ static void InitializeUsaHooks(void)
     KdcPracticeInitialize();
     KdcCpuInitialize();
     KdcTransitionsInitialize();
+    KdcReplayInitialize();
 }
 
 static void ConfigureRegionHooks(void)
@@ -246,16 +248,28 @@ void GameSessionReset(void)
     KdcDevReset();
     KdcPracticeReset();
     KdcTransitionsReset();
+    KdcReplaySessionReset();
 }
 
 static bool GameFrameBegin(uint32_t *inputs)
 {
     KdcRegionalBeforeFrame(inputs);
-    return !KdcUseUsEnhancements() || KdcPracticeFrame(inputs);
+    if (!KdcUseUsEnhancements()) return true;
+    bool handled_practice = false;
+    if (!KdcReplayFrameBegin(inputs, &handled_practice)) return false;
+    if (!handled_practice && !KdcPracticeFrame(inputs)) return false;
+    KdcReplayRecordInput(*inputs);
+    return true;
+}
+
+static void GameFrameEnd(void)
+{
+    KdcReplayFrameEnd();
 }
 
 static bool GameSnapshotsAllowed(void)
 {
+    if (KdcReplaySnapshotActive()) return true;
     return !KdcRegionalBorrowed() &&
            (!KdcUseUsEnhancements() || KdcPracticeSnapshotsAllowed());
 }
@@ -545,6 +559,7 @@ static void GameStateLoaded(uint32_t version)
         KdcPracticeStateLoaded();
         KdcTransitionsReset();
         KdcResetSprites(g_snes ? g_snes->ppu : NULL);
+        if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
     }
     RtlApplyExecutionState();
 #ifdef KDC_EXPERIMENTAL_RASTER_STATE
@@ -603,14 +618,22 @@ static void GameStateLoaded(uint32_t version)
         KdcPracticeStateLoaded();
         KdcTransitionsReset();
         KdcResetSprites(g_snes ? g_snes->ppu : NULL);
+        if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
     }
 }
 #endif
+
+const char *KdcGameSnapshotIdentity(void)
+{
+    const char *identity = GameSnapshotIdentity();
+    return identity ? identity : "kirby-execution-v1";
+}
 
 const RtlGameInfo kGameInfo = {
     .title = "kirbydreamcourse",
     .initialize = NULL,
     .frame_begin = GameFrameBegin,
+    .frame_end = GameFrameEnd,
     .snapshot_allowed = GameSnapshotsAllowed,
     .run_frame = &GameRunOneFrame,
     .draw_ppu_frame = &GameDrawPpuFrame,

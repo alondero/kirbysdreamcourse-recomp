@@ -2,6 +2,7 @@
  * guest owned; see docs/practice.md and docs/cpu-opponent.md for the
  * observed entry points. */
 #include "practice.h"
+#include "replay.h"
 #include "hole_editor.h"
 #include "editor_view.h"
 #include "editor_orbit.h"
@@ -1185,6 +1186,12 @@ bool KdcPracticeFrame(uint32_t *inputs)
     swallowed &= held;
     *inputs &= ~swallowed;
     if (!view.screen) {
+        if (view.title && (pressed & SNES_PAD_SELECT)) {
+            KdcReplayOpenBrowser(true);
+            swallowed |= held;
+            *inputs = 0;
+            return true;
+        }
         /* CPU and custom 2P menus/results keep their own use of Start. */
         bool match = view.cpu || view.custom_match;
         bool pause = view.active && (pressed & SNES_PAD_START) && (!match || in_hole);
@@ -1301,6 +1308,8 @@ bool KdcPracticeFrame(uint32_t *inputs)
     if (pressed & SNES_PAD_UP) view.row = (view.row + rows - 1) % rows;
     if (pressed & SNES_PAD_DOWN) view.row = (view.row + 1) % rows;
     if (view.screen == 1) {
+        if (pressed & SNES_PAD_SELECT) { KdcReplayOpenBrowser(true); return true; }
+        if (pressed & SNES_PAD_Y) { KdcReplayToggleGhost(); return true; }
         int direction = !!(pressed & SNES_PAD_RIGHT) - !!(pressed & SNES_PAD_LEFT);
         if (direction) {
             view.error = NULL;
@@ -1339,6 +1348,15 @@ bool KdcPracticeFrame(uint32_t *inputs)
             if (view.row == 2) { StartCustomCourse(); return false; }
             else ++view.row;
         }
+    } else if (view.screen == 2 && (pressed & SNES_PAD_SELECT)) {
+        KdcReplayOpenBrowser(false);
+        return true;
+    } else if (view.screen == 2 && (pressed & SNES_PAD_X)) {
+        KdcReplayToggleRecord();
+        return true;
+    } else if (view.screen == 2 && (pressed & SNES_PAD_Y)) {
+        KdcReplayToggleGhost();
+        return true;
     } else if (pressed & (SNES_PAD_A | SNES_PAD_START)) {
         /* A CPU or custom 2P match's pause offers only RESUME and EXIT MATCH. */
         switch (match && view.row == 1 ? 3 : view.row) {
