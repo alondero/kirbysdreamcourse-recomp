@@ -13,6 +13,8 @@
  * No ROM data, IPS data or extracted assets are shipped in this repository. */
 #include "course_pack.h"
 
+#include "sha256.h"
+
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -583,6 +585,7 @@ bool KdcCoursePackLoadIpsMemory(const uint8_t *ips, size_t ips_size,
     p->courses = courses;
     p->storage = storage;
     p->storage_size = storage_size;
+    sha256_compute(ips, ips_size, p->content_sha256);
 
     fprintf(stderr, "Course pack loaded (%s): %s (%u courses, %u holes)\n",
             label ? label : "memory", p->name, p->course_count,
@@ -641,6 +644,10 @@ bool KdcCoursePackLoadIpsFile(const char *path, char *error_buf, size_t error_si
     }
     ok = KdcCoursePackLoadIpsMemory(buf, (size_t)len, path, error_buf, error_size);
     free(buf);
+    if (ok) {
+        KdcCoursePack *loaded = &packs[pack_count - 1];
+        snprintf(loaded->source_path, sizeof(loaded->source_path), "%s", path);
+    }
     return ok;
 }
 
@@ -906,3 +913,30 @@ const KdcPackCourse *KdcCoursePackActiveCourse(void)
 
 uint32_t KdcCoursePackGeneration(void) { return load_generation; }
 void KdcCoursePackBumpGeneration(void) { ++load_generation; }
+
+int KdcCoursePackFindByHash(const uint8_t sha256[32])
+{
+    EnsureBuiltins();
+    if (!sha256) return -1;
+    for (unsigned i = 0; i < pack_count; ++i)
+        if (packs[i].external && !memcmp(packs[i].content_sha256, sha256, 32u))
+            return (int)i;
+    return -1;
+}
+
+bool KdcCoursePackProofReplayPath(const KdcCoursePack *pack, char *out, size_t out_size)
+{
+    if (!pack || !out || !out_size || !pack->source_path[0]) return false;
+    size_t len = strlen(pack->source_path);
+    size_t stem = len;
+    if (len >= 4u && pack->source_path[len - 4u] == '.' &&
+        tolower((unsigned char)pack->source_path[len - 3u]) == 'i' &&
+        tolower((unsigned char)pack->source_path[len - 2u]) == 'p' &&
+        tolower((unsigned char)pack->source_path[len - 1u]) == 's')
+        stem = len - 4u;
+    static const char suffix[] = ".kdcreplay";
+    if (stem + sizeof(suffix) > out_size) return false;
+    memcpy(out, pack->source_path, stem);
+    memcpy(out + stem, suffix, sizeof(suffix));
+    return true;
+}

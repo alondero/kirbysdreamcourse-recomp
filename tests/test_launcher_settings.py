@@ -56,6 +56,7 @@ class LauncherSettingsTest(unittest.TestCase):
                          str(root / 'src/course_pack.c'),
                          str(root / 'src/hd_pack.c'),
                          str(ui / 'src/common/sha256.c'), '-Wl,--wrap=recompui_sha256_compute',
+                         str(framework / 'runner/src/sha256.c'),
                          '-o', str(executable)],
                         capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -70,6 +71,7 @@ class LauncherSettingsTest(unittest.TestCase):
                     self.assertEqual(pack_config.read_text(encoding='utf-8'), '1\ninterface é.pack')
                     self.assertEqual((Path(directory) / 'kdc-transitions.cfg').read_text().strip(), '1')
                     self.assertEqual((Path(directory) / 'kdc-courses.cfg').read_text().strip(), '1')
+                    self.assertEqual((Path(directory) / 'kdc-replays.cfg').read_text().strip(), '1 0')
                     rom.write_bytes(data)
                     reloaded = subprocess.run(args + ['reload', 'check'], capture_output=True,
                                               text=True, cwd=directory, env=env)
@@ -87,6 +89,7 @@ class LauncherSettingsTest(unittest.TestCase):
                     pack_config.unlink()
                     (Path(directory) / 'kdc-courses.cfg').unlink()
                     (Path(directory) / 'kdc-transitions.cfg').unlink()
+                    (Path(directory) / 'kdc-replays.cfg').unlink()
                     (Path(directory) / 'kdc-regions.cfg').unlink()
                     (Path(directory) / 'kdc-widescreen.cfg').unlink()
                     self.assertEqual((Path(directory) / 'kdc-hud.cfg').read_text().strip(), 'edges')

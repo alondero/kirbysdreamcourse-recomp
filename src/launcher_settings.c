@@ -40,6 +40,8 @@ typedef struct {
     bool pack_available, pack_selected;
     int pending_transitions;
     int pending_extra_courses;
+    int pending_replays;
+    int pending_replays_auto, pending_replays_ghost;
     KdcRegionSettings saved_regions, pending_regions;
     const char *expected_rom_hash;
     const char *last_error;
@@ -115,6 +117,59 @@ static int IsExtraCourses(const char *package, const char *feature)
 {
     return package && feature && !strcmp(package, "kdc.presentation") &&
            !strcmp(feature, "extra-courses");
+}
+
+static int replays_auto = -1, replays_ghost = -1;
+
+static void ReplaysReadConfig(void)
+{
+    if (replays_auto >= 0) return;
+    replays_auto = 0;
+    replays_ghost = 0;
+    FILE *file = fopen("kdc-replays.cfg", "r");
+    if (file) {
+        int auto_record = 0, ghost = 0;
+        if (fscanf(file, "%d %d", &auto_record, &ghost) == 2) {
+            replays_auto = auto_record == 1;
+            replays_ghost = ghost == 1;
+        }
+        fclose(file);
+    }
+}
+
+bool KdcReplaysAutoRecordEnabled(void)
+{
+    ReplaysReadConfig();
+    return replays_auto != 0;
+}
+
+bool KdcReplaysPracticeGhostEnabled(void)
+{
+    ReplaysReadConfig();
+    return replays_ghost != 0;
+}
+
+static bool ReplaysWriteConfig(void)
+{
+    FILE *file = fopen("kdc-replays.cfg", "w");
+    int ok = file && fprintf(file, "%d %d\n", replays_auto != 0, replays_ghost != 0) > 0;
+    if (file && fclose(file) != 0) ok = 0;
+    return ok != 0;
+}
+
+void KdcReplaysSetPracticeGhostEnabled(bool enabled)
+{
+    ReplaysReadConfig();
+    if ((replays_ghost != 0) == enabled) return;
+    replays_ghost = enabled != 0;
+    if (!ReplaysWriteConfig())
+        fputs("Replays: could not save practice ghost setting.\n", stderr);
+}
+
+static int IsReplays(const char *package, const char *feature)
+{
+    return package && feature && !strcmp(package, "kdc.presentation") &&
+           !strcmp(feature, "replays");
 }
 
 bool KdcFasterTransitionsEnabled(void)
@@ -201,9 +256,9 @@ static int FeatureCount(void *ctx)
 {
     (void)ctx;
 #ifdef __ANDROID__
-    return 7;
-#else
     return 8;
+#else
+    return 9;
 #endif
 }
 
@@ -386,6 +441,7 @@ static int GetPackage(void *ctx, int index, RecompLauncherCModPackage *out)
     out->enabled = state->pending_widescreen || state->pending_orbit ||
                    state->pending_high_refresh || state->pending_hd ||
                    state->pending_transitions || state->pending_extra_courses ||
+                   state->pending_replays ||
                    (state->pending_pack.enabled && state->pack_available) || state->pending_regions.enabled;
     return 1;
 }
@@ -451,6 +507,16 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
                  "edges. Checkerboard edges are reconstructed geometrically.");
         out->enabled = state->pending_hd;
         out->option_count = 0;
+    } else if (index == 7) {
+        snprintf(out->id, sizeof(out->id), "replays");
+        snprintf(out->name, sizeof(out->name), "Replays");
+        snprintf(out->group, sizeof(out->group), "Gameplay");
+        snprintf(out->description, sizeof(out->description),
+                 "Record hole runs and best shots, browse and share them, and "
+                 "verify them exactly on playback. Use Ctrl+Shift+B in game for "
+                 "the browser, Ctrl+Shift+R to record manually.");
+        out->enabled = state->pending_replays;
+        out->option_count = 2;
     } else if (index == 6) {
         snprintf(out->id, sizeof(out->id), "hd-interface-pack");
         snprintf(out->name, sizeof(out->name), "HD interface pack");
@@ -485,6 +551,14 @@ static int EnableFeature(void *ctx, const char *package, const char *feature, in
     }
     if (IsExtraCourses(package, feature)) {
         state->pending_extra_courses = enabled != 0;
+        return 1;
+    }
+    if (IsReplays(package, feature)) {
+        state->pending_replays = enabled != 0;
+        /* Enabling the feature enables auto-recording; disabling turns both
+         * recording and the ghost off. */
+        state->pending_replays_auto = enabled != 0;
+        if (!enabled) state->pending_replays_ghost = 0;
         return 1;
     }
     if (IsTransitions(package, feature)) {
@@ -541,6 +615,27 @@ static int GetOption(void *ctx, const char *package, const char *feature,
         out->choice_count = sizeof(rates) / sizeof(rates[0]);
         return 1;
     }
+    if (IsReplays(package, feature) && (index == 0 || index == 1) && out) {
+        *out = (RecompLauncherCModOption){0};
+        if (index == 0) {
+            snprintf(out->id, sizeof(out->id), "auto-record");
+            snprintf(out->label, sizeof(out->label), "Auto-record holes");
+            snprintf(out->description, sizeof(out->description),
+                     "Automatically record every hole you start in ordinary, "
+                     "two-player, CPU, practice and custom pack play.");
+        } else {
+            snprintf(out->id, sizeof(out->id), "practice-ghost");
+            snprintf(out->label, sizeof(out->label), "Practice ghost");
+            snprintf(out->description, sizeof(out->description),
+                     "Show a translucent recorded path of your best run in Practice. Clearly marked as a recording, not live physics.");
+        }
+        int on = index ? state->pending_replays_ghost : state->pending_replays_auto;
+        snprintf(out->value, sizeof(out->value), "%s", on ? "on" : "off");
+        snprintf(out->default_value, sizeof(out->default_value), "off");
+        out->type = RECOMP_MOD_OPTION_CHOICE;
+        out->choice_count = 2;
+        return 1;
+    }
     if (!IsFeature(package, feature) || index < 0 || index > 1 || !out) return 0;
     if (index == 1) {
         *out = (RecompLauncherCModOption){0};
@@ -587,6 +682,14 @@ static int GetChoice(void *ctx, const char *package, const char *feature,
         snprintf(out->label, sizeof(out->label), "%s", index ? rate_values[index] : "Display");
         return 1;
     }
+    if (IsReplays(package, feature) && option &&
+        (!strcmp(option, "auto-record") || !strcmp(option, "practice-ghost")) &&
+        (index == 0 || index == 1) && out) {
+        *out = (RecompLauncherCModChoice){0};
+        snprintf(out->value, sizeof(out->value), "%s", index ? "on" : "off");
+        snprintf(out->label, sizeof(out->label), "%s", index ? "On" : "Off");
+        return 1;
+    }
     if (!IsFeature(package, feature) || !option || strcmp(option, "aspect") ||
         index < 0 || index >= 4 || !out) return 0;
     *out = (RecompLauncherCModChoice){0};
@@ -616,6 +719,19 @@ static int SetOption(void *ctx, const char *package, const char *feature,
     if (IsHighRefresh(package, feature) && option && !strcmp(option, "fps") && value) {
         for (unsigned i = 0; i < sizeof(rates) / sizeof(rates[0]); ++i) {
             if (!strcmp(value, rate_values[i])) { state->pending_rate = (int)i; return 1; }
+        }
+        return 0;
+    }
+    if (IsReplays(package, feature) && option && value) {
+        if (strcmp(value, "off") && strcmp(value, "on")) return 0;
+        int on = !strcmp(value, "on");
+        if (!strcmp(option, "auto-record")) {
+            state->pending_replays_auto = on;
+            return 1;
+        }
+        if (!strcmp(option, "practice-ghost")) {
+            state->pending_replays_ghost = on;
+            return 1;
         }
         return 0;
     }
@@ -836,6 +952,15 @@ static int Commit(void *ctx, const char *rom)
         extra_courses = state->pending_extra_courses;
         KdcCoursePacksSetEnabled(extra_courses != 0);
     }
+    if (state->pending_replays_auto != KdcReplaysAutoRecordEnabled() ||
+        state->pending_replays_ghost != KdcReplaysPracticeGhostEnabled()) {
+        replays_auto = state->pending_replays_auto != 0;
+        replays_ghost = state->pending_replays_ghost != 0;
+        if (!ReplaysWriteConfig()) {
+            state->last_error = "Could not save replay settings.";
+            return 0;
+        }
+    }
     const bool was_hd = KdcHdEnabled();
     if (state->pending_hd != KdcHdTexturesEnabled()) {
         FILE *file = fopen("kdc-hd.cfg", "w");
@@ -920,6 +1045,9 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
         .pending_hd = KdcHdTexturesEnabled(),
         .pending_transitions = KdcFasterTransitionsEnabled(),
         .pending_extra_courses = KdcExtraCoursesEnabled(),
+        .pending_replays = KdcReplaysAutoRecordEnabled() || KdcReplaysPracticeGhostEnabled(),
+        .pending_replays_auto = KdcReplaysAutoRecordEnabled(),
+        .pending_replays_ghost = KdcReplaysPracticeGhostEnabled(),
         .expected_rom_hash = rom_sha256,
     };
     state.saved_regions = KdcReadRegionSettings();

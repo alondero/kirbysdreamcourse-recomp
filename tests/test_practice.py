@@ -30,6 +30,7 @@ class PracticeTest(unittest.TestCase):
                 str(root / 'src/hole_import.c'), str(root / 'src/editor_map.c'),
                 str(root / 'src/editor_export.c'),
                 str(framework / 'runner/src/host_paths.c'),
+                str(framework / 'runner/src/sha256.c'),
                 str(root / 'src/dev_start.c'),
                 str(framework / 'runner/src/snes_overlay_draw.c'),
                 '-lm', '-lpthread', '-o', str(exe)], capture_output=True, text=True)

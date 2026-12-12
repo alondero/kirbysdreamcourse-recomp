@@ -37,6 +37,11 @@ typedef struct {
     KdcPackCourse *courses;
     uint8_t *storage;
     size_t storage_size;
+    /* SHA-256 of the exact IPS byte stream the pack was loaded from (external
+     * packs only), and the path it was loaded from when known. Replays use
+     * the content hash to match a run to its pack without trusting names. */
+    uint8_t content_sha256[32];
+    char source_path[512];
 } KdcCoursePack;
 
 /* Exact C11 implementation of the USA HAL-LZSS decompressor ($80:9F18).
@@ -74,6 +79,12 @@ unsigned KdcCoursePackCount(void);
 unsigned KdcCoursePackExternalCount(void);
 const KdcCoursePack *KdcCoursePackGet(unsigned index);
 int KdcCoursePackFindById(const char *id);
+/* Index of the external pack whose IPS content hash matches, or -1. */
+int KdcCoursePackFindByHash(const uint8_t sha256[32]);
+/* Resolves the proof replay path beside the pack's source file: the .ips
+ * suffix is replaced with .kdcreplay (or appended when absent). Returns
+ * false when the pack has no recorded source path or it does not fit. */
+bool KdcCoursePackProofReplayPath(const KdcCoursePack *pack, char *out, size_t out_size);
 
 /* Synced with launcher setting (kdc-courses.cfg) or forced on by CLI. */
 void KdcCoursePacksSetEnabled(bool enabled);

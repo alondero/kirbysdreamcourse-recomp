@@ -45,6 +45,8 @@
 #include "course_orbit_raster.h"
 #endif
 #include "practice.h"
+#include "replay.h"
+#include "replay_draw.h"
 #include "editor_pointer_host.h"
 #include "regional_scenes.h"
 #include "netplay.h"
@@ -239,6 +241,7 @@ static int NetplayReady(char *reason, size_t size)
 
 static void Shutdown(void)
 {
+    KdcReplayShutdown();
     KdcNetplayShutdown();
 }
 
@@ -253,6 +256,7 @@ static void OnRomLoaded(const uint8_t *rom, size_t size)
         RtlSetQuickSaveRoot(NULL);
         return;
     }
+    KdcReplaySetRomInfo(SNESRECOMP_ROM_EXPECTED_SHA256);
     if (KdcHdEnabled()) KdcHdPackPrewarm();
     KdcCoursePackSetRom(rom, size);
     if (KdcDevUsesCoursePack()) {
@@ -268,6 +272,7 @@ static void BeforePresentationFrame(void)
     if (!KdcUseUsEnhancements()) return;
     if (!snesrecomp_host_frame_is_live()) return;
     KdcEditorPointerSample();
+    KdcReplayHostSample();
 #ifdef __ANDROID__
     /* Direct editor touches need the SDL surface unobstructed; ordinary play
      * keeps the virtual controller. */
@@ -312,7 +317,10 @@ static double PresentationHz(double refresh)
 
 static int FrameSpeed(void)
 {
-    return KdcUseUsEnhancements() ? KdcTransitionsSpeed() : 1;
+    if (!KdcUseUsEnhancements()) return 1;
+    int replay = KdcReplayPlaybackSpeed();
+    int transitions = KdcTransitionsSpeed();
+    return replay > transitions ? replay : transitions;
 }
 
 static unsigned HdScale(void)
@@ -325,9 +333,12 @@ static int DrawFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
 {
     if (!KdcUseUsEnhancements()) return 0;
     int drawn = KdcOrbitDraw(dst, pitch, field, width, height, alpha);
-    if (!KdcPracticeVisible()) return drawn;
+    if (!KdcPracticeVisible() && !KdcReplayOverlayVisible()) return drawn;
     if (!drawn) RtlWidescreenPresent(dst, pitch, field, width, height);
-    KdcPracticeDraw(dst, pitch, width, height);
+    if (KdcPracticeVisible()) KdcPracticeDraw(dst, pitch, width, height);
+    KdcReplayDrawGhost(dst, pitch, width, height, alpha);
+    KdcReplayCaptureStillIfPending(dst, pitch, width, height, 1);
+    KdcReplayDrawOverlay(dst, pitch, width, height);
     return 1;
 }
 
@@ -335,10 +346,13 @@ static int DrawHdFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
                        int width, int height, double alpha, unsigned scale)
 {
     int drawn = KdcOrbitDrawHd(dst, pitch, field, width, height, alpha, scale);
-    if (!KdcPracticeVisible()) return drawn;
+    if (!KdcPracticeVisible() && !KdcReplayOverlayVisible()) return drawn;
     /* The host supplies the already rendered HD PPU field when the orbit
      * compositor declines. Overlay without discarding its higher resolution. */
-    KdcPracticeDrawHd(dst, pitch, width, height, scale);
+    if (KdcPracticeVisible()) KdcPracticeDrawHd(dst, pitch, width, height, scale);
+    KdcReplayDrawGhostHd(dst, pitch, width, height, alpha, scale);
+    KdcReplayCaptureStillIfPending(dst, pitch, width, height, scale);
+    KdcReplayDrawOverlayHd(dst, pitch, width, height, scale);
     return 1;
 }
 
@@ -363,7 +377,7 @@ static struct PpuHdGpuFrame *BeginGpuHd(unsigned width, unsigned height, unsigne
         normal_gpu = !normal || strcmp(normal, "0") != 0;
         if (OrbitGpuEnabled()) KdcOrbitGlPrewarm((int)(width * scale), (int)(height * scale));
     }
-    if (!normal_gpu || KdcPracticeVisible())
+    if (!normal_gpu || KdcPracticeVisible() || KdcReplayOverlayVisible())
         return NULL;
     return KdcHdGpuBegin(width, height, scale);
 }
@@ -371,7 +385,7 @@ static struct PpuHdGpuFrame *BeginGpuHd(unsigned width, unsigned height, unsigne
 static unsigned DrawGpuHdFrame(const uint8_t *field, int width, int height,
                                double alpha, unsigned scale)
 {
-    if (!OrbitGpuEnabled() || KdcPracticeVisible())
+    if (!OrbitGpuEnabled() || KdcPracticeVisible() || KdcReplayOverlayVisible())
         return 0;
     return KdcOrbitDrawHdGpu(field, width, height, alpha, scale);
 }
@@ -491,6 +505,8 @@ int main(int argc, char **argv)
     int dev = KdcDevParseArgs(&argc, argv);
     if (dev) return dev < 0 ? 2 : 0;
     if (!KdcParseRegionalArgs(&argc, argv)) return 2;
+    int replay_args = KdcReplayParseArgs(&argc, argv);
+    if (replay_args) return replay_args < 0 ? 2 : 0;
     int result = snesrecomp_desktop_main(&kGameHost, argc, argv);
 #ifdef __ANDROID__
     /* SDL_main returns to Java rather than exiting through the C runtime. */

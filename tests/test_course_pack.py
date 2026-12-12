@@ -23,6 +23,7 @@ class CoursePackTest(unittest.TestCase):
                 str(root / 'tests/course_pack_test.c'),
                 str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'), str(root / 'src/editor_map.c'),
                 str(framework / 'runner/src/host_paths.c'),
+                str(framework / 'runner/src/sha256.c'),
                 str(root / 'src/course_pack_runtime.c'),
                 '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)

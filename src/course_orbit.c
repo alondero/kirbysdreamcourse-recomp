@@ -2807,3 +2807,25 @@ int KdcOrbitDrawHd(uint8_t *dst, size_t pitch, const uint8_t *field,
 {
     return RecordDraw(Draw(dst, pitch, field, width, height, alpha, scale), width, height, scale);
 }
+
+bool KdcOrbitProjectPoint(double x, double y, double z, int width, int height,
+                          double alpha, double *screen_x, double *screen_y)
+{
+    if (!composed || !current.valid || !screen_x || !screen_y) return false;
+    KdcCourseCamera cam = current.camera;
+    if (continuous && isfinite(alpha) && alpha < 1) {
+        alpha = fmax(0, alpha);
+        const KdcCourseCamera *a = &previous.camera, *b = &current.camera;
+        cam.yaw = a->yaw + remainder(b->yaw - a->yaw, 6.283185307179586) * alpha;
+        cam.zoom = Blend(a->zoom, b->zoom, alpha);
+        cam.target_x = Blend(a->target_x, b->target_x, alpha);
+        cam.target_y = Blend(a->target_y, b->target_y, alpha);
+        cam.target_z = Blend(a->target_z, b->target_z, alpha);
+        cam.lead_x = Blend(a->lead_x, b->lead_x, alpha);
+        cam.lead_y = Blend(a->lead_y, b->lead_y, alpha);
+    }
+    KdcCameraPoint p = KdcCameraProject(&cam, x, y, z, width, height);
+    *screen_x = p.x;
+    *screen_y = p.y;
+    return true;
+}

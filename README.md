@@ -190,6 +190,35 @@ the match menu during a hole. CPU saves are isolated from ordinary progress.
 See [CPU opponents](docs/cpu-opponent.md) for controls, validation and tactical
 limitations, including copy abilities that the CPU does not yet activate.
 
+## Replays
+
+Record hole runs and best shots, browse them in game, share the files and
+verify them exactly on playback. A replay captures both controller seats for
+every frame together with the hole-start checkpoint and the same simulation
+digests netplay uses, so a tampered, truncated or incompatible file is
+refused before it runs and any divergence stops at the exact frame, naming
+the subsystem.
+
+- **Ctrl+Shift+R** arms recording of the next hole (or stops and saves a
+  recording in progress); **Ctrl+Shift+B** opens the replay browser;
+  **Ctrl+Shift+G** toggles the practice ghost. The practice pause panel
+  exposes the same actions on the pad.
+- Enable **Gameplay → Replays → Auto-record holes** in the launcher to record
+  every hole automatically, and **Practice ghost** to draw your best run as a
+  translucent recorded path while you practice.
+- Replays live in `replays/` beside the executable. Export copies land in
+  `replay-export/`; drop files into `replay-import/` to import them. Copying
+  a replay next to its course pack (same file stem) makes it the pack's
+  proof replay.
+- Playing a replay never touches your battery save. Replays are disabled
+  during netplay.
+- Command line: `--replay-play`, `--replay-record`, `--replay-course`,
+  `--replay-exit-on-end`, `--replay-still FRAME:PATH`, `--replay-import`,
+  `--replay-list`, `--replay-dir`, `--replay-overwrite`.
+
+See [docs/replays.md](docs/replays.md) for the file format, controls,
+verification rules and guarantees.
+
 ## Online and LAN play
 
 Two players on separate devices can play a two-player match together. Desktop
