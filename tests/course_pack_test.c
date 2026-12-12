@@ -275,6 +275,8 @@ int main(int argc, char **argv)
         KdcCoursePacksEnsureLoaded();
         CHECK(KdcCoursePackCount() == 3u && KdcCoursePackExternalCount() == 1u);
         CHECK(KdcCoursePackFindById("gdc") == 2);
+        CHECK(KdcCoursePackLoadIpsFile(vp, err, sizeof(err)));
+        CHECK(KdcCoursePackCount() == 3u && KdcCoursePackExternalCount() == 1u);
         /* Direct load of a non-regular path (e.g. a directory or FIFO) must fail cleanly. */
         CHECK(!KdcCoursePackLoadIpsFile(argv[1], err, sizeof(err)));
         if (argc >= 3 && argv[2][0]) {

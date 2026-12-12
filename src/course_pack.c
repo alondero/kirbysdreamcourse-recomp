@@ -11,6 +11,9 @@
  *      IPS file and are injected cleanly into the verified USA ROM at runtime.
  *
  * No ROM data, IPS data or extracted assets are shipped in this repository. */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "course_pack.h"
 
 #include "sha256.h"
@@ -247,6 +250,64 @@ bool KdcCoursePackResolveMusic(const KdcPackHole *hole, uint8_t *out_music_id)
     return true;
 }
 
+void KdcCoursePackReadConfig(bool *enabled, char *path, size_t path_cap)
+{
+    if (enabled) *enabled = false;
+    if (path && path_cap) path[0] = '\0';
+    FILE *file = fopen("kdc-courses.cfg", "rb");
+    if (!file) return;
+    int first = fgetc(file);
+    if (enabled) *enabled = first == '1';
+    int ch = first;
+    while (ch != EOF && ch != '\n') ch = fgetc(file);
+    if (path && path_cap) {
+        size_t len = 0;
+        bool too_long = false;
+        int ch;
+        while ((ch = fgetc(file)) != EOF && ch != '\n') {
+            if (len + 1u < path_cap) path[len++] = (char)ch;
+            else too_long = true;
+        }
+        if (len && path[len - 1u] == '\r') --len;
+        path[too_long ? 0 : len] = '\0';
+    }
+    fclose(file);
+}
+
+bool KdcCoursePackWriteConfig(bool enabled, const char *path)
+{
+    if (!path) path = "";
+    if (strlen(path) >= KDC_PACK_PATH_MAX || strpbrk(path, "\r\n")) return false;
+#ifdef _WIN32
+    char temporary[MAX_PATH];
+    if (!GetTempFileNameA(".", "kcp", 0, temporary)) return false;
+    FILE *file = fopen(temporary, "wb");
+#else
+    char temporary[] = "kdc-courses.cfg.XXXXXX";
+    const int fd = mkstemp(temporary);
+    if (fd < 0) return false;
+    FILE *file = fdopen(fd, "wb");
+    if (!file) {
+        close(fd);
+        remove(temporary);
+        return false;
+    }
+#endif
+    bool ok = file != NULL;
+    if (file) {
+        if (fprintf(file, "%d\n", enabled != 0) < 0) ok = false;
+        if (ok && *path && fprintf(file, "%s\n", path) < 0) ok = false;
+        if (fclose(file) != 0) ok = false;
+    }
+#ifdef _WIN32
+    if (ok) ok = MoveFileExA(temporary, "kdc-courses.cfg", MOVEFILE_REPLACE_EXISTING) != 0;
+    if (!ok) DeleteFileA(temporary);
+#else
+    if (ok) ok = rename(temporary, "kdc-courses.cfg") == 0;
+    if (!ok) remove(temporary);
+#endif
+    return ok;
+}
 static bool AddBuiltinSoloPack(const char *id, const char *name,
                                const char *short_name, unsigned base_course)
 {
@@ -351,15 +412,24 @@ static bool RangeCovered(const uint8_t *mask, size_t mask_size, size_t off, size
     return true;
 }
 
-bool KdcCoursePackLoadIpsMemory(const uint8_t *ips, size_t ips_size,
-                                const char *label,
-                                char *error_buf, size_t error_size)
+typedef struct {
+    KdcPackCourse *courses;
+    uint8_t *storage;
+    size_t storage_size;
+} KdcParsedIpsPack;
+
+static void FreeParsedIpsPack(KdcParsedIpsPack *parsed)
 {
-    EnsureBuiltins();
-    if (pack_count >= KDC_PACK_MAX_PACKS) {
-        SetError(error_buf, error_size, "Maximum number of course packs reached.");
-        return false;
-    }
+    free(parsed->courses);
+    free(parsed->storage);
+    memset(parsed, 0, sizeof(*parsed));
+}
+
+static bool ParseIpsCoursePack(const uint8_t *ips, size_t ips_size,
+                               KdcParsedIpsPack *out,
+                               char *error_buf, size_t error_size)
+{
+    memset(out, 0, sizeof(*out));
     if (!ips || ips_size < 8u || ips_size > kMaxIpsFileBytes ||
         memcmp(ips, "PATCH", 5) != 0) {
         SetError(error_buf, error_size, "Not a valid IPS file.");
@@ -568,6 +638,41 @@ bool KdcCoursePackLoadIpsMemory(const uint8_t *ips, size_t ips_size,
     memcpy(storage, img + kGdcExpandedMin, storage_size);
     free(img);
 
+    out->courses = courses;
+    out->storage = storage;
+    out->storage_size = storage_size;
+    return true;
+}
+
+static bool LoadIpsMemoryInternal(const uint8_t *ips, size_t ips_size,
+                                  const char *label,
+                                  char *error_buf, size_t error_size,
+                                  bool *added)
+{
+    if (added) *added = false;
+    EnsureBuiltins();
+    if (!ips || ips_size < 8u || ips_size > kMaxIpsFileBytes ||
+        memcmp(ips, "PATCH", 5) != 0) {
+        SetError(error_buf, error_size, "Not a valid IPS file.");
+        return false;
+    }
+    uint8_t hash[32];
+    sha256_compute(ips, ips_size, hash);
+    for (unsigned i = 0; i < pack_count; ++i) {
+        if (packs[i].external && !memcmp(packs[i].content_sha256, hash, sizeof(hash))) {
+            fprintf(stderr, "Course pack already loaded (%s): %s\n",
+                    label ? label : "memory", packs[i].name);
+            return true;
+        }
+    }
+    if (pack_count >= KDC_PACK_MAX_PACKS) {
+        SetError(error_buf, error_size, "Maximum number of course packs reached.");
+        return false;
+    }
+    KdcParsedIpsPack parsed;
+    if (!ParseIpsCoursePack(ips, ips_size, &parsed, error_buf, error_size))
+        return false;
+
     unsigned ext_num = KdcCoursePackExternalCount();
     KdcCoursePack *p = &packs[pack_count++];
     memset(p, 0, sizeof(*p));
@@ -582,72 +687,104 @@ bool KdcCoursePackLoadIpsMemory(const uint8_t *ips, size_t ips_size,
     }
     p->external = true;
     p->course_count = kGdcCourses;
-    p->courses = courses;
-    p->storage = storage;
-    p->storage_size = storage_size;
-    sha256_compute(ips, ips_size, p->content_sha256);
+    p->courses = parsed.courses;
+    p->storage = parsed.storage;
+    p->storage_size = parsed.storage_size;
+    memcpy(p->content_sha256, hash, sizeof(p->content_sha256));
+    memset(&parsed, 0, sizeof(parsed));
 
     fprintf(stderr, "Course pack loaded (%s): %s (%u courses, %u holes)\n",
             label ? label : "memory", p->name, p->course_count,
             p->course_count * KDC_PACK_HOLES_PER_COURSE);
+    if (added) *added = true;
     return true;
 }
 
-bool KdcCoursePackLoadIpsFile(const char *path, char *error_buf, size_t error_size)
+bool KdcCoursePackLoadIpsMemory(const uint8_t *ips, size_t ips_size,
+                                const char *label,
+                                char *error_buf, size_t error_size)
+{
+    return LoadIpsMemoryInternal(ips, ips_size, label, error_buf, error_size, NULL);
+}
+
+static uint8_t *ReadIpsFile(const char *path, size_t *out_size,
+                            char *error_buf, size_t error_size)
 {
     if (!path || !*path) {
         SetError(error_buf, error_size, "Missing IPS file path.");
-        return false;
+        return NULL;
     }
 #ifdef _WIN32
     DWORD attrs = GetFileAttributesA(path);
     if (attrs == INVALID_FILE_ATTRIBUTES ||
         (attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_DEVICE)) != 0) {
         SetError(error_buf, error_size, "IPS path is not a regular file.");
-        return false;
+        return NULL;
     }
 #else
     struct stat st;
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
         SetError(error_buf, error_size, "IPS path is not a regular file.");
-        return false;
+        return NULL;
     }
 #endif
     FILE *file = fopen(path, "rb");
     if (!file) {
         SetError(error_buf, error_size, "Could not open IPS file.");
-        return false;
+        return NULL;
     }
     if (fseek(file, 0, SEEK_END) != 0) {
         fclose(file);
         SetError(error_buf, error_size, "Could not measure IPS file.");
-        return false;
+        return NULL;
     }
     long len = ftell(file);
     if (len < 8L || (size_t)len > kMaxIpsFileBytes || fseek(file, 0, SEEK_SET) != 0) {
         fclose(file);
         SetError(error_buf, error_size, "IPS file size is invalid.");
-        return false;
+        return NULL;
     }
     uint8_t *buf = malloc((size_t)len);
     if (!buf) {
         fclose(file);
         SetError(error_buf, error_size, "Out of memory reading IPS file.");
-        return false;
+        return NULL;
     }
     bool ok = fread(buf, 1u, (size_t)len, file) == (size_t)len;
     fclose(file);
     if (!ok) {
         free(buf);
         SetError(error_buf, error_size, "Could not read IPS file.");
-        return false;
+        return NULL;
     }
-    ok = KdcCoursePackLoadIpsMemory(buf, (size_t)len, path, error_buf, error_size);
-    free(buf);
-    if (ok) {
+    *out_size = (size_t)len;
+    return buf;
+}
+
+bool KdcCoursePackLoadIpsFile(const char *path, char *error_buf, size_t error_size)
+{
+    size_t ips_size = 0;
+    uint8_t *ips = ReadIpsFile(path, &ips_size, error_buf, error_size);
+    if (!ips) return false;
+    bool added = false;
+    bool ok = LoadIpsMemoryInternal(ips, ips_size, path, error_buf, error_size, &added);
+    free(ips);
+    if (ok && added) {
         KdcCoursePack *loaded = &packs[pack_count - 1];
         snprintf(loaded->source_path, sizeof(loaded->source_path), "%s", path);
     }
+    return ok;
+}
+
+bool KdcCoursePackValidateIpsFile(const char *path, char *error_buf, size_t error_size)
+{
+    size_t ips_size = 0;
+    uint8_t *ips = ReadIpsFile(path, &ips_size, error_buf, error_size);
+    if (!ips) return false;
+    KdcParsedIpsPack parsed;
+    bool ok = ParseIpsCoursePack(ips, ips_size, &parsed, error_buf, error_size);
+    free(ips);
+    FreeParsedIpsPack(&parsed);
     return ok;
 }
 
@@ -805,6 +942,13 @@ void KdcCoursePacksEnsureLoaded(void)
     EnsureBuiltins();
     if (directory_scanned) return;
     directory_scanned = true;
+    char configured[KDC_PACK_PATH_MAX];
+    KdcCoursePackReadConfig(NULL, configured, sizeof(configured));
+    if (configured[0]) {
+        char err[160] = {0};
+        if (!KdcCoursePackLoadIpsFile(configured, err, sizeof(err)))
+            fprintf(stderr, "Ignored configured course file %s: %s\n", configured, err);
+    }
     KdcCoursePacksScanDirectory((dropin_dir && dropin_dir[0]) ? dropin_dir : "courses");
 }
 
@@ -863,14 +1007,14 @@ void KdcCoursePacksDescribeStatus(char *out, size_t out_size)
     if (ext_packs > 0u) {
         snprintf(out, out_size,
                  "Add MORE COURSES to 2P and 1P vs CPU (16 solo courses plus %u "
-                 "custom course%s from courses/). Loaded IPS packs also appear "
+                 "custom course%s from loaded IPS packs). IPS packs also appear "
                  "in Hole Practice.",
                  ext_courses, ext_courses == 1u ? "" : "s");
     } else {
         snprintf(out, out_size,
                  "Add MORE COURSES to 2P and 1P vs CPU (16 solo courses). "
-                 "Place GrumpsDreamCourse[1.01].ips in courses/ to add 19 "
-                 "more courses (152 holes) and practice them too.");
+                 "Select GrumpsDreamCourse[1.01].ips below or place it in "
+                 "courses/ to add 19 more courses (152 holes) and practice them too.");
     }
 }
 
