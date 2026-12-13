@@ -302,11 +302,17 @@ Address**. Online Netplay does the same job without router changes.
 
 The launcher includes:
 
-- fullscreen, window scale, pixel aspect, filtering, VSync and volume;
+- fullscreen, window scale, pixel shape, filtering, VSync and volume;
 - renderer and audio sample rate, chosen at startup;
 - player-one and player-two input sources and bindings (Controller);
-- regional scene choices, extra courses, widescreen, orbit camera and HD
-  textures (Mods).
+- Kirby's optional enhancements (Mods), grouped as **Display and camera**
+  (widescreen, orbit camera, smooth presentation, HD textures), **Gameplay**
+  (faster transitions, extra courses, replays) and **Requires your files**
+  (HD interface pack, regional scenes).
+
+**Pixel shape** sets the shape of each pixel (4:3 TV, 8:7 square pixels or
+1:1 square frame). It does not show more of the course; **Mods → Widescreen**
+does, and keeps the chosen pixel shape.
 
 Changes persist in `config.ini` and `keybinds.ini` beside the executable (or
 inside a `--data` folder when one is selected), and the launcher remembers
@@ -380,14 +386,13 @@ loaded IPS packs also appear in **PRACTICE** and `--dev-hole`. See
 ### Widescreen
 
 Enable **Widescreen** on the launcher's **Mods** page, or set `Widescreen = 1` in
-the `[Graphics]` section of `local/guarded-build/config.ini`. Its **View aspect**
-option follows the window automatically by default, or can be fixed at 16:9,
-21:9 or 32:9. Fixed views are letterboxed as needed; pixel aspect remains a
-separate Settings choice. Both controls can be changed during play. The aspect
-choice is saved in `kdc-widescreen.cfg` beside the executable. Resize the window
-or use Alt+Return for fullscreen. A 4:3 window with automatic sizing still shows
-the original width with the default 4:3 pixel aspect. Widescreen is off by
-default.
+the `[Graphics]` section of `local/guarded-build/config.ini`. Its **Widescreen
+ratio** option fits the window by default, or can be fixed at 16:9, 21:9 or
+32:9. Fixed views are letterboxed as needed; **Pixel shape** remains a separate
+Settings → Display choice. Both controls can be changed during play. The ratio
+is saved in `kdc-widescreen.cfg` beside the executable. Resize the window or
+use Alt+Return for fullscreen. A 4:3 window with **Fit window** still shows the
+original width with the default 4:3 pixel shape. Widescreen is off by default.
 
 The course's extra terrain is rendered from its full map in memory, beyond the
 original streaming viewport. Draw requests captured before the game's viewport

@@ -247,6 +247,13 @@ void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
     info->has_renderer = !info->in_session;
     info->audio_frequency_locked = info->in_session;
     info->disc_selection_locked = info->in_session;
+    /* The host's SNES pixel-aspect row. Widescreen lives on the Mods page. */
+    info->aspect_setting_label = "Pixel shape";
+    info->aspect_setting_help =
+        "The shape of each pixel. 4:3 recreates a traditional TV, 8:7 uses square "
+        "pixels and 1:1 presents the native picture in a square. This does not "
+        "show more of the course: for a wider view, enable Mods > Widescreen, "
+        "which keeps this pixel shape.";
 #ifdef __ANDROID__
     /* ROM selection belongs to the Android system document picker. */
     info->disc_selection_locked = 1;
@@ -265,14 +272,32 @@ static int Count(void *ctx)
     return 1;
 }
 
+/* Mods page order and groups. The page sorts groups alphabetically; netplay
+ * and saved state key features by id, so the order here is presentation only. */
+static const char kDisplayGroup[] = "Display and camera";
+static const char kGameplayGroup[] = "Gameplay";
+static const char kYourFilesGroup[] = "Requires your files";
+
+static const struct {
+    const char *id, *group;
+} kFeatures[] = {
+    {"widescreen", kDisplayGroup},
+    {"orbit", kDisplayGroup},
+    {"high-refresh", kDisplayGroup},
+    {"hd_textures", kDisplayGroup},
+    {"faster-transitions", kGameplayGroup},
+    {"extra-courses", kGameplayGroup},
+#ifndef __ANDROID__
+    {"hd-interface-pack", kYourFilesGroup},
+#endif
+    {"replays", kGameplayGroup},
+    {"regional-scenes", kYourFilesGroup},
+};
+
 static int FeatureCount(void *ctx)
 {
     (void)ctx;
-#ifdef __ANDROID__
-    return 8;
-#else
-    return 9;
-#endif
+    return (int)(sizeof(kFeatures) / sizeof(kFeatures[0]));
 }
 
 static int IsRegionalScenes(const char *package, const char *feature)
@@ -506,30 +531,30 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
     const KdcLauncherSettingsState *state = ctx;
     if (index < 0 || index >= FeatureCount(ctx) || !out) return 0;
     *out = (RecompLauncherCModFeature){0};
-    snprintf(out->id, sizeof(out->id), "widescreen");
+    const char *id = kFeatures[index].id;
+    snprintf(out->id, sizeof(out->id), "%s", id);
+    snprintf(out->group, sizeof(out->group), "%s", kFeatures[index].group);
     snprintf(out->package_id, sizeof(out->package_id), "kdc.presentation");
     snprintf(out->package_version, sizeof(out->package_version), "1.0.0");
     snprintf(out->package_name, sizeof(out->package_name), "Kirby's Dream Course presentation");
-    snprintf(out->name, sizeof(out->name), "Widescreen");
-    snprintf(out->group, sizeof(out->group), "Display");
-    snprintf(out->description, sizeof(out->description),
-             "Show extra course terrain using the selected view aspect. "
-             "Preserves pixel proportions. Choose centered or edge HUD placement. Distant sprites "
-             "still follow the original game's visibility rules.");
-    out->enabled = state->pending_widescreen;
-    out->option_count = 2;
     out->channel = RECOMP_MOD_CHANNEL_STABLE;
-    if (index == FeatureCount(ctx) - 1) {
-        snprintf(out->id, sizeof(out->id), "regional-scenes");
+    if (!strcmp(id, "widescreen")) {
+        snprintf(out->name, sizeof(out->name), "Widescreen");
+        snprintf(out->description, sizeof(out->description),
+                 "Show more of the course at the sides, using the widescreen ratio below. "
+                 "Pixel shape (Settings > Display) still applies. Choose centered or edge "
+                 "HUD placement. Distant sprites still follow the original game's "
+                 "visibility rules.");
+        out->enabled = state->pending_widescreen;
+        out->option_count = 2;
+    } else if (!strcmp(id, "regional-scenes")) {
         snprintf(out->name, sizeof(out->name), "Regional scenes");
-        snprintf(out->group, sizeof(out->group), "Game editions");
         snprintf(out->description, sizeof(out->description),
                  "Use both verified ROMs to choose a title screen and idle intro. "
                  "The main ROM controls gameplay and saves. Applies on the next launch.");
         out->enabled = state->pending_regions.enabled;
         out->option_count = 2;
-    } else if (index == 1) {
-        snprintf(out->id, sizeof(out->id), "orbit");
+    } else if (!strcmp(id, "orbit")) {
         snprintf(out->name, sizeof(out->name), "Orbit camera");
         snprintf(out->description, sizeof(out->description),
                  "On a hole: right stick left/right orbits; up/down zooms; "
@@ -537,20 +562,16 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
                  "4/6, 8/2 and 5. The camera starts in the original view.");
         out->enabled = state->pending_orbit;
         out->option_count = 0;
-    } else if (index == 4) {
-        snprintf(out->id, sizeof(out->id), "faster-transitions");
+    } else if (!strcmp(id, "faster-transitions")) {
         snprintf(out->name, sizeof(out->name), "Faster hole transitions");
-        snprintf(out->group, sizeof(out->group), "Gameplay");
         snprintf(out->description, sizeof(out->description),
                  "Run solo between-hole results at up to 3x speed, muted. "
                  "Confirm scorecards yourself. Normal courses, holes 1-7 only; "
                  "new games only. Gameplay retains its original speed.");
         out->enabled = state->pending_transitions;
         out->option_count = 0;
-    } else if (index == 5) {
-        snprintf(out->id, sizeof(out->id), "extra-courses");
+    } else if (!strcmp(id, "extra-courses")) {
         snprintf(out->name, sizeof(out->name), "Extra 2P courses");
-        snprintf(out->group, sizeof(out->group), "Gameplay");
         KdcCoursePacksDescribeStatus(out->description, sizeof(out->description));
         out->enabled = state->pending_extra_courses;
         out->has_error = state->pending_course_path[0] && !state->pending_course_verified;
@@ -558,26 +579,22 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
             snprintf(out->status, sizeof(out->status), "%s",
                      state->course_path_error[0] ? state->course_path_error : "IPS unavailable or invalid.");
         out->option_count = 0;
-    } else if (index == 3) {
-        snprintf(out->id, sizeof(out->id), "hd_textures");
+    } else if (!strcmp(id, "hd_textures")) {
         snprintf(out->name, sizeof(out->name), "HD textures");
         snprintf(out->description, sizeof(out->description),
                  "Redraws course terrain, scenery and sprites at 4x with smoothed "
                  "edges. Checkerboard edges are reconstructed geometrically.");
         out->enabled = state->pending_hd;
         out->option_count = 0;
-    } else if (index == 7) {
-        snprintf(out->id, sizeof(out->id), "replays");
+    } else if (!strcmp(id, "replays")) {
         snprintf(out->name, sizeof(out->name), "Replays");
-        snprintf(out->group, sizeof(out->group), "Gameplay");
         snprintf(out->description, sizeof(out->description),
                  "Record hole runs and best shots, browse and share them, and "
                  "verify them exactly on playback. Use Ctrl+Shift+B in game for "
                  "the browser, Ctrl+Shift+R to record manually.");
         out->enabled = state->pending_replays;
         out->option_count = 2;
-    } else if (index == 6) {
-        snprintf(out->id, sizeof(out->id), "hd-interface-pack");
+    } else if (!strcmp(id, "hd-interface-pack")) {
         snprintf(out->name, sizeof(out->name), "HD interface pack");
         snprintf(out->description, sizeof(out->description),
                  "Use an external .pack file for HUD, menu and font art. "
@@ -587,9 +604,7 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
         out->enabled = state->pending_pack.enabled;
         out->has_error = state->pack_error != NULL;
         out->option_count = 0;
-    }
-    if (index == 2) {
-        snprintf(out->id, sizeof(out->id), "high-refresh");
+    } else if (!strcmp(id, "high-refresh")) {
         snprintf(out->name, sizeof(out->name), "Smooth presentation");
         snprintf(out->description, sizeof(out->description),
                  "Interpolate course camera and object motion between game ticks. "
@@ -708,8 +723,10 @@ static int GetOption(void *ctx, const char *package, const char *feature,
     }
     *out = (RecompLauncherCModOption){0};
     snprintf(out->id, sizeof(out->id), "aspect");
-    snprintf(out->label, sizeof(out->label), "View aspect");
-    snprintf(out->description, sizeof(out->description), "Automatic follows the window; a fixed ratio letterboxes when needed. Pixel aspect remains independent.");
+    snprintf(out->label, sizeof(out->label), "Widescreen ratio");
+    snprintf(out->description, sizeof(out->description),
+             "Fit window follows the window; a fixed ratio letterboxes when needed. "
+             "Pixel shape is set separately in Settings > Display.");
     snprintf(out->value, sizeof(out->value), "%s", aspect_values[state->pending_aspect]);
     snprintf(out->default_value, sizeof(out->default_value), "auto");
     out->type = RECOMP_MOD_OPTION_CHOICE;
@@ -753,7 +770,7 @@ static int GetChoice(void *ctx, const char *package, const char *feature,
         index < 0 || index >= 4 || !out) return 0;
     *out = (RecompLauncherCModChoice){0};
     snprintf(out->value, sizeof(out->value), "%s", aspect_values[index]);
-    snprintf(out->label, sizeof(out->label), "%s", index ? aspect_values[index] : "Automatic");
+    snprintf(out->label, sizeof(out->label), "%s", index ? aspect_values[index] : "Fit window");
     return 1;
 }
 
