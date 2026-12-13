@@ -1,0 +1,75 @@
+/* Where each enhancement appears in the shared launcher, and what it is called.
+ * Built once for desktop and once with __ANDROID__ defined. */
+#include "launcher_settings.h"
+#include "recomp_launcher.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "CHECK failed: %s (%s:%d)\n", #condition, __FILE__, __LINE__); \
+        return 1; \
+    } \
+} while (0)
+
+bool KdcHdEnabled(void) { return false; }
+
+static const char package_id[] = "kdc.presentation";
+static const char display[] = "Display and camera";
+static const char gameplay[] = "Gameplay";
+static const char your_files[] = "Requires your files";
+
+static const struct { const char *id, *group; } expected[] = {
+    {"widescreen", display},
+    {"orbit", display},
+    {"high-refresh", display},
+    {"hd_textures", display},
+    {"faster-transitions", gameplay},
+    {"extra-courses", gameplay},
+#ifndef __ANDROID__
+    {"hd-interface-pack", your_files},
+#endif
+    {"replays", gameplay},
+    {"regional-scenes", your_files},
+};
+
+int main(void)
+{
+    RecompLauncherCGameInfo info = {0};
+    KdcConfigureLauncher(&info);
+    CHECK(info.aspect_setting_label && !strcmp(info.aspect_setting_label, "Pixel shape"));
+    CHECK(info.aspect_setting_help && strstr(info.aspect_setting_help, "Mods > Widescreen"));
+
+    bool widescreen = false;
+    const RecompLauncherCModProvider *provider = KdcLauncherSettings(&widescreen, "");
+    const int count = provider->feature_count(provider->ctx);
+    CHECK(count == (int)(sizeof(expected) / sizeof(expected[0])));
+    int mismatches = 0;
+    for (int i = 0; i < count; ++i) {
+        RecompLauncherCModFeature feature;
+        CHECK(provider->feature_get(provider->ctx, i, &feature));
+        if (strcmp(feature.id, expected[i].id) || strcmp(feature.group, expected[i].group)) {
+            fprintf(stderr, "feature %d: got %s in \"%s\", expected %s in \"%s\"\n",
+                    i, feature.id, feature.group, expected[i].id, expected[i].group);
+            ++mismatches;
+        }
+        CHECK(!strcmp(feature.package_id, package_id));
+    }
+    CHECK(!mismatches);
+    CHECK(!provider->feature_get(provider->ctx, count, &(RecompLauncherCModFeature){0}));
+
+    RecompLauncherCModFeature feature;
+    CHECK(provider->feature_get(provider->ctx, 0, &feature));
+    CHECK(strstr(feature.description, "Pixel shape"));
+    RecompLauncherCModOption option;
+    CHECK(provider->feature_option_get(provider->ctx, package_id, "widescreen", 0, &option));
+    CHECK(!strcmp(option.id, "aspect") && !strcmp(option.label, "Widescreen ratio"));
+    CHECK(strstr(option.description, "Pixel shape"));
+    RecompLauncherCModChoice choice;
+    CHECK(provider->feature_choice_get(provider->ctx, package_id, "widescreen", "aspect", 0, &choice));
+    CHECK(!strcmp(choice.value, "auto") && !strcmp(choice.label, "Fit window"));
+    CHECK(provider->feature_choice_get(provider->ctx, package_id, "widescreen", "aspect", 3, &choice));
+    CHECK(!strcmp(choice.value, "32:9") && !strcmp(choice.label, "32:9"));
+    return 0;
+}

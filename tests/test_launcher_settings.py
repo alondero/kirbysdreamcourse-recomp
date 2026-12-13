@@ -80,7 +80,7 @@ def synthetic_gdc_ips():
 
 
 class LauncherSettingsTest(unittest.TestCase):
-    def test_widescreen_staging_and_commit(self):
+    def toolchain(self):
         root = Path(__file__).resolve().parents[1]
         compiler = shutil.which('gcc')
         ui = os.environ.get('RECOMP_UI_ROOT')
@@ -96,6 +96,32 @@ class LauncherSettingsTest(unittest.TestCase):
         if (compiler is None or not (ui / 'src/recomp_launcher.h').is_file() or
                 not (framework / 'runner/src/snes/ppu.h').is_file()):
             self.skipTest('Requires GCC and the patched launcher and framework; run tools/setup.ps1')
+        return root, compiler, ui, framework
+
+    def test_enhancement_layout(self):
+        root, compiler, ui, framework = self.toolchain()
+        for platform, flags in (('desktop', []), ('android', ['-D__ANDROID__'])):
+            with self.subTest(platform=platform), tempfile.TemporaryDirectory() as directory:
+                executable = Path(directory) / f'launcher_layout_{platform}.exe'
+                result = subprocess.run(
+                    [compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', *flags,
+                     '-I', str(root / 'src'), '-I', str(ui / 'src'),
+                     '-I', str(framework / 'runner/src'),
+                     str(root / 'tests/launcher_layout_test.c'),
+                     str(root / 'src/launcher_settings.c'),
+                     str(root / 'src/course_pack.c'),
+                     str(root / 'src/hd_pack.c'),
+                     str(ui / 'src/common/sha256.c'),
+                     str(framework / 'runner/src/sha256.c'),
+                     '-o', str(executable)],
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                result = subprocess.run([str(executable)], capture_output=True, text=True,
+                                        cwd=directory)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_widescreen_staging_and_commit(self):
+        root, compiler, ui, framework = self.toolchain()
         with tempfile.TemporaryDirectory() as directory:
             case = Path(directory)
             rom = Path(directory) / 'synthetic.sfc'
