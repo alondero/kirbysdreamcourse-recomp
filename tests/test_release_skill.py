@@ -203,7 +203,9 @@ class ReleaseSkillTests(unittest.TestCase):
     def windows_stage(self):
         stage = self.root / "windows-stage"
         stage.mkdir()
-        for name in release.NOTICES | {"README.txt", "recomplauncher.json", "assets/launcher.txt", "licenses/ui.txt"}:
+        fixture_files = (release.NOTICES | release.SHADER_PRESET_FILES |
+                         {"README.txt", "recomplauncher.json", "assets/launcher.txt", "licenses/ui.txt"})
+        for name in fixture_files:
             path = stage / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("Synthetic fixture\n", encoding="utf-8")
@@ -302,9 +304,20 @@ class ReleaseSkillTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "metadata"):
                     release.windows_files(stage, self.target, self.tag)
         info_path.write_text(json.dumps(self.build_info), encoding="utf-8")
-        (stage / "assets/launcher.txt").unlink()
+        (stage / "LICENSE").unlink()
         with self.assertRaisesRegex(ValueError, "Missing Windows package"):
             release.windows_files(stage, self.target, self.tag)
+
+    def test_windows_stage_requires_the_complete_shader_catalog(self):
+        stage = self.windows_stage()
+        release.windows_files(stage, self.target, self.tag)
+        for name in sorted(release.SHADER_PRESET_FILES):
+            with self.subTest(name=name):
+                path = stage / name
+                path.unlink()
+                with self.assertRaisesRegex(ValueError, "Missing Windows shader presets"):
+                    release.windows_files(stage, self.target, self.tag)
+                path.write_text("Synthetic fixture\n", encoding="utf-8")
 
     def stage_fixture(self, missing_dll=False):
         build = self.windows_stage()
@@ -453,7 +466,7 @@ class LinuxReleaseTests(unittest.TestCase):
         header[:6] = b"\x7fELF\x02\x01"
         header[16:20] = b"\x03\0\x3e\0"
         (self.stage / "KirbyDreamCourseRecomp").write_bytes(header)
-        for name in ("assets/font.ttf", "licenses/notice.txt"):
+        for name in ("assets/font.ttf", "licenses/notice.txt", *release.SHADER_PRESET_FILES):
             path = self.stage / name
             path.parent.mkdir(exist_ok=True)
             path.write_text("Synthetic fixture\n", encoding="utf-8")
@@ -481,8 +494,15 @@ class LinuxReleaseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "x86-64 ELF"):
                     release.linux_files(self.stage, self.target, self.tag)
         binary.write_bytes(original)
-        (self.stage / "assets/font.ttf").unlink()
+        (self.stage / "LICENSE").unlink()
         with self.assertRaisesRegex(ValueError, "Missing Linux"):
+            release.linux_files(self.stage, self.target, self.tag)
+
+    def test_linux_stage_requires_the_complete_shader_catalog(self):
+        release.linux_files(self.stage, self.target, self.tag)
+        missing = "assets/shaders/_passes/crt-soft-pass.glsl"
+        (self.stage / missing).unlink()
+        with self.assertRaisesRegex(ValueError, "Missing Linux shader presets"):
             release.linux_files(self.stage, self.target, self.tag)
 
     def test_linux_stage_rejects_private_content_source_and_session_settings(self):

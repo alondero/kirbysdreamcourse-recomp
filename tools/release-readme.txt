@@ -16,6 +16,8 @@ Japan gameplay uses the interpreter and saves to saves/japan/save.srm.
 Player one defaults to keyboard: arrows, X for A, Z for B, Return for Start,
 Right Shift for Select. Configure controllers and player two in the launcher.
 Ctrl+L opens settings during play. Alt+Return toggles fullscreen.
+Settings > Display > Shader offers CRT Soft, LCD Grid, Sharp and Warm
+Composite presets on OpenGL; assets/shaders must stay beside the executable.
 F11 opens save states. F12 opens/closes rewind; Escape or B also leaves rewind.
 Choose PRACTICE on the game's title menu to select a course and hole.
 During practice, Start opens resume, restart, hole selection and exit.
