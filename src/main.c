@@ -428,6 +428,9 @@ static const SnesDesktopHostGame kGameHost = {
     .on_shutdown       = Shutdown,
     .on_rom_loaded      = OnRomLoaded,
     .display_aspect_supported = 1,
+#ifndef __ANDROID__
+    .shader_supported   = 1,
+#endif
     .mods_provider      = LauncherSettings,
     .configure_launcher = ConfigureLauncher,
     .prepare_frame       = PrepareWideFrame,

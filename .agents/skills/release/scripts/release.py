@@ -21,6 +21,12 @@ PRIVATE_DIRS = {"local", "generated", "recordings", "saves", "roms", "rom-assets
 PRIVATE_SUFFIXES = {".sfc", ".smc", ".fig", ".bin", ".sav", ".srm", ".state",
                     ".exe", ".dll", ".pdb", ".wav", ".pcm", ".log"}
 NOTICES = {"LICENSE", "LICENSE.snesrecomp", "LICENSE.SDL3.txt", "THIRD_PARTY_ATTRIBUTION.md"}
+SHADER_PRESET_NAMES = ("crt-soft", "lcd-grid", "sharp", "warm-composite")
+SHADER_PRESET_FILES = {
+    "assets/shaders/README.md",
+    *(f"assets/shaders/{name}.glslp" for name in SHADER_PRESET_NAMES),
+    *(f"assets/shaders/_passes/{name}-pass.glsl" for name in SHADER_PRESET_NAMES),
+}
 WINDOWS_DLLS = set("advapi32 bcrypt cfgmgr32 comctl32 comdlg32 d2d1 d3d11 d3d12 dbghelp "
                    "dinput8 dwmapi dwrite dxgi gdi32 hid imm32 iphlpapi kernel32 ksuser "
                    "msimg32 msvcrt ntdll ole32 oleaut32 opengl32 powrprof propsys psapi "
@@ -202,6 +208,9 @@ def windows_files(stage, target, tag):
     if missing or not any(name.startswith("assets/") for name in names) \
             or not any(name.startswith("licenses/") for name in names):
         raise ValueError(f"Missing Windows package files/resources/notices: {sorted(missing)}")
+    missing_shaders = SHADER_PRESET_FILES - names
+    if missing_shaders:
+        raise ValueError(f"Missing Windows shader presets: {sorted(missing_shaders)}")
     with (stage / "KirbyDreamCourseRecomp.exe").open("rb") as executable:
         if executable.read(2) != b"MZ":
             raise ValueError("Expected a Windows x64 PE executable")
@@ -339,6 +348,9 @@ def linux_files(stage, target, tag):
     if required - names or not any(n.startswith("assets/") for n in names) \
             or not any(n.startswith("licenses/") for n in names):
         raise ValueError("Missing Linux package files/resources/notices")
+    missing_shaders = SHADER_PRESET_FILES - names
+    if missing_shaders:
+        raise ValueError(f"Missing Linux shader presets: {sorted(missing_shaders)}")
     header = (stage / "KirbyDreamCourseRecomp").read_bytes()[:20]
     if (len(header) != 20 or header[:6] != b"\x7fELF\x02\x01"
             or header[16:18] not in (b"\x02\0", b"\x03\0") or header[18:20] != b"\x3e\0"):

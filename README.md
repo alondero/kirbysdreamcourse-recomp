@@ -302,7 +302,7 @@ Address**. Online Netplay does the same job without router changes.
 
 The launcher includes:
 
-- fullscreen, window scale, pixel shape, filtering, VSync and volume;
+- fullscreen, window scale, pixel shape, filtering, shader preset, VSync and volume;
 - renderer and audio sample rate, chosen at startup;
 - player-one and player-two input sources and bindings (Controller);
 - Kirby's optional enhancements (Mods), grouped as **Display and camera**
@@ -313,6 +313,12 @@ The launcher includes:
 **Pixel shape** sets the shape of each pixel (4:3 TV, 8:7 square pixels or
 1:1 square frame). It does not show more of the course; **Mods → Widescreen**
 does, and keeps the chosen pixel shape.
+
+On Windows and Linux, **Shader** offers the bundled **CRT Soft**, **LCD Grid**,
+**Sharp** and **Warm Composite** presentation presets plus player-supplied
+`.glsl` / `.glslp` files. They require the OpenGL presenter and are
+presentation-only. See [display shaders](docs/display-shaders.md) for custom
+presets, fallback behavior and the current software-HD performance caveat.
 
 Changes persist in `config.ini` and `keybinds.ini` beside the executable (or
 inside a `--data` folder when one is selected), and the launcher remembers

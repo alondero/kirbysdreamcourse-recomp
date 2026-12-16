@@ -28,6 +28,15 @@ and [Creative Commons legal code](https://creativecommons.org/licenses/by-sa/4.0
 Upstream component details and exact project pins are in
 [the menu research](docs/menu-research.md).
 
+## Shared SNES shader presets
+
+Desktop packages include SNESRecomp's shared **CRT Soft**, **LCD Grid**,
+**Sharp** and **Warm Composite** GLSL preset catalog under
+`assets/shaders/`. The presets and passes were originally written for Mega Man X Recomp
+and are public domain / CC0-1.0; each pass retains that notice. The
+staged `assets/shaders/README.md` is the license/attribution notice for the
+catalog. These presentation shaders contain no Kirby game assets.
+
 ## Online multiplayer networking
 
 Kirby links [recomp-net](https://github.com/RetroPortingToolKit/recomp-net) at
