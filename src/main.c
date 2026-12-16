@@ -33,6 +33,7 @@
 #include "dev_start.h"
 #include "course_pack.h"
 #include "course_view.h"
+#include "portrait_layout.h"
 #include "course_camera_host.h"
 #include "course_orbit.h"
 #include "host_clock.h"
@@ -177,6 +178,61 @@ static void SetGameplayControlsVisible(int visible)
 static void SetEditorDirectControls(int active)
 {
     CallAndroidControls("setEditorDirectControls", active);
+}
+
+static int android_portrait_sent = -1;
+static int android_controls_left, android_controls_top;
+static int android_controls_right, android_controls_bottom;
+
+static void SetAndroidGameplayLayout(int portrait, int left, int top, int right, int bottom)
+{
+    if (android_portrait_sent == (portrait != 0) &&
+        android_controls_left == left && android_controls_top == top &&
+        android_controls_right == right && android_controls_bottom == bottom)
+        return;
+    android_portrait_sent = portrait != 0;
+    android_controls_left = left;
+    android_controls_top = top;
+    android_controls_right = right;
+    android_controls_bottom = bottom;
+    JNIEnv *env = SDL_GetAndroidJNIEnv();
+    if (!env) return;
+    jobject activity = SDL_GetAndroidActivity();
+    if (!activity) return;
+    jclass activity_class = (*env)->GetObjectClass(env, activity);
+    jmethodID setter = (*env)->GetMethodID(env, activity_class, "setGameplayLayout", "(ZIIII)V");
+    if (setter)
+        (*env)->CallVoidMethod(env, activity, setter, (jboolean)(portrait != 0),
+                               (jint)left, (jint)top, (jint)right, (jint)bottom);
+    (*env)->DeleteLocalRef(env, activity_class);
+    (*env)->DeleteLocalRef(env, activity);
+}
+
+/* Portrait Android play renders the game frame below the top safe inset and
+ * tells the Java overlay where the remaining safe area for controls begins. */
+static void ComputeAndroidViewport(int frame_w, int frame_h, int drawable_w, int drawable_h,
+                                   SnesDisplayViewport *viewport)
+{
+    int safe_x = 0, safe_y = 0, safe_width = drawable_w, safe_height = drawable_h;
+    SDL_Rect safe;
+    if (g_window && SDL_GetWindowSafeArea(g_window, &safe) && safe.w > 0 && safe.h > 0) {
+        safe_x = safe.x;
+        safe_y = safe.y;
+        safe_width = safe.w;
+        safe_height = safe.h;
+    }
+    KdcPortraitLayout layout;
+    if (KdcPortraitLayoutCompute(frame_w, frame_h, drawable_w, drawable_h,
+                                 safe_x, safe_y, safe_width, safe_height,
+                                 g_config.display_aspect, g_config.ignore_aspect_ratio,
+                                 &layout)) {
+        *viewport = layout.viewport;
+        SetAndroidGameplayLayout(1, layout.controls_x, layout.controls_y,
+                                 layout.controls_x + layout.controls_width,
+                                 layout.controls_y + layout.controls_height);
+    } else {
+        SetAndroidGameplayLayout(0, 0, 0, 0, 0);
+    }
 }
 #endif
 
@@ -434,6 +490,9 @@ static const SnesDesktopHostGame kGameHost = {
     .mods_provider      = LauncherSettings,
     .configure_launcher = ConfigureLauncher,
     .prepare_frame       = PrepareWideFrame,
+#ifdef __ANDROID__
+    .compute_viewport    = ComputeAndroidViewport,
+#endif
     .before_run_frame    = BeforePresentationFrame,
     .end_sim_frame       = CapturePresentation,
     .presentation_hz     = PresentationHz,
@@ -478,7 +537,7 @@ int main(int argc, char **argv)
 #ifdef __ANDROID__
     ForwardStdioToLogcat();
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
-    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "Portrait LandscapeLeft LandscapeRight");
 #endif
 #ifdef KDC_RELEASE_DEFAULTS
     /* Match play_experimental.ps1 for direct release launches. Explicit

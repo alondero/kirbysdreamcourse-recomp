@@ -23,6 +23,9 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
     private InputManager inputs;
     private boolean gameplayControlsVisible;
     private boolean editorDirectControls;
+    private boolean portraitLayout;
+    private int controlsLeft, controlsTop, controlsRight, controlsBottom;
+    private int safeLeft, safeTop, safeRight, safeBottom;
 
     @Override protected String[] getLibraries() { return new String[]{"main"}; }
     @Override protected String[] getArguments() {
@@ -74,6 +77,28 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         });
     }
 
+    // Called by the SDL thread with the portrait controls rectangle, or false
+    // when landscape restores the default full-screen layout.
+    public void setGameplayLayout(boolean portrait, int left, int top, int right, int bottom) {
+        runOnUiThread(() -> {
+            if (isFinishing()) return;
+            portraitLayout = portrait;
+            controlsLeft = left;
+            controlsTop = top;
+            controlsRight = right;
+            controlsBottom = bottom;
+            if (controls != null)
+                controls.setPortraitLayout(portrait, left, top, right, bottom);
+            updateMenuPadding();
+        });
+    }
+
+    private void updateMenuPadding() {
+        if (menuOverlay == null) return;
+        menuOverlay.setPadding(safeLeft, portraitLayout ? controlsTop : safeTop,
+                safeRight, safeBottom);
+    }
+
     @Override protected void onDestroy() {
         super.onDestroy(); // SDL sends quit and waits for the game thread.
         // Each session needs fresh native globals. The import screen owns a separate process.
@@ -85,6 +110,8 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         if (mLayout == null) return;
         controls = new TouchController(this);
         mLayout.addView(controls, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        if (portraitLayout)
+            controls.setPortraitLayout(true, controlsLeft, controlsTop, controlsRight, controlsBottom);
         addMenuButton();
         inputs = getSystemService(InputManager.class);
         updateControls();
@@ -94,12 +121,20 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         menuOverlay = new FrameLayout(this);
         menuOverlay.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
-                Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars() |
+                        WindowInsets.Type.systemGestures() | WindowInsets.Type.mandatorySystemGestures() |
+                        WindowInsets.Type.tappableElement() | WindowInsets.Type.displayCutout());
+                safeLeft = safe.left;
+                safeTop = safe.top;
+                safeRight = safe.right;
+                safeBottom = safe.bottom;
             } else {
-                view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+                safeLeft = insets.getSystemWindowInsetLeft();
+                safeTop = insets.getSystemWindowInsetTop();
+                safeRight = insets.getSystemWindowInsetRight();
+                safeBottom = insets.getSystemWindowInsetBottom();
             }
+            updateMenuPadding();
             return insets;
         });
         float density = getResources().getDisplayMetrics().density;
