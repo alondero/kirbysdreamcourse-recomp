@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.graphics.Insets;
+import android.os.Build;
+import android.view.View;
+import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -31,6 +35,27 @@ public class ImportActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         int margin = (int)(24 * getResources().getDisplayMetrics().density);
         box.setPadding(margin, margin, margin, margin);
+        // Draw edge-to-edge on Android 15+, so pad the form out of the status
+        // bar, nav bar and any portrait cutout instead of letting the first
+        // line sit underneath the clock.
+        box.setOnApplyWindowInsetsListener((v, insets) -> {
+            int left, top, right, bottom;
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                left = bars.left;
+                top = bars.top;
+                right = bars.right;
+                bottom = bars.bottom;
+            } else {
+                left = insets.getSystemWindowInsetLeft();
+                top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            v.setPadding(margin + left, margin + top, margin + right, margin + bottom);
+            return insets;
+        });
         message = new TextView(this);
         message.setText("Choose a headerless Kirby’s Dream Course (USA) or Kirby Bowl (Japan) ROM.");
         box.addView(message);

@@ -1,5 +1,5 @@
 diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
-index 6600d1c..6b95427 100644
+index 3e64f5a..1ea685e 100644
 --- a/src/common/backends/imgui/launcher_imgui.cpp
 +++ b/src/common/backends/imgui/launcher_imgui.cpp
 @@ -243,6 +243,58 @@ void scale_mouse_event(SDL_Event& e, float coords) {
@@ -61,7 +61,7 @@ index 6600d1c..6b95427 100644
  /* True where the SDL backend re-asserts the cursor from the global mouse
   * state every frame (the same driver whitelist it uses). Elsewhere — Wayland —
   * there is no global cursor and motion events are the only source, so asking
-@@ -2530,7 +2582,13 @@ void draw_game_panel(LauncherModel* m, const LauncherTheme& th, bool fill_h = fa
+@@ -2532,7 +2584,13 @@ void draw_game_panel(LauncherModel* m, const LauncherTheme& th, bool fill_h = fa
          }
      }
  
@@ -76,17 +76,176 @@ index 6600d1c..6b95427 100644
  
      // A required system file the host could not find (GameInfo.bios_name):
      // say so where the player is looking and point at Settings, which owns the
-@@ -5158,7 +5216,8 @@ void panel_hotkeys_draw(LauncherModel* m, const LauncherTheme* th) {
+@@ -2676,7 +2734,14 @@ void draw_save_row(LauncherModel* m, const LauncherTheme& th) {
+     ImGui::AlignTextToFramePadding();
+     ImGui::TextUnformatted(ui_text("Save"));
+     ImGui::PopStyleColor();
++#ifdef __ANDROID__
++    if (ImGui::GetWindowWidth() < px(380.0f))
++        ImGui::SameLine(0, px(4));
++    else
++        ImGui::SameLine(px(76));
++#else
+     ImGui::SameLine(px(76));
++#endif
+     ImGui::AlignTextToFramePadding();
+     if (has_save) {
+         // Just the file name (no size annotation) — right-elided with "…" so a
+@@ -5160,7 +5225,12 @@ void panel_hotkeys_draw(LauncherModel* m, const LauncherTheme* th) {
  // registry's available() gate.
  void draw_settings(LauncherModel* m, const LauncherTheme& th) {
      if (m->settings_saved_on_exit) {
 -        ImGui::TextDisabled("Changes are saved when you press Play or close the launcher.");
-+        ImGui::TextDisabled("Changes are saved when you press %s or close the launcher.",
++        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
++        ImGui::PushTextWrapPos(0.0f);
++        ImGui::TextWrapped("Changes are saved when you press %s or close the launcher.",
 +                            m->in_session ? ui_text("RESUME") : ui_text("PLAY"));
++        ImGui::PopTextWrapPos();
++        ImGui::PopStyleColor();
          ImGui::Spacing();
      }
      // Row 1: DISPLAY | AUDIO share the top band. For the legacy minimal
-@@ -14187,9 +14246,14 @@ void draw_skip_modal(LauncherModel* m) {
+@@ -10999,7 +11069,12 @@ static void np_enter_netplay(LauncherModel* m, int mode) {
+ static bool np_mode_card(const LauncherTheme& th, const char* id, const char* title,
+                          const char* body, float w, bool accent) {
+     ImGui::PushID(id);
+-    const float h = px(150);
++    /* Portrait-width cards wrap the body to several lines, so grow the card —
++     * five lines or more is enough to spill out of the old fixed height. */
++    const float wrap_w = w - px(20) - px(28);
++    const float text_h = ImGui::CalcTextSize(body, nullptr, false, wrap_w).y;
++    const float h = text_h + px(50) + px(18) > px(150)
++                        ? text_h + px(50) + px(18) : px(150);
+     const ImVec2 p = ImGui::GetCursorScreenPos();
+     ImDrawList* dl = ImGui::GetWindowDrawList();
+     const bool pressed = ImGui::InvisibleButton("##card", ImVec2(w, h));
+@@ -11025,7 +11100,7 @@ static bool np_mode_card(const LauncherTheme& th, const char* id, const char* ti
+      * drift from where the text actually starts. The right inset is a little
+      * wider than the left on purpose: a wrap point is where a word may still
+      * begin, so the last glyph of a long word lands beyond it. */
+-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + (w - px(20) - px(28)));
++    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrap_w);
+     ImGui::TextColored(col(th.text_muted), "%s", body);
+     ImGui::PopTextWrapPos();
+     ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + h + px(14)));
+@@ -11046,7 +11121,12 @@ void draw_netplay_mode_page(LauncherModel* m, const LauncherTheme& th) {
+         if (npp && npp->pump) npp->pump(npp->ctx);
+     }
+     const float avail_w = ImGui::GetContentRegionAvail().x;
+-    const float card_w = avail_w > px(900) ? px(420) : (avail_w - px(30)) * 0.5f;
++    /* Two half-width cards only make sense when there is room for both
++     * columns; on portrait phones stack them full-width. */
++    const bool stacked_cards = avail_w < px(620);
++    const float card_w = stacked_cards
++                             ? avail_w
++                             : (avail_w > px(900) ? px(420) : (avail_w - px(30)) * 0.5f);
+ 
+     ImGui::TextColored(col(th.accent2), "NETPLAY");
+     ImGui::Spacing();
+@@ -11065,7 +11145,9 @@ void draw_netplay_mode_page(LauncherModel* m, const LauncherTheme& th) {
+         np_enter_netplay(m, 1);
+     }
+ 
+-    ImGui::SetCursorScreenPos(ImVec2(row.x + card_w + px(24), row.y));
++    float cards_bottom = ImGui::GetCursorScreenPos().y - px(14);
++    if (!stacked_cards)
++        ImGui::SetCursorScreenPos(ImVec2(row.x + card_w + px(24), row.y));
+     const bool offered = np_account_offered(m);
+     const auto* npa = np_cb(m);
+     const int acct = (npa && npa->account_state) ? npa->account_state(npa->ctx)
+@@ -11105,6 +11187,8 @@ void draw_netplay_mode_page(LauncherModel* m, const LauncherTheme& th) {
+     const bool online_hit = np_mode_card(th, "online", "Online Netplay",
+                                          online_body, card_w, true);
+     ImGui::EndDisabled();
++    if (ImGui::GetCursorScreenPos().y - px(14) > cards_bottom)
++        cards_bottom = ImGui::GetCursorScreenPos().y - px(14);
+     if (online_hit) {
+         /* Skip the sign-in page when there is nothing to sign in to, or when
+          * this machine is already signed in -- which is the normal case after
+@@ -11121,7 +11205,7 @@ void draw_netplay_mode_page(LauncherModel* m, const LauncherTheme& th) {
+      * who is a guest because the redemption FAILED was previously told
+      * nothing at all, and had no way to tell that apart from never having
+      * signed in. */
+-    ImGui::SetCursorScreenPos(ImVec2(row.x, row.y + px(190)));
++    ImGui::SetCursorScreenPos(ImVec2(row.x, cards_bottom + px(40)));
+     if (offered && acct == RECOMP_LAUNCHER_ACCOUNT_SIGNED_IN) {
+         const char* h = npa->account_handle ? npa->account_handle(npa->ctx) : "";
+         char disp[128];
+@@ -12739,10 +12823,15 @@ const LauncherPanel kPanelRegistry[] = {
+ // running cursor) so it is pixel-identical on every view and the CTA's glow
+ // always has clearance below the divider — Settings has less body content, and
+ // a cursor-relative footer let the glow ride up into the rule.
+-void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h) {
++void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h, bool stacked = false) {
+     const ImVec2 origin = ImGui::GetCursorScreenPos();
+     const float  fullw  = ImGui::GetContentRegionAvail().x;
+-    const float  play_w = px(210), play_h = px(46);
++    const float  play_h = px(46);
++    // Keep both action buttons on the row on narrow portrait screens.
++    const float  play_w = (fullw - px(12.0f)) * 0.56f < px(210.0f)
++                              ? (fullw - px(12.0f)) * 0.56f : px(210.0f);
++    const float  side_w = (fullw - px(12.0f) - play_w) < px(170.0f)
++                              ? (fullw - px(12.0f) - play_w) : px(170.0f);
+ 
+     // divider at the very top of the band
+     ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
+@@ -12753,18 +12842,22 @@ void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h) {
+     // CTA centred in the remaining band height (glow clears the rule on both sides)
+     const float band_y = origin.y + px(1.5f);
+     const float band_h = footer_h - px(1.5f);
+-    const float cta_y  = band_y + (band_h - play_h) * 0.5f;
++    const float cta_y  = stacked ? origin.y + footer_h - play_h - px(22.0f)
++                                 : band_y + (band_h - play_h) * 0.5f;
+ 
+     const ImVec2 win = ImGui::GetWindowPos();
+     if (m->view == LNG_VIEW_DASHBOARD) {
+         bool skip = m->s.skip_launcher != 0;
+-        ImGui::SetCursorScreenPos(ImVec2(origin.x, cta_y + (play_h - ImGui::GetFrameHeight()) * 0.5f));
++        ImGui::SetCursorScreenPos(ImVec2(origin.x, stacked
++            ? origin.y + px(8.0f)
++            : cta_y + (play_h - ImGui::GetFrameHeight()) * 0.5f));
+         if (ImGui::Checkbox(ui_text("Skip launcher on boot"), &skip))
+             launcher_model_request_skip_toggle(m);
+     } else if (m->view == LNG_VIEW_SETTINGS &&
+                launcher_model_can_restore_defaults(m)) {
+         ImGui::SetCursorScreenPos(
+-            ImVec2(origin.x, cta_y + (play_h - px(34.0f)) * 0.5f));
++            ImVec2(origin.x, stacked ? origin.y + px(8.0f)
++                                     : cta_y + (play_h - px(34.0f)) * 0.5f));
+         if (ImGui::Button(ui_text("Restore Defaults"), ImVec2(px(150.0f), px(34.0f))))
+             launcher_model_request_restore_defaults(m);
+     }
+@@ -13000,14 +13093,14 @@ void draw_footer(LauncherModel* m, const LauncherTheme& th, float footer_h) {
+         /* Opened from a running game: closing the window resumes it, so
+          * leaving the game needs a button of its own. Netplay cannot start
+          * from here -- the session it would replace is still alive. */
+-        const float quit_w = px(170.0f);
++        const float quit_w = side_w;
+         ImGui::SetCursorScreenPos(ImVec2(play_x - quit_w - px(12.0f), cta_y));
+         if (ImGui::Button(ui_text("QUIT GAME"), ImVec2(quit_w, play_h)))
+             m->action = LNG_ACTION_QUIT;
+     } else if (m->netplay_supported &&
+         (m->view == LNG_VIEW_DASHBOARD || m->view == LNG_VIEW_SETTINGS ||
+          m->view == LNG_VIEW_CONTROLLER)) {
+-        const float net_w = px(170.0f);
++        const float net_w = side_w;
+         ImGui::SetCursorScreenPos(ImVec2(play_x - net_w - px(12.0f), cta_y));
+         if (ImGui::Button(ui_text("NETPLAY"), ImVec2(net_w, play_h))) {
+             /* The fork first. Connecting used to start here, which meant a LAN
+@@ -13139,7 +13232,11 @@ static void draw_setup_progress_modal(LauncherModel* m, const LauncherTheme& th)
+     ImGui::OpenPopup(kProgPopup);
+     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+     ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+-    ImGui::SetNextWindowSize(ImVec2(px(480), 0), ImGuiCond_Always);
++    /* Keep the modal inside narrow portrait screens instead of hanging off
++     * both edges at its desktop width. */
++    const float modal_w = ImGui::GetMainViewport()->WorkSize.x - px(32);
++    ImGui::SetNextWindowSize(ImVec2(px(480) < modal_w ? px(480) : modal_w, 0),
++                             ImGuiCond_Always);
+     const ImGuiWindowFlags flags =
+         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize;
+@@ -14189,9 +14286,14 @@ void draw_skip_modal(LauncherModel* m) {
      ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
      if (ImGui::BeginPopupModal("Skip the launcher on boot?", nullptr,
                                 ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -101,7 +260,108 @@ index 6600d1c..6b95427 100644
          ImGui::Spacing();
          if (ImGui::Button("Cancel", ImVec2(px(120), 0))) {
              launcher_model_skip_cancel(m); ImGui::CloseCurrentPopup();
-@@ -15020,6 +15084,9 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+@@ -14287,6 +14389,13 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     // so a short wide mark (e.g. the NES "Nintendo" pill, ~4:1) sits centered
+     // between the two lines rather than hugging the first.
+     float hdr_top = ImGui::GetCursorPosY();
++#ifdef __ANDROID__
++    // Portrait phones are narrower than the desktop header's single row:
++    // wrap the title beside the brand and move the nav buttons below it.
++    const bool compact_header = logical_w < 620;
++#else
++    const bool compact_header = false;
++#endif
+     // Header brand mark. Drawn only when the profile ships one: a profile can
+     // opt out (empty brand, e.g. N64 which leads with its wordmark), in which
+     // case g_brand never loads and the title block starts flush-left with no
+@@ -14313,13 +14422,20 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+                         ? px(brand_w) / (float)g_brand.w : px(brand_h) / (float)g_brand.h;
+             fit_h = g_brand.h * s;
+         }
+-        ImGui::SetCursorPosY(hdr_top + (block_h - fit_h) * 0.5f);
++        if (!compact_header)
++            ImGui::SetCursorPosY(hdr_top + (block_h - fit_h) * 0.5f);
+         image_fit(g_brand, brand_w, brand_h); ImGui::SameLine(0, px(12));
+         ImGui::SetCursorPosY(hdr_top);
+     }
+     ImGui::BeginGroup();
+-        ImGui::SetWindowFontScale(1.55f);
+-        ImGui::TextUnformatted(m->game_name ? m->game_name : "(null)");
++        ImGui::SetWindowFontScale(compact_header ? 1.30f : 1.55f);
++        if (compact_header) {
++            ImGui::PushTextWrapPos(ImGui::GetWindowContentRegionMax().x);
++            ImGui::TextWrapped("%s", m->game_name ? m->game_name : "(null)");
++            ImGui::PopTextWrapPos();
++        } else {
++            ImGui::TextUnformatted(m->game_name ? m->game_name : "(null)");
++        }
+         ImGui::SetWindowFontScale(1.0f);
+         // Platform lockup: the wordmark image when a host supplied one
+         // (SystemProfile.wordmark_image), else the plain platform text.
+@@ -14337,14 +14453,20 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+         const float resume_x = ImGui::GetCursorPosX();
+         const float resume_y = ImGui::GetCursorPosY();
+         const float right = ImGui::GetWindowContentRegionMax().x;
+-        const float y = hdr_top + px(6.0f);
++        const float y = compact_header ? resume_y + px(6.0f) : hdr_top + px(6.0f);
+         if (m->view == LNG_VIEW_DASHBOARD) {
+             const int count = 1 + (m->mods ? 1 : 0) +
+                               (m->has_assist_tools ? 1 : 0) +
+                               ((m->credits_text && m->credits_text[0]) ? 1 : 0);
+-            const float w = px(110.0f);
+-            const float total = w * count + gap * (count - 1);
+-            ImGui::SetCursorPos(ImVec2(right - total, y));
++            float w = px(110.0f);
++            if (compact_header) {
++                const float avail = right - resume_x;
++                w = (avail - gap * (count - 1)) / count;
++                ImGui::SetCursorPos(ImVec2(resume_x, y));
++            } else {
++                const float total = w * count + gap * (count - 1);
++                ImGui::SetCursorPos(ImVec2(right - total, y));
++            }
+             if (ImGui::Button(ui_text("Settings"), ImVec2(w, px(34))))
+                 launcher_model_set_view(m, LNG_VIEW_SETTINGS);
+             if (m->mods) {
+@@ -14407,7 +14529,10 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+         }
+         // Absolute placement prevents three dashboard buttons from mutating
+         // the title group's line state and wrapping Settings into the body.
+-        ImGui::SetCursorPos(ImVec2(resume_x, resume_y));
++        if (compact_header)
++            ImGui::SetCursorPos(ImVec2(resume_x, y + px(34.0f) + px(8.0f)));
++        else
++            ImGui::SetCursorPos(ImVec2(resume_x, resume_y));
+     }
+     // marquee underline: neon gradient rule under the header
+     ImGui::Dummy(ImVec2(0, px(8.0f)));
+@@ -14425,7 +14550,15 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+ 
+     // Body: fixed-height child that scrolls when content overflows, so nothing
+     // is ever clipped out of reach. The footer below stays fixed (in the fold).
+-    const float footer_h = px(92.0f);   // divider + clearance + CTA + its glow
++    bool stacked_footer = false;
++#ifdef __ANDROID__
++    // Portrait phones: give the Skip launcher checkbox / Restore Defaults its
++    // own row above the primary action buttons instead of overlapping them.
++    stacked_footer = logical_w < 620 &&
++        (m->view == LNG_VIEW_DASHBOARD ||
++         (m->view == LNG_VIEW_SETTINGS && launcher_model_can_restore_defaults(m)));
++#endif
++    const float footer_h = px(stacked_footer ? 132.0f : 92.0f);
+     float body_h = ImGui::GetContentRegionAvail().y - footer_h;
+     if (body_h < px(80.0f)) body_h = px(80.0f);
+     begin_container("body", ImVec2(0, body_h));
+@@ -14443,7 +14576,7 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+     }
+     end_container();
+ 
+-    draw_footer(m, th, footer_h);
++    draw_footer(m, th, footer_h, stacked_footer);
+     if (launch_commit_pending()) {
+         /* PLAY queued a job in the footer. Finish this drawing stack without
+          * any later modal/provider/model callbacks; start only after return. */
+@@ -15022,6 +15155,9 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
      // that scale so the path can be exercised on a 100% display; nothing here
      // reads the env var any more.
      bool first_present_marked = false;
@@ -111,7 +371,7 @@ index 6600d1c..6b95427 100644
  
      while ((m->action == LNG_ACTION_NONE && !p->should_quit) ||
             launch_commit.job.pending()) {
-@@ -15052,6 +15119,15 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+@@ -15054,6 +15190,15 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
              /* Window coordinates -> logical units, before anything reads the
               * event. No-op unless the platform layer synthesized the split. */
              scale_mouse_event(ev, p->input_scale);
@@ -127,7 +387,7 @@ index 6600d1c..6b95427 100644
              if (ev.type == SDL_EVENT_QUIT || ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
                  if (launch_commit.job.pending()) launch_commit.close_requested = true;
                  else p->should_quit = true;
-@@ -15061,6 +15137,15 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
+@@ -15063,6 +15208,15 @@ extern "C" LngAction launcher_backend_run(LauncherPlatform* p,
                  continue;
              }
              if (try_capture(m, ev)) continue;

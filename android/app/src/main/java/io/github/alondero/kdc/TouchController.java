@@ -41,6 +41,8 @@ final class TouchController extends ViewGroup {
     private float unit, padX, padY;
     private int held;
     private boolean tracking;
+    private boolean portrait;
+    private int rectLeft, rectTop, rectRight, rectBottom;
 
     TouchController(Context context) {
         super(context);
@@ -90,14 +92,36 @@ final class TouchController extends ViewGroup {
         setPadding(cutout == null ? 0 : cutout.getSafeInsetLeft(), 0,
                 cutout == null ? 0 : cutout.getSafeInsetRight(),
                 cutout == null ? 0 : cutout.getSafeInsetBottom());
+        requestLayout();
         return super.onApplyWindowInsets(insets);
+    }
+
+    // Native code supplies the safe rectangle below the portrait game frame.
+    void setPortraitLayout(boolean portrait, int left, int top, int right, int bottom) {
+        this.portrait = portrait;
+        rectLeft = left;
+        rectTop = top;
+        rectRight = right;
+        rectBottom = bottom;
+        requestLayout();
+        invalidate();
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int width = MeasureSpec.getSize(widthSpec), height = MeasureSpec.getSize(heightSpec);
         setMeasuredDimension(width, height);
-        float usableWidth = width - getPaddingLeft() - getPaddingRight();
-        unit = Math.min(48 * density, Math.min(usableWidth / 11, (height - getPaddingBottom()) / 5.8f));
+        if (portrait) {
+            float usableWidth = Math.max(1, rectRight - rectLeft);
+            float usableHeight = Math.max(1, rectBottom - rectTop);
+            // Reserve a strip below the game frame for the Menu button.
+            float heightBudget = usableHeight - 64 * density;
+            float heightLimit = (heightBudget > 0 ? heightBudget : usableHeight) / 5.6f;
+            unit = Math.min(56 * density, Math.min(usableWidth / 7.6f, heightLimit));
+            if (unit < 1) unit = 1;
+        } else {
+            float usableWidth = width - getPaddingLeft() - getPaddingRight();
+            unit = Math.min(48 * density, Math.min(usableWidth / 11, (height - getPaddingBottom()) / 5.8f));
+        }
         for (Key key : KEYS) {
             boolean menu = key == Key.SELECT || key == Key.START;
             boolean shoulder = key == Key.L || key == Key.R;
@@ -121,10 +145,18 @@ final class TouchController extends ViewGroup {
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         if (changed) release();
-        float left = getPaddingLeft(), right = getWidth() - getPaddingRight();
-        float bottom = getHeight() - getPaddingBottom();
+        float left, right, bottom;
+        if (portrait) {
+            left = rectLeft;
+            right = rectRight;
+            bottom = rectBottom;
+        } else {
+            left = getPaddingLeft();
+            right = getWidth() - getPaddingRight();
+            bottom = getHeight() - getPaddingBottom();
+        }
         padX = left + 2.05f * unit;
-        padY = bottom - 1.95f * unit;
+        padY = bottom - (portrait ? 2.75f : 1.95f) * unit;
         float faceX = right - 2.05f * unit;
         float step = .81f * unit;
         float arm = .5f * unit, tip = step + arm;
@@ -153,8 +185,9 @@ final class TouchController extends ViewGroup {
         place(Key.L, padX, padY - 2.25f * unit);
         place(Key.R, faceX, padY - 2.25f * unit);
         float middle = (left + right) / 2;
-        place(Key.SELECT, middle - .86f * unit, bottom - .72f * unit);
-        place(Key.START, middle + .86f * unit, bottom - .72f * unit);
+        float selectY = bottom - (portrait ? .65f : .72f) * unit;
+        place(Key.SELECT, middle - .86f * unit, selectY);
+        place(Key.START, middle + .86f * unit, selectY);
     }
 
     @Override protected void onDraw(Canvas canvas) {

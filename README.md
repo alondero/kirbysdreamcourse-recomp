@@ -108,9 +108,10 @@ required. See [Linux support](docs/linux.md) for build commands and Steam Deck
 verification limits.
 
 **Android** 9 or newer (arm64) opens with the ROM picker: tap **Choose ROM** and
-select the supported image, then play in landscape using the touch controls or a
-controller. Tap **Menu** in the upper-right corner, use Android **Back**, or
-press **Select+L3** to open the shared settings during play. See
+select the supported image, then play in portrait or landscape using the touch
+controls or a controller. In portrait the game picture sits above the controls;
+in landscape the controls sit at the sides. Tap **Menu**, use Android **Back**,
+or press **Select+L3** to open the shared settings during play. See
 [Android support](docs/android.md).
 
 The project does not include the game data. If the game cannot find the ROM,

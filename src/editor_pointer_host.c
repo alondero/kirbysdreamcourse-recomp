@@ -6,6 +6,7 @@
 #include "host_api.h"
 #include "host_main.h"
 #include "keybinds.h"
+#include "portrait_layout.h"
 #include "practice.h"
 
 #if SNESRECOMP_SDL3
@@ -77,9 +78,30 @@ void KdcEditorPointerSample(void)
     if (buttons & SDL_BUTTON_MASK(SDL_BUTTON_LEFT)) mouse_buttons |= KDC_EDITOR_MOUSE_PRIMARY;
     if (buttons & SDL_BUTTON_MASK(SDL_BUTTON_RIGHT)) mouse_buttons |= KDC_EDITOR_MOUSE_SECONDARY;
     if (buttons & SDL_BUTTON_MASK(SDL_BUTTON_MIDDLE)) mouse_buttons |= KDC_EDITOR_MOUSE_MIDDLE;
-    bool inside = KdcEditorPointerFromWindow(
-        x, y, window_width, window_height, frame_width, frame_height,
-        g_config.display_aspect, g_config.ignore_aspect_ratio, &frame_x, &frame_y);
+    SnesDisplayViewport viewport;
+    SnesDisplayAspect_ComputeViewport(frame_width, frame_height, window_width, window_height,
+                                      SnesDisplayAspect_Clamp(g_config.display_aspect),
+                                      g_config.ignore_aspect_ratio, false, &viewport);
+#ifdef __ANDROID__
+    {
+        int safe_x = 0, safe_y = 0, safe_width = window_width, safe_height = window_height;
+        SDL_Rect safe;
+        if (SDL_GetWindowSafeArea(g_window, &safe) && safe.w > 0 && safe.h > 0) {
+            safe_x = safe.x;
+            safe_y = safe.y;
+            safe_width = safe.w;
+            safe_height = safe.h;
+        }
+        KdcPortraitLayout layout;
+        if (KdcPortraitLayoutCompute(frame_width, frame_height, window_width, window_height,
+                                     safe_x, safe_y, safe_width, safe_height,
+                                     g_config.display_aspect, g_config.ignore_aspect_ratio,
+                                     &layout))
+            viewport = layout.viewport;
+    }
+#endif
+    bool inside = KdcEditorPointerFromViewport(
+        x, y, frame_width, frame_height, &viewport, &frame_x, &frame_y);
     /* A stationary mouse must not fight controller editing merely because it
      * happens to be over the board. Any editor button wakes pointer ownership. */
     static KdcEditorPointerActivation activation;

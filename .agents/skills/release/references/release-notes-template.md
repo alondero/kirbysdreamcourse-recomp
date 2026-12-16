@@ -48,7 +48,8 @@ On Linux, extract `kirbysdreamcourse-recomp-linux-x64.zip`, place the ROM beside
 permissions with `chmod +x start.sh KirbyDreamCourseRecomp`.
 
 On arm64 Android 9 or newer, install the APK, open **Choose ROM**, and select
-your supported image. Use the landscape touch controls or connect a controller.
+your supported image. Use the portrait or landscape touch controls, or connect a
+controller.
 
 Keep the bundled DLLs, `assets/` and `licenses/` in place. No compiler or local
 generation step is required. <Confirm these steps from the extracted ZIP;
