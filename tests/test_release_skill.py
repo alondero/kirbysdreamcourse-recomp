@@ -466,9 +466,9 @@ class LinuxReleaseTests(unittest.TestCase):
         header[:6] = b"\x7fELF\x02\x01"
         header[16:20] = b"\x03\0\x3e\0"
         (self.stage / "KirbyDreamCourseRecomp").write_bytes(header)
-        for name in ("assets/font.ttf", "licenses/notice.txt", *release.SHADER_PRESET_FILES):
+        for name in ("assets/font.ttf", "licenses/notice.txt", *sorted(release.SHADER_PRESET_FILES)):
             path = self.stage / name
-            path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("Synthetic fixture\n", encoding="utf-8")
         self.info = {"source_commit": self.target, "version": self.tag,
                      "build_command": "python3 tools/build_release.py", "toolchain": "gcc",
