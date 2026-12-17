@@ -26,6 +26,13 @@ from benchmark_hd import SCENARIOS
 from setup import ROM_SHA256
 
 
+INTERRUPT_WAIT_PCS = (0x808471, 0x808474)
+
+
+def pc_count_rows(counts):
+    return [(f'{pc:06x}', count) for pc, count in counts.most_common()]
+
+
 def symbols(executable, nm, objdump):
     listing = subprocess.check_output([nm, '-n', str(executable)], text=True)
     entries = [(int(a, 16), kind, name) for a, kind, name in
@@ -35,8 +42,9 @@ def symbols(executable, nm, objdump):
     # The host's upcoming frame number stays constant through RtlRunFrame,
     # including its APU tail after snes_frame_counter has already advanced.
     frame = next(address for address, _, name in entries if name == 'g_profile_frame')
+    guest_pc = next(address for address, _, name in entries if name == 'g_interp_wlog_pc24')
     functions = [(address - base, name) for address, kind, name in entries if kind in 'Tt']
-    return frame - base, functions
+    return frame - base, guest_pc - base, functions
 
 
 def is_guest_frame(name):
@@ -54,7 +62,10 @@ def summarize_samples(path, functions):
         return functions[index][1] if index >= 0 else 'unknown'
 
     groups, leaves, inclusive = Counter(), Counter(), Counter()
+    pcs, wait_pcs, wait_groups = Counter(), Counter(), Counter()
+    wait_keys = {pc & 0x7fffff for pc in INTERRUPT_WAIT_PCS}
     total = guest = truncated = apu_tail = outside_driver = 0
+    pc_samples = zero_pc_samples = 0
     first_frame = last_frame = None
     with path.open() as stream:
         for row in csv.DictReader(stream):
@@ -68,6 +79,20 @@ def summarize_samples(path, functions):
             if not any(map(is_guest_frame, stack)):
                 continue
             guest += 1
+            in_wait = False
+            pc_text = row.get('guest_pc')
+            if pc_text:
+                try:
+                    pc = int(pc_text, 16)
+                except ValueError as error:
+                    raise AssertionError(f'{path}: invalid guest_pc {pc_text!r}') from error
+                pc_samples += 1
+                pcs[pc] += 1
+                if not pc:
+                    zero_pc_samples += 1
+                in_wait = (pc & 0x7fffff) in wait_keys
+                if in_wait:
+                    wait_pcs[pc] += 1
             in_driver = any(name.startswith('snes_beam_frame_driver_run_frame') for name in stack)
             if not in_driver:
                 outside_driver += 1
@@ -93,16 +118,28 @@ def summarize_samples(path, functions):
                     group = 'generated'
                     break
             groups[group] += 1
+            if in_wait:
+                wait_groups[group] += 1
             if group == 'APU/SPC/DSP' and not in_driver:
                 apu_tail += 1
     if not guest:
         raise AssertionError(f'{path}: no unwound guest stacks')
+    wait_samples = sum(wait_pcs.values())
     return dict(total_samples=total, guest_samples=guest, truncated_stacks=truncated,
                 apu_outside_beam_driver_samples=apu_tail,
                 outside_beam_driver_samples=outside_driver,
                 first_sampled_frame=first_frame, last_sampled_frame=last_frame,
                 exclusive={name: dict(samples=count, percent=100 * count / guest)
                            for name, count in groups.most_common()},
+                guest_pc_attribution=dict(
+                    available=pc_samples > 0, samples=pc_samples, zero_samples=zero_pc_samples,
+                    pcs=pc_count_rows(pcs),
+                    interrupt_wait_808471=dict(
+                        samples=wait_samples,
+                        percent=(100 * wait_samples / guest) if pc_samples else None,
+                        pcs=pc_count_rows(wait_pcs),
+                        exclusive={name: dict(samples=count, percent=100 * count / guest)
+                                   for name, count in wait_groups.most_common()})),
                 leaf=leaves.most_common(), inclusive=inclusive.most_common())
 
 
@@ -156,6 +193,46 @@ def summarize_timings(rows):
             bounce_comparisons.append(dict(build=build, on_minus_off_ms=value_stats(deltas),
                                            faster_with_bounce=sum(delta < 0 for delta in deltas)))
     return dict(builds=builds, paired=paired, bounce_comparisons=bounce_comparisons)
+
+
+def summarize_wait_loop_attribution(timings, samples):
+    timing_groups = {}
+    for row in timings:
+        timing_groups.setdefault((row['build'], row['bounce']), []).append(
+            row['stages']['guest']['mean_ms'])
+    sample_groups = {}
+    for row in samples:
+        attribution = row.get('guest_pc_attribution')
+        if not attribution or not attribution.get('available', True):
+            continue
+        sample_groups.setdefault((row['build'], row['bounce']), []).append(row)
+    rows = []
+    for (build, bounce), group in sorted(sample_groups.items()):
+        guest_samples = sum(row['guest_samples'] for row in group)
+        wait_samples = sum(row['guest_pc_attribution']['interrupt_wait_808471']['samples']
+                           for row in group)
+        bridge_samples = sum(
+            row['guest_pc_attribution']['interrupt_wait_808471'].get('exclusive', {}).get(
+                '65816/bridge', {}).get('samples', 0)
+            for row in group)
+        percent = 100 * wait_samples / guest_samples if guest_samples else None
+        bridge_percent = 100 * bridge_samples / guest_samples if guest_samples else None
+        timing = timing_groups.get((build, bounce), [])
+        median_guest = statistics.median(timing) if timing else None
+        estimated = (percent * median_guest / 100
+                     if percent is not None and median_guest is not None else None)
+        bridge_estimated = (bridge_percent * median_guest / 100
+                            if bridge_percent is not None and median_guest is not None else None)
+        rows.append(dict(
+            build=build, bounce=bounce, sample_runs=len(group), guest_samples=guest_samples,
+            interrupt_wait_samples=wait_samples, interrupt_wait_percent=percent,
+            interrupt_wait_bridge_samples=bridge_samples,
+            interrupt_wait_bridge_percent=bridge_percent,
+            timing_runs=len(timing), median_guest_ms_per_frame=median_guest,
+            estimated_interrupt_wait_ms_per_frame=estimated,
+            estimated_interrupt_wait_bridge_ms_per_frame=bridge_estimated,
+            estimate_method='wall-occupancy share of guest samples times median unsampled guest mean'))
+    return rows
 
 
 def parse_timing(log, first, last):
@@ -434,10 +511,11 @@ def main():
             process = subprocess.Popen(command, cwd=case, env=env, stdout=log, stderr=subprocess.STDOUT)
             try:
                 if mode == 'sample':
-                    frame_rva, _ = symbol_tables[build]
+                    frame_rva, guest_pc_rva, _ = symbol_tables[build]
                     with (case / 'sampler.log').open('w') as sample_log:
-                        subprocess.run([str(sampler), str(process.pid), f'{frame_rva:x}', str(first),
-                                        str(last), str(case / 'samples.csv'), '120'],
+                        subprocess.run([str(sampler), str(process.pid), f'{frame_rva:x}',
+                                        f'{guest_pc_rva:x}', str(first), str(last),
+                                        str(case / 'samples.csv'), '120'],
                                        stdout=sample_log, stderr=subprocess.STDOUT, check=True, timeout=150)
                 process.wait(timeout=180)
                 if process.returncode:
@@ -500,7 +578,7 @@ def main():
             for build, host in (builds if repeat % 2 == 0 else builds[::-1]):
                 for bounce in (args.bounce if repeat % 2 == 0 else args.bounce[::-1]):
                     case = run(f'sample-{repeat}-{build}-bounce{bounce}', build, host, bounce, 'sample')
-                    _, functions = symbol_tables[build]
+                    _, _, functions = symbol_tables[build]
                     summary = summarize_samples(case / 'samples.csv', functions)
                     summary['stages_with_sampler'] = parse_timing((case / 'run.log').read_text(), first, last)
                     if args.addr2line:
@@ -511,6 +589,10 @@ def main():
                     save()
                     print(f'{case.name}: {summary["guest_samples"]} guest samples; '
                           f'{summary["exclusive"]}', flush=True)
+    if results['samples']:
+        results['interrupt_wait_attribution'] = summarize_wait_loop_attribution(
+            results['timings'], results['samples'])
+        save()
     if args.validate and 'validate' in args.modes:
         reference = None
         checkpoint_references = {}
@@ -550,6 +632,17 @@ def main():
         print(f'{row["build"]} guest bounce on minus off: median {delta["median"]:+.3f} ms, '
               f'range {delta["minimum"]:+.3f} to {delta["maximum"]:+.3f} ms; '
               f'bounce faster in {row["faster_with_bounce"]}/{delta["count"]} pairs', flush=True)
+    for row in results.get('interrupt_wait_attribution', []):
+        estimate = row['estimated_interrupt_wait_ms_per_frame']
+        bridge_estimate = row['estimated_interrupt_wait_bridge_ms_per_frame']
+        detail = (f'estimated {estimate:.3f} ms/frame inclusive, '
+                  f'{bridge_estimate:.3f} ms/frame in 65816/bridge, from unsampled guest median '
+                  f'{row["median_guest_ms_per_frame"]:.3f} ms' if estimate is not None else
+                  'no unsampled timing in this campaign')
+        print(f'{row["build"]} bounce{row["bounce"]} $80:8471 wait: '
+              f'{row["interrupt_wait_percent"]:.2f}% of {row["guest_samples"]} guest samples '
+              f'({row["interrupt_wait_bridge_percent"]:.2f}% in 65816/bridge); '
+              f'{detail}', flush=True)
     if args.max_guest_ms is not None:
         assert all(row['stages']['guest']['mean_ms'] <= args.max_guest_ms
                    for row in results['timings']), 'Guest budget exceeded'

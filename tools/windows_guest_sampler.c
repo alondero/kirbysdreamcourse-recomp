@@ -16,21 +16,31 @@
 
 int main(int argc, char **argv)
 {
-    if (argc != 7) {
-        fprintf(stderr, "usage: sampler PID FRAME_RVA FIRST LAST OUTPUT TIMEOUT_SECONDS\n");
+    if (argc != 7 && argc != 8) {
+        fprintf(stderr, "usage: sampler PID FRAME_RVA [GUEST_PC_RVA] FIRST LAST OUTPUT TIMEOUT_SECONDS\n");
         return 2;
     }
     DWORD pid = strtoul(argv[1], NULL, 10);
     uintptr_t frame_rva = strtoull(argv[2], NULL, 16);
-    int first = atoi(argv[3]), last = atoi(argv[4]);
+    const int has_guest_pc = argc == 8;
+    uintptr_t guest_pc_rva = has_guest_pc ? strtoull(argv[3], NULL, 16) : 0;
+    const int first_arg = has_guest_pc ? 4 : 3;
+    int first = atoi(argv[first_arg]), last = atoi(argv[first_arg + 1]);
     HANDLE process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | SYNCHRONIZE, FALSE, pid);
     if (!process) return 3;
-    HANDLE modules = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
     MODULEENTRY32 module = {0};
     module.dwSize = sizeof(module);
-    if (modules == INVALID_HANDLE_VALUE || !Module32First(modules, &module)) return 4;
+    int module_found = 0;
+    for (int attempt = 0; attempt < 100 && !module_found; attempt++) {
+        HANDLE modules = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+        if (modules != INVALID_HANDLE_VALUE) {
+            module_found = Module32First(modules, &module) != 0;
+            CloseHandle(modules);
+        }
+        if (!module_found) Sleep(1);
+    }
+    if (!module_found) return 4;
     uintptr_t base = (uintptr_t)module.modBaseAddr;
-    CloseHandle(modules);
 
     /* The oldest thread is the host main thread, even if workers already exist. */
     HANDLE threads = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0), main_thread = NULL;
@@ -55,11 +65,11 @@ int main(int argc, char **argv)
     } while (Thread32Next(threads, &entry));
     if (threads != INVALID_HANDLE_VALUE) CloseHandle(threads);
     if (!main_thread || !SymInitialize(process, NULL, TRUE)) return 5;
-    FILE *out = fopen(argv[5], "w");
+    FILE *out = fopen(argv[first_arg + 2], "w");
     if (!out) return 6;
-    fprintf(out, "frame,stack_rvas\n");
+    fprintf(out, has_guest_pc ? "frame,guest_pc,stack_rvas\n" : "frame,stack_rvas\n");
     timeBeginPeriod(1);
-    ULONGLONG deadline = GetTickCount64() + 1000ULL * strtoul(argv[6], NULL, 10);
+    ULONGLONG deadline = GetTickCount64() + 1000ULL * strtoul(argv[first_arg + 3], NULL, 10);
     unsigned samples = 0, failures = 0;
     uint32_t random = 63;
     while (WaitForSingleObject(process, 0) == WAIT_TIMEOUT && GetTickCount64() < deadline) {
@@ -77,10 +87,16 @@ int main(int argc, char **argv)
         CONTEXT context = {0};
         context.ContextFlags = CONTEXT_FULL;
         int frame = -1;
+        uint32_t guest_pc = 0;
         DWORD64 addresses[96];
         unsigned depth = 0;
-        if (ReadProcessMemory(process, (LPCVOID)(base + frame_rva), &frame, sizeof(frame), NULL) &&
-            frame >= first && frame <= last && GetThreadContext(main_thread, &context)) {
+        int state_read = ReadProcessMemory(process, (LPCVOID)(base + frame_rva),
+                                           &frame, sizeof(frame), NULL) &&
+                         frame >= first && frame <= last;
+        if (state_read && has_guest_pc)
+            state_read = ReadProcessMemory(process, (LPCVOID)(base + guest_pc_rva),
+                                           &guest_pc, sizeof(guest_pc), NULL) != 0;
+        if (state_read && GetThreadContext(main_thread, &context)) {
             STACKFRAME64 stack = {0};
             stack.AddrPC.Offset = context.Rip;
             stack.AddrStack.Offset = context.Rsp;
@@ -104,6 +120,7 @@ int main(int argc, char **argv)
         }
         if (depth) {
             fprintf(out, "%d,", frame);
+            if (has_guest_pc) fprintf(out, "%06x,", guest_pc);
             for (unsigned i = 0; i < depth; i++) {
                 if (i) fputc(';', out);
                 if (addresses[i] >= base && addresses[i] < base + module.modBaseSize)

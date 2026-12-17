@@ -193,6 +193,57 @@ class GuestProfileTest(unittest.TestCase):
         self.assertEqual(result['exclusive']['beam/bus/other']['samples'], 1)
         self.assertEqual(dict(result['inclusive'])['interp_bridge_run_ex2'], 5)
 
+    def test_samples_attribute_interrupt_wait_guest_pcs(self):
+        functions = [(0x300, 'interp_bridge_run_ex2'), (0x400, 'cpu_runOpcode'),
+                     (0x600, 'snes_beam_frame_driver_run_frame'),
+                     (0x700, 'RtlRunFrame'), (0x800, 'host_main')]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'samples.csv'
+            path.write_text('frame,guest_pc,stack_rvas\n'
+                            '350,808471,401;301;601;701;801\n'
+                            '350,808474,401;301;601;701;801\n'
+                            '350,008471,401;301;601;701;801\n'
+                            '350,809999,401;301;601;701;801\n'
+                            '350,000000,401;301;601;701;801\n'
+                            '350,808474,801\n')
+            result = profile.summarize_samples(path, functions)
+        attribution = result['guest_pc_attribution']
+        self.assertTrue(attribution['available'])
+        self.assertEqual(attribution['samples'], 5)
+        self.assertEqual(attribution['zero_samples'], 1)
+        self.assertEqual(dict(attribution['pcs'])['809999'], 1)
+        wait = attribution['interrupt_wait_808471']
+        self.assertEqual(wait['samples'], 3)
+        self.assertAlmostEqual(wait['percent'], 60.0)
+        self.assertEqual(dict(wait['pcs']), {'808471': 1, '808474': 1, '008471': 1})
+        self.assertEqual(wait['exclusive']['65816/bridge']['samples'], 3)
+        self.assertAlmostEqual(wait['exclusive']['65816/bridge']['percent'], 60.0)
+
+    def test_wait_loop_attribution_scales_occupancy_by_unsampled_guest_timing(self):
+        timings = [
+            dict(build='candidate', bounce=1, stages={'guest': {'mean_ms': 3.0}}),
+            dict(build='candidate', bounce=1, stages={'guest': {'mean_ms': 4.0}}),
+        ]
+        samples = [
+            dict(build='candidate', bounce=1, guest_samples=100,
+                 guest_pc_attribution={'interrupt_wait_808471': {
+                     'samples': 25, 'exclusive': {'65816/bridge': {'samples': 10}}}}),
+            dict(build='candidate', bounce=1, guest_samples=100,
+                 guest_pc_attribution={'interrupt_wait_808471': {
+                     'samples': 75, 'exclusive': {'65816/bridge': {'samples': 30}}}}),
+        ]
+        row, = profile.summarize_wait_loop_attribution(timings, samples)
+        self.assertEqual(row['sample_runs'], 2)
+        self.assertEqual(row['guest_samples'], 200)
+        self.assertEqual(row['interrupt_wait_samples'], 100)
+        self.assertAlmostEqual(row['interrupt_wait_percent'], 50.0)
+        self.assertEqual(row['interrupt_wait_bridge_samples'], 40)
+        self.assertAlmostEqual(row['interrupt_wait_bridge_percent'], 20.0)
+        self.assertEqual(row['timing_runs'], 2)
+        self.assertAlmostEqual(row['median_guest_ms_per_frame'], 3.5)
+        self.assertAlmostEqual(row['estimated_interrupt_wait_ms_per_frame'], 1.75)
+        self.assertAlmostEqual(row['estimated_interrupt_wait_bridge_ms_per_frame'], 0.7)
+
     def test_no_guest_stack_is_an_error(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'samples.csv'

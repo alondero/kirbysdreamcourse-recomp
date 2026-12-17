@@ -737,3 +737,55 @@ Launch with `--no-launcher --rom <verified-rom> --dev-hole normal:1:1` and
 fresh paths under the case directory. Sum `interpreted_instructions` from
 the `snes_cpu` cost rows for each endpoint and subtract the shorter run's
 total. Count `[aot]` output and bounce-log rows in guest frames 349–1099.
+
+## Interrupt wait attribution (issue #197)
+
+The Windows guest sampler now reads `g_interp_wlog_pc24` together with
+`g_profile_frame` and records the logical guest program counter on every
+sample. `tools/profile_guest.py` treats low-ROM mirrors as the same location,
+reports `$80:8471` and `$80:8474` separately, and scales the sampled wall-clock
+occupancy by the median guest-frame time from unsampled timing runs. It also
+splits the wait-attributed samples by exclusive host subsystem. The sampler
+retries module enumeration briefly because a newly spawned process can accept
+`OpenProcess` before its module list is visible.
+
+This measurement compared the current executable with a temporary control
+executable whose only difference was that the existing idle-poll declarations
+in `game_rtl.c` were compiled out. The control was diagnostic only and was not
+retained in source. Both executables were measured on the `shot` scenario,
+frames 350–1100, with one warmup and two timing, sampling and validation runs
+for each bounce policy. The candidate was SHA-256
+`32b95f76513352278a89741b00699e66679011702201da1ddebd06a05613fa66`; the control
+was `135925b52c814b2fe18734f22bb43782c92078560211298747249f98ff68c92b`. The
+sampler was SHA-256 `2c9f0b3490123bcfc64289135b056a78d6dfdc94de3c69273ed3fad7130ca756`.
+
+| build | bounce | wait samples | inclusive estimate | 65816/bridge estimate |
+| --- | ---: | ---: | ---: | ---: |
+| control, no idle polls | off | 1349/3148 (42.85%) | 2.520 ms/frame | 2.087 ms/frame |
+| control, no idle polls | on | 1371/3079 (44.53%) | 2.634 ms/frame | 2.202 ms/frame |
+| current idle replay | off | 298/2060 (14.47%) | 0.542 ms/frame | 0.225 ms/frame |
+| current idle replay | on | 290/1959 (14.80%) | 0.530 ms/frame | 0.241 ms/frame |
+
+The unsampled guest medians dropped from 5.8815 ms to 3.7455 ms with bouncing
+off (−2.136 ms, −36.3%) and from 5.9150 ms to 3.5805 ms with bouncing on
+(−2.3345 ms, −39.5%). The control and current run ranges did not overlap in
+either policy. All eight dedicated validation runs and all eight sampled runs
+matched the reference CPU/WRAM trace and SRAM; the sampled runs also matched
+their clock logs.
+
+The important conclusion is that issue #197's premise is partly stale:
+`$80:8471` is already declared as an idle poll in the current tree, so the
+measured current-build cost is residual wait-attributed work with replay
+active, not the original unskipped interpretation cost. The control shows that
+the existing replay already removes about 2.1–2.3 ms of median guest time per
+frame in this workload. The remaining 0.53–0.54 ms/frame inclusive attribution
+is not a removable-cost upper bound: while replay is active the logical program
+counter intentionally remains in the wait loop, so necessary audio processing
+unit catch-up, DRAM refresh accounting, open-bus accounting and beam/bus work
+are also attributed to those program counters. The narrower residual
+`65816/bridge` slice is 0.225–0.241 ms/frame and is the number to use when
+judging any future replay-batch host optimization. This issue measurement did
+not change guest timing behavior.
+
+Raw results are in `local/guest-profile-7b6d_f8j/results.json`; per-run stacks
+and logs are in the case directories below it.
