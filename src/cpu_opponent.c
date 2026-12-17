@@ -89,6 +89,10 @@ const char *KdcCpuName(unsigned d)
 unsigned KdcCpuHandicap(unsigned d) { return d >= 1 && d <= 3 ? 3 - d : 0; }
 unsigned KdcCpuDifficulty(void) { return difficulty; }
 bool KdcCpuPlanning(void) { return planning; }
+/* The planner restores its snapshot in the same frame, from host memory it
+ * owns, so the guard's identity check and full-snapshot CRC protect nothing.
+ * The CRC ran on both the save and the load of every planning frame. */
+const char *KdcCpuSnapshotIdentity(const char *identity) { return planning ? NULL : identity; }
 
 void KdcCpuReset(void)
 {

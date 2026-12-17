@@ -623,6 +623,11 @@ static void GameStateLoaded(uint32_t version)
 }
 #endif
 
+static const char *GameSnapshotGuardIdentity(void)
+{
+    return KdcCpuSnapshotIdentity(GameSnapshotIdentity());
+}
+
 const char *KdcGameSnapshotIdentity(void)
 {
     const char *identity = GameSnapshotIdentity();
@@ -638,7 +643,7 @@ const RtlGameInfo kGameInfo = {
     .run_frame = &GameRunOneFrame,
     .draw_ppu_frame = &GameDrawPpuFrame,
     .save_name_prefix = "save",
-    .snapshot_guard_identity = &GameSnapshotIdentity,
+    .snapshot_guard_identity = &GameSnapshotGuardIdentity,
 #ifdef KDC_EXPERIMENTAL_STATE
     .state_save_extra = &GameSaveExtra,
     .state_load_extra = &GameLoadExtra,
