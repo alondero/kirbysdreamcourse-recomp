@@ -33,10 +33,13 @@ static void At(CpuState *cpu, uint32_t pc)
     CHECK(0);
 }
 
+static const char kIdentity[] = "kirby-test-v1";
 size_t RtlRollbackSnapshotBound(void) { return sizeof(saved); }
 size_t RtlRollbackSaveToMemory(void *data, size_t capacity)
 {
     CHECK(KdcCpuPlanning() && capacity >= sizeof(saved));
+    /* The private snapshot never leaves this frame: no envelope or checksum. */
+    CHECK(KdcCpuSnapshotIdentity(kIdentity) == NULL);
     memcpy(data, ram, sizeof(saved));
     memcpy(saved, ram, sizeof(saved));
     saved_valid = true;
@@ -45,6 +48,7 @@ size_t RtlRollbackSaveToMemory(void *data, size_t capacity)
 bool RtlRollbackLoadFromMemory(const void *data, size_t size)
 {
     CHECK(KdcCpuPlanning() && saved_valid && size == sizeof(saved));
+    CHECK(KdcCpuSnapshotIdentity(kIdentity) == NULL);
     CHECK(!memcmp(data, saved, sizeof(saved)));
     memcpy(ram, data, size);
     saved_valid = false;
@@ -358,6 +362,8 @@ int main(void)
             KdcCpuFrame(&input);
             /* Planning is invisible: live RAM is exactly as it was. */
             CHECK(!memcmp(before, ram, sizeof(ram)) && !KdcCpuPlanning());
+            /* Every other snapshot keeps the game's identity guard. */
+            CHECK(KdcCpuSnapshotIdentity(kIdentity) == kIdentity);
             CHECK(previews - start <= 1);
             At(&cpu, 0x81a680);
             if (Word(0x67)) break; /* Decided: the cursor starts to move. */

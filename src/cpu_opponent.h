@@ -22,6 +22,9 @@ void KdcCpuReset(void);
 void KdcCpuFrame(uint32_t *inputs);
 /* True only while the planner holds its private rollback snapshot. */
 bool KdcCpuPlanning(void);
+/* The snapshot guard identity the runner should use: NULL (no envelope or
+ * checksum) for the planner's private snapshot, `identity` otherwise. */
+const char *KdcCpuSnapshotIdentity(const char *identity);
 /* Runs the guest trajectory preview subroutine on the caller's snapshot. */
 struct CpuState;
 bool KdcCpuRunPreview(struct CpuState *cpu, uint32_t entry_pc, unsigned horizon);

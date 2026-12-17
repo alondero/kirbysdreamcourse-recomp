@@ -41,9 +41,28 @@ into place, writes one candidate shot's angle, loft, spin and power, runs the
 game's own aiming preview (`$81:A9B8`) in the interpreter, reads the predicted
 path and restores the snapshot. The frame then runs as if nothing happened:
 end-of-turn work RAM, video RAM and audio RAM were byte-identical with and
-without planning in the prototype comparison. A preview costs about as much
-host time as a frame, so the budget is a fixed count of one preview per frame,
-never a clock, which keeps runs repeatable.
+without planning in the prototype comparison. The budget is a fixed count of
+one preview per frame, never a clock, which keeps runs repeatable. Planning
+latency therefore depends on the candidate count, not on host speed.
+
+The planner's private snapshot is taken and restored in the same frame from
+host memory, so it skips the snapshot guard's identity envelope and its
+whole-snapshot CRC32. Other snapshots, such as save states, rewind and
+netplay, keep the guard.
+
+Measured on a Ryzen 9 3900X (Release build, Hard, course 1 hole 1,
+77 previews; 2026-12-17):
+
+| Planning cost per Hard turn | Median |
+| --- | --- |
+| One preview (fast runner, about 99,000 guest instructions) | about 2 ms |
+| All previews | about 180-200 ms |
+| Snapshot save, restore, planning-image copy and scoring | 17.6 ms (was 40.6 ms with the guard's CRC32) |
+| The same previews through the bridge interpreter (`KDC_CPU_PREVIEW_BRIDGE=1`) | 12.7-18.7 s |
+
+Inside a preview, the hardware multiply/divide registers the game uses take
+about 2% of sampled time. The interpreter core and the preview's own memory
+reads take the rest.
 
 The handicap's guide level also sets how far ahead the CPU can judge a roll:
 the whole roll (240 preview ticks) for Hard, about half (120) for Medium and

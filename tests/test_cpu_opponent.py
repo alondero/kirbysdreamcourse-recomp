@@ -25,6 +25,12 @@ class CpuOpponentTest(unittest.TestCase):
             run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+    def test_runner_takes_snapshot_identity_through_planner_policy(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / 'src/game_rtl.c').read_text(encoding='utf-8')
+        self.assertIn('.snapshot_guard_identity = &GameSnapshotGuardIdentity', source)
+        self.assertIn('return KdcCpuSnapshotIdentity(GameSnapshotIdentity());', source)
+
     def test_player_two_name_box(self):
         root = Path(__file__).resolve().parents[1]
         compiler = shutil.which('gcc')
