@@ -186,6 +186,17 @@ class NativeCMakeDiscoveryTest(unittest.TestCase):
             self.assertNotIn('[Parameter(Mandatory=$true)][string]$CMake', text)
             self.assertIn('Find-NativeCMake', text)
 
+    def test_python_setup_discovers_a_native_cmake(self):
+        sys.path.insert(0, str(TOOLS))
+        import setup as python_setup
+
+        if sys.platform != 'win32':
+            self.assertEqual(python_setup.find_native_cmake(), shutil.which('cmake'))
+            return
+        found = python_setup.find_native_cmake()
+        self.assertTrue(found.lower().endswith('cmake.exe'))
+        self.assertNotIn('msys2', found.lower())
+
 
 @unittest.skipUnless(SHELL, 'PowerShell is not available on this machine.')
 class AutomaticVariableTest(unittest.TestCase):

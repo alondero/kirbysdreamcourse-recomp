@@ -16,17 +16,23 @@ import build_decompilation_progress as bdp  # noqa: E402
 class TestRepositoryRegistry(unittest.TestCase):
     def test_repo_registry_loads_and_matches_report(self) -> None:
         proj = bdp.load_project(ROOT)
-        self.assertEqual(proj.metrics.total_declared_entries, 2)
-        self.assertEqual(proj.metrics.independent_entries, 2)
+        self.assertEqual(proj.metrics.total_declared_entries, 1154)
+        self.assertEqual(proj.metrics.independent_entries, 1154)
         self.assertEqual(proj.metrics.replacement_entries, 0)
-        self.assertFalse(proj.metrics.bytes_bounded)
+        self.assertTrue(proj.metrics.bytes_bounded)
+        self.assertEqual(proj.metrics.declared_bytes, 59719)
+        self.assertEqual(proj.metrics.section_total_bytes, 1048576)
+        self.assertEqual(proj.metrics.unclassified_bytes, 988857)
         # Presentation observer hooks from recomp/bank*.cfg are tracked separately.
         self.assertGreater(len(proj.metrics.observer_hooks), 0)
         self.assertEqual(proj.metrics.replacement_entries, 0)
 
         out = ROOT / proj.report_output
         self.assertTrue(out.is_file())
-        self.assertEqual(out.read_text(encoding="utf-8"), bdp.render_html(proj))
+        html = bdp.render_html(proj)
+        self.assertEqual(html.count("<td>inventory</td>"), 1153)
+        self.assertEqual(html.count("<td>interpreted</td>"), 1)
+        self.assertEqual(out.read_text(encoding="utf-8"), html)
         self.assertEqual(bdp.main(["--root", str(ROOT), "--check"]), 0)
 
 
@@ -244,6 +250,94 @@ title = "SNES Fixture progress"
             self.assertEqual(len(proj.metrics.observer_hooks), 1)
             self.assertEqual(proj.metrics.observer_hooks[0].handler, "KdcObserveSprites")
 
+
+    def test_inventory_ranges_use_physical_bank_sections(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "recomp").mkdir()
+            (root / "docs").mkdir()
+            (root / "docs" / "decompilation.md").write_text("# decomp\n", encoding="utf-8")
+            (root / "recomp" / "bank00.cfg").write_text("bank = 0\n", encoding="utf-8")
+            (root / "recomp" / "symbols.toml").write_text(
+                """
+[inventory]
+schema_version = 1
+rom_sha256 = "0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b"
+rom_size = 0x100
+mapper = "fast_lorom"
+physical_banks = 1
+
+[[inventory_bank]]
+bank = 0x00
+offset = 0x000000
+size = 0x100
+mirror_banks = [0x00, 0x80]
+
+[[func]]
+name = "KdcFn_808000"
+addr = "8000"
+bank = 0x80
+emit = false
+inventory = true
+size = 8
+ranges = ["8000..8008:code"]
+
+[[func]]
+name = "KdcFn_808004"
+addr = "8004"
+bank = 0x80
+emit = false
+inventory = true
+size = 4
+ranges = ["8004..8008:code"]
+
+[[func]]
+name = "KdcFn_008000"
+addr = "8000"
+bank = 0x00
+emit = false
+inventory = true
+size = 2
+ranges = ["8000..8002:code"]
+
+[[func]]
+name = "KdcFn_809000"
+addr = "9000"
+bank = 0x80
+emit = false
+inventory = true
+size = 4
+ranges = ["9000..9004:code"]
+""".lstrip(),
+                encoding="utf-8",
+            )
+            (root / "decompilation.toml").write_text(
+                """
+schema_version = 1
+
+[project]
+name = "SNES Fixture"
+target = "SNES (USA)"
+method = "Behavior-first guest-source reconstruction"
+symbols = "recomp/symbols.toml"
+recompile_config = "recomp/bank00.cfg"
+documentation = "docs/decompilation.md"
+
+[report]
+output = "docs/decompilation-progress/index.html"
+title = "SNES Fixture progress"
+""".lstrip(),
+                encoding="utf-8",
+            )
+            proj = bdp.load_project(root)
+            metrics = proj.metrics
+            self.assertTrue(metrics.bytes_bounded)
+            self.assertEqual(metrics.section_total_bytes, 0x100)
+            self.assertEqual(metrics.declared_bytes, 12)
+            self.assertEqual(metrics.overlapping_bytes, 6)
+            self.assertEqual(metrics.unclassified_bytes, 0x100 - 12)
+            self.assertEqual([section.name for section in proj.sections], ["bank00"])
+            self.assertEqual({symbol.section for symbol in proj.symbols}, {"bank00"})
 
 if __name__ == "__main__":
     unittest.main()
