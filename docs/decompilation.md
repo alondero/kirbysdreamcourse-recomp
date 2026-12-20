@@ -1,0 +1,234 @@
+# Decompilation approach
+
+Status: **Active direction**. The long-term target is complete, preservation-quality
+decompilation of Kirby's Dream Course (USA). No original 65816 functions have been
+replaced with complete behavioral source yet; the project is currently at **Stage 0**
+(inventory and boundary discovery).
+
+This page adapts the shared approach from
+[automobililamborghini-recomp](https://github.com/alondero/automobililamborghini-recomp/blob/main/docs/decompilation.md).
+The first part is project-neutral. The second records how this repository applies it
+to a 65816 / SNES recompilation. The current generated report is the
+[decompilation progress map](decompilation-progress/index.html).
+
+## Why decompile when static recompilation already runs?
+
+Static recompilation answers an execution question: it translates original
+machine code into native code (or runs it through an interpreter fallback).
+Decompilation answers an ownership question: it recovers what the program means.
+The important product is not merely another way to run the game. It is readable
+logic, named data, explicit invariants, and behavior that can be changed safely.
+
+The practical benefits are:
+
+- fewer fixed bank/address assumptions, processor-width assumptions, stack offsets,
+  and instruction hooks;
+- safer gameplay, rendering, input, and content enhancements;
+- stable mod seams that can be documented without exposing raw WRAM addresses;
+- better debugging because knowledge lives in types, names, tests, and invariants;
+- deterministic comparison against the original program instead of repeated
+  rediscovery;
+- a cleaner preservation record for future ports, regional comparison (USA vs
+  *Kirby Bowl* Japan), and research;
+- eventually, the option to compile more of the game as ordinary native source
+  rather than as machine-translated or interpreted 65816 output.
+
+These benefits arrive incrementally. A project does not need to wait for 100%
+coverage before a migrated system becomes easier to maintain.
+
+## What 100% means
+
+Three different measurements must not be conflated:
+
+1. **Coverage:** every original code body, data layout, and asset reference has
+   a readable owner.
+2. **Assurance:** the reconstruction is verified. Behavioral equivalence
+   (`behavioral`) is a useful intermediate stage. Byte-identical preservation
+   (`matching`) is the stronger final evidence for code where the original bytes
+   and build process are known.
+3. **Execution architecture:** the game may still run through the `snesrecomp`
+   pipeline and hardware runtime even after a function is reconstructed. Moving
+   to a natively compiled decompilation runtime is a separate migration.
+
+A clean 100% target therefore means more than translating every function once.
+It means a coherent source baseline, correct data ownership, a reproducible
+preservation check, and a clear separation between retail behavior and port
+enhancements. Enhancements should layer on top of that baseline rather than
+being hidden inside it.
+
+Data and assets are part of the complete preservation target, but the progress
+report measures declared code entries and (once bounded) code bytes first. Data
+coverage should be added only after data ownership is defined well enough to
+measure honestly.
+
+## Rules of the approach
+
+1. **Migrate complete behavioral units.** Do not call a convenient block a
+   function when the original boundary is unknown. Shared tails, alternate
+   entries, and fall-through paths belong to the same analysis until their
+   relationship is proven.
+2. **Evidence precedes names.** Unknown fields remain unnamed. Generated C,
+   disassembler output, and AI-assisted analysis are leads, not proof.
+3. **Use an independent oracle.** Compare persistent memory (WRAM/SRAM),
+   registers/flags, and ordered service/hardware calls against the original
+   65816 body or a pinned reference emulator. The oracle must not reuse the
+   production reconstruction as its own evidence.
+4. **Preserve original entry behavior.** Entry bank/address, `$00`/`$80` mirror
+   behavior, accumulator/index widths (`M`/`X` flags), data bank (`DBR`), direct
+   page (`DP`), byte order, field widths, units, timing, and failure behavior
+   remain compatibility requirements.
+5. **Separate retail behavior from enhancements.** A behavior-preserving core
+   comes first. Port settings and enhancements enter through explicit,
+   documented seams.
+6. **Keep host services outside gameplay.** Devices, files, windows, renderer
+   backends, Android lifecycle, netplay transport, and frontend policy remain
+   host-owned. Guest source owns game rules and game state.
+7. **Treat regions as separate until proven.** *Kirby's Dream Course* (USA) and
+   *Kirby Bowl* (Japan) are distinct ROMs with different sizes and layouts. A
+   matching name or instruction sequence does not authorize installing one
+   region's replacement at another region's address.
+8. **Move settled knowledge into durable form.** The result belongs in source,
+   tests, symbol data, and stable documentation rather than only in a pull
+   request or investigation note.
+
+## Stages
+
+### Stage 0: inventory and boundaries
+
+Build a trustworthy symbol table in [recomp/symbols.toml](../recomp/symbols.toml),
+correct split or merged functions, identify alternate entries, and record bank,
+`M`/`X` width assumptions, and static callers. Classify stubs, native runtime
+replacements, overlaps, and unclassified bytes. This stage is not optional:
+bad boundaries make later percentages meaningless.
+
+### Stage 1: behavioral source ownership
+
+Recover a complete unit in readable C source. Preserve unknowns explicitly.
+Compile it against the existing runtime/harness without hiding retail behavior
+behind enhancement flags. Mark it `status = "behavioral"` in
+[decompilation.toml](../decompilation.toml).
+
+### Stage 2: independent equivalence
+
+Build a deterministic oracle that executes the original 65816 body (via the
+interpreter or pinned reference emulator) and compares persistent state,
+register/flag outputs, and ordered hardware/service calls across broad inputs.
+
+### Stage 3: byte-matched preservation
+
+Where a reproducible 65816 build target exists, verify that the reconstructed
+source compiles back to identical original bytes for the verified USA ROM. Only
+then promote the entry to `status = "matching"`.
+
+### Stage 4: native integration
+
+Decide whether the executable still needs machine-translated or interpreted
+runtime plumbing. A complete decompilation can initially continue through
+`snesrecomp` for compatibility. Replacing emulated memory and register state
+with native objects is a separate architectural migration and should not be
+pretended to happen automatically at 100% source coverage.
+
+## Measurement contract
+
+The checked-in [decompilation registry](../decompilation.toml) is the source of
+truth for complete source replacements. The generated report reads that registry,
+[recomp/symbols.toml](../recomp/symbols.toml), and the `recomp/bank*.cfg` files.
+It reports:
+
+- **function entries:** complete source-owned entries divided by independent
+  declared entries. A replacement can list non-independent split fragments in
+  its `absorbs` field; those fragments are excluded from the denominator instead
+  of being counted as remaining work;
+- **code bytes:** ranges covered by complete source replacements divided by
+  declared function ranges (unioned within each bank/section so overlaps are not
+  counted twice). Until `recomp/symbols.toml` entries carry verified byte sizes,
+  byte coverage is reported explicitly as **not yet bounded** rather than
+  guessed;
+- **byte-matched bytes:** the subset with byte-identical preservation evidence;
+- **overlapping declarations:** bytes named by more than one entry, reported
+  separately rather than counted twice in the headline percentage;
+- **mixed-source bytes:** source coverage that also has a non-source
+  declaration, kept visible instead of silently claimed as exclusive ownership;
+- **unclassified bytes:** bytes inside a bounded code section but outside every
+  declared function range;
+- **observer hooks (`entry_hook`):** presentation observers declared in
+  `recomp/bank*.cfg` (such as `KdcObserveSprites` and `KdcObserveProjection`).
+  These are tracked separately for visibility and **never** counted as
+  decompilation replacements.
+
+A percentage is evidence about declared code only. It is not a claim that data,
+assets, regional builds, or native runtime integration are complete.
+
+## Kirby's Dream Course application
+
+Current honest status:
+
+- **Verified primary target:** `Kirby's Dream Course (USA).sfc` (1,048,576 bytes,
+  Fast LoROM, SHA-256 `0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b`).
+  *Kirby Bowl* (Japan) is a separate 1,310,720-byte ROM
+  (`6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a`) and runs
+  through the interpreter in its own namespace.
+- **Declared symbols:** [recomp/symbols.toml](../recomp/symbols.toml) currently
+  declares only the two entry vectors (`I_RESET` at `$00:FF00` and `I_NMI` at
+  `$00:FF06`, both `emit = false` / `force_lle`) with no verified byte sizes yet.
+- **Complete behavioral replacements:** `0`.
+- **Non-replacement hooks and enhancements:** `recomp/bank00.cfg`,
+  `recomp/bank01.cfg`, `recomp/bank04.cfg`, and `recomp/bank05.cfg` install
+  `entry_hook` presentation observers (`KdcObserveSprites`,
+  `KdcObserveProjection`). Optional features in `src/` (widescreen, HD textures,
+  orbit camera, practice, replays, CPU opponent, extra courses, regional scenes,
+  faster transitions) are port enhancements and host integrations, not retail
+  65816 function replacements.
+
+## Adding a replacement in this repository
+
+1. Select a complete unit using maintenance impact, feature value, behavior risk,
+   and oracle feasibility.
+2. Prove its bank/address, `$00`/`$80` mirror exposure, boundaries, `M`/`X`
+   widths, `DBR`/`DP` assumptions, incoming edges, outgoing calls, data
+   references, and failure behavior against the verified USA ROM.
+3. Add or update its symbol entry (and verified `size`, if known) in
+   [recomp/symbols.toml](../recomp/symbols.toml).
+4. Add or update its `[[replacement]]` entry in
+   [decompilation.toml](../decompilation.toml) with `symbol`, `label`, `unit`,
+   `status`, `source`, `documentation`, and `verification`. Use `behavioral`
+   until a byte-matched preservation check exists; reserve `matching` for that
+   stronger state.
+5. Implement the complete replacement in readable C guest source. Keep host
+   settings and diagnostics behind narrow value-returning queries.
+6. Build an independent oracle against the original 65816 body (interpreter or
+   pinned reference emulator) and compare persistent memory, flags/registers,
+   and ordered hardware/service calls.
+7. Run the focused test first, then the normal build and scenario checks (see
+   [gameplay verification](gameplay-verification.md)) when the change can affect
+   the running game.
+8. Regenerate and verify the progress report:
+
+```text
+python tools/build_decompilation_progress.py
+python tools/build_decompilation_progress.py --check
+python -m unittest tests.test_decompilation_progress -v
+```
+
+The generated HTML report is checked in so a reader can inspect the current map
+without Python, a ROM, or a build tree. It contains no ROM bytes.
+
+## Shared portable interface contract
+
+This repository uses the same registry shape and semantics as
+`automobililamborghini-recomp`:
+
+- a versioned `decompilation.toml` registry at the project root
+  (`schema_version = 1`);
+- complete replacement entries with `symbol`, `label`, `unit`, `status`,
+  `source`, `documentation`, and `verification` (plus optional `absorbs` and
+  `notes`);
+- identical `behavioral` and `matching` status meanings;
+- a deterministic, self-contained HTML report generated by
+  `tools/build_decompilation_progress.py`;
+- overlap-aware byte measurement and explicitly reported unclassified bytes;
+- no hand-edited percentages.
+
+The generator supports both the SNES `[[func]]` layout in
+[recomp/symbols.toml](../recomp/symbols.toml) and the portable `[[section]]`
+symbol table layout used by `automobililamborghini-recomp`.

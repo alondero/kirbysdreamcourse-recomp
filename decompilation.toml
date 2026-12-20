@@ -1,0 +1,30 @@
+schema_version = 1
+
+[project]
+name = "Kirby's Dream Course: Recompiled"
+target = "Kirby's Dream Course (USA), Super Nintendo Entertainment System (65816)"
+method = "Behavior-first guest-source reconstruction"
+symbols = "recomp/symbols.toml"
+recompile_config = "recomp/bank00.cfg"
+documentation = "docs/decompilation.md"
+
+[report]
+output = "docs/decompilation-progress/index.html"
+title = "Kirby's Dream Course decompilation progress"
+
+# Add [[replacement]] entries here only for complete behavioral or matching
+# replacements of original 65816 functions backed by an independent oracle.
+# Presentation observers (entry_hook) and optional port enhancements do not
+# count as decompilation replacements.
+#
+# Required fields for each [[replacement]]:
+#   symbol        - matching symbol name in recomp/symbols.toml
+#   label         - human-readable name
+#   unit          - subsystem / unit identifier
+#   status        - "behavioral" or "matching"
+#   source        - repo-relative path to the replacement source file
+#   documentation - repo-relative path to the evidence document
+#   verification  - summary of the independent oracle check
+# Optional fields:
+#   absorbs       - list of non-independent split fragment symbols
+#   notes         - short caveat or follow-up note
