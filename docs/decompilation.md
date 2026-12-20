@@ -141,9 +141,8 @@ It reports:
   of being counted as remaining work;
 - **code bytes:** ranges covered by complete source replacements divided by
   declared function ranges (unioned within each bank/section so overlaps are not
-  counted twice). Until `recomp/symbols.toml` entries carry verified byte sizes,
-  byte coverage is reported explicitly as **not yet bounded** rather than
-  guessed;
+  counted twice). The Stage 0 inventory supplies the bounded denominator; bytes
+  outside inventoried ranges remain unclassified rather than guessed;
 - **byte-matched bytes:** the subset with byte-identical preservation evidence;
 - **overlapping declarations:** bytes named by more than one entry, reported
   separately rather than counted twice in the headline percentage;
@@ -168,9 +167,19 @@ Current honest status:
   *Kirby Bowl* (Japan) is a separate 1,310,720-byte ROM
   (`6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a`) and runs
   through the interpreter in its own namespace.
-- **Declared symbols:** [recomp/symbols.toml](../recomp/symbols.toml) currently
-  declares only the two entry vectors (`I_RESET` at `$00:FF00` and `I_NMI` at
-  `$00:FF06`, both `emit = false` / `force_lle`) with no verified byte sizes yet.
+- **Declared symbols:** [recomp/symbols.toml](../recomp/symbols.toml) is a
+  generated Stage 0 whole-ROM inventory with 1,154 non-emitting function entries,
+  1,169 entry-width variants, 32 physical LoROM banks, 78 declared overlap
+  groups, 22 unresolved transfer records, and 59,719 unioned attributed ROM
+  bytes. 962 entries currently have statically complete boundaries and 192 are
+  partial; 988,857 bytes remain
+  unclassified. Rows record bank-local range kinds, entry/exit width evidence,
+  terminal control-flow exits, static callers, evidence, and caveats. `complete`
+  is only a static boundary claim, not behavioral ownership or oracle evidence.
+  `partial` marks unresolved/dynamic control transfers or unproven callee-exit
+  widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
+  they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
+  closed decoded control-flow cycle.
 - **Complete behavioral replacements:** `0`.
 - **Non-replacement hooks and enhancements:** `recomp/bank00.cfg`,
   `recomp/bank01.cfg`, `recomp/bank04.cfg`, and `recomp/bank05.cfg` install
@@ -212,6 +221,28 @@ python -m unittest tests.test_decompilation_progress -v
 
 The generated HTML report is checked in so a reader can inspect the current map
 without Python, a ROM, or a build tree. It contains no ROM bytes.
+
+## Regenerating the Stage 0 inventory
+
+The inventory generator needs the verified USA ROM locally; the ROM is not stored
+in this repository. Prepare the pinned patched framework once, then regenerate
+and audit the checked-in metadata:
+
+```text
+python tools/setup.py --framework-only
+python tools/generate_decompilation_inventory.py --rom "Kirby's Dream Course (USA).sfc"
+python tools/generate_decompilation_inventory.py --rom "Kirby's Dream Course (USA).sfc" --check
+python tools/audit_decompilation_inventory.py
+python -m unittest tests.test_decompilation_inventory -v
+```
+
+The generator enforces the target SHA-256, writes non-emitting metadata, and
+records unresolved transfers instead of guessing targets. Discovered rows use
+`inventory = true` so they do not change the execution tier. `I_NMI` keeps the
+pre-inventory `force_lle` behavior by using `inventory = false`; as before, the
+build promotes only `I_RESET` in its local copy. The audit command is ROM-free
+and validates the schema, range sizes, width variants, physical LoROM aliasing,
+and explicit overlap groups.
 
 ## Shared portable interface contract
 

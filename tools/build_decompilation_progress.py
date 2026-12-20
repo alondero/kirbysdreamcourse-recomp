@@ -22,6 +22,9 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from decompilation_inventory import parse_symbols as parse_inventory_symbols
+from decompilation_inventory import physical_bank as inventory_physical_bank
+
 SCHEMA_VERSION = 1
 VALID_STATUSES = ("behavioral", "matching")
 REQUIRED_REPLACEMENT_FIELDS = (
@@ -44,8 +47,10 @@ class SymbolEntry:
     address: int
     size: int | None
     emit: bool | None = None
+    inventory: bool = False
     note: str = ""
     bank: int | None = None
+    ranges: tuple[tuple[int, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -172,6 +177,14 @@ def _overlap_length(intervals: list[tuple[int, int]]) -> int:
     return overlap
 
 
+def _symbol_intervals(sym: SymbolEntry) -> list[tuple[int, int]]:
+    if sym.ranges:
+        return list(sym.ranges)
+    if sym.size is None:
+        return []
+    return [(sym.address, sym.address + sym.size)]
+
+
 def _intersection_length(
     a_intervals: list[tuple[int, int]], b_intervals: list[tuple[int, int]]
 ) -> int:
@@ -236,6 +249,28 @@ def _parse_symbols(path: Path) -> tuple[list[SectionInfo], list[SymbolEntry]]:
                         size=fn_size,
                     )
                 )
+    elif "func" in data and "inventory" in data:
+        inventory = parse_inventory_symbols(path)
+        for bank in inventory.banks:
+            sections.append(
+                SectionInfo(name=f"bank{bank.bank:02x}", rom=bank.offset, vram=None, size=bank.size)
+            )
+        for fn in inventory.functions:
+            physical = inventory_physical_bank(fn.bank, inventory.info)
+            ranges = tuple((r.start, r.end) for r in fn.ranges)
+            symbols.append(
+                SymbolEntry(
+                    name=fn.name,
+                    section=f"bank{physical:02x}",
+                    address=fn.addr,
+                    size=fn.size,
+                    emit=fn.emit,
+                    inventory=fn.inventory,
+                    note=fn.note,
+                    bank=fn.bank,
+                    ranges=ranges,
+                )
+            )
     elif "func" in data:
         seen_banks: set[int] = set()
         for idx, raw_fn in enumerate(data["func"]):
@@ -443,25 +478,28 @@ def load_project(root: Path, registry_path: Path | None = None) -> LoadedProject
 
         for sec in sections:
             sec_syms = by_section.get(sec.name, [])
-            all_iv = [(s.address, s.address + (s.size or 0)) for s in sec_syms]
+            all_iv = [iv for s in sec_syms for iv in _symbol_intervals(s)]
             src_iv = [
-                (s.address, s.address + (s.size or 0))
+                iv
                 for s in sec_syms
                 if s.name in seen_rep_symbols or s.name in absorbed_all
+                for iv in _symbol_intervals(s)
             ]
             match_names = {r.symbol for r in replacements if r.status == "matching"}
             for r in replacements:
                 if r.status == "matching":
                     match_names.update(r.absorbs)
             match_iv = [
-                (s.address, s.address + (s.size or 0))
+                iv
                 for s in sec_syms
                 if s.name in match_names
+                for iv in _symbol_intervals(s)
             ]
             non_src_iv = [
-                (s.address, s.address + (s.size or 0))
+                iv
                 for s in sec_syms
                 if s.name not in seen_rep_symbols and s.name not in absorbed_all
+                for iv in _symbol_intervals(s)
             ]
 
             sec_declared = _union_length(all_iv)
@@ -601,7 +639,7 @@ def render_html(proj: LoadedProject) -> str:
             ownership = "ignored"
         else:
             ownership = "unreplaced"
-        tier = "—" if sym.emit is None else ("emit" if sym.emit else "interpreted")
+        tier = "—" if sym.emit is None else ("emit" if sym.emit else ("inventory" if sym.inventory else "interpreted"))
         size_text = f"{sym.size:,} B" if sym.size is not None else "unbounded"
         sym_rows.append(
             "<tr>"

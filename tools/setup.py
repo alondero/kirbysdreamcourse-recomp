@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -25,6 +26,7 @@ PATCHES = (
     "state-preflight-experiment", "refresh-zero-epoch-experiment", "zero-dma-experiment",
     "absolute-preanchor-experiment", "raster-state-experiment", "field-timing-experiment",
     "rdnmi-beam-experiment", "instruction-boundaries-experiment", "entry-hook-tierdown",
+    "inventory-symbols",
     "incremental-brr-experiment", "shared-noise-experiment", "nmi-entry-experiment", "nmi-trigger-experiment",
     "refresh-short-experiment", "live-wram-experiment", "hdma-count-experiment",
     "beam-hdma-experiment", "hdma-interrupt-experiment", "late-nmi-experiment",
@@ -110,6 +112,101 @@ def prepare_framework(name, *, android=False, apu_boundary_sync=False):
     return framework
 
 
+def promote_reset_symbols(symbols: str) -> str:
+    pattern = re.compile(
+        r'\[\[func\]\]\s*\nname\s*=\s*"I_RESET"\n.*?(?=\n\[\[func\]\]|\Z)',
+        re.DOTALL,
+    )
+    matches = list(pattern.finditer(symbols))
+    if len(matches) != 1:
+        raise ValueError("Expected one disabled I_RESET symbol")
+    match = matches[0]
+    block = match.group(0)
+    block, emit_count = re.subn(r"(\nemit\s*=\s*)false", r"\g<1>true", block, count=1)
+    if emit_count != 1:
+        raise ValueError("Expected one disabled I_RESET symbol")
+    block, _inventory_count = re.subn(r"(\ninventory\s*=\s*)true", r"\g<1>false", block, count=1)
+    return symbols[:match.start()] + block + symbols[match.end():]
+
+
+def _real_cmake_binary(path: Path) -> Path:
+    if path.parent.name.lower() == "scripts":
+        real = path.parent.parent / "Lib" / "site-packages" / "cmake" / "data" / "bin" / "cmake.exe"
+        if real.is_file():
+            return real
+    return path
+
+
+def _cmake_supports_mingw(path: Path) -> bool:
+    try:
+        result = subprocess.run(
+            [str(path), "-E", "capabilities"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if result.returncode != 0:
+        return False
+    try:
+        capabilities = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return False
+    return any(generator.get("name") == "MinGW Makefiles" for generator in capabilities.get("generators", []))
+
+
+def _native_cmake_candidates() -> list[Path]:
+    candidates: list[Path] = []
+    seen: set[str] = set()
+
+    def add(path: Path) -> None:
+        path = _real_cmake_binary(path)
+        key = str(path).lower()
+        if path.is_file() and key not in seen:
+            seen.add(key)
+            candidates.append(path)
+
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        if directory:
+            add(Path(directory) / "cmake.exe")
+    for directory in (
+        os.environ.get("ProgramFiles"),
+        os.environ.get("ProgramFiles(x86)"),
+    ):
+        if directory:
+            add(Path(directory) / "CMake" / "bin" / "cmake.exe")
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        add(Path(local_app_data) / "Programs" / "CMake" / "bin" / "cmake.exe")
+        add(Path(local_app_data) / "Microsoft" / "WinGet" / "Links" / "cmake.exe")
+    return candidates
+
+
+def find_native_cmake(requested: str = "cmake") -> str:
+    if sys.platform != "win32":
+        found = shutil.which(requested)
+        if not found:
+            raise ValueError("Missing build tool: cmake")
+        return found
+    if requested != "cmake":
+        path = _real_cmake_binary(Path(requested).resolve())
+        if not path.is_file():
+            raise ValueError(f"CMake not found: {requested}")
+        if not _cmake_supports_mingw(path):
+            raise ValueError(f"The CMake at {path} is not a native Windows build")
+        return str(path)
+    rejected: list[Path] = []
+    for candidate in _native_cmake_candidates():
+        if _cmake_supports_mingw(candidate):
+            return str(candidate)
+        rejected.append(candidate)
+    detail = f" Rejected: {', '.join(str(path) for path in rejected)}." if rejected else ""
+    raise ValueError(f"No native Windows CMake was found.{detail}")
+
+
 def build(args):
     rom = Path(args.rom).resolve(strict=True)
     with rom.open("rb") as stream:
@@ -117,7 +214,8 @@ def build(args):
             raise ValueError("ROM SHA-256 mismatch. Use the supported headerless USA ROM.")
     if not re.fullmatch(r"[A-Za-z0-9._+-]+", args.version):
         raise ValueError("Unsupported build version")
-    for command in ("git", "gcc", "g++", "cargo", "ninja", args.cmake):
+    cmake = find_native_cmake(args.cmake)
+    for command in ("git", "gcc", "g++", "cargo", "ninja"):
         if not shutil.which(command):
             raise ValueError(f"Missing build tool: {command}")
     project = ROOT / "local" / args.name
@@ -133,10 +231,7 @@ def build(args):
     for bank_cfg in (ROOT / "recomp").glob("bank*.cfg"):
         shutil.copy2(bank_cfg, config)
     symbols = args.symbols.read_text(encoding="utf-8-sig")
-    pattern = r'(\[\[func\]\]\s*\nname\s*=\s*"I_RESET".*?\nemit\s*=\s*)false'
-    symbols, count = re.subn(pattern, r"\g<1>true", symbols, flags=re.DOTALL)
-    if count != 1:
-        raise ValueError("Expected one disabled I_RESET symbol")
+    symbols = promote_reset_symbols(symbols)
     (config / "symbols.toml").write_text(symbols, encoding="utf-8")
     env = dict(os.environ, SNESRECOMP_EMIT_SIMPLE_BUS_TIMING="1", SNESRECOMP_EMIT_AOT_DENY_GATE="1")
     env["SNESRECOMP_EMIT_AOT_TRACE"] = "1" if args.trace_aot else ""
@@ -187,8 +282,8 @@ def build(args):
                     # Optional launcher chat emoji must not add machine-dependent
                     # FreeType/HarfBuzz dependencies to this game's package.
                     "-DCMAKE_DISABLE_FIND_PACKAGE_Freetype=ON"]
-    run(args.cmake, "-S", ROOT, "-B", output, "-G", "Ninja", *options)
-    run(args.cmake, "--build", output, "--parallel", str(args.jobs))
+    run(cmake, "-S", ROOT, "-B", output, "-G", "Ninja", *options)
+    run(cmake, "--build", output, "--parallel", str(args.jobs))
     executable = "KirbyDreamCourseRecomp.exe" if sys.platform == "win32" else "KirbyDreamCourseRecomp"
     if args.android_ndk:
         executable = "libmain.so"

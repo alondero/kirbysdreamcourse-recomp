@@ -1,0 +1,69 @@
+diff --git a/tools/sync_symbols.py b/tools/sync_symbols.py
+index 3b2a7dc..725350b 100644
+--- a/tools/sync_symbols.py
++++ b/tools/sync_symbols.py
+@@ -27,6 +27,7 @@ class FunctionSymbol:
+     emit: bool
+     entry_m: int
+     entry_x: int
++    inventory: bool = False
+
+     @property
+     def pc24(self) -> int:
+@@ -74,6 +75,11 @@ def load_symbols(path: Path) -> list[FunctionSymbol]:
+         emit = item.get("emit", False)
+         if type(emit) is not bool:
+             raise ValueError(f"{context}: emit must be true or false")
++        inventory = item.get("inventory", False)
++        if type(inventory) is not bool:
++            raise ValueError(f"{context}: inventory must be true or false")
++        if inventory and emit:
++            raise ValueError(f"{context}: inventory-only symbols cannot emit")
+         symbol = FunctionSymbol(
+             name,
+             _number(item.get("bank", 0), 0xFF, "bank", context),
+@@ -81,12 +87,13 @@ def load_symbols(path: Path) -> list[FunctionSymbol]:
+             emit,
+             _number(item.get("entry_m", 1), 1, "entry_m", context),
+             _number(item.get("entry_x", 1), 1, "entry_x", context),
++            inventory,
+         )
+         previous = names.get(name)
+         if previous is not None and previous != symbol.pc24:
+             raise ValueError(f"{context}: name already used at ${previous:06X}")
+         names[name] = symbol.pc24
+-        policy = (emit, symbol.entry_m, symbol.entry_x)
++        policy = (emit, symbol.entry_m, symbol.entry_x, symbol.inventory)
+         previous = addresses.get(symbol.pc24)
+         if previous is not None and previous != policy:
+             raise ValueError(f"{context}: conflicting tier/entry modes at ${symbol.pc24:06X}")
+@@ -119,9 +126,19 @@ def sync_symbols(cfg_dir: Path) -> list[FunctionSymbol]:
+     if not source.is_file():
+         return []
+     symbols = load_symbols(source)
++
++    def cfg_bank(symbol):
++        if not symbol.inventory:
++            return symbol.bank
++        from snes65816 import rom_bank_mirror
++        mirror = rom_bank_mirror(symbol.bank)
++        if mirror is None:
++            return symbol.bank
++        return min(symbol.bank, mirror)
++
+     by_bank = {}
+     for symbol in symbols:
+-        by_bank.setdefault(symbol.bank, []).append(symbol)
++        by_bank.setdefault(cfg_bank(symbol), []).append(symbol)
+     paths = {}
+     for path in sorted(cfg_dir.glob("bank*.cfg")):
+         match = _BANK.fullmatch(path.name)
+@@ -158,7 +175,7 @@ def sync_symbols(cfg_dir: Path) -> list[FunctionSymbol]:
+                 entries[symbol.addr] = symbol
+             else:
+                 lines.append(f"symbol {symbol.pc24:06x} {symbol.name}")
+-            if not symbol.emit and symbol.pc24 not in forced:
++            if not symbol.emit and not symbol.inventory and symbol.pc24 not in forced:
+                 lines.append(f"force_lle {symbol.pc24:06x}")
+                 forced.add(symbol.pc24)
+         lines.append(END)
