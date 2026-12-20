@@ -1,6 +1,6 @@
 # Project instructions
 
-Read [architecture.md](architecture.md) before implementation or changes to recompilation strategy; it records the proposed design, evidence gates and current unknowns. Read [docs/research.md](docs/research.md) when evaluating frameworks, prior projects or source claims.
+Read [architecture.md](architecture.md) before implementation or changes to recompilation strategy; it records the proposed design, evidence gates and current unknowns. Read [docs/research.md](docs/research.md) when evaluating frameworks, prior projects or source claims. Read [docs/decompilation.md](docs/decompilation.md) when recovering or replacing original 65816 functions, updating [decompilation.toml](decompilation.toml), or regenerating the progress report (`python tools/build_decompilation_progress.py`).
 
 The target is the supplied Kirby's Dream Course (USA) ROM. Verify the exact hash before ROM-dependent work. Keep ROMs, extracted game assets, generated game source, saves and recordings out of this public repository and release packages. Release builds may fetch the ROM from a private companion repository using read-only Actions credentials, generate code privately during the build, and distribute the compiled Windows/Linux executables and Android APK with runtime dependencies and notices. Players must still supply their own ROM at runtime. Never upload raw ROMs or generated source as CI artifacts. Do not edit generated code: change its source configuration or generator and regenerate.
 

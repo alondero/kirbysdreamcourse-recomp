@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kirby&#x27;s Dream Course decompilation progress</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --border: #d8dee6;
+      --text: #1b222c;
+      --muted: #5b6676;
+      --accent: #2f6feb;
+      --ok: #1a7f37;
+      --warn: #9a6700;
+      --pill-bg: #eef2f6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --card: #161b22;
+        --border: #30363d;
+        --text: #e6edf3;
+        --muted: #8b949e;
+        --accent: #58a6ff;
+        --ok: #3fb950;
+        --warn: #d29922;
+        --pill-bg: #21262d;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 2rem 1.25rem 3rem;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main { max-width: 1100px; margin: 0 auto; }
+    h1 { margin: 0 0 0.25rem; font-size: 1.75rem; }
+    h2 { margin: 2rem 0 0.75rem; font-size: 1.2rem; }
+    p { margin: 0.4rem 0 1rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+    .muted { color: var(--muted); font-size: 0.92rem; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 0.85rem;
+      margin: 1.25rem 0 1.5rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+    }
+    .card .k { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .card .v { font-size: 1.45rem; font-weight: 600; margin: 0.2rem 0; }
+    .card .d { color: var(--muted); font-size: 0.84rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      font-size: 0.9rem;
+    }
+    th, td {
+      padding: 0.55rem 0.7rem;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: var(--pill-bg); font-weight: 600; }
+    tr:last-child td { border-bottom: none; }
+    .empty { text-align: center; color: var(--muted); padding: 1.25rem; }
+    .badge {
+      display: inline-block;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--pill-bg);
+      border: 1px solid var(--border);
+    }
+    .badge-matching { color: var(--ok); }
+    .badge-behavioral { color: var(--warn); }
+    footer { margin-top: 2.5rem; color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Kirby&#x27;s Dream Course decompilation progress</h1>
+    <p class="muted">Kirby&#x27;s Dream Course: Recompiled &mdash; Kirby&#x27;s Dream Course (USA), Super Nintendo Entertainment System (65816)<br>
+    Method: Behavior-first guest-source reconstruction &middot;
+    <a href="../../docs/decompilation.md">Decompilation approach</a> &middot;
+    <a href="../../decompilation.toml"><code>decompilation.toml</code></a> &middot;
+    <a href="../../recomp/symbols.toml"><code>recomp/symbols.toml</code></a></p>
+  </header>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">Function entries</div>
+      <div class="v">0.0%</div>
+      <div class="d">0 / 2 independent declared</div>
+    </div>
+    <div class="card">
+      <div class="k">Code bytes</div>
+      <div class="v">Unbounded</div>
+      <div class="d">symbol byte sizes not yet recorded</div>
+    </div>
+    <div class="card">
+      <div class="k">Byte-matched</div>
+      <div class="v">0.0%</div>
+      <div class="d">no byte-matched preservation checks yet</div>
+    </div>
+    <div class="card">
+      <div class="k">Unclassified bytes</div>
+      <div class="v">—</div>
+      <div class="d">awaiting Stage 0 bank/function boundaries</div>
+    </div>
+    <div class="card">
+      <div class="k">Observer hooks</div>
+      <div class="v">24</div>
+      <div class="d">non-replacement entry_hook entries</div>
+    </div>
+  </div>
+
+  <section>
+    <h2>Complete replacements</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Symbol</th>
+          <th>Label</th>
+          <th>Unit</th>
+          <th>Status</th>
+          <th>Source</th>
+          <th>Evidence</th>
+          <th>Verification</th>
+          <th>Absorbs</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td colspan="8" class="empty">No complete behavioral or matching replacements recorded yet (Stage 0).</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Declared symbols (2)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Symbol</th>
+          <th>Address</th>
+          <th>Bank / section</th>
+          <th>Size</th>
+          <th>Tier</th>
+          <th>Ownership</th>
+          <th>Note</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>I_RESET</code></td><td><code>$00:FF00</code></td><td>bank00</td><td>unbounded</td><td>interpreted</td><td><span class="badge badge-unreplaced">unreplaced</span></td><td>Emulation RESET vector ($FFFC)</td></tr><tr><td><code>I_NMI</code></td><td><code>$00:FF06</code></td><td>bank00</td><td>unbounded</td><td>interpreted</td><td><span class="badge badge-unreplaced">unreplaced</span></td><td>Native NMI vector ($FFEA)</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  
+<section>
+  <h2>Observer hooks (non-replacement)</h2>
+  <p class="muted">Presentation observers declared via <code>entry_hook</code> in
+  <code>recomp/bank*.cfg</code>. Tracked for visibility only; they do <strong>not</strong>
+  count toward decompilation replacement coverage.</p>
+  <table>
+    <thead><tr><th>Config</th><th>Entry</th><th>Handler</th></tr></thead>
+    <tbody>
+      <tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:8823</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:8841</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:8AE1</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:82CA</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:8C12</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:E55E</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:E5A6</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:E60B</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:E635</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:9E9E</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:9EEC</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:8B09</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:8A3D</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:DFC0</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:E776</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank00.cfg</code></td><td><code>$00:E525</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank01.cfg</code></td><td><code>$01:A5CC</code></td><td><code>KdcObserveProjection</code></td></tr><tr><td><code>recomp/bank01.cfg</code></td><td><code>$01:AEFC</code></td><td><code>KdcObserveProjection</code></td></tr><tr><td><code>recomp/bank01.cfg</code></td><td><code>$01:AF2D</code></td><td><code>KdcObserveProjection</code></td></tr><tr><td><code>recomp/bank01.cfg</code></td><td><code>$01:AF58</code></td><td><code>KdcObserveProjection</code></td></tr><tr><td><code>recomp/bank01.cfg</code></td><td><code>$01:AE70</code></td><td><code>KdcObserveProjection</code></td></tr><tr><td><code>recomp/bank01.cfg</code></td><td><code>$01:AEA1</code></td><td><code>KdcObserveProjection</code></td></tr><tr><td><code>recomp/bank04.cfg</code></td><td><code>$04:EFC1</code></td><td><code>KdcObserveSprites</code></td></tr><tr><td><code>recomp/bank05.cfg</code></td><td><code>$05:977A</code></td><td><code>KdcObserveProjection</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+
+  <footer>
+    Generated deterministically by <code>tools/build_decompilation_progress.py</code>.
+    Contains no ROM bytes. Overlapping bytes: 0;
+    mixed-source bytes: 0;
+    absorbed fragments: 0;
+    stubs: 0;
+    ignored: 0.
+  </footer>
+</main>
+</body>
+</html>
