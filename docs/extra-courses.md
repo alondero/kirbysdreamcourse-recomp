@@ -12,6 +12,9 @@ Enable **Extra 2P courses** on the launcher's **Mods** page (saved in
   - **1P EXTRA** (Extra Courses 1–8 from your verified USA ROM)
   - Any valid external IPS course pack placed in `courses/` beside the
     executable (or supplied via `--course-pack PATH`).
+  - Your own courses from the [hole editor](practice.md#share-a-course), which
+    writes them to `courses/` and turns this setting on. These are named, hold
+    one course, and use the original holes where one was left out.
 - After choosing a course, the original **Order Roll** and **Handicap Grid**
   follow, then all eight holes and the two-player finale play through the
   original game engine (including widescreen, orbit camera, HD textures,

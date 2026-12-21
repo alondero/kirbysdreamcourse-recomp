@@ -82,7 +82,7 @@ On Linux use `./start.sh` and a Linux path. The integration options are:
 | Option or variable | Effect |
 | --- | --- |
 | `--game PATH` / `--rom PATH` | Load the specified ROM copy and skip the ROM picker when the launcher is suppressed. A positional path also works. The `--flag=PATH` equals form is accepted. |
-| `--data PATH` / `--data-dir PATH` | Keep settings, saves (including save states and hole-editor slots), mod option files, caches and logs in this folder. The `--flag=PATH` form is accepted. |
+| `--data PATH` / `--data-dir PATH` | Keep settings, saves (including save states and hole-editor courses), mod option files, caches and logs in this folder. The `--flag=PATH` form is accepted. |
 | `RECOMPLAUNCHER_DATA` | Select the same data folder when no `--data`/`--data-dir` argument is present; the flag wins when both are present. |
 | `--play` / `--no-launcher` | Boot straight into the game instead of showing the built-in launcher. |
 | `--no-update-check` | Accepted for launcher compatibility. This build has no self-updater. |
@@ -132,14 +132,8 @@ player-two input sources and bindings; changes persist in `config.ini` and
 `keybinds.ini`. On a hole, player one's **right stick** orbits the camera and
 zooms, **R3** restores the original view, and keypad **4/6**, **8/2** and **5**
 do the same from the keyboard. F11 opens the save-state browser. F12 opens
-and closes rewind; Escape or B also leaves rewind. In practice and the hole
-editor, Y opens the brush menus, Start plays and Select saves or loads. The
-editor also supports direct mouse and touch input. On PC, O switches between
-its 2D board and the orbiting 3D editor, right-click erases object details,
-right-drag rotates the 3D camera, middle-drag pans it and the mouse wheel zooms
-it (or adjusts elevation in the 2D view). Keys 1-5 choose editor categories,
-[ and ] cycle brushes, comma and period cycle brush groups, Page Up/Page Down
-adjust elevation, Ctrl+Z/Ctrl+Y undo and redo, Ctrl+S saves and Space playtests.
+and closes rewind; Escape or B also leaves rewind. The hole editor's controls
+are listed in [hole practice](docs/practice.md#make-and-share-a-course).
 
 For two players on the keyboard, choose Keyboard for both players on the
 Controller page and assign different keys to player two. The same sources can
@@ -164,17 +158,12 @@ the music and background running; finishing a hole returns there to replay or
 choose another. During practice, Start opens restart, hole selection and exit
 options.
 
-Choose **Hole Editor** on the title mode menu to build a hole on a 64×64
-isometric canvas, or choose **Edit This Hole** in Practice to copy the selected
-built-in hole as a starting point. Move the mouse or touch the board to select a
-cell. A first click or tap arms the cell, pressing an armed cell paints it, and
-dragging paints each new cell. The category tabs, action buttons, brush lists,
-groups, file slots and save/load rows all respond directly. Press O for the
-full 3D editor: painting still uses the mouse position, while right-drag orbits,
-middle-drag pans and the wheel zooms. Controller input is unchanged: Y opens
-brushes, Start plays and Select saves or loads a shareable `.kdchole` file.
-The Files panel scrolls the exact save/export paths and can export saved slots
-1-8 as `custom-course.ips`, a standard USA ROM patch for emulator players.
+Choose **Hole Editor** on the title mode menu to build your own eight-hole
+course with a mouse, touch or a controller, in 2D or 3D. Pick a part from the
+shelf and place it; everything is saved as you go. **Edit This Hole** in
+Practice, or the editor's **This hole** page, copies any original hole as a
+starting point. The **Share** page adds the course to your game or saves it as
+an `.ips` that others can open here or apply to their own USA ROM.
 Practice saves are separate from ordinary progress. See
 [hole practice](docs/practice.md) for controls and limitations.
 

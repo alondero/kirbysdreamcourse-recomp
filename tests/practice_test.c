@@ -1,6 +1,6 @@
 #include "practice.h"
 #include "hole_editor.h"
-#include "editor_view.h"
+#include "editor_ui.h"
 #include "course_pack.h"
 #include "course_hud.h"
 #include "dev_start.h"
@@ -199,6 +199,44 @@ static void BuildImportFixture(uint8_t *rom)
     CHECK(at < 0x58000);
 }
 
+/* Clicks a named editor control and returns what the last frame did. */
+static bool ClickEditor(const char *control)
+{
+    KdcEditorInput input = {.frame_width = 256, .present = true};
+    uint32_t pads = 0;
+    CHECK(KdcEditorUiFind(control, &input.x, &input.y));
+    input.buttons = KDC_EDITOR_MOUSE_PRIMARY;
+    KdcPracticeEditorInput(&input);
+    CHECK(KdcPracticeFrame(&pads));
+    input.buttons = 0;
+    KdcPracticeEditorInput(&input);
+    pads = 0;
+    return KdcPracticeFrame(&pads);
+}
+
+static void EditorFrames(int frames)
+{
+    KdcEditorInput input = {.frame_width = 256};
+    KdcPracticeEditorInput(&input);
+    while (frames--) {
+        uint32_t pads = 0;
+        CHECK(KdcPracticeFrame(&pads));
+    }
+}
+
+/* B erases on the board; only the exit control leaves. From the title the
+ * editor hands back to the ordinary menu. */
+static void CheckEditorExit(void)
+{
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    EditorFrames(2);
+    Tap(SNES_PAD_B);
+    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
+    EditorFrames(1);
+    CHECK(ClickEditor("exit"));
+    CHECK(KdcPracticeCurrentView()->screen == 0);
+}
+
 static void CheckImportFixtureSeedsEditor(void)
 {
     static uint8_t fixture[0x100000];
@@ -222,23 +260,22 @@ static void CheckImportFixtureSeedsEditor(void)
     Tap(SNES_PAD_A);
     CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
 
-    CHECK(kdc_editor.cells[5][4].terrain == 0);
-    CHECK(kdc_editor.cells[4][61].terrain == 1);
-    CHECK(kdc_editor.cells[4][61].height == 15);
-    CHECK(kdc_editor.cells[4][61].object == 0x0c);
-    CHECK(kdc_editor.cells[4][61].edges == 15);
-    CHECK(kdc_editor.cells[2][30].terrain == 15);
-    CHECK(kdc_editor.cells[2][30].height == 1);
-    CHECK(kdc_editor.cells[2][30].object == 0x6f);
-    CHECK(kdc_editor.cells[2][30].edges == 10);
-    CHECK(kdc_editor.cells[5][0].terrain == 0);
-    int width, height;
+    int left, top, width, height;
+    KdcEditorCropOrigin(&left, &top);
     KdcEditorDimensions(&width, &height);
     CHECK(width == 62 && height == 6);
-    CHECK(kdc_editor.x == 61 && kdc_editor.y == 4);
+#define CELL(x, y) kdc_editor.cells[top + (y)][left + (x)]
+    CHECK(CELL(4, 5).terrain == 0 && CELL(0, 5).terrain == 0);
+    CHECK(CELL(61, 4).terrain == 1 && CELL(61, 4).height == 15);
+    CHECK(CELL(61, 4).object == 0x0c && CELL(61, 4).edges == 15);
+    CHECK(CELL(30, 2).terrain == 15 && CELL(30, 2).height == 1);
+    CHECK(CELL(30, 2).object == 0x6f && CELL(30, 2).edges == 10);
+#undef CELL
+    CHECK(kdc_editor.x == left + 61 && kdc_editor.y == top + 4);
     CHECK(!KdcEditorCheck());
 
-    Tap(SNES_PAD_B);
+    EditorFrames(2);
+    CHECK(ClickEditor("exit"));
     CHECK(KdcPracticeCurrentView()->screen == 1 && KdcPracticeCurrentView()->row == 5);
     memset(fb, 0, sizeof(fb));
     KdcPracticeDraw((uint8_t *)fb, 256 * 4, 256, 224);
@@ -433,354 +470,8 @@ static void CheckPortraitPackChange(void)
     g_snes = NULL;
 }
 
-
-static bool PointerFrame(float x, float y, bool present, bool down)
-{
-    KdcPracticePointerInput(x, y, present, down, 256);
-    uint32_t input = 0;
-    return KdcPracticeFrame(&input);
-}
-
-static bool PointerTap(float x, float y)
-{
-    bool down_continue = PointerFrame(x, y, true, true);
-    bool up_continue = PointerFrame(x, y, true, false);
-    return down_continue && up_continue;
-}
-
-static bool EditorInputFrame(float x, float y, bool present, unsigned buttons,
-                             float wheel_y, uint32_t keys)
-{
-    KdcEditorInput input = {
-        .x = x, .y = y, .frame_width = 256, .present = present,
-        .buttons = buttons, .wheel_y = wheel_y, .keys = keys
-    };
-    KdcPracticeEditorInput(&input);
-    uint32_t pads = 0;
-    return KdcPracticeFrame(&pads);
-}
-
-static void EditorKeyTap(uint32_t keys)
-{
-    CHECK(EditorInputFrame(0, 0, false, 0, 0, keys));
-    CHECK(EditorInputFrame(0, 0, false, 0, 0, 0));
-}
-
-static void CellPoint(int wanted_x, int wanted_y, int *point_x, int *point_y)
-{
-    for (int y = 37; y < 198; ++y)
-        for (int x = 0; x < 256; ++x) {
-            int cell_x, cell_y;
-            if (KdcEditorViewCellAt((float)x, (float)y, 256, &cell_x, &cell_y) &&
-                cell_x == wanted_x && cell_y == wanted_y) {
-                *point_x = x;
-                *point_y = y;
-                return;
-            }
-        }
-    CHECK(!"cell point not found");
-}
-
-static void CheckEditorPointerControls(void)
-{
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
-    memset(&kdc_editor, 0, sizeof(kdc_editor));
-    KdcEditorOpen();
-    CHECK(kdc_editor.x == 4 && kdc_editor.y == 5);
-    uint32_t input = 0;
-    CHECK(KdcPracticeFrame(&input));
-
-    /* A stationary press near the camera pan boundary still counts as one
-     * click even after the camera recentres the newly-selected cell. It arms
-     * that cell without painting; the following click paints it. */
-    int pan_x, pan_y;
-    CellPoint(4, 4, &pan_x, &pan_y);
-    CHECK(PointerFrame((float)pan_x, (float)pan_y, true, true));
-    for (int i = 0; i < 4; ++i)
-        CHECK(PointerFrame((float)pan_x, (float)pan_y, true, true));
-    CHECK(PointerFrame((float)pan_x, (float)pan_y, true, false));
-    CHECK(kdc_editor.x == 4 && kdc_editor.y == 4 && !kdc_editor.cells[4][4].object);
-    CellPoint(4, 4, &pan_x, &pan_y);
-    CHECK(PointerTap((float)pan_x, (float)pan_y));
-    CHECK(kdc_editor.cells[4][4].object == 0x0c);
-    kdc_editor.cells[4][4].object = 0;
-    kdc_editor.x = 4;
-    kdc_editor.y = 5;
-
-    /* With a flat 12x12 hole the initial camera is fixed at (256,928). The
-     * centres of cells (4,5), (5,5), (6,5), (7,5) and (8,5) are therefore
-     * logical frame coordinates (64,96), (96,112), (128,128), (160,144) and
-     * (192,160). */
-    CHECK(PointerFrame(96, 112, true, false));
-    CHECK(kdc_editor.x == 5 && kdc_editor.y == 5 && !kdc_editor.cells[5][5].object);
-    kdc_editor.x = 4;
-    CHECK(PointerFrame(120, 112, true, false));
-    CHECK(kdc_editor.x == 5 && kdc_editor.y == 5);
-
-    /* The first press and release only confirms the touched cell. Pressing the
-     * already-selected cell applies the active brush. */
-    CHECK(PointerTap(96, 112));
-    CHECK(!kdc_editor.cells[5][5].object);
-    CHECK(PointerFrame(96, 112, true, true));
-    CHECK(kdc_editor.cells[5][5].object == 0x0c);
-    CHECK(PointerFrame(96, 112, true, false));
-
-    /* Category tabs are direct controls. */
-    CHECK(PointerTap(20, 24));
-    CHECK(kdc_editor.category == EDIT_TERRAIN);
-
-    /* The brush button opens the brush menu, and rows choose directly. Row two
-     * of the GROUND group is GAP. */
-    CHECK(PointerTap(30, 216));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BRUSHES);
-    CHECK(PointerTap(100, 82));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
-    CHECK(kdc_editor.brush[kdc_editor.category] == 1);
-
-    /* Moving while pressed paints the starting cell and every newly-entered
-     * cell even when the starting cell was not already selected. */
-    CHECK(PointerFrame(128, 128, true, true));
-    CHECK(PointerFrame(160, 144, true, true));
-    CHECK(PointerFrame(160, 144, true, false));
-    CHECK(!kdc_editor.cells[5][6].terrain && !kdc_editor.cells[5][7].terrain);
-
-    /* Brush-menu group text cycles through terrain groups without closing. */
-    CHECK(PointerTap(30, 216));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BRUSHES);
-    unsigned group = kdc_editor.group[kdc_editor.category];
-    CHECK(PointerTap(100, 52));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BRUSHES);
-    CHECK(KdcPracticeCurrentView()->editor_group == (int)group + 1);
-    CHECK(PointerFrame(100, 185, true, true));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
-    CHECK(PointerFrame(100, 185, true, false));
-
-    /* Releasing a simple board tap ends that press. A later category-tab drag
-     * must not reuse its cell as the start of a paint stroke. */
-    int start_x, start_y, end_x, end_y;
-    CellPoint(4, 5, &start_x, &start_y);
-    CellPoint(8, 5, &end_x, &end_y);
-    CHECK(PointerTap((float)start_x, (float)start_y));
-    CHECK(kdc_editor.cells[5][4].terrain);
-    CHECK(PointerFrame(20, 24, true, true));
-    CHECK(PointerFrame((float)end_x, (float)end_y, true, true));
-    CHECK(PointerFrame((float)end_x, (float)end_y, true, false));
-    CHECK(kdc_editor.cells[5][4].terrain && kdc_editor.cells[5][8].terrain);
-
-    /* The file menu supports slot arrows, save/load rows and the bottom
-     * cancel area. Loading a hole also clears any previously armed cell. */
-    CellPoint(4, 5, &start_x, &start_y);
-    CHECK(PointerTap((float)start_x, (float)start_y));
-    CHECK(kdc_editor.cells[5][4].terrain);
-    CHECK(PointerTap(155, 216));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
-    int slot = kdc_editor.slot;
-    CHECK(PointerTap(180, 58));
-    CHECK(kdc_editor.slot == slot + 1);
-    CHECK(PointerTap(120, 82));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
-    CHECK(PointerTap(155, 216));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
-    CHECK(PointerTap(120, 98));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
-    CellPoint(4, 5, &start_x, &start_y);
-    CHECK(PointerTap((float)start_x, (float)start_y));
-    CHECK(kdc_editor.cells[5][4].terrain);
-    CellPoint(4, 5, &start_x, &start_y);
-    CHECK(PointerTap((float)start_x, (float)start_y));
-    CHECK(!kdc_editor.cells[5][4].terrain);
-    CHECK(PointerTap(155, 216));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_FILES);
-    CHECK(PointerTap(120, 180));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
-
-    /* A right-click erase is independent of the active category. Undo and
-     * redo are keyboard-level editor operations and reverse that stroke. */
-    memset(&kdc_editor, 0, sizeof(kdc_editor));
-    KdcEditorOpen();
-    kdc_editor.cells[5][5].object = 0x40;
-    kdc_editor.cells[5][5].edges = 15;
-    ++kdc_editor.revision;
-    CHECK(EditorInputFrame(96, 112, true, KDC_EDITOR_MOUSE_SECONDARY, 0, 0));
-    CHECK(EditorInputFrame(96, 112, true, 0, 0, 0));
-    CHECK(!kdc_editor.cells[5][5].object && !kdc_editor.cells[5][5].edges &&
-          kdc_editor.cells[5][5].terrain && kdc_editor.category == EDIT_TEE);
-    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
-    CHECK(kdc_editor.cells[5][5].object == 0x40 && kdc_editor.cells[5][5].edges == 15);
-    EditorKeyTap(KDC_EDITOR_KEY_REDO);
-    CHECK(!kdc_editor.cells[5][5].object && !kdc_editor.cells[5][5].edges);
-
-    /* Keyboard view, category, brush and height controls act directly on the
-     * board without opening the controller-oriented brush menu. */
-    EditorKeyTap(KDC_EDITOR_KEY_TOGGLE_ORBIT);
-    CHECK(KdcPracticeCurrentView()->editor_orbit);
-    EditorKeyTap(KDC_EDITOR_KEY_TOGGLE_ORBIT);
-    CHECK(!KdcPracticeCurrentView()->editor_orbit);
-    EditorKeyTap(KDC_EDITOR_KEY_CATEGORY_TERRAIN);
-    CHECK(kdc_editor.category == EDIT_TERRAIN);
-    EditorKeyTap(KDC_EDITOR_KEY_CATEGORY_CLEAR);
-    CHECK(kdc_editor.category == EDIT_CLEAR);
-    EditorKeyTap(KDC_EDITOR_KEY_CATEGORY_TERRAIN);
-    int brush = kdc_editor.brush[EDIT_TERRAIN];
-    EditorKeyTap(KDC_EDITOR_KEY_BRUSH_NEXT);
-    CHECK(kdc_editor.brush[EDIT_TERRAIN] == brush + 1);
-    int terrain_group = kdc_editor.group[EDIT_TERRAIN];
-    EditorKeyTap(KDC_EDITOR_KEY_GROUP_NEXT);
-    CHECK(kdc_editor.group[EDIT_TERRAIN] == terrain_group + 1 &&
-          kdc_editor.brush[EDIT_TERRAIN] == 0);
-    kdc_editor.x = 5;
-    kdc_editor.y = 5;
-    kdc_editor.cells[5][5].height = 0;
-    EditorKeyTap(KDC_EDITOR_KEY_RAISE);
-    CHECK(kdc_editor.cells[5][5].height == 1);
-    EditorKeyTap(KDC_EDITOR_KEY_LOWER);
-    CHECK(kdc_editor.cells[5][5].height == 0);
-    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
-    CHECK(kdc_editor.cells[5][5].height == 1);
-
-    /* The mouse wheel adjusts elevation in the fixed 2D board view. Ordinary
-     * left-button paint strokes are part of the same undo history. */
-    memset(&kdc_editor, 0, sizeof(kdc_editor));
-    KdcEditorOpen();
-    kdc_editor.x = 5;
-    kdc_editor.y = 5;
-    CHECK(EditorInputFrame(96, 112, true, 0, 1, 0));
-    CHECK(kdc_editor.cells[5][5].height == 1);
-    CHECK(EditorInputFrame(96, 112, true, 0, -1, 0));
-    CHECK(kdc_editor.cells[5][5].height == 0);
-    CHECK(EditorInputFrame(96, 112, true, 0, 0, 0));
-    CHECK(PointerTap(96, 112));
-    CHECK(PointerFrame(96, 112, true, true));
-    CHECK(kdc_editor.cells[5][5].object == 0x0c);
-    CHECK(PointerFrame(96, 112, true, false));
-    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
-    CHECK(!kdc_editor.cells[5][5].object);
-
-    /* A cumulative brush is applied once per cell during a drag, not once per
-     * mouse-movement frame spent inside that cell. */
-    memset(&kdc_editor, 0, sizeof(kdc_editor));
-    KdcEditorOpen();
-    kdc_editor.category = EDIT_TERRAIN;
-    kdc_editor.group[EDIT_TERRAIN] = 0;
-    kdc_editor.brush[EDIT_TERRAIN] = 2; /* RAISE */
-    CHECK(EditorInputFrame(96, 112, true, KDC_EDITOR_MOUSE_PRIMARY, 0, 0));
-    CHECK(EditorInputFrame(97, 112, true, KDC_EDITOR_MOUSE_PRIMARY, 0, 0));
-    CHECK(EditorInputFrame(97.5f, 112, true, KDC_EDITOR_MOUSE_PRIMARY, 0, 0));
-    CHECK(EditorInputFrame(96.5f, 112.5f, true, KDC_EDITOR_MOUSE_PRIMARY, 0, 0));
-    CHECK(EditorInputFrame(96.5f, 112.5f, true, 0, 0, 0));
-    CHECK(kdc_editor.cells[5][5].height == 1);
-
-    /* Wheel elevation is a board control, not an action for the top or bottom
-     * UI bars even when board geometry projects underneath them. */
-    memset(&kdc_editor, 0, sizeof(kdc_editor));
-    KdcEditorOpen();
-    int bar_x = -1, bar_y = -1, bar_cell_x = -1, bar_cell_y = -1;
-    for (int y = 0; y < 224 && bar_x < 0; ++y) {
-        if (y >= 37 && y < 198) continue;
-        for (int x = 0; x < 256; ++x) {
-            int cell_x, cell_y;
-            if (KdcEditorViewCellAt((float)x, (float)y, 256, &cell_x, &cell_y)) {
-                bar_x = x;
-                bar_y = y;
-                bar_cell_x = cell_x;
-                bar_cell_y = cell_y;
-                break;
-            }
-        }
-    }
-    CHECK(bar_x >= 0);
-    CHECK(EditorInputFrame((float)bar_x, (float)bar_y, true, 0, 1, 0));
-    CHECK(kdc_editor.cells[bar_cell_y][bar_cell_x].height == 0);
-
-    /* A no-op LOWER at height zero must not erase the redo branch. */
-    memset(&kdc_editor, 0, sizeof(kdc_editor));
-    KdcEditorOpen();
-    kdc_editor.x = 5;
-    kdc_editor.y = 5;
-    kdc_editor.cells[5][5].height = 0;
-    EditorKeyTap(KDC_EDITOR_KEY_RAISE);
-    CHECK(kdc_editor.cells[5][5].height == 1);
-    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
-    CHECK(kdc_editor.cells[5][5].height == 0);
-    EditorKeyTap(KDC_EDITOR_KEY_LOWER);
-    CHECK(kdc_editor.cells[5][5].height == 0);
-    EditorKeyTap(KDC_EDITOR_KEY_REDO);
-    CHECK(kdc_editor.cells[5][5].height == 1);
-
-    /* No-op height commands do not fill the fixed-size undo history with
-     * duplicate snapshots. Sixty-four of them would otherwise evict the real
-     * checkpoint for the successful RAISE. */
-    memset(&kdc_editor, 0, sizeof(kdc_editor));
-    KdcEditorOpen();
-    kdc_editor.x = 5;
-    kdc_editor.y = 5;
-    kdc_editor.cells[5][5].height = 0;
-    kdc_editor.cells[5][6].height = 0;
-    EditorKeyTap(KDC_EDITOR_KEY_RAISE);
-    CHECK(kdc_editor.cells[5][5].height == 1);
-    kdc_editor.x = 6;
-    for (int i = 0; i < 64; ++i)
-        EditorKeyTap(KDC_EDITOR_KEY_LOWER);
-    EditorKeyTap(KDC_EDITOR_KEY_UNDO);
-    CHECK(kdc_editor.cells[5][5].height == 0);
-
-    /* Right-click erase remains available immediately after painting the same
-     * cell, and clicks in the bottom action row do not erase through the UI. */
-    memset(&kdc_editor, 0, sizeof(kdc_editor));
-    KdcEditorOpen();
-    CHECK(PointerTap(96, 112));
-    CHECK(PointerFrame(96, 112, true, true));
-    CHECK(kdc_editor.cells[5][5].object == 0x0c);
-    CHECK(PointerFrame(96, 112, true, false));
-    CHECK(EditorInputFrame(96, 112, true, KDC_EDITOR_MOUSE_SECONDARY, 0, 0));
-    CHECK(EditorInputFrame(96, 112, true, 0, 0, 0));
-    CHECK(!kdc_editor.cells[5][5].object);
-    kdc_editor.cells[5][5].object = 0x40;
-    ++kdc_editor.revision;
-    CHECK(EditorInputFrame(96, 112, true, KDC_EDITOR_MOUSE_SECONDARY, 0, 0));
-    CHECK(EditorInputFrame(96, 112, true, 0, 0, 0));
-    CHECK(!kdc_editor.cells[5][5].object);
-    kdc_editor.cells[5][5].object = 0x40;
-    ++kdc_editor.revision;
-    CHECK(EditorInputFrame(96, 216, true, KDC_EDITOR_MOUSE_SECONDARY, 0, 0));
-    CHECK(EditorInputFrame(96, 216, true, 0, 0, 0));
-    CHECK(kdc_editor.cells[5][5].object == 0x40);
-
-    /* A keyboard chord used for an editor command must not simultaneously act
-     * as the SNES key physically underneath it (Z is keyboard B by default). */
-    KdcEditorInput chord = {
-        .frame_width = 256, .keys = KDC_EDITOR_KEY_UNDO
-    };
-    KdcPracticeEditorInput(&chord);
-    uint32_t pads = SNES_PAD_B;
-    CHECK(KdcPracticeFrame(&pads));
-    CHECK(KdcPracticeCurrentView()->screen == KDC_EDITOR_BOARD);
-    chord.keys = 0;
-    KdcPracticeEditorInput(&chord);
-    pads = 0;
-    CHECK(KdcPracticeFrame(&pads));
-
-    /* Bottom-row editor actions remain directly clickable. Back from the
-     * title editor ends the practice session, so that transition replaces the
-     * guest frame just like the controller B path. */
-    CHECK(!PointerFrame(220, 216, true, true));
-    CHECK(KdcPracticeCurrentView()->screen != KDC_EDITOR_BOARD);
-    CHECK(PointerFrame(220, 216, true, false));
-    PointerFrame(0, 0, false, false);
-}
-
 int main(void)
 {
-    kdc_editor.slot = 1;
-    CHECK(!strcmp(KdcEditorFile(false), "HOLE LOADED"));
-    kdc_editor.slot = 0;
-    CHECK(!strcmp(KdcEditorFile(true), "HOLE SAVED"));
-    kdc_editor.slot = 2;
-    CHECK(!strcmp(KdcEditorFile(false), "HOLE LOADED"));
-    CHECK(kdc_editor.cells[0][0].object == 12 && kdc_editor.cells[0][1].object == 0x40 &&
-          kdc_editor.cells[0][2].object == 0x41 && kdc_editor.min_width == 12 &&
-          kdc_editor.min_height == 12);
-
     g_sram = battery;
     memset(battery, 0xa5, sizeof(battery));
     memset(practice_file, 0x33, sizeof(practice_file));
@@ -1060,6 +751,6 @@ int main(void)
     CHECK(redirect == 0x80b4ac && cpu.A == 0x99);
     CHECK(cpu.S == (uint16_t)(input_sp - 3));
     CHECK(ram[cpu.S + 1] == 0x5a && ram[cpu.S + 2] == 0x8f && ram[cpu.S + 3] == 0x80);
-    CheckEditorPointerControls();
+    CheckEditorExit();
     return 0;
 }

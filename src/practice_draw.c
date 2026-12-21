@@ -4,10 +4,7 @@
 #include "replay.h"
 #include "launcher_settings.h"
 #include "hole_editor.h"
-#include "editor_view.h"
-#include "editor_orbit.h"
-#include "editor_export.h"
-#include "ascii_font.h"
+#include "editor_ui.h"
 #include "course_pack.h"
 #include "hd_textures.h"
 #include "hd_pack.h"
@@ -246,157 +243,10 @@ static const KdcCoursePack *FindPracticeExternalPack(int mode, bool *two_player)
     return NULL;
 }
 
-static void DrawEditorPalette(Canvas *c, const KdcPracticeView *v, uint32_t white,
-                              uint32_t yellow, uint32_t pink)
-{
-    const KdcEditorPalette *palette = &kdc_editor_palettes[kdc_editor.category];
-    const KdcEditorBrushGroup *group = &palette->groups[v->editor_group];
-    enum { VISIBLE = 8 };
-    int first = v->row < VISIBLE ? 0 : v->row - VISIBLE + 1;
-    if (first + VISIBLE > group->count)
-        first = group->count > VISIBLE ? group->count - VISIBLE : 0;
-    RoundedBox(c, 9, 40, 238, 155, 0xff302468);
-    Box(c, 13, 44, 230, 15, 0xffa84480);
-    Text(c, 18, 48, group->name, white);
-    if (palette->count > 1) Text(c, 169, 48, "L/R GROUP", yellow);
-    for (int i = first; i < group->count && i < first + VISIBLE; ++i) {
-        int y = 62 + 14*(i-first);
-        if (i == v->row) {
-            Box(c, 15, y, 222, 13, 0xff6654ac);
-            Triangle(c, 20, y + 6, true, yellow);
-        }
-        if (kdc_editor.category == EDIT_ENEMIES || kdc_editor.category == EDIT_OBSTACLES) {
-            int width, height;
-            const uint32_t *pose = KdcEditorObjectPose(group->brushes[i].value, &width, &height);
-            if (pose) {
-                int size = width > height ? width : height;
-                for (int dy = 0; dy < 12; ++dy)
-                    for (int dx = 0; dx < 12; ++dx) {
-                        int sx = dx*size/12 - (size-width)/2;
-                        int sy = dy*size/12 - (size-height)/2;
-                        if (sx < 0 || sx >= width || sy < 0 || sy >= height) continue;
-                        uint32_t ink = pose[sy*width + sx];
-                        if (ink) Box(c, 29+dx, y+dy, 1, 1, ink);
-                    }
-            }
-        }
-        Text(c, 43, y+2, group->brushes[i].name, i == v->row ? yellow : white);
-    }
-    if (group->count > VISIBLE) {
-        int thumb = (14*VISIBLE)*VISIBLE/group->count;
-        int offset = (14*VISIBLE - thumb)*first/(group->count - VISIBLE);
-        Box(c, 239, 62, 3, 14*VISIBLE, 0xff51427d);
-        Box(c, 239, 62+offset, 3, thumb, pink);
-    }
-    Center(c, 182, "A CHOOSE     B BACK", pink);
-}
-
-static void PathGlyph(Canvas *c, int x, int y, char ch, uint32_t color)
-{
-    unsigned glyph = (unsigned char)ch;
-    if (glyph < 32 || glyph > 126) glyph = '?';
-    const uint8_t *rows = KdcAsciiFont8x8[glyph - 32];
-    for (int py = 0; py < 8; ++py)
-        for (int px = 0; px < 8; ++px)
-            if (rows[py] & (1u << px)) Box(c, x + px, y + py, 1, 1, color);
-}
-
-static void PathText(Canvas *c, int x, int y, const char *text, uint32_t color)
-{
-    for (int i = 0; text[i]; ++i) {
-        PathGlyph(c, x + 8*i, y, text[i], color);
-    }
-}
-
-static void ScrollingPath(Canvas *c, int x, int y, const char *path,
-                          unsigned scroll, uint32_t color)
-{
-    enum { VISIBLE = 24 };
-    char window[VISIBLE + 1];
-    size_t length = strlen(path);
-    if (length <= VISIBLE) {
-        snprintf(window, sizeof(window), "%s", path);
-    } else {
-        size_t span = length + VISIBLE;
-        size_t start = (scroll / 4u) % span;
-        for (unsigned i = 0; i < VISIBLE; ++i) {
-            size_t at = start + i;
-            window[i] = at < length ? path[at] : ' ';
-        }
-        window[VISIBLE] = 0;
-    }
-    PathText(c, x, y, window, color);
-}
-
-static void DrawEditorPanel(Canvas *c, const KdcPracticeView *v, uint32_t white,
-                            uint32_t yellow, uint32_t pink)
-{
-    static const int positions[] = {3, 47, 86, 142, 208, 253};
-    static const char *const tabs[] = {"LAND", "TEE", "ENEMY", "HAZARDS", "ERASE"};
-    Box(c, 0, 0, 256, 37, 0xff302468);
-    Text(c, 5, 4, KdcEditorActiveBrush()->name, white);
-    char cell[24];
-    snprintf(cell, sizeof(cell), "%02d %02d", kdc_editor.x+1, kdc_editor.y+1);
-    Text(c, 213, 4, cell, pink);
-    for (int i = 0; i < EDIT_CATEGORY_COUNT; ++i) {
-        int x = positions[i], w = positions[i+1] - x - 2;
-        bool selected = i == (int)kdc_editor.category;
-        RoundedBox(c, x, 16, w, 17, selected ? yellow : 0xff51427d);
-        Box(c, x+1, 17, w-2, 15, selected ? 0xffa84480 : 0xff392e5b);
-        Text(c, x + (w - (int)strlen(tabs[i])*8)/2, 20, tabs[i], white);
-    }
-    if (v->screen == KDC_EDITOR_BRUSHES) {
-        DrawEditorPalette(c, v, white, yellow, pink);
-    } else if (v->screen == KDC_EDITOR_FILES) {
-        static unsigned path_scroll;
-        ++path_scroll;
-        char slot[32], hole_path[1024], ips_path[1024];
-        RoundedBox(c, 20, 45, 216, 145, 0xff302468);
-        snprintf(slot, sizeof(slot), "< HOLE-%02d.KDCHOLE >", kdc_editor.slot + 1);
-        Center(c, 53, slot, yellow);
-        Center(c, 78, v->row == 0 ? "> SAVE" : "  SAVE", white);
-        Center(c, 94, v->row == 1 ? "> LOAD" : "  LOAD", white);
-        Center(c, 110, v->row == 2 ? "> EXPORT 1-8 IPS" : "  EXPORT 1-8 IPS", white);
-        char leaf[32];
-        snprintf(leaf, sizeof(leaf), "hole-%02d.kdchole", kdc_editor.slot + 1);
-        if (!KdcEditorStoragePath(leaf, hole_path, sizeof(hole_path)))
-            snprintf(hole_path, sizeof(hole_path), "PATH UNAVAILABLE");
-        if (!KdcEditorExportPath(ips_path, sizeof(ips_path)))
-            snprintf(ips_path, sizeof(ips_path), "PATH UNAVAILABLE");
-        Text(c, 31, 129, "SAVE PATH", pink);
-        ScrollingPath(c, 31, 139, hole_path, path_scroll, white);
-        Text(c, 31, 153, "IPS PATH", pink);
-        ScrollingPath(c, 31, 163, ips_path, path_scroll, white);
-        Center(c, 178, "A CONFIRM   B CANCEL", pink);
-    } else {
-        Box(c, 0, 198, 256, 26, 0xff302468);
-        Center(c, 201, v->error ? v->error : "MOVE  L/R TOOL  A PAINT  B BACK",
-               v->error ? yellow : white);
-        bool palette = kdc_editor_palettes[kdc_editor.category].count > 1 ||
-            kdc_editor_palettes[kdc_editor.category].groups[0].count > 1;
-        static const int action_x[] = {2, 66, 130, 194};
-        static const char *const action_label[] = {"BRUSH", "PLAY", "FILES", "BACK"};
-        for (int i = 0; i < 4; ++i) {
-            bool enabled = i != 0 || palette;
-            uint32_t border = enabled ? pink : 0xff51427d;
-            RoundedBox(c, action_x[i], 209, 60, 14, border);
-            Box(c, action_x[i]+1, 210, 58, 12, enabled ? 0xff392e5b : 0xff302468);
-            const char *label = action_label[i];
-            Text(c, action_x[i] + (60 - (int)strlen(label)*8)/2, 212, label,
-                 enabled ? white : 0xff776f91);
-        }
-    }
-}
-
-
 static void DrawPracticeCanvas(Canvas *c)
 {
     const KdcPracticeView *v = KdcPracticeCurrentView();
     const uint32_t white = 0xffffffff, yellow = 0xffffe890, pink = 0xffffb8de;
-    if (v->screen >= KDC_EDITOR_BOARD) {
-        DrawEditorPanel(c, v, white, yellow, pink);
-        return;
-    }
     if (!v->screen) {
         /* CPU and custom 2P matches do not show the practice badge. */
         int y = g_snes && KdcHudTopStripActive(g_snes->ppu) ? kKdcHudMultiTopY1 + 2 : 3;
@@ -522,20 +372,42 @@ static void DrawPracticeCanvas(Canvas *c)
     }
 }
 
+/* The editor always draws at its own scale; a presentation without room for
+ * it gets the average of each block. */
 static bool DrawEditor(uint8_t *dst, size_t pitch, int width, int height, int scale)
 {
-    int screen = KdcPracticeCurrentView()->screen;
-    if (screen < KDC_EDITOR_BOARD) return false;
-    Canvas c = {(uint32_t *)dst, (int)(pitch / 4), height * scale, (width - 256) / 2, scale};
-    if (g_snes && g_snes->cart) {
-        if (KdcPracticeCurrentView()->editor_orbit)
-            KdcEditorOrbitDrawCourse(c.pixels, c.stride, width, height, scale,
-                                     g_snes->cart->rom, g_snes->cart->romImageSize);
-        else
-            KdcEditorDrawCourse(c.pixels, c.stride, width, height, scale,
-                                g_snes->cart->rom, g_snes->cart->romImageSize);
+    if (KdcPracticeCurrentView()->screen < KDC_EDITOR_BOARD) return false;
+    if (!g_snes || !g_snes->cart || height != 224) return true;
+    const uint8_t *rom = g_snes->cart->rom;
+    size_t rom_size = g_snes->cart->romImageSize;
+    if (scale == KDC_EDITOR_UI_SCALE) {
+        KdcEditorUiDraw((uint32_t *)dst, (int)(pitch / 4), width * scale, height * scale, rom, rom_size);
+        return true;
     }
-    DrawPracticeCanvas(&c);
+    static uint32_t *full;
+    static int full_width;
+    enum { N = KDC_EDITOR_UI_SCALE };
+    if (full_width != width) {
+        free(full);
+        full = calloc((size_t)width * N * height * N, sizeof(*full));
+        full_width = full ? width : 0;
+        if (!full) return true;
+    }
+    KdcEditorUiDraw(full, width * N, width * N, height * N, rom, rom_size);
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x) {
+            unsigned r = 0, g = 0, b = 0;
+            for (int j = 0; j < N; ++j)
+                for (int i = 0; i < N; ++i) {
+                    uint32_t p = full[(size_t)(y * N + j) * width * N + x * N + i];
+                    r += p >> 16 & 255, g += p >> 8 & 255, b += p & 255;
+                }
+            uint32_t color = 0xff000000u | r / (N * N) << 16 | g / (N * N) << 8 | b / (N * N);
+            for (int j = 0; j < scale; ++j) {
+                uint32_t *row = (uint32_t *)(dst + (size_t)(y * scale + j) * pitch);
+                for (int i = 0; i < scale; ++i) row[x * scale + i] = color;
+            }
+        }
     return true;
 }
 

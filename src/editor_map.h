@@ -10,11 +10,20 @@ enum {
     KDC_EDITOR_WATER_CHAR = 0x360, KDC_EDITOR_WATER_PALETTE = 1
 };
 
-/* Original projected map coordinates for the editor's entire canvas. */
+/* The editing canvas in the original projection's pixels. It covers every
+ * cell at one fixed size, so raising terrain never moves the picture. */
+enum {
+    KDC_EDITOR_CANVAS_COLUMNS = 8 * KDC_EDITOR_SIZE, /* characters */
+    KDC_EDITOR_CANVAS_ROWS = 2 * (2 * KDC_EDITOR_SIZE + KDC_EDITOR_MAX_HEIGHT + 2),
+    KDC_EDITOR_CELL_ROWS = 8 + 2 * KDC_EDITOR_MAX_HEIGHT,
+};
+typedef struct { uint16_t ground, overlay; } KdcEditorTile;
 void KdcEditorPreparePreview(void);
 void KdcEditorPreviewCenter(int x, int y, int *u, int *v);
-void KdcEditorPreviewMap(uint8_t *ram, int left, int top, int width, int height);
+KdcEditorTile KdcEditorPreviewTile(int column, int row);
 int KdcEditorPreviewDepth(int u, int v);
+/* One cell standing alone: its top surface starts at row 0. */
+void KdcEditorCellTiles(KdcEditorCell cell, KdcEditorTile out[KDC_EDITOR_CELL_ROWS][8]);
 
 enum {
     KDC_EDITOR_MAP_STREAMS = 11,
@@ -40,7 +49,7 @@ typedef struct {
     size_t stream_size[KDC_EDITOR_MAP_STREAMS];
 } KdcEditorMapData;
 
-/* Guest cell planes and packed isometric tilemap. */
+/* Guest cell planes and packed isometric tilemap of the cropped hole. */
 bool KdcEditorMapFits(void);
 void KdcEditorLoadMap(uint8_t *ram, bool visual);
 bool KdcEditorMapExportData(KdcEditorMapData *out);

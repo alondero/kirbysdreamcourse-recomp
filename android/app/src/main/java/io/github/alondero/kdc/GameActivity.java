@@ -50,7 +50,7 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
             super.onBackPressed();
             return;
         }
-        sendShortcut(editorDirectControls ? KeyEvent.KEYCODE_Z :
+        sendShortcut(editorDirectControls ? KeyEvent.KEYCODE_ESCAPE :
                 gameplayControlsVisible ? KeyEvent.KEYCODE_MENU : KeyEvent.KEYCODE_ESCAPE);
     }
 
@@ -172,7 +172,7 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
     }
 
     private void updateControls() {
-        menuOverlay.setVisibility(gameplayControlsVisible ? View.VISIBLE : View.GONE);
+        menuOverlay.setVisibility(gameplayControlsVisible && !editorDirectControls ? View.VISIBLE : View.GONE);
         if (!gameplayControlsVisible || editorDirectControls) {
             controls.release();
             controls.setVisibility(View.GONE);

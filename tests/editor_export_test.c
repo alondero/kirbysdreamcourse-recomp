@@ -136,6 +136,86 @@ static int CheckCellPlane(const uint8_t *decoded, size_t decoded_size,
     return 0;
 }
 
+/* Applies the patch as any IPS tool would. */
+static bool Apply(const uint8_t *ips, size_t size, uint8_t *image, size_t capacity, size_t *used)
+{
+    size_t at = 5;
+    while (at + 3 <= size && memcmp(ips + at, "EOF", 3)) {
+        size_t offset = ((size_t)ips[at] << 16) | ((size_t)ips[at + 1] << 8) | ips[at + 2];
+        size_t length = ((size_t)ips[at + 3] << 8) | ips[at + 4];
+        at += 5;
+        if (offset + length > capacity || at + length > size) return false;
+        memcpy(image + offset, ips + at, length);
+        if (offset + length > *used) *used = offset + length;
+        at += length;
+    }
+    return at + 3 == size;
+}
+
+static int CheckCartridge(const uint8_t *rom, const uint8_t *ips, size_t ips_size)
+{
+    static uint8_t image[0x400000];
+    size_t used = 0x100000;
+    memset(image, 0, sizeof(image));
+    memcpy(image, rom, used);
+    CHECK(Apply(ips, ips_size, image, sizeof(image), &used));
+    CHECK(used == 0x200000 && image[0x7fd7] == 0x0b);
+    unsigned sum = 0;
+    for (size_t i = 0; i < used; ++i) sum += image[i];
+    CHECK((sum & 0xffffu) == Word(image, 0x7fde));
+    CHECK((Word(image, 0x7fdc) ^ Word(image, 0x7fde)) == 0xffffu);
+    return 0;
+}
+
+/* Holes left out keep pointing at the originals, and the patch opens again
+ * with exactly what went in. */
+static int TestPartialCourse(void)
+{
+    static KdcHoleEditor holes[KDC_EXPORT_COURSE_HOLES];
+    static uint8_t rom[0x100000], image[0x400000];
+    enum { INCLUDE = 0x25 };
+    for (unsigned i = 0; i < KDC_EXPORT_COURSE_HOLES; ++i) FillHole(&holes[i], i);
+    uint8_t *ips = malloc(KDC_EDITOR_IPS_CAPACITY);
+    CHECK(ips);
+    size_t size = 0, used = sizeof(rom);
+    char error[160] = {0};
+    for (size_t i = 0; i < sizeof(rom); ++i) rom[i] = (uint8_t)(i ^ (i >> 8));
+    CHECK(!KdcEditorExportBuildIps(holes, 0, "Empty", rom, sizeof(rom), ips,
+                                   KDC_EDITOR_IPS_CAPACITY, &size, error, sizeof(error)));
+    CHECK(error[0]);
+    CHECK(KdcEditorExportBuildIps(holes, INCLUDE, "Three holes", rom, sizeof(rom), ips,
+                                  KDC_EDITOR_IPS_CAPACITY, &size, error, sizeof(error)));
+    CHECK(!CheckCartridge(rom, ips, size));
+    memcpy(image, rom, sizeof(rom));
+    CHECK(Apply(ips, size, image, sizeof(image), &used));
+    for (unsigned stream = 0; stream < 11u; ++stream)
+        for (unsigned hole = 0; hole < 8u; ++hole) {
+            size_t at = 0x42770u + stream * 0x300u + hole * 3u;
+            bool same = !memcmp(image + at, rom + at, 3);
+            CHECK(same == !(INCLUDE >> hole & 1));
+        }
+    KdcCoursePack *pack = calloc(1, sizeof(*pack));
+    CHECK(pack && KdcCoursePackReadCourse(ips, size, pack));
+    CHECK(!strcmp(pack->name, "Three holes") && pack->course_count == 1);
+    for (unsigned hole = 0; hole < 8u; ++hole) {
+        static uint8_t planes[4][KDC_EDITOR_MAX_CELLS];
+        uint8_t *out[4] = {planes[0], planes[1], planes[2], planes[3]};
+        unsigned width = 0, height = 0;
+        bool present = KdcCoursePackHoleCells(pack, &pack->courses[0].holes[hole], &width, &height,
+                                              out, KDC_EDITOR_MAX_CELLS);
+        CHECK(present == (INCLUDE >> hole & 1));
+        if (!present) continue;
+        CHECK((int)width == holes[hole].min_width && (int)height == holes[hole].min_height);
+        for (unsigned plane = 0; plane < 4; ++plane)
+            CHECK(!CheckCellPlane(planes[plane], (size_t)width * height, &holes[hole],
+                                  plane + 1, (int)width, (int)height));
+    }
+    KdcCoursePackRelease(pack);
+    free(pack);
+    free(ips);
+    return 0;
+}
+
 static int TestCourseIpsBytes(void)
 {
     KdcHoleEditor holes[KDC_EXPORT_COURSE_HOLES];
@@ -145,8 +225,11 @@ static int TestCourseIpsBytes(void)
     CHECK(ips && decoded);
     size_t ips_size = 0;
     char error[160] = {0};
-    CHECK(KdcEditorExportBuildIps(holes, ips, KDC_EDITOR_IPS_CAPACITY, &ips_size,
-                                  error, sizeof(error)));
+    static uint8_t rom[0x100000];
+    for (size_t i = 0; i < sizeof(rom); ++i) rom[i] = (uint8_t)(i * 7u + (i >> 9));
+    CHECK(KdcEditorExportBuildIps(holes, 0xff, "Test course", rom, sizeof(rom), ips,
+                                  KDC_EDITOR_IPS_CAPACITY, &ips_size, error, sizeof(error)));
+    CHECK(!CheckCartridge(rom, ips, ips_size));
     CHECK(ips_size >= 8u && !memcmp(ips, "PATCH", 5) && !memcmp(ips + ips_size - 3, "EOF", 3));
 
     IpsRecord records[160];
@@ -182,9 +265,15 @@ static int TestCourseIpsBytes(void)
             size_t compressed = records[data_index].size;
             CHECK((file_offset & 0x7fffu) + compressed <= 0x8000u);
             size_t decoded_size = 0, consumed = 0;
-            CHECK(KdcHalDecompress(ips + records[data_index].payload, compressed,
-                                   decoded, 0x8000u, &decoded_size, &consumed));
-            CHECK(consumed == compressed);
+            if (stream) {
+                CHECK(KdcHalDecompress(ips + records[data_index].payload, compressed,
+                                       decoded, 0x8000u, &decoded_size, &consumed));
+                CHECK(consumed == compressed);
+            } else {
+                /* The cartridge copies the header as it stands. */
+                decoded_size = compressed;
+                memcpy(decoded, ips + records[data_index].payload, compressed);
+            }
 
             const KdcHoleEditor *hole = &holes[hole_index];
             int width = hole->min_width;
@@ -224,5 +313,6 @@ int main(void)
 {
     if (TestHalCompress()) return 1;
     if (TestCourseIpsBytes()) return 1;
+    if (TestPartialCourse()) return 1;
     return 0;
 }

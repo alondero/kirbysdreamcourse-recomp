@@ -624,6 +624,13 @@ toolchain notices are included under `assets/licenses/` in the APK.
 The Gradle 8.12 wrapper is a development dependency distributed under the
 Apache License 2.0. Its license and notices are under `android/gradle/`.
 
+## Fredoka
+
+The hole editor's lettering is baked into `src/editor_font.inc` from
+[Fredoka](https://github.com/hafontia/Fredoka-One), copyright The Fredoka
+Project Authors, under the SIL Open Font License 1.1. The license is in
+`licenses/fredoka/OFL.txt` and is staged in every package.
+
 ## KDCEditor
 
 The hole editor uses terrain, obstacle and edge bumper metatile definitions adapted from
