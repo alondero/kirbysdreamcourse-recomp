@@ -424,15 +424,21 @@ static uint32_t g_delegate_targets[16];
 void KdcAimingOriginalCall(CpuState *cpu, uint32_t target_pc24,
                            uint32_t source_pc24, uint16_t return_minus_one,
                            uint8_t frame_size) {
-    (void)source_pc24;
     Harness *h = g_bus;
     uint64_t prior_access_count = h->access_count;
     uint64_t prior_access_master = h->access_master;
+    /* A long call frame carries the caller's bank byte, not the callee's:
+     * that is what the original JSL pushes and what the RTL reloads into PB. */
     if (frame_size == 3) {
-        cpu_write8(cpu, 0, cpu->S, (uint8_t)(target_pc24 >> 16)); cpu->S--;
+        cpu_write8(cpu, 0, cpu->S, (uint8_t)(source_pc24 >> 16)); cpu->S--;
     }
-    cpu_write8(cpu, 0, cpu->S, (uint8_t)(return_minus_one >> 8)); cpu->S--;
-    cpu_write8(cpu, 0, cpu->S, (uint8_t)return_minus_one); cpu->S--;
+    if (frame_size != 0) {
+        cpu_write8(cpu, 0, cpu->S, (uint8_t)(return_minus_one >> 8)); cpu->S--;
+        cpu_write8(cpu, 0, cpu->S, (uint8_t)return_minus_one); cpu->S--;
+    } else {
+        /* The caller's long frame is already on the stack. */
+        frame_size = 3;
+    }
     uint16_t entry_s = cpu->S;
     Interp816 core;
     interp_from_cpu(&core, h, (uint8_t)(target_pc24 >> 16), (uint16_t)target_pc24);
@@ -494,7 +500,17 @@ static int compare_pair(const char *name, const Harness *oracle, const Harness *
     }
     printf("%s access diffs=%u\n", name, count_diffs);
     unsigned diffs = 0;
-    uint16_t ignore_lo = (uint16_t)(entry_s - 48);
+    /* The shallow stack region cannot be compared exactly: the replacement
+     * inlines the physics core and several leaf helpers, so it never pushes
+     * the original's JSR/JSL frames (or the register saves inside the leaf
+     * multiplies) at those addresses.  The original's transient frame bytes
+     * remain as residue there after the frames are popped.  Everything deeper
+     * than the first inlined frame level *is* compared exactly - delegated
+     * helper calls push real frames, so a wrong bank byte or return address
+     * in any delegated frame leaves visible residue outside this window.
+     * Measured residue after correct framing: 12 bytes at entry_s-12..entry_s-1
+     * across all oracle cases; 16 covers that with margin. */
+    uint16_t ignore_lo = (uint16_t)(entry_s - 16);
     uint16_t ignore_hi = (uint16_t)(entry_s + 4);
     for (uint32_t i = 0; i < 0x20000; i++) {
         if (i >= ignore_lo && i <= ignore_hi) continue;

@@ -3,6 +3,11 @@
 
 #include <stdint.h>
 
+#ifdef KDC_AIMING_TEST_TRACE
+#include <stdio.h>
+#include <stdlib.h>
+#endif
+
 #define KDC_AIMING_HORIZON_TABLE 0x81AA3Eu
 #define KDC_AIMING_AIR_TILES     0x81AD75u
 #define KDC_AIMING_GROUND_TILES  0x81AD7Du
@@ -46,10 +51,6 @@ static void charge_cycles(CpuState *cpu, unsigned cycles) {
     cpu->cycles += cycles;
     cpu->master_cycles += (uint64_t)cycles * 6;
 }
-
-void KdcAimingOriginalCall(CpuState *cpu, uint32_t target_pc24,
-                           uint32_t source_pc24, uint16_t return_minus_one,
-                           uint8_t frame_size);
 
 static uint16_t read_abs16(CpuState *cpu, uint16_t addr) {
     return cpu_read16(cpu, cpu->DB, addr);
@@ -211,9 +212,20 @@ static void finish_long_call(CpuState *cpu) {
     (void)pull8(cpu);
 }
 
+/* Every delegated call site in this module sits in bank $81, so the caller
+ * identity passed to the seam is the exact resumption point in that bank. */
 static void call_original(CpuState *cpu, uint32_t target, uint16_t return_minus_one,
                           uint8_t frame_size) {
-    KdcAimingOriginalCall(cpu, target, target, return_minus_one, frame_size);
+    uint32_t source = 0x810000u | (uint16_t)(return_minus_one + 1u);
+    KdcAimingOriginalCall(cpu, target, source, return_minus_one, frame_size);
+}
+
+/* Whole-routine fallback for CPU states the native implementation does not
+ * cover.  The caller's long frame is already on the stack, exactly as the
+ * original $81:A9B8 entry expects, so the seam is told not to push another. */
+static RecompReturn run_original_preview(CpuState *cpu) {
+    KdcAimingOriginalCall(cpu, 0x81a9b8u, 0x81a9b8u, 0, 0);
+    return RECOMP_RETURN_NORMAL;
 }
 
 static void call_owned_surface_query(CpuState *cpu, uint16_t return_minus_one) {
@@ -673,8 +685,8 @@ static void snapshot_motion_state(CpuState *cpu) {
 }
 
 static void project_and_record(CpuState *cpu) {
-    call_original(cpu, 0x81a4c6u, 0, 3);
-    call_original(cpu, 0x81bb62u, 0, 2);
+    call_original(cpu, 0x81a4c6u, 0xad14, 3);
+    call_original(cpu, 0x81bb62u, 0xad17, 2);
     ldx16(cpu, read_dp16(cpu, 0x14));
     write_absx16(cpu, 0x3fda, cpu->A);
     lda16(cpu, read_abs16(cpu, 0x6a82));
@@ -748,9 +760,6 @@ static void multiply_scaled_signed16(CpuState *cpu) {
     uint16_t multiplicand = cpu->A;
     uint16_t multiplier = cpu->X;
     uint16_t low_product;
-    uint16_t high_product;
-    uint16_t low_word;
-    uint16_t high_word;
 
     cpu->Y = multiplicand;
     set_nz16(cpu, cpu->Y);
@@ -791,9 +800,6 @@ static void multiply_scaled_signed16(CpuState *cpu) {
     write_dp16(cpu, 0x90, asl16_value(cpu, read_dp16(cpu, 0x90)));
     lda16(cpu, read_dp16(cpu, 0x92));
     cpu->A = rol16_value(cpu, cpu->A);
-    (void)high_product;
-    (void)high_word;
-    (void)low_word;
 }
 
 static void multiply_scaled_abs_signed16(CpuState *cpu) {
@@ -1304,8 +1310,6 @@ become_airborne:
 
 
 #ifdef KDC_AIMING_TEST_TRACE
-#include <stdio.h>
-#include <stdlib.h>
 static void trace_physics_core(CpuState *cpu) {
     if (!getenv("KDC_AIMING_TRACE_CORE")) return;
     printf("replcore x=%04X y=%04X z=%04X fx=%04X fy=%04X fz=%04X vx=%04X vy=%04X vz=%04X cc=%04X ce=%04X d0=%04X air=%04X da04=%04X da06=%04X da08=%04X da0a=%04X da24=%04X da38=%04X\n",
@@ -1405,7 +1409,7 @@ static void record_sample(CpuState *cpu) {
         write_dp16(cpu, 0x48, cpu->A);
         lda16(cpu, read_abs16(cpu, 0xda08));
         write_dp16(cpu, 0x4a, cpu->A);
-        call_original(cpu, 0x81a4c6u, 0, 3);
+        call_original(cpu, 0x81a4c6u, 0xad56, 3);
         ldy16(cpu, read_dp16(cpu, 0x14));
         lda16(cpu, read_abs16(cpu, 0x6a82));
         cpu->X = cpu->Y;
@@ -1477,13 +1481,13 @@ static void finish_marker(CpuState *cpu) {
     }
 
     write_absx16(cpu, 0x6af4, cpu->A);
-    call_original(cpu, 0x81a4c6u, 0, 3);
+    call_original(cpu, 0x81a4c6u, 0xae0f, 3);
     ldx16(cpu, read_dp16(cpu, 0x14));
     lda16(cpu, read_abs16(cpu, 0x6a82));
     write_absx16(cpu, 0x6afa, cpu->A);
     lda16(cpu, read_abs16(cpu, 0x6a86));
     write_absx16(cpu, 0x6b00, cpu->A);
-    call_original(cpu, 0x81bb62u, 0, 2);
+    call_original(cpu, 0x81bb62u, 0xae20, 2);
     ldx16(cpu, read_dp16(cpu, 0x14));
     write_absx16(cpu, 0x6b06, cpu->A);
     lda16(cpu, read_abs16(cpu, 0x6afa));
@@ -1723,8 +1727,11 @@ static void type1_preview_loop(CpuState *cpu) {
     finish_marker(cpu);
 }
 
-/* Returns nonzero when contact 1 consumed the saved root return directly. */
-static int type2_preview_loop(CpuState *cpu) {
+/* In the original, every type-2 exit converges on the shared RTS at $AE35
+ * (or the early RTS at $AC1D for the contact-1 sample cap); both pop the
+ * synthetic near frame pushed at the $AA2D dispatch and resume at the same
+ * tail, so this loop has no outcome to report back. */
+static void type2_preview_loop(CpuState *cpu) {
     charge_cycles(cpu, 4);
     for (;;) {
         charge_cycles(cpu, 14);
@@ -1743,7 +1750,7 @@ static int type2_preview_loop(CpuState *cpu) {
             write_abs16(cpu, 0x6ad2, cpu->A);
             inc_abs16(cpu, 0x6ac8);
             ground_preview_loop(cpu);
-            return 0;
+            return;
         }
         charge_cycles(cpu, 9);
         if (check_preview_end(cpu)) {
@@ -1768,7 +1775,7 @@ static int type2_preview_loop(CpuState *cpu) {
                 cmp16(cpu, cpu->A, read_abs16(cpu, 0x6ace));
                 charge_cycles(cpu, cpu->_flag_C ? 8 : 3);
                 if (cpu->_flag_C)
-                    return 1;
+                    return;
             } else if (contact == 2 || contact == 3) {
                 charge_cycles(cpu, 8);
                 inc_abs16(cpu, 0x6ac8);
@@ -1792,7 +1799,6 @@ static int type2_preview_loop(CpuState *cpu) {
             break;
     }
     finish_marker(cpu);
-    return 0;
 }
 
 static void ground_preview_loop(CpuState *cpu) {
@@ -1870,6 +1876,13 @@ static void ground_preview_loop(CpuState *cpu) {
 }
 
 RecompReturn KdcHleAimingPreview(CpuState *cpu) {
+    /* The native implementation is written for the state every verified call
+     * site uses: native mode, binary arithmetic, 16-bit memory and index
+     * widths, and DBR pointing at the WRAM mirror.  Anything else runs the
+     * original bytes instead. */
+    if (cpu->emulation || cpu->_flag_D || cpu->m_flag || cpu->x_flag ||
+        cpu->DB != 0x7e)
+        return run_original_preview(cpu);
     charge_cycles(cpu, 211);
     copy_start_position(cpu);
     write_abs16(cpu, 0x6ac0, 0);
@@ -1897,7 +1910,6 @@ RecompReturn KdcHleAimingPreview(CpuState *cpu) {
     prepare_initial_velocities(cpu);
 
     lda16(cpu, read_abs16(cpu, 0x6ad6));
-    uint16_t type = cpu->A;
     cpu->A = (uint16_t)(cpu->A + cpu->A);
     set_nz16(cpu, cpu->A);
     ldx16(cpu, cpu->A);
@@ -1912,13 +1924,12 @@ RecompReturn KdcHleAimingPreview(CpuState *cpu) {
     cpu->master_cycles += 8;
     lda16(cpu, read_abs16(cpu, 0x6ad6));
     uint16_t dispatch_type = cpu->A;
-    (void)type;
     if (dispatch_type == 0) {
         ground_preview_loop(cpu);
     } else if (dispatch_type == 1) {
         type1_preview_loop(cpu);
     } else if (dispatch_type == 2) {
-        (void)type2_preview_loop(cpu);
+        type2_preview_loop(cpu);
     }
     charge_cycles(cpu, 11);
     write_abs16(cpu, 0xd9d2, 0);
