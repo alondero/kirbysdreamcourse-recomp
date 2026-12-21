@@ -181,10 +181,11 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `14` independent entries: five covering
-  the course collision loader/query pipeline and nine covering the sprite queue
-  and layout expansion pipeline, with 30 overlapping dispatch or split fragments
-  absorbed.
+- **Complete behavioral replacements:** `16` independent entries: five covering
+  the course collision loader/query pipeline, nine covering the sprite queue
+  and layout expansion pipeline, and two covering the core 3D projection and
+  terrain-occlusion classification path, with 32 overlapping dispatch or split
+  fragments absorbed.
 - **Non-replacement hooks and enhancements:** `recomp/bank00.cfg`,
   `recomp/bank01.cfg`, `recomp/bank04.cfg`, and `recomp/bank05.cfg` install
   `entry_hook` presentation observers (`KdcObserveSprites`,

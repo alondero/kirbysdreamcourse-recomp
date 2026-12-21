@@ -193,3 +193,24 @@ source = "src/course_collision.c"
 documentation = "docs/course-planes.md"
 verification = "python -m unittest tests.test_course_collision_replacement — interpreter oracle sweeps mask indices, source cells, edge-byte combinations, response directions, slopes, hit and miss paths, registers, flags, WRAM, and exact final instruction-cycle and master-clock totals"
 notes = "Exact final timing is oracle-checked; ordered per-instruction bus interleaving is not modeled."
+
+[[replacement]]
+symbol = "KdcFn_81A4C6"
+label = "Core 3D projection"
+unit = "projection-occlusion"
+status = "behavioral"
+source = "src/decomp_projection.c"
+documentation = "docs/projection-occlusion.md"
+verification = "python -m unittest tests.test_decomp_projection — interpreter oracle covers seven directed cases and a 24-case deterministic sweep across Z sign, coordinate carry/wraparound, origins, D/DB, FastROM and slow mirrors, pre-existing flag bits, live mode-7 and CPU multiplier state; it compares full WRAM, registers/flags, open bus, exact final instruction-cycle and master-clock totals, observer count, deadline resume PCs, crossed-HDMA service, M-width fallback delegation, and composed partial-C/interpreter-remainder runs at every instruction boundary of a representative execution; native and interpreter-fallback 900-frame hole-shot runs pass with byte-identical final WRAM, SRAM, and frame-899 screenshots"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Mid-body scheduler yields are resumable at the reported original PC, so no conservative direct-paired-bounce bailout is needed. Production checks beam deadlines at instruction boundaries, but the oracle proves state and final timing rather than every possible raster interleaving."
+
+[[replacement]]
+symbol = "KdcFn_82F4FD"
+label = "Terrain-occlusion classifier"
+unit = "projection-occlusion"
+status = "behavioral"
+source = "src/decomp_projection.c"
+documentation = "docs/projection-occlusion.md"
+verification = "python -m unittest tests.test_decomp_projection — interpreter oracle covers every outer branch, elevation equality boundaries, record scan edge cases and signed-comparison quirks, negative/exhausted streams, player/direct-page/DB variants, class-9 side effects, deadline resume PCs, full WRAM, registers/flags, open bus, exact final instruction-cycle and master-clock totals, and composed partial-C/interpreter-remainder runs at every instruction boundary of a representative execution; native and interpreter-fallback 900-frame hole-shot runs pass with byte-identical final WRAM, SRAM, and frame-899 screenshots"
+absorbs = ["KdcFn_82F571", "KdcFn_82F593"]
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Mid-body scheduler yields are resumable at the reported original PC, so no conservative direct-paired-bounce bailout is needed. Malformed zero-count or unterminated occlusion streams remain outside the qualified input contract; raster interleaving is deadline-aware but not exhaustively oracle-proven."
