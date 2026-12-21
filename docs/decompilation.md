@@ -1,9 +1,9 @@
 # Decompilation approach
 
 Status: **Active direction**. The long-term target is complete, preservation-quality
-decompilation of Kirby's Dream Course (USA). No original 65816 functions have been
-replaced with complete behavioral source yet; the project is currently at **Stage 0**
-(inventory and boundary discovery).
+decompilation of Kirby's Dream Course (USA). The project has whole-ROM inventory and
+its first complete behavioral replacements; it is in early **Stage 1** while most of
+the ROM remains at **Stage 0** (inventory and boundary discovery).
 
 This page adapts the shared approach from
 [automobililamborghini-recomp](https://github.com/alondero/automobililamborghini-recomp/blob/main/docs/decompilation.md).
@@ -168,11 +168,11 @@ Current honest status:
   (`6c59767463e3d210dc24b5b341cc13b4972b07cec6ba70863b9a5c0af3b3b40a`) and runs
   through the interpreter in its own namespace.
 - **Declared symbols:** [recomp/symbols.toml](../recomp/symbols.toml) is a
-  generated Stage 0 whole-ROM inventory with 1,154 non-emitting function entries,
-  1,169 entry-width variants, 32 physical LoROM banks, 78 declared overlap
-  groups, 22 unresolved transfer records, and 59,719 unioned attributed ROM
-  bytes. 962 entries currently have statically complete boundaries and 192 are
-  partial; 988,857 bytes remain
+  generated Stage 0 whole-ROM inventory with 1,166 non-emitting function entries,
+  1,181 entry-width variants, 32 physical LoROM banks, 79 declared overlap
+  groups, 22 unresolved transfer records, and 60,025 unioned attributed ROM
+  bytes. 974 entries currently have statically complete boundaries and 192 are
+  partial; 988,551 bytes remain
   unclassified. Rows record bank-local range kinds, entry/exit width evidence,
   terminal control-flow exits, static callers, evidence, and caveats. `complete`
   is only a static boundary claim, not behavioral ownership or oracle evidence.
@@ -180,7 +180,9 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `0`.
+- **Complete behavioral replacements:** `5` (the course collision-plane loader,
+  shared compressed-stream decoder, surface-height query, direct-page surface
+  sampler, and edge query, with 20 overlapping dispatch fragments absorbed).
 - **Non-replacement hooks and enhancements:** `recomp/bank00.cfg`,
   `recomp/bank01.cfg`, `recomp/bank04.cfg`, and `recomp/bank05.cfg` install
   `entry_hook` presentation observers (`KdcObserveSprites`,

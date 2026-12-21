@@ -323,6 +323,11 @@ note = "Connected overlapping control-flow entries; byte coverage is unioned, no
 
 [[inventory_overlap]]
 kind = "shared-control-flow"
+members = ["KdcFn_819661", "KdcFn_8196EE", "KdcFn_8196F3", "KdcFn_8196F7", "KdcFn_8196FB", "KdcFn_819702", "KdcFn_81974A", "KdcFn_81974D", "KdcFn_819754", "KdcFn_81975F", "KdcFn_81976A"]
+note = "Connected overlapping control-flow entries; byte coverage is unioned, not double-counted."
+
+[[inventory_overlap]]
+kind = "shared-control-flow"
 members = ["KdcFn_81984B", "KdcFn_81987D", "KdcFn_8198AF", "KdcFn_8198E1", "KdcFn_819913", "KdcFn_819920", "KdcFn_819930", "KdcFn_819940"]
 note = "Connected overlapping control-flow entries; byte coverage is unioned, not double-counted."
 
@@ -9138,6 +9143,243 @@ entry_class = "dispatch-target"
 classification = "code"
 variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
 callers = ["KdcFn_819479@819580:static_dispatch"]
+
+[[func]]
+name = "KdcFn_819661"
+addr = "9661"
+bank = 0x81
+emit = false
+inventory = true
+size = 192
+ranges = ["9661..96e4:code", "96e4..96ee:dispatch-table", "9715..9736:code", "9736..9748:dispatch-table"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["JMP", "RTL"]
+evidence = ["native-analysis"]
+entry_class = "direct-call"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+
+[[func]]
+name = "KdcFn_8196EE"
+addr = "96ee"
+bank = 0x81
+emit = false
+inventory = true
+size = 23
+ranges = ["96ee..96f3:code", "9715..9727:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@8196e1:static_dispatch"]
+
+[[func]]
+name = "KdcFn_8196F3"
+addr = "96f3"
+bank = 0x81
+emit = false
+inventory = true
+size = 36
+ranges = ["96f3..96f7:code", "9707..9727:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@8196e1:static_dispatch"]
+
+[[func]]
+name = "KdcFn_8196F7"
+addr = "96f7"
+bank = 0x81
+emit = false
+inventory = true
+size = 36
+ranges = ["96f7..96fb:code", "9707..9727:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@8196e1:static_dispatch"]
+
+[[func]]
+name = "KdcFn_8196FB"
+addr = "96fb"
+bank = 0x81
+emit = false
+inventory = true
+size = 39
+ranges = ["96fb..9702:code", "9707..9727:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@8196e1:static_dispatch"]
+
+[[func]]
+name = "KdcFn_819702"
+addr = "9702"
+bank = 0x81
+emit = false
+inventory = true
+size = 37
+ranges = ["9702..9727:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@8196e1:static_dispatch"]
+
+[[func]]
+name = "KdcFn_819748"
+addr = "9748"
+bank = 0x81
+emit = false
+inventory = true
+size = 2
+ranges = ["9748..974a:code"]
+entry_m = 0
+entry_x = 0
+boundary = "complete"
+terminals = ["INFINITE-LOOP"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@819733:static_dispatch"]
+
+[[func]]
+name = "KdcFn_81974A"
+addr = "974a"
+bank = 0x81
+emit = false
+inventory = true
+size = 52
+ranges = ["9715..9727:code", "974a..9754:code", "977b..9793:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@819733:static_dispatch"]
+
+[[func]]
+name = "KdcFn_81974D"
+addr = "974d"
+bank = 0x81
+emit = false
+inventory = true
+size = 49
+ranges = ["9715..9727:code", "974d..9754:code", "977b..9793:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@819733:static_dispatch"]
+
+[[func]]
+name = "KdcFn_819754"
+addr = "9754"
+bank = 0x81
+emit = false
+inventory = true
+size = 53
+ranges = ["9715..9727:code", "9754..975f:code", "977b..9793:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@819733:static_dispatch"]
+
+[[func]]
+name = "KdcFn_81975F"
+addr = "975f"
+bank = 0x81
+emit = false
+inventory = true
+size = 53
+ranges = ["9715..9727:code", "975f..976a:code", "977b..9793:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@819733:static_dispatch"]
+
+[[func]]
+name = "KdcFn_81976A"
+addr = "976a"
+bank = 0x81
+emit = false
+inventory = true
+size = 59
+ranges = ["9715..9727:code", "976a..9793:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "dispatch-target"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_819661@819733:static_dispatch"]
 
 [[func]]
 name = "KdcFn_819793"

@@ -28,3 +28,77 @@ title = "Kirby's Dream Course decompilation progress"
 # Optional fields:
 #   absorbs       - list of non-independent split fragment symbols
 #   notes         - short caveat or follow-up note
+
+[[replacement]]
+symbol = "KdcFn_809F18"
+label = "Shared compressed-stream decoder"
+unit = "course-collision-loader"
+status = "behavioral"
+source = "src/course_collision.c"
+documentation = "docs/course-planes.md"
+verification = "python -m unittest tests.test_course_collision_replacement — interpreter oracle covers synthetic literal, repeated-byte/word, incrementing-byte, forward/bit-reversed/backward-reference, extended-length, and terminator cases, comparing architectural state, WRAM, exact final instruction-cycle and master-clock totals, and the paired-bounce delegation handoff"
+notes = "In a direct paired interpreter bounce the HLE entry yields back to the original bytes so frame-deadline interleaving remains byte-exact; the C body remains the oracle-verified replacement outside that handoff."
+
+[[replacement]]
+symbol = "KdcFn_82B1CA"
+label = "Course collision-plane loader"
+unit = "course-collision-loader"
+status = "behavioral"
+source = "src/course_collision.c"
+documentation = "docs/course-planes.md"
+verification = "python -m unittest tests.test_course_collision_replacement — interpreter oracle covers map indices 0, 1, 2, 127, 128, 184, and 255, including plane/header clearing, pointer-table decode, occlusion stream, scratch state, registers, flags, exact final instruction-cycle and master-clock totals, and the paired-bounce delegation handoff"
+notes = "Uses the shared decoder replacement internally. In a direct paired interpreter bounce the HLE entry yields back to the original bytes so frame-deadline interleaving remains byte-exact; the C body remains the oracle-verified replacement outside that handoff."
+
+[[replacement]]
+symbol = "KdcFn_819479"
+label = "Course surface-height query"
+unit = "course-collision-query"
+status = "behavioral"
+source = "src/course_collision.c"
+documentation = "docs/course-planes.md"
+verification = "python -m unittest tests.test_course_collision_replacement — interpreter oracle covers shapes 1-27, simple and diagonal orientations, subcell fractions, bounds rejection, shape zero, multiplier pollution, every simple/diagonal direct entry, architectural state, WRAM, and exact final instruction-cycle and master-clock totals"
+absorbs = [
+  "KdcFn_819534",
+  "KdcFn_819539",
+  "KdcFn_81953E",
+  "KdcFn_819543",
+  "KdcFn_81954B",
+  "KdcFn_819597",
+  "KdcFn_81959A",
+  "KdcFn_8195A3",
+  "KdcFn_8195AF",
+  "KdcFn_8195BB",
+]
+notes = "Overlapping jump-table fragments share the same implementation. Exact final timing is oracle-checked; ordered per-instruction bus interleaving is not modeled."
+
+[[replacement]]
+symbol = "KdcFn_819661"
+label = "Direct-page surface sampler"
+unit = "course-collision-query"
+status = "behavioral"
+source = "src/course_collision.c"
+documentation = "docs/course-planes.md"
+verification = "python -m unittest tests.test_course_collision_replacement — interpreter oracle covers direct-page positions, unchecked out-of-range indices, shape zero, simple and diagonal forms, compound shapes 16-27, every terminating direct entry, architectural state, WRAM, and exact final instruction-cycle and master-clock totals"
+absorbs = [
+  "KdcFn_8196EE",
+  "KdcFn_8196F3",
+  "KdcFn_8196F7",
+  "KdcFn_8196FB",
+  "KdcFn_819702",
+  "KdcFn_81974A",
+  "KdcFn_81974D",
+  "KdcFn_819754",
+  "KdcFn_81975F",
+  "KdcFn_81976A",
+]
+notes = "The $819748 invalid-selector tight loop remains inventory rather than a returning HLE helper. Exact final timing is oracle-checked; ordered per-instruction bus interleaving is not modeled."
+
+[[replacement]]
+symbol = "KdcFn_8192AC"
+label = "Course edge query"
+unit = "course-collision-query"
+status = "behavioral"
+source = "src/course_collision.c"
+documentation = "docs/course-planes.md"
+verification = "python -m unittest tests.test_course_collision_replacement — interpreter oracle sweeps mask indices, source cells, edge-byte combinations, response directions, slopes, hit and miss paths, registers, flags, WRAM, and exact final instruction-cycle and master-clock totals"
+notes = "Exact final timing is oracle-checked; ordered per-instruction bus interleaving is not modeled."

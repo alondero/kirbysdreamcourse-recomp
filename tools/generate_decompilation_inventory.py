@@ -202,6 +202,8 @@ def discover_seeds(rom: bytes, decoder, snes65816, physical_banks: int) -> tuple
     for name in ("I_NMI", "I_IRQ"):
         seed(vectors[name], 1, 1, "vector-table", architectural=True)
 
+    seed(0x819661, 0, 0, "direct_call")
+
     processed: set[Seed] = set()
     all_edges: list[Edge] = []
     unresolved: list[dict[str, Any]] = []

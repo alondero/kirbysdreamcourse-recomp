@@ -47,6 +47,174 @@ and height. A texture lookup cannot account for that change. The dispatch
 values and object registries have their own limits and lifetimes.
 [Cup-entry audit](cpu-cup-entry.md)
 
+## Original routine contracts recovered for replacement
+
+These contracts describe the verified USA ROM behavior now reconstructed in
+`src/course_collision.c`. They are behavioral contracts, not claims that the
+host source is byte-identical 65816 assembly. Unless noted otherwise the
+inventory entry and replacement entry are 16-bit accumulator and 16-bit index
+(M=0, X=0), and the return is the original routine's RTL unless stated
+otherwise.
+
+### Shared compressed-stream decoder, `$80:9F18`
+
+Entry passes the compressed source offset in X, the source bank in the low
+byte of A, and the destination offset in Y. The destination bank is DB; the
+course loader therefore relies on DB `$7E`. The routine temporarily sets D to
+zero, uses direct-page scratch `$A2/$A4/$A5/$A7/$A8/$A9`, restores the
+caller-visible D, and returns with X one past the last output byte and Y at
+the terminating `$FF` command. The final processor flags are the entry flags
+as restored by PLP, except that the zero direct-page value pulled before PHP
+leaves N clear and Z set. The accumulator's low byte is data-dependent; its
+high byte follows the original width transitions rather than being reset.
+
+The stream has no output-length operand. A command byte of `$FF` terminates
+at a command boundary. Other commands use bits 7-5 as the operation. When
+those bits are not `%111`, bits 4-0 plus one are the count. When they are
+`%111`, bits 4-2 instead select the operation (shifted into bits 7-5), bits
+1-0 are the high count bits, the next stream byte is the low count byte, and
+the stored count is that value plus one. The operations are:
+
+| Operation | Meaning |
+| --- | --- |
+| `$00` | Copy `count` literal stream bytes. |
+| `$20` | Repeat one stream byte `count` times. |
+| `$40` | Repeat one little-endian stream word `count` times, advancing the output by two bytes per repetition. |
+| `$60` | Write one starting byte and increment it modulo 256 after each write. |
+| `$80` | Copy forward from already-produced output. |
+| `$A0` | Copy forward from already-produced output, reversing the bit order of each byte. |
+| `$C0` | Copy from already-produced output while decrementing the reference offset. |
+
+Reference commands carry a two-byte offset in big-endian order. The offset is
+added to the original destination base, not to the current output position.
+The decoder does not bounds-check the reference or the output.
+
+### Course collision-plane loader, `$82:B1CA`
+
+The loader's fixed prologue zeroes `$7E:6B90-8B91` by seeding zero and using
+an overlapping forward block move. It copies 32 header bytes through the
+three-byte table entry at `$88:A770 + 3 x map`, stores zero at `$8B9C`, and
+shifts `$8B98` and `$8B9A` left three bits in place. It then decodes, in
+order, the shape stream from `$88:AA70` to `$6B90`, the dispatch stream from
+`$88:AD70` to `$8390`, the elevation stream from `$88:B070` to `$7390`, the
+edge stream from `$88:B370` to `$7B90`, and the occlusion stream from
+`$88:C570` to `$A3B2`. Every pointer index is the 16-bit value at `$ABB6`,
+which is three times the map ID. Each table item is a little-endian 16-bit
+offset followed by a bank byte. The final A/X/Y are those left by the last
+decoder call. The final carry is the last shift-out bit from `$8B9A`; N is
+clear and Z is set.
+
+### Main surface-height query, `$81:9479`
+
+Input is a 16.16 position split across `$D9F0/$D9F2` for X and `$D9F4/$D9F6`
+for Y. The fractional words first produce a subcell selector in `$DA02`:
+both fractional words are added; carry and their unsigned ordering select
+values zero through three. The integer coordinates then use the hardware
+multiplier through the byte-pollution arrangement described above. The low
+16-bit cell index is written to `$D9FC` before validation, including for
+positions later rejected.
+
+A negative signed integer coordinate, an unsigned integer coordinate equal
+to or above the width/height word, or shape zero clears `$D9FE`, `$DA00`,
+`$DA0A`, `$DA04`, and the 16.16 height at `$DA06/$DA08`. A valid nonvoid
+cell writes its shape to `$D9FE`, elevation index to `$DA00`, dispatch byte
+to `$DA0A`, surface-table selector to `$DA04`, and the height to
+`$DA06/$DA08`. Shape bit `$10` selects the diagonal family. The per-shape
+word at `$81:9629 + 2 x shape` is subtracted in diagonal forms. Elevation
+is added afterwards as the 16.16 word pair indexed by `2 x elevation` from
+`$88:8000` (low) and `$88:80C8` (high).
+
+Simple forms use the constant `$5A82`, the X fraction, the Y fraction, or a
+bitwise complement of one fraction. The fraction is masked with `$FF80`,
+byte-swapped, shifted with carry propagation, and used as a word index into
+the ramp table at `$88:8190`. Diagonal forms sum fractions, using a bitwise
+complement rather than two's-complement negation for inverse axes. The sum is
+rotated through carry and shifted to a masked even ramp index before the
+per-shape subtraction. Direct entry points `$9534/$9539/$953E/$9543/$954B`
+are the five simple forms and `$9597/$959A/$95A3/$95AF/$95BB` are the five
+terminating diagonal forms. They expect the fractional inputs in the same
+absolute memory locations, the elevation byte offset in Y, and `2 x shape`
+at direct-page `$BA`.
+
+### Direct-page surface sampler, `$81:9661`
+
+The sampler is a separate long-called implementation. Its input is a 16.16
+position in direct-page `$00/$02` (X) and `$04/$06` (Y). It writes the
+quarter selector to DP `$10`, the unvalidated cell index to DP `$16`, the
+elevation index to DP `$12`, shape to DP `$0C`, dispatch byte to DP `$14`,
+the surface-table selector to DP `$0E`, and the 16.16 height to DP
+`$08/$0A`. Shape zero clears those outputs after the index calculation.
+Unlike the main query, this sampler performs no coordinate bounds checks.
+Its indexed plane reads use normal absolute indexed addressing and therefore
+may cross from bank `$7E` into `$7F` for large unchecked indices.
+
+The sampler shares the main query's shape tables, ramp table, and elevation
+base arrays. Its diagonal inverse forms use two's-complement negation
+(`EOR #$FFFF` followed by `INC A`) where the main query uses only bitwise
+inversion. Its direct entry points `$96EE/$96F3/$96F7/$96FB/$9702` are the
+simple forms and `$974A/$974D/$9754/$975F/$976A` are the terminating
+diagonal forms. Dispatch-table selectors one through four transfer to
+`$9748`, a two-byte branch-to-self guard rather than a returning service.
+
+### Edge query, `$81:92AC`
+
+This is a short-called (RTS) helper. X selects a 16-bit mask from
+`$80:8815`; Y is the source-cell index. The helper intersects that mask with
+the edge-plane byte at `$7B90,Y`, keeps only bits `$0F`, and returns without
+other writes when the result is zero. On a hit it copies direct-page `$48`
+into `$D9E6`, computes `4 x $DA1E + $48` in X, reads a byte at
+`$81:92D0,X`, and writes it to `$D9E8`.
+
+### Replacement oracle boundary
+
+`tests/course_collision_replacement.py` executes the original ROM bytes with
+the vendored 65816 interpreter and compares the C replacement's final
+architectural registers, processor flags, hardware multiplier state, and the
+flat WRAM image outside a small call-frame window. Coverage includes loaded
+map indices 0, 1, 2, 127, 128, 184, and 255, synthetic decoder streams for
+every command family and extended lengths, shapes 1-27, simple and diagonal
+orientations, direct fragment entries, boundary and invalid positions,
+unchecked sampler indices, and edge hit/miss combinations. The oracle also
+compares exact final instruction-cycle totals and exact final master-clock
+totals under the SNES bus-speed model. It is still a final-state
+behavioral oracle: it does not establish ordered per-instruction bus access
+timing or byte-matching host assembly.
+
+### Runtime timing handoff
+
+The compressed-stream decoder and collision-plane loader are long enough
+that running their complete C bodies atomically inside one recompiled call
+can cross a frame deadline at a different point from the original
+interpreter. When either helper is entered as the direct paired bounce from
+the interpreter, it therefore yields back to the original ROM entry before
+doing any work. The interpreter then executes the original bytes with its
+normal per-instruction deadline and interrupt sampling. Outside that direct
+handoff, the recovered C body remains the behavioral replacement and is the
+implementation checked by the oracle. The short surface and edge queries do
+remain native in gameplay.
+
+This policy was validated with the deterministic `hole-shot` route
+(`normal:1:1`, 900 frames). With the surface and edge replacements active
+and the loader/decoder handoff enabled, final WRAM SHA-256
+`01f57a4bcada7e8ab206e0bd1ac8b68e9020b6f7564efa8916308e7dd232156f`
+and screenshot PPM SHA-256
+`c5340e2b13460e434d3a57d8a2be9d092cd15a0075a0e68a9a2f872f8bd6251f`
+matched the otherwise identical no-HLE control exactly. Before the handoff,
+the same route diverged in ball cell timing and ended at WRAM SHA-256
+`7792b35d8eb0772a5d10806bddad0f83c05be9dd07ddfd932c1fda45eeea1957`.
+
+A same-executable host-cost comparison forced the course-collision entries
+back to the byte interpreter with the runtime deny list. After one warm-up in
+each mode, six order-balanced pairs of the 900-frame workload above produced
+median process CPU times of 3.914 seconds with the replacements active and
+4.008 seconds in the forced-interpreter control. Positive paired deltas mean
+the replacement build was faster; they ranged from -0.125 to +0.406 seconds,
+with a +0.055 second (+1.4%) median. Treat that as neutral or inconclusive,
+not a demonstrated performance win. Every measured run ended at the same WRAM
+hash above. Wall-clock frame rates had host-scheduling outliers and were
+rejected. This Windows desktop measurement does not qualify lower-power
+targets.
+
 ## Bounds for inspection and authoring
 
 | Constraint | Evidence |
