@@ -30,6 +30,97 @@ title = "Kirby's Dream Course decompilation progress"
 #   notes         - short caveat or follow-up note
 
 [[replacement]]
+symbol = "KdcFn_808823"
+label = "Sprite queue reset"
+unit = "sprite-queue"
+status = "behavioral"
+source = "src/decomp_sprite_queue.c"
+documentation = "docs/sprite-emission-contract.md"
+verification = "Independent interp816 oracle: 24 cases compare full WRAM, registers/flags, CPU bus cycles, master cycles, and observer order; raster/deadline guards cover HDMA service and exact resume PCs. 605-frame no-input and 900-frame hole-shot presentation captures match the interpreter reference byte-for-byte, with final WRAM/SRAM also matching in the 900-frame run."
+notes = "Unsupported emulation/decimal/width states and invalid enqueue buckets delegate to the original interpreter. FastROM is covered by one controlled oracle case; mixed fast/slow placement and hardware effects outside ordinary WRAM/ROM access remain unqualified."
+
+[[replacement]]
+symbol = "KdcFn_808841"
+label = "Sprite queue clear (RTL)"
+unit = "sprite-queue"
+status = "behavioral"
+source = "src/decomp_sprite_queue.c"
+documentation = "docs/sprite-emission-contract.md"
+verification = "Independent interp816 oracle: 24 cases compare full WRAM, registers/flags, CPU bus cycles, master cycles, and observer order; raster/deadline guards cover HDMA service and exact resume PCs. 605-frame no-input and 900-frame hole-shot presentation captures match the interpreter reference byte-for-byte, with final WRAM/SRAM also matching in the 900-frame run."
+notes = "Unsupported emulation/decimal/width states and invalid enqueue buckets delegate to the original interpreter. FastROM is covered by one controlled oracle case; mixed fast/slow placement and hardware effects outside ordinary WRAM/ROM access remain unqualified."
+
+[[replacement]]
+symbol = "KdcFn_808AE1"
+label = "Sprite queue clear (near)"
+unit = "sprite-queue"
+status = "behavioral"
+source = "src/decomp_sprite_queue.c"
+documentation = "docs/sprite-emission-contract.md"
+verification = "Independent interp816 oracle: 24 cases compare full WRAM, registers/flags, CPU bus cycles, master cycles, and observer order; raster/deadline guards cover HDMA service and exact resume PCs. 605-frame no-input and 900-frame hole-shot presentation captures match the interpreter reference byte-for-byte, with final WRAM/SRAM also matching in the 900-frame run."
+notes = "Unsupported emulation/decimal/width states and invalid enqueue buckets delegate to the original interpreter. FastROM is covered by one controlled oracle case; mixed fast/slow placement and hardware effects outside ordinary WRAM/ROM access remain unqualified."
+
+[[replacement]]
+symbol = "KdcFn_808B02"
+label = "Sprite queue enqueue (staged)"
+unit = "sprite-queue"
+status = "behavioral"
+source = "src/decomp_sprite_queue.c"
+documentation = "docs/sprite-emission-contract.md"
+verification = "Independent interp816 oracle: 24 cases compare full WRAM, registers/flags, CPU bus cycles, master cycles, and observer order; raster/deadline guards cover HDMA service and exact resume PCs. 605-frame no-input and 900-frame hole-shot presentation captures match the interpreter reference byte-for-byte, with final WRAM/SRAM also matching in the 900-frame run."
+notes = "Unsupported emulation/decimal/width states and invalid enqueue buckets delegate to the original interpreter. FastROM is covered by one controlled oracle case; mixed fast/slow placement and hardware effects outside ordinary WRAM/ROM access remain unqualified."
+
+[[replacement]]
+symbol = "KdcFn_808B09"
+label = "Sprite queue enqueue (common)"
+unit = "sprite-queue"
+status = "behavioral"
+source = "src/decomp_sprite_queue.c"
+documentation = "docs/sprite-emission-contract.md"
+verification = "Independent interp816 oracle: 24 cases compare full WRAM, registers/flags, CPU bus cycles, master cycles, and observer order; raster/deadline guards cover HDMA service and exact resume PCs. 605-frame no-input and 900-frame hole-shot presentation captures match the interpreter reference byte-for-byte, with final WRAM/SRAM also matching in the 900-frame run."
+absorbs = ["KdcFn_808B22", "KdcFn_808B39", "KdcFn_808B50", "KdcFn_808B67", "KdcFn_808B7E", "KdcFn_808B95", "KdcFn_808BAC", "KdcFn_808BC3", "KdcFn_808BDA", "KdcFn_808BF1"]
+notes = "Unsupported emulation/decimal/width states and invalid enqueue buckets delegate to the original interpreter. FastROM is covered by one controlled oracle case; mixed fast/slow placement and hardware effects outside ordinary WRAM/ROM access remain unqualified."
+
+[[replacement]]
+symbol = "KdcFn_808C08"
+label = "Sprite queue consumer"
+unit = "sprite-queue"
+status = "behavioral"
+source = "src/decomp_sprite_queue.c"
+documentation = "docs/sprite-emission-contract.md"
+verification = "Independent interp816 oracle: 24 cases compare full WRAM, registers/flags, CPU bus cycles, master cycles, and observer order; raster/deadline guards cover HDMA service and exact resume PCs. 605-frame no-input and 900-frame hole-shot presentation captures match the interpreter reference byte-for-byte, with final WRAM/SRAM also matching in the 900-frame run."
+notes = "Unsupported emulation/decimal/width states and invalid enqueue buckets delegate to the original interpreter. FastROM is covered by one controlled oracle case; mixed fast/slow placement and hardware effects outside ordinary WRAM/ROM access remain unqualified."
+
+[[replacement]]
+symbol = "KdcFn_808D89"
+label = "Queued sprite layout expander"
+unit = "sprite-layout"
+status = "behavioral"
+source = "src/decomp_sprite_queue.c"
+documentation = "docs/sprite-emission-contract.md"
+verification = "Independent interp816 oracle: 24 cases compare full WRAM, registers/flags, CPU bus cycles, master cycles, and observer order; raster/deadline guards cover HDMA service and exact resume PCs. 605-frame no-input and 900-frame hole-shot presentation captures match the interpreter reference byte-for-byte, with final WRAM/SRAM also matching in the 900-frame run."
+notes = "Unsupported emulation/decimal/width states and invalid enqueue buckets delegate to the original interpreter. FastROM is covered by one controlled oracle case; mixed fast/slow placement and hardware effects outside ordinary WRAM/ROM access remain unqualified."
+
+[[replacement]]
+symbol = "KdcFn_808A1A"
+label = "Direct sprite layout expansion wrapper"
+unit = "sprite-layout"
+status = "behavioral"
+source = "src/decomp_sprite_queue.c"
+documentation = "docs/sprite-emission-contract.md"
+verification = "Independent interp816 oracle: 24 cases compare full WRAM, registers/flags, CPU bus cycles, master cycles, and observer order; raster/deadline guards cover HDMA service and exact resume PCs. 605-frame no-input and 900-frame hole-shot presentation captures match the interpreter reference byte-for-byte, with final WRAM/SRAM also matching in the 900-frame run."
+notes = "Unsupported emulation/decimal/width states and invalid enqueue buckets delegate to the original interpreter. FastROM is covered by one controlled oracle case; mixed fast/slow placement and hardware effects outside ordinary WRAM/ROM access remain unqualified."
+
+[[replacement]]
+symbol = "KdcFn_808A1E"
+label = "Direct sprite layout expander"
+unit = "sprite-layout"
+status = "behavioral"
+source = "src/decomp_sprite_queue.c"
+documentation = "docs/sprite-emission-contract.md"
+verification = "Independent interp816 oracle: 24 cases compare full WRAM, registers/flags, CPU bus cycles, master cycles, and observer order; raster/deadline guards cover HDMA service and exact resume PCs. 605-frame no-input and 900-frame hole-shot presentation captures match the interpreter reference byte-for-byte, with final WRAM/SRAM also matching in the 900-frame run."
+notes = "Unsupported emulation/decimal/width states and invalid enqueue buckets delegate to the original interpreter. FastROM is covered by one controlled oracle case; mixed fast/slow placement and hardware effects outside ordinary WRAM/ROM access remain unqualified."
+
+[[replacement]]
 symbol = "KdcFn_809F18"
 label = "Shared compressed-stream decoder"
 unit = "course-collision-loader"
