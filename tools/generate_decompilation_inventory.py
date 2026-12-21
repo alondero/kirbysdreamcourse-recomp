@@ -210,6 +210,12 @@ def discover_seeds(rom: bytes, decoder, snes65816, physical_banks: int) -> tuple
     # such as $8C12 remain part of their owning control-flow body.
     for addr in (0x8841, 0x8AE1, 0x8A1A, 0x8A1E):
         seed(0x800000 | addr, 0, 0, "manual-review", architectural=True)
+    # Viewport-culling draw callbacks and sprite producers proven by the
+    # contract audit in docs/widescreen-sprites.md and
+    # docs/sprite-emission-contract.md. These entries are stored as task or
+    # actor callbacks rather than reached only through direct static edges.
+    for addr in (0xE55A, 0xE55E, 0xE5A2, 0xE5A6, 0xE5E2, 0xE60B, 0xE635, 0x9E8E):
+        seed(0x800000 | addr, 0, 0, "manual-review", architectural=True)
     seed(0x819661, 0, 0, "direct_call")
 
     processed: set[Seed] = set()

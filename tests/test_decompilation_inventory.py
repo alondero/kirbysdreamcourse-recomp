@@ -975,6 +975,10 @@ entry_x = 1
             self.assertIn("symbol 808860 KdcFn_808860", bank00)
             self.assertNotIn("force_lle 808860", bank00)
             self.assertNotIn("entry_hook 8823 KdcObserveSprites", bank00)
+            self.assertNotIn("entry_hook e55e KdcObserveSprites", bank00)
+            self.assertNotIn("entry_hook e5a6 KdcObserveSprites", bank00)
+            self.assertNotIn("entry_hook e60b KdcObserveSprites", bank00)
+            self.assertNotIn("entry_hook e635 KdcObserveSprites", bank00)
             for pc, helper in (
                 ("8823", "KdcSpriteQueueReset"),
                 ("8841", "KdcSpriteQueueClearRtl"),
@@ -985,6 +989,15 @@ entry_x = 1
                 ("8d89", "KdcSpriteLayoutExpandQueued"),
                 ("8a1a", "KdcSpriteLayoutExpandDirectOuter"),
                 ("8a1e", "KdcSpriteLayoutExpandDirect"),
+                ("e55a", "KdcHleSpriteDrawWorld"),
+                ("e55e", "KdcHleSpriteDrawWorldCull"),
+                ("e5a2", "KdcHleSpriteDrawScreen"),
+                ("e5a6", "KdcHleSpriteDrawScreenCull"),
+                ("e5e2", "KdcHleSpritePositionUpdate"),
+                ("e60b", "KdcHleSpriteSubmitWorld"),
+                ("e635", "KdcHleSpriteSubmitScreen"),
+                ("9e8e", "KdcHleActorSpriteSubmit"),
+                ("9ebd", "KdcHleCourseActorSubmit"),
             ):
                 self.assertEqual(bank00.count(f"hle_func {pc} {helper}"), 1)
 

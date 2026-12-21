@@ -16,24 +16,24 @@ import build_decompilation_progress as bdp  # noqa: E402
 class TestRepositoryRegistry(unittest.TestCase):
     def test_repo_registry_loads_and_matches_report(self) -> None:
         proj = bdp.load_project(ROOT)
-        self.assertEqual(proj.metrics.total_declared_entries, 1170)
+        self.assertEqual(proj.metrics.total_declared_entries, 1178)
         self.assertEqual(proj.metrics.absorbed_entries, 32)
-        self.assertEqual(proj.metrics.independent_entries, 1138)
-        self.assertEqual(proj.metrics.replacement_entries, 16)
-        self.assertEqual(proj.metrics.behavioral_entries, 16)
+        self.assertEqual(proj.metrics.independent_entries, 1146)
+        self.assertEqual(proj.metrics.replacement_entries, 25)
+        self.assertEqual(proj.metrics.behavioral_entries, 25)
         self.assertEqual(proj.metrics.matching_entries, 0)
         self.assertTrue(proj.metrics.bytes_bounded)
-        self.assertEqual(proj.metrics.declared_bytes, 60257)
-        self.assertEqual(proj.metrics.covered_bytes, 2833)
+        self.assertEqual(proj.metrics.declared_bytes, 60554)
+        self.assertEqual(proj.metrics.covered_bytes, 3208)
         self.assertEqual(proj.metrics.section_total_bytes, 1048576)
-        self.assertEqual(proj.metrics.unclassified_bytes, 988319)
+        self.assertEqual(proj.metrics.unclassified_bytes, 988022)
         # Presentation observer hooks from recomp/bank*.cfg are tracked separately.
         self.assertGreater(len(proj.metrics.observer_hooks), 0)
 
         out = ROOT / proj.report_output
         self.assertTrue(out.is_file())
         html = bdp.render_html(proj)
-        self.assertEqual(html.count("<td>inventory</td>"), 1169)
+        self.assertEqual(html.count("<td>inventory</td>"), 1177)
         self.assertEqual(html.count("<td>interpreted</td>"), 1)
         self.assertEqual(out.read_text(encoding="utf-8"), html)
         self.assertEqual(bdp.main(["--root", str(ROOT), "--check"]), 0)

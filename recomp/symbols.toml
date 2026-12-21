@@ -298,6 +298,16 @@ note = "Connected overlapping control-flow entries; byte coverage is unioned, no
 
 [[inventory_overlap]]
 kind = "shared-control-flow"
+members = ["KdcFn_80E55A", "KdcFn_80E55E"]
+note = "Connected overlapping control-flow entries; byte coverage is unioned, not double-counted."
+
+[[inventory_overlap]]
+kind = "shared-control-flow"
+members = ["KdcFn_80E5A2", "KdcFn_80E5A6"]
+note = "Connected overlapping control-flow entries; byte coverage is unioned, not double-counted."
+
+[[inventory_overlap]]
+kind = "shared-control-flow"
 members = ["KdcFn_81801C", "KdcFn_81808F"]
 note = "Connected overlapping control-flow entries; byte coverage is unioned, not double-counted."
 
@@ -1360,7 +1370,7 @@ evidence = ["native-analysis"]
 entry_class = "direct-tail"
 classification = "code"
 variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
-callers = ["KdcFn_809EBD@809f06:direct_tail_call", "KdcFn_81B908@81b95b:direct_call", "KdcFn_81B908@81b971:direct_call", "KdcFn_81B908@81b987:direct_call", "KdcFn_81B908@81b99d:direct_call"]
+callers = ["KdcFn_809E8E@809eb8:direct_call", "KdcFn_809EBD@809f06:direct_tail_call", "KdcFn_81B908@81b95b:direct_call", "KdcFn_81B908@81b971:direct_call", "KdcFn_81B908@81b987:direct_call", "KdcFn_81B908@81b99d:direct_call"]
 
 [[func]]
 name = "KdcFn_808B09"
@@ -1377,10 +1387,10 @@ exit_x = 0
 boundary = "complete"
 terminals = ["JMP"]
 evidence = ["native-analysis"]
-entry_class = "direct-call"
+entry_class = "direct-tail"
 classification = "code"
 variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
-callers = ["KdcFn_81A0A0@81a0b6:direct_call", "KdcFn_81AE36@81ae70:direct_call", "KdcFn_81AE36@81aea1:direct_call", "KdcFn_81AEAF@81aefc:direct_call", "KdcFn_81AEAF@81af2d:direct_call", "KdcFn_81AEAF@81af58:direct_call"]
+callers = ["KdcFn_80E55A@80e59d:direct_tail_call", "KdcFn_80E55E@80e59d:direct_tail_call", "KdcFn_80E5A2@80e5dd:direct_tail_call", "KdcFn_80E5A6@80e5dd:direct_tail_call", "KdcFn_80E60B@80e630:direct_tail_call", "KdcFn_80E635@80e64f:direct_tail_call", "KdcFn_81A0A0@81a0b6:direct_call", "KdcFn_81AE36@81ae70:direct_call", "KdcFn_81AE36@81aea1:direct_call", "KdcFn_81AEAF@81aefc:direct_call", "KdcFn_81AEAF@81af2d:direct_call", "KdcFn_81AEAF@81af58:direct_call"]
 
 [[func]]
 name = "KdcFn_808B22"
@@ -3709,6 +3719,25 @@ entry_class = "direct-call"
 classification = "code"
 variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
 callers = ["KdcFn_8093DD@8094ac:direct_call", "KdcFn_809B54@809b56:direct_call", "KdcFn_809C79@809c86:direct_call"]
+
+[[func]]
+name = "KdcFn_809E8E"
+addr = "9e8e"
+bank = 0x80
+emit = false
+inventory = true
+size = 47
+ranges = ["9e8e..9ebd:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTS"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
 
 [[func]]
 name = "KdcFn_809EBD"
@@ -7939,6 +7968,140 @@ entry_class = "direct-call"
 classification = "code"
 variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
 callers = ["KdcFn_82B271@82b2b9:direct_call", "KdcFn_839BF2@839c1d:direct_call", "KdcFn_83B214@83b23f:direct_call", "KdcFn_83B557@83b712:direct_call", "KdcFn_83BEFE@83c06b:direct_call", "KdcFn_83BEFE@83c080:direct_call", "KdcFn_83BEFE@83c093:direct_call", "KdcFn_83BF57@83c06b:direct_call", "KdcFn_83BF57@83c080:direct_call", "KdcFn_83BF57@83c093:direct_call", "KdcFn_83C81D@83c858:direct_call", "KdcFn_83D2AB@83d321:direct_call", "KdcFn_83D4BC@83d4c7:direct_call", "KdcFn_83D4BC@83d4db:direct_call", "KdcFn_83D9AB@83d9dd:direct_call", "KdcFn_83D9AB@83d9e4:direct_call", "KdcFn_83D9AB@83d9eb:direct_call", "KdcFn_83D9AB@83d9f2:direct_call", "KdcFn_83DB41@83dc11:direct_call", "KdcFn_83DB41@83dc24:direct_call", "KdcFn_86FC95@86fcbf:direct_call", "KdcFn_87E719@87e736:direct_call"]
+
+[[func]]
+name = "KdcFn_80E55A"
+addr = "e55a"
+bank = 0x80
+emit = false
+inventory = true
+size = 72
+ranges = ["e55a..e5a2:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["JMP", "RTL"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+
+[[func]]
+name = "KdcFn_80E55E"
+addr = "e55e"
+bank = 0x80
+emit = false
+inventory = true
+size = 68
+ranges = ["e55e..e5a2:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["JMP", "RTL"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+
+[[func]]
+name = "KdcFn_80E5A2"
+addr = "e5a2"
+bank = 0x80
+emit = false
+inventory = true
+size = 64
+ranges = ["e5a2..e5e2:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["JMP", "RTL"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+
+[[func]]
+name = "KdcFn_80E5A6"
+addr = "e5a6"
+bank = 0x80
+emit = false
+inventory = true
+size = 60
+ranges = ["e5a6..e5e2:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["JMP", "RTL"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+
+[[func]]
+name = "KdcFn_80E5E2"
+addr = "e5e2"
+bank = 0x80
+emit = false
+inventory = true
+size = 41
+ranges = ["e5e2..e60b:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "direct-call"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_80E55A@80e55a:direct_call", "KdcFn_80E5A2@80e5a2:direct_call"]
+
+[[func]]
+name = "KdcFn_80E60B"
+addr = "e60b"
+bank = 0x80
+emit = false
+inventory = true
+size = 42
+ranges = ["e60b..e635:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["JMP", "RTL"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+
+[[func]]
+name = "KdcFn_80E635"
+addr = "e635"
+bank = 0x80
+emit = false
+inventory = true
+size = 31
+ranges = ["e635..e654:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["JMP", "RTL"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
 
 [[func]]
 name = "KdcFn_80E654"
