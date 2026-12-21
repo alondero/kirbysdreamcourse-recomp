@@ -346,8 +346,9 @@ static void set_map(Harness *h, unsigned map) {
     write16(h, 0xabb6, (uint16_t)(map * 3));
 }
 
-static int run_decoder_case(const uint8_t *stream, size_t stream_len,
-                            const char *label) {
+static int run_decoder_case_ex(const uint8_t *stream, size_t stream_len,
+                               const char *label, uint16_t entry_d,
+                               int check_php_frame) {
     uint32_t roff = 0;
     if (!rom_offset(0x88, 0xf000, &roff) || roff + 2048 > sizeof(g_rom_image)) {
         printf("decoder %s patch address invalid\n", label);
@@ -366,6 +367,7 @@ static int run_decoder_case(const uint8_t *stream, size_t stream_len,
     oracle.cpu.Y = replacement.cpu.Y = 0x9000;
     oracle.cpu.PB = replacement.cpu.PB = 0x80;
     oracle.cpu.P = replacement.cpu.P = 0x04;
+    oracle.cpu.D = replacement.cpu.D = entry_d;
     oracle.cpu._flag_I = replacement.cpu._flag_I = 1;
 
     g_bus = &oracle;
@@ -385,7 +387,21 @@ static int run_decoder_case(const uint8_t *stream, size_t stream_len,
     memcpy(g_rom_image + roff, saved, sizeof(saved));
     char name[96];
     snprintf(name, sizeof(name), "decoder %s", label);
-    return compare_pair(name, &oracle, &replacement, entry_s);
+    int ok = compare_pair(name, &oracle, &replacement, entry_s);
+    if (check_php_frame) {
+        uint16_t php_addr = (uint16_t)(entry_s - 2);
+        if (oracle.wram[php_addr] != replacement.wram[php_addr]) {
+            printf("%s php-frame [%04X %02X!=%02X]\n", name, php_addr,
+                   oracle.wram[php_addr], replacement.wram[php_addr]);
+            ok = 0;
+        }
+    }
+    return ok;
+}
+
+static int run_decoder_case(const uint8_t *stream, size_t stream_len,
+                            const char *label) {
+    return run_decoder_case_ex(stream, stream_len, label, 0, 0);
 }
 
 static int test_decoder_paired_delegation(void) {
@@ -497,6 +513,12 @@ static int test_decoder(void) {
                                                0xa1, 0x00, 0x01, 0xff};
     static const uint8_t backward_only[] = {0x02, 0x11, 0x22, 0x33,
                                             0xc1, 0x00, 0x02, 0xff};
+    static const uint8_t extended_forward_only[] = {0x02, 0x11, 0x22, 0x33,
+                                                    0xfc, 0x01, 0x00, 0x00, 0xff};
+    static const uint8_t extended_bit_reverse_only[] = {0x02, 0x11, 0x22, 0x33,
+                                                        0xf4, 0x01, 0x00, 0x00, 0xff};
+    static const uint8_t extended_backward_only[] = {0x02, 0x11, 0x22, 0x33,
+                                                     0xf8, 0x01, 0x00, 0x02, 0xff};
     static const uint8_t extended_literal_only[] = {0xe0, 0x02, 0xaa, 0xbb, 0xcc, 0xff};
     static const uint8_t literal_one[] = {0x00, 0x11, 0xff};
     static const uint8_t literal_thirty_two[] = {
@@ -518,7 +540,12 @@ static int test_decoder(void) {
     if (!run_decoder_case(forward_only, sizeof(forward_only), "forward")) ok = 0;
     if (!run_decoder_case(bit_reverse_only, sizeof(bit_reverse_only), "bit-reverse")) ok = 0;
     if (!run_decoder_case(backward_only, sizeof(backward_only), "backward")) ok = 0;
+    if (!run_decoder_case(extended_forward_only, sizeof(extended_forward_only), "extended-forward")) ok = 0;
+    if (!run_decoder_case(extended_bit_reverse_only, sizeof(extended_bit_reverse_only), "extended-bit-reverse")) ok = 0;
+    if (!run_decoder_case(extended_backward_only, sizeof(extended_backward_only), "extended-backward")) ok = 0;
     if (!run_decoder_case(extended_literal_only, sizeof(extended_literal_only), "extended-literal")) ok = 0;
+    if (!run_decoder_case_ex(literal_only, sizeof(literal_only),
+                             "literal-nonzero-entry-d", 0x9234, 1)) ok = 0;
     if (!run_decoder_case(literal_one, sizeof(literal_one), "literal-one")) ok = 0;
     if (!run_decoder_case(literal_thirty_two, sizeof(literal_thirty_two), "literal-32")) ok = 0;
     if (!run_decoder_case(repeat_byte_one, sizeof(repeat_byte_one), "repeat-byte-one")) ok = 0;

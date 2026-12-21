@@ -63,10 +63,12 @@ byte of A, and the destination offset in Y. The destination bank is DB; the
 course loader therefore relies on DB `$7E`. The routine temporarily sets D to
 zero, uses direct-page scratch `$A2/$A4/$A5/$A7/$A8/$A9`, restores the
 caller-visible D, and returns with X one past the last output byte and Y at
-the terminating `$FF` command. The final processor flags are the entry flags
-as restored by PLP, except that the zero direct-page value pulled before PHP
-leaves N clear and Z set. The accumulator's low byte is data-dependent; its
-high byte follows the original width transitions rather than being reset.
+the terminating `$FF` command. PHP runs after D is temporarily zeroed, so
+the stacked status byte has N clear and Z set. At return PLP restores that
+status frame, after which PLD restores the caller-visible D and updates the
+final N/Z bits from that value; the other final status bits come from the
+restored frame. The accumulator's low byte is data-dependent; its high byte
+follows the original width transitions rather than being reset.
 
 The stream has no output-length operand. A command byte of `$FF` terminates
 at a command boundary. Other commands use bits 7-5 as the operation. When
@@ -84,10 +86,13 @@ the stored count is that value plus one. The operations are:
 | `$80` | Copy forward from already-produced output. |
 | `$A0` | Copy forward from already-produced output, reversing the bit order of each byte. |
 | `$C0` | Copy from already-produced output while decrementing the reference offset. |
+| `$E0` | Copy forward from already-produced output. This operation is reachable only through the extended command encoding, whose comparison chain falls through to the forward-copy handler. |
 
 Reference commands carry a two-byte offset in big-endian order. The offset is
 added to the original destination base, not to the current output position.
-The decoder does not bounds-check the reference or the output.
+The decoder does not bounds-check the reference or the output. The extended
+`$E0` fallthrough also traverses all three reference-operation comparisons,
+adding seven instruction cycles relative to a direct `$80` match.
 
 ### Course collision-plane loader, `$82:B1CA`
 
@@ -167,12 +172,13 @@ into `$D9E6`, computes `4 x $DA1E + $48` in X, reads a byte at
 
 ### Replacement oracle boundary
 
-`tests/course_collision_replacement.py` executes the original ROM bytes with
-the vendored 65816 interpreter and compares the C replacement's final
-architectural registers, processor flags, hardware multiplier state, and the
-flat WRAM image outside a small call-frame window. Coverage includes loaded
-map indices 0, 1, 2, 127, 128, 184, and 255, synthetic decoder streams for
-every command family and extended lengths, shapes 1-27, simple and diagonal
+`tests/test_course_collision_replacement.py` executes the original ROM
+bytes with the vendored 65816 interpreter and compares the C replacement's
+final architectural registers, processor flags, hardware multiplier state,
+and the flat WRAM image outside a small call-frame window. Coverage includes
+loaded map indices 0, 1, 2, 127, 128, 184, and 255, synthetic decoder
+streams for every command family, extended lengths, and extended reference
+directions; a nonzero-entry-D decoder case; shapes 1-27, simple and diagonal
 orientations, direct fragment entries, boundary and invalid positions,
 unchecked sampler indices, and edge hit/miss combinations. The oracle also
 compares exact final instruction-cycle totals and exact final master-clock

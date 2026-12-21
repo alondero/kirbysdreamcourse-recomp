@@ -10,6 +10,8 @@
 #define KDC_MAP_TIMES_THREE    0xABB6u
 #define KDC_OCCLUSION_STREAM   0xA3B2u
 
+#define HAL_REFERENCE_FALLTHROUGH_CYCLES 7u
+
 #define KDC_POS_X_FRACT        0xD9F0u
 #define KDC_POS_X_INT          0xD9F2u
 #define KDC_POS_Y_FRACT        0xD9F4u
@@ -276,6 +278,8 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
     push16(cpu, original_d);
     push16(cpu, 0);
     cpu->D = pull16(cpu);
+    set_nz16(cpu, cpu->D);
+    cpu_mirrors_to_p(cpu);
     push8(cpu, (uint8_t)cpu->P);
 
     cpu_write16(cpu, 0, 0xA2, source);
@@ -374,9 +378,12 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
             y = pull16(cpu);
         } else {
             cycles += 38;
-            if (operation == 0x80u) cycles += 12 + 30 * command_count;
-            else if (operation == 0xA0u) cycles += 16 + 89 * command_count;
-            else cycles += 20 + 30 * command_count;
+            if (operation == 0xA0u) cycles += 16 + 89 * command_count;
+            else if (operation == 0xC0u) cycles += 20 + 30 * command_count;
+            else {
+                cycles += 12 + 30 * command_count;
+                if (operation == 0xE0u) cycles += HAL_REFERENCE_FALLTHROUGH_CYCLES;
+            }
             cpu_write8(cpu, 0, 0xA9, operation);
             uint16_t encoded = hal_stream_read16(cpu, y);
             uint16_t reference = (uint16_t)((encoded << 8) | (encoded >> 8));
@@ -388,17 +395,7 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
             operation = cpu_read8(cpu, 0, 0xA9);
             a = (uint16_t)((a & 0xFF00u) | operation);
 
-            if (operation == 0x80u) {
-                while (count != 0) {
-                    uint8_t value = hal_read_output8(cpu, y);
-                    a = (uint16_t)((a & 0xFF00u) | value);
-                    hal_write8(cpu, x, value);
-                    y++;
-                    x++;
-                    hal_count_dec(cpu);
-                    count--;
-                }
-            } else if (operation == 0xA0u) {
+            if (operation == 0xA0u) {
                 while (count != 0) {
                     uint8_t value = hal_read_output8(cpu, y);
                     cpu_write8(cpu, 0, 0xA9, value);
@@ -416,12 +413,22 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
                     hal_count_dec(cpu);
                     count--;
                 }
-            } else {
+            } else if (operation == 0xC0u) {
                 while (count != 0) {
                     uint8_t value = hal_read_output8(cpu, y);
                     a = (uint16_t)((a & 0xFF00u) | value);
                     hal_write8(cpu, x, value);
                     y--;
+                    x++;
+                    hal_count_dec(cpu);
+                    count--;
+                }
+            } else {
+                while (count != 0) {
+                    uint8_t value = hal_read_output8(cpu, y);
+                    a = (uint16_t)((a & 0xFF00u) | value);
+                    hal_write8(cpu, x, value);
+                    y++;
                     x++;
                     hal_count_dec(cpu);
                     count--;
