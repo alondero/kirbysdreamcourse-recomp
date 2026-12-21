@@ -214,3 +214,93 @@ documentation = "docs/projection-occlusion.md"
 verification = "python -m unittest tests.test_decomp_projection — interpreter oracle covers every outer branch, elevation equality boundaries, record scan edge cases and signed-comparison quirks, negative/exhausted streams, player/direct-page/DB variants, class-9 side effects, deadline resume PCs, full WRAM, registers/flags, open bus, exact final instruction-cycle and master-clock totals, and composed partial-C/interpreter-remainder runs at every instruction boundary of a representative execution; native and interpreter-fallback 900-frame hole-shot runs pass with byte-identical final WRAM, SRAM, and frame-899 screenshots"
 absorbs = ["KdcFn_82F571", "KdcFn_82F593"]
 notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Mid-body scheduler yields are resumable at the reported original PC, so no conservative direct-paired-bounce bailout is needed. Malformed zero-count or unterminated occlusion streams remain outside the qualified input contract; raster interleaving is deadline-aware but not exhaustively oracle-proven."
+
+[[replacement]]
+symbol = "KdcFn_80E55A"
+label = "Task draw callback (world, update+cull)"
+unit = "viewport-culling"
+status = "behavioral"
+source = "src/decomp_sprite_submit.c"
+documentation = "docs/viewport-culling-submission.md"
+verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers directed bounds, hidden-animation, mirror-bank, FastROM, direct-page and DB variants plus a deterministic sweep; compares full WRAM, registers/flags, observer order, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. The internal JSL to $80:E5E2 and the tail JMP into the sprite queue replacement preserve stack frames, bank state, observer notifications and scheduler yields; rejected paths end in RTL."
+
+[[replacement]]
+symbol = "KdcFn_80E55E"
+label = "Task draw callback (world cull)"
+unit = "viewport-culling"
+status = "behavioral"
+source = "src/decomp_sprite_submit.c"
+documentation = "docs/viewport-culling-submission.md"
+verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers directed bounds, hidden-animation, mirror-bank, FastROM, direct-page and DB variants plus a deterministic sweep; compares full WRAM, registers/flags, observer order, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Also reached by fallthrough from $80:E55A; accepted requests tail-jump into the sprite queue replacement and rejected requests end in RTL. Malformed layout pointers or queue buckets outside the queue replacement's contract remain unqualified."
+
+[[replacement]]
+symbol = "KdcFn_80E5A2"
+label = "Task draw callback (screen, update+cull)"
+unit = "viewport-culling"
+status = "behavioral"
+source = "src/decomp_sprite_submit.c"
+documentation = "docs/viewport-culling-submission.md"
+verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers directed bounds, hidden-animation, mirror-bank, FastROM, direct-page and DB variants plus a deterministic sweep; compares full WRAM, registers/flags, observer order, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. The internal JSL to $80:E5E2 and the tail JMP into the sprite queue replacement preserve stack frames, bank state, observer notifications and scheduler yields; rejected paths end in RTL."
+
+[[replacement]]
+symbol = "KdcFn_80E5A6"
+label = "Task draw callback (screen cull)"
+unit = "viewport-culling"
+status = "behavioral"
+source = "src/decomp_sprite_submit.c"
+documentation = "docs/viewport-culling-submission.md"
+verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers directed bounds, hidden-animation, mirror-bank, FastROM, direct-page and DB variants plus a deterministic sweep; compares full WRAM, registers/flags, observer order, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Also reached by fallthrough from $80:E5A2 and as a direct long-call helper; accepted requests tail-jump into the sprite queue replacement and rejected requests end in RTL."
+
+[[replacement]]
+symbol = "KdcFn_80E5E2"
+label = "Sprite position update"
+unit = "viewport-culling"
+status = "behavioral"
+source = "src/decomp_sprite_submit.c"
+documentation = "docs/viewport-culling-submission.md"
+verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers directed and randomized coordinate/velocity carry and wrap cases across DB, direct-page and mirror-bank variants; compares full WRAM, registers/flags, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Updates the four stateful position/velocity pairs with exact carry chaining and consumes the 3-byte JSL return frame."
+
+[[replacement]]
+symbol = "KdcFn_80E60B"
+label = "World-coordinate sprite submit helper"
+unit = "viewport-culling"
+status = "behavioral"
+source = "src/decomp_sprite_submit.c"
+documentation = "docs/viewport-culling-submission.md"
+verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers directed bounds, mirror-bank, FastROM, direct-page and DB variants plus a deterministic sweep; compares full WRAM, registers/flags, observer order, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Subtracts camera words $0086/$0088, accepts X [-48,296) and Y [-32,280), saves/restores the bucket through DP $DC, stages the screen X at DP $C2 and tail-jumps into the sprite queue replacement."
+
+[[replacement]]
+symbol = "KdcFn_80E635"
+label = "Screen-coordinate sprite submit helper"
+unit = "viewport-culling"
+status = "behavioral"
+source = "src/decomp_sprite_submit.c"
+documentation = "docs/viewport-culling-submission.md"
+verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers directed bounds, mirror-bank, FastROM, direct-page and DB variants plus a deterministic sweep; compares full WRAM, registers/flags, observer order, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Tests supplied X/Y directly against X [-48,296) and Y [-32,280), stages screen X at DP $C2 and tail-jumps into the sprite queue replacement."
+
+[[replacement]]
+symbol = "KdcFn_809E8E"
+label = "Actor sprite producer"
+unit = "sprite-producers"
+status = "behavioral"
+source = "src/decomp_sprite_submit.c"
+documentation = "docs/viewport-culling-submission.md"
+verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers directed bounds, mirror-bank, FastROM, direct-page/DB and cross-bank pointer variants plus a deterministic sweep; compares full WRAM, registers/flags, observer order, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. The actor callback uses an RTS frame, loads its layout through the DP long pointer, writes the bucket selector to DB:$2880, calls the staged sprite queue replacement through a real JSL frame, and returns with RTS."
+
+[[replacement]]
+symbol = "KdcFn_809EBD"
+label = "Course actor sprite producer"
+unit = "sprite-producers"
+status = "behavioral"
+source = "src/decomp_sprite_submit.c"
+documentation = "docs/viewport-culling-submission.md"
+verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers every eligibility branch, directed bounds, mirror-bank, FastROM, direct-page/DB and cross-bank pointer variants plus a deterministic sweep; compares full WRAM, registers/flags, observer order, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
+notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Preserves both DB:$2880 bucket writes, uses the DP long pointer for layout lookup, tests X/Y [-24,296)/[-24,280), and tail-jumps into the staged sprite queue replacement."
