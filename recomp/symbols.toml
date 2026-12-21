@@ -202,6 +202,11 @@ size = 0x8000
 mirror_banks = [0x1f, 0x9f]
 
 [[inventory_overlap]]
+kind = "shared-control-flow"
+members = ["KdcFn_808823", "KdcFn_808841"]
+note = "Connected overlapping control-flow entries; byte coverage is unioned, not double-counted."
+
+[[inventory_overlap]]
 kind = "computed-runway"
 members = ["KdcFn_808860", "KdcFn_808866"]
 note = "Connected overlapping control-flow entries; byte coverage is unioned, not double-counted."
@@ -1221,6 +1226,25 @@ variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
 callers = ["KdcFn_808860@808862:direct_call", "KdcFn_808F5B@808f6e:direct_call", "KdcFn_808F78@808fa0:direct_call"]
 
 [[func]]
+name = "KdcFn_808841"
+addr = "8841"
+bank = 0x80
+emit = false
+inventory = true
+size = 31
+ranges = ["8841..8860:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+
+[[func]]
 name = "KdcFn_808860"
 addr = "8860"
 bank = 0x80
@@ -1259,6 +1283,64 @@ variants = [{ m = 0, x = 0, boundary = "complete" }]
 callers = ["KdcFn_808F5B@808f66:direct_call", "KdcFn_808F78@808f8f:direct_call"]
 computed_transfers = [{ kind = "pha-rts-stride-runway", site = "8886", base = "8887", stride = 3, count = 128, first_target = "8887", last_target = "8a04" }]
 note = "Computed stride runway: 128 validated three-byte STA slots"
+
+[[func]]
+name = "KdcFn_808A1A"
+addr = "8a1a"
+bank = 0x80
+emit = false
+inventory = true
+size = 4
+ranges = ["8a1a..8a1e:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTL"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+
+[[func]]
+name = "KdcFn_808A1E"
+addr = "8a1e"
+bank = 0x80
+emit = false
+inventory = true
+size = 195
+ranges = ["8a1e..8ae1:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTS"]
+evidence = ["native-analysis"]
+entry_class = "direct-call"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
+callers = ["KdcFn_808A1A@808a1a:direct_call"]
+
+[[func]]
+name = "KdcFn_808AE1"
+addr = "8ae1"
+bank = 0x80
+emit = false
+inventory = true
+size = 33
+ranges = ["8ae1..8b02:code"]
+entry_m = 0
+entry_x = 0
+exit_m = 0
+exit_x = 0
+boundary = "complete"
+terminals = ["RTS"]
+evidence = ["native-analysis"]
+entry_class = "primary"
+classification = "code"
+variants = [{ m = 0, x = 0, exit_m = 0, exit_x = 0, boundary = "complete" }]
 
 [[func]]
 name = "KdcFn_808B02"

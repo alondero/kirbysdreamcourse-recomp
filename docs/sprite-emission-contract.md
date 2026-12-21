@@ -671,7 +671,111 @@ and interactive rewind were outside this check.
 | Direct expansion at `$8A1A/$8A1E` | Retain the bank-aware `$8A3D` observation. The controlled selector, cross-bank read and self-link cases constrain the grammar. Stock callers, both clear-entry call patterns, other malformed pointers and alternate mode or bank entries still need qualification. |
 | Presentation and runtime integration | Retain pre-rejection observations, the upload latch and raster provider. Frozen command parity covers the four listed routes after the tier-down fix. Interactive rewind, exhaustive HUD/scorecard classification, other special effects and runtime mod packages at these addresses remain unqualified. |
 
-These gaps keep production emission on the original paths with the existing
-interpreted and generated observers. A future shared emitter would need
-independent parity at the candidate's own entry and exit as well as frozen
-margin and orbit parity.
+These gaps kept production emission on the original paths before the
+behavioral replacement below. Runtime mod packages, malformed states outside
+the oracle contract and exhaustive input coverage remain unqualified.
+
+## Behavioral replacement oracle (2026-12-21)
+
+The first complete guest-source replacement lives in
+`src/decomp_sprite_queue.c` with width/addressing helpers in
+`src/decomp_sprite_queue_ops.h` and the structured layout expander in
+`src/decomp_sprite_queue_expander.h`. It covers the reset/clear entries,
+both enqueue entries, queue consumption, the queued expander and both direct
+expansion entries. The consumer still delegates the external `$8ED8` update
+service through the normal guest dispatch boundary; that service is not part
+of this replacement unit.
+
+`tests/decomp_sprite_queue_test.c` is the independent oracle. It executes the
+original bytes from the verified local USA ROM with the vendored `interp816`
+core, invokes the replacement at the same JSR/JSL boundary in a parallel
+machine, and compares A/X/Y/S/D/DB/PB/P/emulation state, all 128 KiB of WRAM,
+ordered sprite observer notifications, CPU bus-cycle totals and master-clock
+totals. It does not reuse the production reconstruction as evidence.
+
+The oracle currently passes 24 controlled differential cases:
+
+- staged and direct enqueue, including the `$00` mirror, the final bucket and
+  plane-overlap count indexing;
+- reset and both queue-clear return forms;
+- repeated raw queue consumption, linked priority overrides, the external
+  `$8ED8` update service reached through guest dispatch, queue mutation before
+  consumption, and consume/clear/consume sequences through both clear entries;
+- direct expansion through the WRAM selector, selector mutation, a cross-bank
+  link, a full allocation cursor, rejected X coordinates and a link chain;
+- high-table packing with four pieces including negative/size bits;
+- rejected X/Y records that continue to later records, capacity cutoff
+  after a non-final record, interpreter fallback for an unsupported entry
+  width, and a controlled FastROM memory-map case with exact aggregate master
+  cycles.
+
+Additional scheduling guards cover the host-call boundary. Two raster
+guards place an HDMA slot six master clocks inside the queued expansion and
+one clock after it. The first must service exactly one slot without
+interpreter fallback; the second must service none. Five deadline guards arm
+the frame driver's master deadline inside the queued expander and reset. The
+replacement must service any crossed HDMA slot, stop before the next guest
+instruction, and return the framework unwind sentinel with the exact original
+resume PC. The controlled fixtures cover the ordinary queued prefix
+(`$808D8B`), entry into the priority loop (`$808E39`), the normal queued
+epilogue (`$808E27`), the priority queued epilogue (`$808EA7`), and reset
+(`$808829`). The loop and epilogue cases protect the two parallel queued
+expansion bodies from being flattened onto the wrong original PC; the reset
+guard protects the PC annotations from regressing to the middle of the
+preceding store, which visual verification exposed as an architectural BRK
+once deadline yields were enabled.
+
+These guards exist because the replacement executes a whole original routine
+as one host call: aggregate cycle equality alone does not prove when raster
+work became visible or when NMI/frame ownership changed hands. Production
+therefore synchronizes the beam at reconstructed instruction boundaries,
+asks the frame driver to service any crossed HDMA slot through
+`snes_beam_frame_driver_next_hdma_event` and
+`snes_beam_frame_driver_service_hdma_event`, and then unwinds to the frame
+driver when its master deadline has been reached. The frame driver owns the
+DMA, its clock cost, the slot watermark and interrupt delivery, and recomputes
+a stale local slot when control returns from guest execution. This removes
+the otherwise duplicated late HDMA service without hiding scheduler ownership
+inside the replacement.
+
+Run the oracle with:
+
+```text
+python -m unittest tests.test_decomp_sprite_queue -v
+```
+
+The gameplay presentation checks used deterministic captures in
+`local/gh203_visual_loop.py`. Before the HDMA boundary fix the replacement
+differed from the cached interpreter reference; after the fix the 605-frame
+no-input candidate PNG hash was
+`9dcbfc651fce8fb881465e2017d7afd06e39d5c895ff5ed6c8981fe34c4ef1af`, identical
+to the reference (`crop_diff_bytes=0`). The longer hole-shot input comparison
+still exposed a one-scanline presentation difference until scheduler deadline
+unwinding was added. With HDMA servicing plus deadline unwinding, the
+900-frame candidate PNG hash was
+`dbd66a1e37ae8fd49e1c811e4bd6158ba97be27f0c76eb2bf84d8987c277d97a`, identical
+to the reference (`crop_diff_bytes=0`). Final WRAM and SRAM hashes were
+already identical in the longer formal scenario, so these checks are
+presentation-timing evidence rather than evidence of persistent game-state
+changes.
+
+Representative whole-title host cost was measured with `tools/profile_guest.py`
+on the deterministic `shot` workload (`normal:1:1`, frames 350-1100), SDL
+dummy video/audio, HD rendering off, one rendering worker and generated-code
+bouncing enabled. Three timed fresh-process repetitions followed one warmup
+per build. The pre-replacement control's guest means were 2.986, 2.801 and
+2.729 ms/frame (median 2.801); the replacement candidate's were 2.951, 2.896
+and 2.759 ms/frame (median 2.896). The paired median delta is +0.095 ms/frame
+(+3.4%), with overlapping baseline and candidate ranges, so this measurement
+establishes no statistically separated host-cost regression or improvement.
+The raw local result directory is `local/guest-profile-z6uvodx8`; it is local
+measurement evidence, not a portable frame-rate guarantee.
+
+Unsupported entry states (emulation or decimal mode, and entry widths outside
+the proven contract) delegate to the original ROM bytes through the
+interpreter fallback rather than guessing. Out-of-range enqueue buckets also
+use the fallback because the original indirect target is unqualified. The
+cycle comparison is exact in the controlled slow-ROM cases and in one FastROM
+memory-map case. Mixed fast/slow placement, open-bus values beyond the final
+CPU state, malformed cyclic layouts, out-of-range selectors and hardware-device
+side effects outside ordinary WRAM/ROM access remain unqualified.

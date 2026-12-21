@@ -202,6 +202,14 @@ def discover_seeds(rom: bytes, decoder, snes65816, physical_banks: int) -> tuple
     for name in ("I_NMI", "I_IRQ"):
         seed(vectors[name], 1, 1, "vector-table", architectural=True)
 
+    # Sprite queue/layout ABI entries proven by the manual audit in
+    # docs/sprite-emission-contract.md. They are not discoverable from direct
+    # static edges alone: the clear and direct-expansion entries are reached
+    # through computed/vectorized flow, and $8841 is an interior fallthrough
+    # of the reset routine. Seed only the public boundaries; interior joins
+    # such as $8C12 remain part of their owning control-flow body.
+    for addr in (0x8841, 0x8AE1, 0x8A1A, 0x8A1E):
+        seed(0x800000 | addr, 0, 0, "manual-review", architectural=True)
     seed(0x819661, 0, 0, "direct_call")
 
     processed: set[Seed] = set()

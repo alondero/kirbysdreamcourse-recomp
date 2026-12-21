@@ -974,7 +974,19 @@ entry_x = 1
             self.assertIn("force_lle 00ff06", bank00)
             self.assertIn("symbol 808860 KdcFn_808860", bank00)
             self.assertNotIn("force_lle 808860", bank00)
-            self.assertEqual(bank00.count("entry_hook 8823 KdcObserveSprites"), 1)
+            self.assertNotIn("entry_hook 8823 KdcObserveSprites", bank00)
+            for pc, helper in (
+                ("8823", "KdcSpriteQueueReset"),
+                ("8841", "KdcSpriteQueueClearRtl"),
+                ("8ae1", "KdcSpriteQueueClearNear"),
+                ("8b02", "KdcSpriteQueueEnqueueStaged"),
+                ("8b09", "KdcSpriteQueueEnqueue"),
+                ("8c08", "KdcSpriteQueueConsume"),
+                ("8d89", "KdcSpriteLayoutExpandQueued"),
+                ("8a1a", "KdcSpriteLayoutExpandDirectOuter"),
+                ("8a1e", "KdcSpriteLayoutExpandDirect"),
+            ):
+                self.assertEqual(bank00.count(f"hle_func {pc} {helper}"), 1)
 
 
 class TestSetupResetPromotion(unittest.TestCase):

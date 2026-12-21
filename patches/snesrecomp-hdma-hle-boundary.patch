@@ -1,0 +1,48 @@
+--- a/runner/src/beam_frame_driver.c
++++ b/runner/src/beam_frame_driver.c
+@@ -83,6 +83,14 @@
+   }
+ }
+ 
++uint64_t snes_beam_frame_driver_next_hdma_event(bool *init) {
++  return next_hdma_event(init);
++}
++
++void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
++  service_hdma_event(init, event);
++}
++
+ static uint64_t s_handler_hdma_event;
+ static bool s_handler_hdma_init;
+ static uint64_t s_interrupt_handler_deadline;
+@@ -102,6 +110,8 @@
+   interp_bridge_set_interrupt_boundary_hook(handler_hdma_boundary);
+   interp_bridge_set_interrupt_event_hook(handler_nmi_event);
+   (void)interp_bridge_run_interrupt(&g_cpu, vector);
++  if (s_last_hdma_event != UINT64_MAX && s_handler_hdma_event <= s_last_hdma_event)
++    s_handler_hdma_event = next_hdma_event(&s_handler_hdma_init);
+   interp_bridge_set_interrupt_event_hook(NULL);
+   interp_bridge_set_interrupt_boundary_hook(NULL);
+   s_interrupt_handler_deadline = previous_deadline;
+@@ -349,6 +359,8 @@
+       (void)interp_bridge_run_until_quiescent(&g_cpu, s_resume_pc);
+       interp_bridge_set_master_deadline(0);
+       update_resume_pc();
++      if (s_last_hdma_event != UINT64_MAX && hdma_event <= s_last_hdma_event)
++        hdma_event = next_hdma_event(&hdma_init);
+       if (interp_bridge_lle_took_wai())
+         s_wai_halted = true;
+     }
+--- a/runner/src/beam_frame_driver.h
++++ b/runner/src/beam_frame_driver.h
+@@ -39,5 +39,10 @@
+ /* Experimental: last handled HDMA event on the absolute master timeline. */
+ uint64_t snes_beam_frame_driver_get_hdma_event(void);
+ void snes_beam_frame_driver_set_hdma_event(uint64_t event);
++/* HLE reconstructions use these at instruction boundaries when they cross an
++ * HDMA slot atomically relative to the outer scheduler. Ownership of the slot
++ * watermark and DMA side effects remains here. */
++uint64_t snes_beam_frame_driver_next_hdma_event(bool *init);
++void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event);
+ 
+ #endif /* SNESRECOMP_BEAM_FRAME_DRIVER_H */
