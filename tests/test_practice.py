@@ -28,7 +28,9 @@ class PracticeTest(unittest.TestCase):
                 str(root / 'src/practice_draw.c'), str(root / 'src/hd_pack.c'),
                 str(root / 'src/course_hud.c'), str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
                 str(root / 'src/hole_import.c'), str(root / 'src/editor_map.c'),
-                str(root / 'src/editor_export.c'),
+                str(root / 'src/editor_export.c'), str(root / 'src/editor_canvas.c'),
+                str(root / 'src/editor_parts.c'), str(root / 'src/editor_course.c'),
+                str(root / 'src/editor_ui.c'),
                 str(framework / 'runner/src/host_paths.c'),
                 str(framework / 'runner/src/sha256.c'),
                 str(root / 'src/dev_start.c'),
@@ -37,16 +39,10 @@ class PracticeTest(unittest.TestCase):
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
             caller = Path(directory) / 'caller'
             caller.mkdir()
-            shared = (root / 'examples/two-enemies/hole-01.kdchole').read_bytes()
-            (exe.parent / 'hole-02.kdchole').write_bytes(shared)
-            v2 = bytearray(8 + 40 * 40 * 4)
-            v2[:8] = b'KDCH\x02\x28\x28\x00'
-            for cell, obj in ((0, 12), (1, 0x40), (2, 0x41)):
-                v2[8 + cell * 4:12 + cell * 4] = bytes((1, 0, obj, 0))
-            (exe.parent / 'hole-03.kdchole').write_bytes(v2)
             result = subprocess.run([str(exe)], cwd=caller, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual((exe.parent / 'hole-01.kdchole').read_bytes(), shared)
+            # Courses are kept beside the program, not where it was started.
+            self.assertTrue((exe.parent / 'course-01.kdccourse').is_file())
             self.assertEqual(list(caller.iterdir()), [])
 
 
@@ -85,42 +81,99 @@ class PracticeRuntimeTest(unittest.TestCase):
                 (self.tap('left') if last else '') + self.tap('a') +
                 self.tap('right') * ability + self.tap('a') + self.tap('a'))
 
-    def test_title_editor_create_and_play(self):
+    # The editor by controller. Y opens the parts shelf with the current part
+    # chosen, L and R change its group, right moves along it and A goes back
+    # to the board holding that part. Land, Foes, Hazards, Water, Gadgets.
+    def pick(self, group, part=0):
         tap = self.tap
-        title = 'wait 500\n' + tap('start') + 'wait 120\n'
-        enter = title + tap('down') * 4 + tap('a') + 'wait 30\n'
-        paint = tap('a') + tap('right') + tap('r') + tap('a') + tap('right') + tap('a')
-        shot = 'press a 1\nwait 94\npress a 1\nwait 23\npress a 1\n'
-        files, log = self.run_case(enter + paint + 'wait 60\n' + tap('start') + 'wait 600\ndump ready\n' +
-                                   shot + 'wait 80\ndump hit\nwait 135\ndump sink\nwait 220\ndump returned\n' +
-                                   tap('b') + 'wait 600\ndump exit\n',
+        return tap('y') + tap('r') * group + tap('right') * part + tap('a')
+
+    def build_hole(self):
+        """Kirby and two Waddle Dees in consecutive cells, along +X."""
+        tap = self.tap
+        return (self.pick(0, 3) + tap('a') + tap('right') +
+                self.pick(1) + tap('a') + tap('right') + tap('a'))
+
+    # The course drawer opens on its tabs; Save and exit is always at the foot.
+    def leave_editor(self):
+        return self.tap('select') + self.tap('up') + self.tap('a')
+
+    SHOT = 'press a 1\nwait 94\npress a 1\nwait 23\npress a 1\n'
+
+    @staticmethod
+    def course_holes(course):
+        """The .kdchole images inside a saved course, None where empty."""
+        assert course[:8] == b'KDCC\x01\x00\x00\x00'
+        at, holes = 32, []
+        for _ in range(8):
+            size = int.from_bytes(course[at:at + 4], 'little')
+            holes.append(course[at + 4:at + 4 + size] or None)
+            at += 4 + size
+        assert at == len(course)
+        return holes
+
+    @staticmethod
+    def hole_cells(hole):
+        """{(x, y): (terrain, height, object, edges)} for every used cell."""
+        start, cells = 12 if hole[4] == 3 else 8, 3 if hole[4] == 1 else 4
+        out = {}
+        for i in range(hole[5] * hole[6]):
+            cell = tuple(hole[start + i * cells:start + (i + 1) * cells])
+            if any(cell):
+                out[i % hole[5], i // hole[5]] = (cell + (0,))[:4]
+        return out
+
+    def hole_objects(self, hole):
+        return {at: cell for at, cell in self.hole_cells(hole).items() if cell[2] or cell[3]}
+
+    def guest_course(self, ram):
+        """The loaded course's size and object plane, as the guest holds them."""
+        word = lambda at: int.from_bytes(ram[at:at + 2], 'little')
+        width, height = word(0x8b92), word(0x8b94)
+        self.assertEqual(word(0x8b90), width * height)
+        return width, height, ram[0x8390:0x8390 + width * height]
+
+    def check_shot(self, files):
+        """Kirby hits the first enemy, the second becomes the cup, and he sinks."""
+        ready, hit, sink = (files[f'{tag}.wram.bin'] for tag in ('ready', 'hit', 'sink'))
+        _, _, objects = self.guest_course(ready)
+        tee = objects.index(12)
+        self.assertEqual(objects[tee:tee + 3], bytes((12, 64, 64)))
+        self.assertEqual(hit[0x8390 + tee + 2], 8)
+        self.assertNotEqual(sink[0xda4a], 0)
+        return ready, hit, sink
+
+    def test_title_editor_create_and_play(self):
+        enter = self.editor_entry()
+        files, log = self.run_case(enter + self.build_hole() + 'wait 60\n' + self.tap('start') +
+                                   'wait 600\ndump ready\n' + self.SHOT +
+                                   'wait 80\ndump hit\nwait 135\ndump sink\nwait 220\ndump returned\n' +
+                                   self.leave_editor() + 'wait 600\ndump exit\n',
                                    extra_env={'SNESRECOMP_SCREENSHOT': 'editor.ppm',
-                                              'SNESRECOMP_SCREENSHOT_FRAME': '860'})
-        # Composed editor frame before Start. The course's checkerboard fills
-        # the viewport and the selected cell has a gold diamond outline.
+                                              'SNESRECOMP_SCREENSHOT_FRAME': '900'})
+        # The composed editor picture before Start: the course's own green and
+        # cream checkerboard under the editor's light panels.
         magic, size, maximum, pixels = files['editor.ppm'].split(b'\n', 3)
-        self.assertEqual((magic, size, maximum), (b'P6', b'256 224', b'255'))
-        field = pixels[40*256*3:190*256*3]
-        for rgb in ((82, 90, 140), (222, 222, 198)):
-            self.assertGreater(field.count(bytes(rgb)), 5000)
-        self.assertGreater(field.count(bytes((255, 237, 130))), 50)
-        self.assertEqual(files['ready.wram.bin'][0x8390+64:0x8390+67], bytes((12, 64, 64)))
+        self.assertEqual((magic, maximum), (b'P6', b'255'))
+        width, height = map(int, size.split())
+        # Drawn at four times the console's resolution.
+        self.assertGreaterEqual(width, 4 * 256)
+        self.assertEqual(height, 4 * 224)
+        self.assertGreater(len({pixels[i:i + 3] for i in range(0, len(pixels), 21)}), 200)
+        self.check_shot(files)
         self.assertEqual(files['ready.wram.bin'][0x1004], 0x89)
         self.assertEqual(files['returned.wram.bin'][0x1004], 0x99)
         self.assertEqual(files['exit.wram.bin'][0x1004], 0x82)
-        self.assertEqual(files['hit.wram.bin'][0x8390+66], 8)
-        self.assertNotEqual(files['sink.wram.bin'][0xda4a], 0)
         self.assertIn('hole finished, returned to editor', log)
         self.assertIn('returned to ordinary title', log)
 
     def test_editor_music_is_learn_the_rules(self):
         tap = self.tap
-        title = 'wait 500\n' + tap('start') + 'wait 120\n'
-        enter = title + tap('down') * 4 + tap('a') + 'wait 150\n'
-        script = enter + 'dump editor\n' + tap('b') + 'wait 150\ndump title\n'
+        script = self.editor_entry() + 'wait 120\ndump editor\n'
+        script += self.leave_editor() + 'wait 150\ndump title\n'
         script += tap('down') * 3 + tap('a') + 'wait 60\n'
         script += tap('down') * 5 + tap('a') + 'wait 150\ndump practice_editor\n'
-        script += tap('b') + 'wait 150\ndump picker\n'
+        script += self.leave_editor() + 'wait 150\ndump picker\n'
         files, _ = self.run_case(script)
         self.assertEqual(files['editor.wram.bin'][0x1004], 0x99)
         self.assertEqual(files['title.wram.bin'][0x1004], 0x82)
@@ -129,110 +182,102 @@ class PracticeRuntimeTest(unittest.TestCase):
 
     def test_editor_shared_two_enemy_hole(self):
         tap = self.tap
-        enter = self.editor_entry()
-        # Place a tee and two Waddle Dees in consecutive cells.
-        layout = (tap('a') + tap('right') + tap('r') + tap('a') +
-                  tap('right') + tap('a'))
-        save = tap('select') + tap('a')
-        files, _ = self.run_case(enter + layout + save)
-        shared = files['hole-01.kdchole']
-        self.assertEqual(len(shared), 440)
-        self.assertEqual(shared[:8], b'KDCH\x01\x0c\x0c\x00')
-        self.assertEqual(shared[8+64*3:8+67*3], bytes((1,0,12, 1,0,64, 1,0,64)))
+        # Saved without being asked, a moment after the last change.
+        files, _ = self.run_case(self.editor_entry() + self.build_hole() + 'wait 60\n')
+        built = self.course_holes(files['course-01.kdccourse'])
+        self.assertEqual(built[1:], [None] * 7)
+        objects = self.hole_objects(built[0])
+        (x, y) = next(at for at, cell in objects.items() if cell[2] == 12)
+        self.assertEqual(objects, {(x, y): (1, 0, 12, 0), (x + 1, y): (1, 0, 64, 0),
+                                   (x + 2, y): (1, 0, 64, 0)})
 
-        # A fresh process receives only the file. Launch through the editor
-        # and use the guest shot meter. No state pokes or completion shortcuts.
-        load = tap('select') + tap('down') + tap('a')
-        shot = ('press a 1\nwait 94\npress a 1\nwait 23\npress a 1\n')
-        play = (enter + load + tap('start') + 'wait 600\ndump ready\n' + shot +
-                'wait 80\ndump hit\nwait 135\ndump sink\nwait 220\n')
-        # After the cup, move the tee on the returned board and save to slot 2.
-        replay = play + tap('up') + tap('a') + tap('select') + tap('right') + tap('a')
+        # A hole file from an earlier version opens as a course. Launch it
+        # through the editor and use the guest's shot meter: no state pokes or
+        # completion shortcuts. Then move the tee on the returned board.
+        shared = (self.root / 'examples/two-enemies/hole-01.kdchole').read_bytes()
+        script = (self.editor_entry() + tap('start') + 'wait 600\ndump ready\n' + self.SHOT +
+                  'wait 80\ndump hit\nwait 135\ndump sink\nwait 220\n' +
+                  self.pick(0, 3) + tap('up') + tap('a') + 'wait 60\n')
         previous = None
         for bounce in ('1', '0'):
-            files, log = self.run_case(replay, bounce=bounce, shared_hole=shared)
-            ready = files['ready.wram.bin']
-            hit = files['hit.wram.bin']
-            sink = files['sink.wram.bin']
-            self.assertEqual(ready[0x8390+64:0x8390+67], bytes((12,64,64)))
-            self.assertEqual(hit[0xd8ae], 5)
-            self.assertEqual(hit[0x8390+66], 8)  # Cup at the second enemy.
-            self.assertEqual(hit[0xb4b8:0xb4ba], bytes((8,0)))
-            self.assertEqual(sink[0xd8ae], 6)
-            self.assertNotEqual(sink[0xda4a], 0)
+            files, log = self.run_case(script, bounce=bounce, shared_hole=shared)
+            result = self.check_shot(files)
+            self.assertEqual((result[1][0xd8ae], result[2][0xd8ae]), (5, 6))
             self.assertIn('hole finished, returned to editor', log)
-            changed = files['hole-02.kdchole']
-            self.assertEqual(changed[8+64*3+2], 0)
-            self.assertEqual(changed[8+76*3+2], 12)
+            before = self.hole_objects(shared)
+            after = self.hole_objects(self.course_holes(files['course-01.kdccourse'])[0])
+            tee = next(at for at, cell in before.items() if cell[2] == 12)
+            moved = next(at for at, cell in after.items() if cell[2] == 12)
+            self.assertEqual(moved, (tee[0], tee[1] + 1))
+            self.assertEqual(sum(cell[2] == 12 for cell in after.values()), 1)
             self.assertEqual(files['hole-01.kdchole'], shared)
             if previous:
-                self.assertEqual((ready, hit, sink), previous)
-            previous = (ready, hit, sink)
+                self.assertEqual(result, previous)
+            previous = result
 
-    def test_editor_exports_slots_as_course_ips(self):
+    def test_editor_course_as_ips_and_in_the_game(self):
         tap = self.tap
-        script = (self.editor_entry() + tap('select') +
-                  tap('down') * 2 + tap('a') + 'wait 90\n')
-        files, _ = self.run_case(script, shared_course=True, frames=1500)
-        patch = files['custom-course.ips']
-        self.assertTrue(patch.startswith(b'PATCH'))
-        self.assertTrue(patch.endswith(b'EOF'))
-        self.assertGreater(len(patch), 100)
+        # Share page: Add to my game, then Save as a file below it.
+        script = (self.editor_entry() + tap('select') + tap('r') * 2 +
+                  tap('down') + tap('a') + 'wait 90\n' + tap('down') + tap('a') + 'wait 90\n')
+        files, _ = self.run_case(script, shared_course=True)
+        patches = {name: data for name, data in files.items() if name.endswith('.ips')}
+        self.assertEqual(len(patches), 2, sorted(files))
+        self.assertEqual(len(set(patches.values())), 1)
+        patch = next(iter(patches.values()))
+        self.assertTrue(patch.startswith(b'PATCH') and patch.endswith(b'EOF'))
+        self.assertIn('courses', {name.split('/')[0] for name in patches})
+        self.assertEqual(sum(hole is not None for hole in
+                             self.course_holes(files['course-01.kdccourse'])), 8)
 
     def test_editor_terrain_and_obstacles(self):
         tap = self.tap
         shared = (self.root / 'examples/two-enemies/hole-01.kdchole').read_bytes()
         # Move away from the shot line. Paint sand, raise twice, lower once,
         # then cut a gap alongside it. Inspect the map the guest actually uses.
-        setup = self.editor_entry() + tap('select') + tap('down') + tap('a')
-        paint = (tap('down') + tap('r') * 2 + tap('a') + tap('l') * 3 +
-                 tap('y') + tap('down') * 2 + tap('a') + tap('a') * 2 +
-                 tap('y') + tap('down') + tap('a') + tap('a') +
-                 tap('left') + tap('y') + tap('up') * 2 + tap('a') + tap('a'))
-        files, _ = self.run_case(setup + paint + tap('start') + 'wait 600\ndump terrain\n',
+        paint = (tap('down') + self.pick(2) + tap('a') +
+                 self.pick(3, 1) + tap('a') * 2 + self.pick(0, 1) + tap('a') +
+                 tap('left') + tap('b'))
+        files, _ = self.run_case(self.editor_entry() + paint + tap('start') + 'wait 600\ndump terrain\n',
                                  shared_hole=shared)
         ram = files['terrain.wram.bin']
-        sand = 4 * 12 + 4
-        self.assertEqual(ram[0x8390+sand], 4)
-        self.assertEqual(ram[0x7390+sand], 1)
-        self.assertEqual(ram[0x6b90+sand-1:0x6b90+sand+1], bytes((0,1)))
+        width, _, objects = self.guest_course(ram)
+        sand = objects.index(4)
+        self.assertEqual(sand, objects.index(12) - width)
+        self.assertEqual(ram[0x7390 + sand], 1)
+        self.assertEqual(ram[0x6b90 + sand - 1:0x6b90 + sand + 1], bytes((0, 1)))
         self.assertTrue(any(ram[0x19800:0x20000]))  # Sand overlay on BG2.
 
     def test_editor_large_canvas_and_brushes(self):
         tap = self.tap
-        enter = self.editor_entry()
-        # Hold paint while crossing the canvas, then place the tee at the
-        # opposite corner and select Waddle Doo from the enemy submenu.
-        paint = (tap('l') + 'press a+right+up 230\nwait 12\n' +
-                 tap('r') + tap('a') + tap('l') + tap('left') + tap('a') +
-                 tap('r') * 2 + tap('y') + tap('down') * 2 + tap('a') + tap('a') +
-                 tap('left') + tap('a'))
-        # Place a sloped water hazard and a diagonal terrain tile.
-        paint += (tap('down') + tap('r') + tap('y') + tap('r') * 4 +
-                  tap('down') * 5 + tap('a') + tap('a') +
-                  tap('left') + tap('r') * 2 + tap('y') + tap('l') +
-                  tap('down') + tap('a') + tap('a'))
-        files, _ = self.run_case(enter + paint + tap('select') + tap('a'))
-        shared = files['hole-01.kdchole']
-        self.assertEqual(shared[:8], b'KDCH\x03\x40\x40\x00')
-        self.assertEqual(shared[8:12], bytes((12, 12, 0, 0)))
-        self.assertEqual(len(shared), 12 + 64 * 64 * 4)
-        cell = lambda x, y: shared[12 + 4*(64*y+x):16 + 4*(64*y+x)]
-        self.assertEqual(cell(40, 41), bytes((1, 0, 12, 0)))
-        self.assertEqual(cell(39, 41), bytes((1, 0, 0x42, 0)))
-        self.assertEqual(cell(38, 41), bytes((1, 0, 0x42, 0)))
-        self.assertEqual(cell(38, 40), bytes((4, 1, 0x64, 0)))
-        self.assertEqual(cell(37, 40), bytes((17, 1, 0, 0)))
+        # Hold paint while crossing the canvas, then put the tee at the far
+        # corner with two Waddle Doos beside it.
+        paint = ('press a+right+up 230\nwait 12\n' + self.pick(0, 3) + tap('a') + tap('left') +
+                 self.pick(1, 2) + tap('a') + tap('left') + tap('a'))
+        # A waterfall slope facing up-left (X turns it) and a steep corner,
+        # four along from the tee, which its group still has chosen.
+        paint += (tap('down') + self.pick(2, 2) + tap('x') * 3 + tap('a') +
+                  tap('left') + self.pick(2, 4) + tap('a') + 'wait 60\n')
+        files, _ = self.run_case(self.editor_entry() + paint)
+        hole = self.course_holes(files['course-01.kdccourse'])[0]
+        cells, objects = self.hole_cells(hole), self.hole_objects(hole)
+        self.assertGreater(max(x for x, _ in cells), 24)
+        self.assertGreater(max(y for _, y in cells), 24)
+        x, y = next(at for at, cell in objects.items() if cell[2] == 12)
+        self.assertEqual({at: cell[2] for at, cell in objects.items()},
+                         {(x, y): 12, (x - 1, y): 0x42, (x - 2, y): 0x42, (x - 2, y - 1): 0x67})
+        self.assertEqual(cells[x - 3, y - 1], (16, 1, 0, 0))
 
-        load = tap('select') + tap('down') + tap('a')
-        files, _ = self.run_case(enter + load + tap('start') + 'wait 600\ndump large\n',
-                                 shared_hole=shared)
+        # A fresh process receives only that hole and plays it.
+        files, _ = self.run_case(self.editor_entry() + tap('start') + 'wait 600\ndump large\n',
+                                 shared_hole=hole)
         ram = files['large.wram.bin']
-        word = lambda address: int.from_bytes(ram[address:address+2], 'little')
-        self.assertEqual((word(0x8b90), word(0x8b92), word(0x8b94)), (1722, 41, 42))
-        self.assertEqual(ram[0x8390+1719:0x8390+1722], bytes((0x42, 0x42, 12)))
-        self.assertEqual(ram[0x6b90+1677:0x6b90+1679], bytes((17, 4)))
-        self.assertEqual(word(0xb6fa), 2)  # The original water graphics task.
+        width, _, plane = self.guest_course(ram)
+        self.assertLessEqual(len(plane), 2048)
+        for (cx, cy), cell in objects.items():
+            self.assertEqual(plane[cy * width + cx], cell[2])
+        self.assertEqual(ram[0x6b90 + (y - 1) * width + x - 3], 16)
+        self.assertEqual(int.from_bytes(ram[0xb6fa:0xb6fc], 'little'), 2)  # Original water graphics task.
 
     def test_picker_keeps_running(self):
         files, _ = self.run_case(self.entry() +
@@ -317,7 +362,7 @@ class PracticeRuntimeTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('script quit', result.stderr)
             files = {str(p.relative_to(case)).replace('\\', '/'): p.read_bytes()
-                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.bmp', '.log', '.kdchole', '.ppm', '.ips')}
+                     for p in case.rglob('*') if p.is_file() and p.suffix in ('.bin', '.srm', '.bmp', '.log', '.kdchole', '.kdccourse', '.ppm', '.ips')}
             return files, result.stderr
 
     def check_map(self, files, tag, map_id, players):

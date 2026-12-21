@@ -1,7 +1,9 @@
 #include "editor_orbit.h"
 #include "hole_editor.h"
+#include "editor_map.h"
 
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -14,13 +16,19 @@ static void ResetEditor(void)
     KdcEditorOrbitInput(0, 0, true, 1.0 / 60.0);
 }
 
-static void ExpectPick(float x, float y, int width, int wanted_x, int wanted_y)
+/* Pixels at 1x from the view centre, for a hole of 12x12 whose first cell is
+ * canvas cell (origin, origin) and which the reset camera fits to the view. */
+static double Home(int width) { return fmin((width - 60) / (32.0 * 24), 136 / (16.0 * 24 + 32)); }
+
+static void ExpectPick(double right, double down, double zoom, int width, int x, int y)
 {
-    int cell_x = -1, cell_y = -1;
-    assert(KdcEditorOrbitCellAt(x, y, width, 224, rom, sizeof(rom), &cell_x, &cell_y));
-    if (cell_x != wanted_x || cell_y != wanted_y) {
-        fprintf(stderr, "pick %.1f,%.1f width %d -> %d,%d expected %d,%d;",
-                x, y, width, cell_x, cell_y, wanted_x, wanted_y);
+    int origin_x, origin_y, cell_x = -1, cell_y = -1;
+    KdcEditorCropOrigin(&origin_x, &origin_y);
+    assert(KdcEditorOrbitCellAt((float)(width / 2 + right * zoom), (float)(112 + down * zoom),
+                                width, 224, rom, sizeof(rom), &cell_x, &cell_y));
+    if (cell_x != origin_x + x || cell_y != origin_y + y) {
+        fprintf(stderr, "pick %.1f,%.1f width %d -> %d,%d expected %d,%d\n",
+                right, down, width, cell_x - origin_x, cell_y - origin_y, x, y);
         assert(0);
     }
 }
@@ -28,48 +36,54 @@ static void ExpectPick(float x, float y, int width, int wanted_x, int wanted_y)
 int main(void)
 {
     ResetEditor();
+    int width, height;
+    KdcEditorDimensions(&width, &height);
+    assert(width == 12 && height == 12);
+    double home = Home(256);
 
-    /* The default editor orbit uses the original isometric yaw. With the
-     * camera pivoted at the centre of the flat opening hole, cell (4,5)
-     * projects to the same logical position as the 2D editor preview. */
-    ExpectPick(64, 96, 256, 4, 5);
-
-    /* Void cells are pickable on the editor's ground plane so a creator can
-     * expand the hole without first leaving the 3D view. In widescreen the
-     * cell just outside the opening 12x12 terrain is visible. */
-    ExpectPick(331, 208, 342, 11, 5);
+    /* The reset pose shows the whole hole from the original isometric yaw:
+     * a cell lies at 32*(dx + dy), 16*(dx - dy) from the hole's centre. */
+    ExpectPick(-64, -16, home, 256, 4, 5);
+    /* The board beyond the hole can be picked too, so holes can grow. */
+    ExpectPick(192, 112, Home(342), 342, 12, 5);
+    KdcEditorOrbitInput(0, 0, true, 1.0 / 60.0);
+    ExpectPick(-64, -16, home, 256, 4, 5);
 
     /* A quarter turn is a true camera rotation rather than a redraw-only
-     * effect: the same cell's projected centre moves to the independently
-     * calculated position (160,80). */
+     * effect, and moves the camera stamp the drawing cache depends on. */
+    unsigned stamp = KdcEditorOrbitStamp();
     for (int i = 0; i < 60; ++i)
         KdcEditorOrbitInput(32767, 0, false, 1.0 / 60.0);
-    ExpectPick(160, 80, 256, 4, 5);
+    assert(KdcEditorOrbitStamp() != stamp);
+    ExpectPick(32, -32, home, 256, 4, 5);
 
-    /* Reset and zoom restore independent poses. At 2x zoom the centre of
-     * cell (5,5), 32 native pixels left of the pivot, is at x=64. */
+    /* One second of zoom doubles the scale; reset restores it. */
     KdcEditorOrbitInput(0, 0, true, 1.0 / 60.0);
     for (int i = 0; i < 60; ++i)
         KdcEditorOrbitInput(0, -32768, false, 1.0 / 60.0);
-    ExpectPick(64, 112, 256, 5, 5);
+    ExpectPick(-32, 0, home * 2, 256, 5, 5);
 
-    /* Mouse camera controls use the same camera state: a right-drag quarter
-     * turn rotates picking, while four wheel steps double the zoom. */
+    /* The mouse uses the same camera: a right-drag quarter turn, and four
+     * wheel steps for twice the size. */
     KdcEditorOrbitInput(0, 0, true, 1.0 / 60.0);
     KdcEditorOrbitDrag(196.34954084936207, 0);
-    ExpectPick(160, 80, 256, 4, 5);
+    ExpectPick(32, -32, home, 256, 4, 5);
     KdcEditorOrbitInput(0, 0, true, 1.0 / 60.0);
     KdcEditorOrbitZoom(4);
-    ExpectPick(64, 112, 256, 5, 5);
+    ExpectPick(-32, 0, home * 2, 256, 5, 5);
 
-    /* Middle-drag panning moves the camera target instead of being a no-op;
-     * reset restores the original centre-aligned picking pose. */
+    /* Panning moves the board with the pointer. */
     KdcEditorOrbitInput(0, 0, true, 1.0 / 60.0);
-    KdcEditorOrbitPan(128, 0);
-    int cell_x = -1, cell_y = -1;
-    assert(KdcEditorOrbitCellAt(64, 96, 256, 224, rom, sizeof(rom), &cell_x, &cell_y));
-    assert(cell_x != 4 || cell_y != 5);
+    KdcEditorOrbitPan(32 * home, 0);
+    ExpectPick(-32, -16, home, 256, 4, 5);
+
+    /* Growing the hole renumbers its cells but must not move the picture. */
     KdcEditorOrbitInput(0, 0, true, 1.0 / 60.0);
-    ExpectPick(64, 96, 256, 4, 5);
+    int x, y;
+    KdcEditorCropOrigin(&x, &y);
+    kdc_editor.cells[y - 1][x - 1] = (KdcEditorCell){.terrain = 1};
+    ++kdc_editor.revision;
+    KdcEditorMapInvalidate();
+    ExpectPick(-64, -16, home, 256, 5, 6);
     return 0;
 }

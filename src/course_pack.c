@@ -239,7 +239,7 @@ void KdcCoursePackSetRom(const uint8_t *rom, size_t rom_size)
 bool KdcCoursePackResolveMusic(const KdcPackHole *hole, uint8_t *out_music_id)
 {
     if (!hole || !out_music_id) return false;
-    if (hole->external) {
+    if (hole->external && hole->music_id) {
         *out_music_id = hole->music_id;
         return true;
     }
@@ -416,6 +416,8 @@ typedef struct {
     KdcPackCourse *courses;
     uint8_t *storage;
     size_t storage_size;
+    unsigned course_count;
+    char name[KDC_PACK_MAX_NAME]; /* empty for Grump's Dream Course */
 } KdcParsedIpsPack;
 
 static void FreeParsedIpsPack(KdcParsedIpsPack *parsed)
@@ -423,6 +425,101 @@ static void FreeParsedIpsPack(KdcParsedIpsPack *parsed)
     free(parsed->courses);
     free(parsed->storage);
     memset(parsed, 0, sizeof(*parsed));
+}
+
+static const size_t kStreamMaxOut[KDC_PACK_STREAMS] = {
+    32u, 0x800u, 0x800u, 0x800u, 0x800u,
+    0x800u, 0x800u, 0x800u, 0x6800u, 0x6800u, 0x800u,
+};
+
+/* Checks one hole's streams through their pointer tables and records where
+ * they lie relative to `base`. scratch holds the largest stream. */
+static bool ReadIpsHole(const uint8_t *img, const uint8_t *mask, size_t max_end,
+                        size_t tables, unsigned hid, size_t base,
+                        uint8_t *scratch, KdcPackHole *hole)
+{
+    size_t hole_cells = 0u;
+    for (unsigned t = 0; t < KDC_PACK_STREAMS; ++t) {
+        uint32_t ptr = ReadLong24(img, tables + t * kGdcTableStride + hid * 3u);
+        uint32_t fo = 0u;
+        if (!LoromToFileOffset(ptr, &fo) || fo < base || fo >= max_end) return false;
+        size_t avail = max_end - fo;
+        if (t == 0u) {
+            if (avail < 32u || !RangeCovered(mask, max_end, fo, 32u)) return false;
+            unsigned w = ReadWord(img, fo + 2u);
+            unsigned ht = ReadWord(img, fo + 4u);
+            if (!w || !ht || w > 255u || ht > 255u || w * ht > 0x800u) return false;
+            hole_cells = (size_t)w * (size_t)ht;
+            hole->stream_offset[0] = (uint32_t)(fo - base);
+            hole->stream_size[0] = 32u;
+            continue;
+        }
+        size_t dec_len = 0u, consumed = 0u;
+        if (!KdcHalDecompress(img + fo, avail, scratch, kStreamMaxOut[t], &dec_len, &consumed) ||
+            !RangeCovered(mask, max_end, fo, consumed)) return false;
+        if (t >= 1u && t <= 4u && dec_len != hole_cells) return false;
+        if (t == 1u) {
+            for (size_t k = 0; k < hole_cells; ++k)
+                if (scratch[k] >= 28u) return false;
+        } else if (t == 2u) {
+            bool has_tee = false;
+            for (size_t k = 0; k < hole_cells; ++k)
+                if (scratch[k] == 0x0cu || scratch[k] == 0xc3u) { has_tee = true; break; }
+            if (!has_tee) return false;
+        } else if (t == 3u) {
+            for (size_t k = 0; k < hole_cells; ++k)
+                if (scratch[k] >= 100u) return false;
+        }
+        hole->stream_offset[t] = (uint32_t)(fo - base);
+        hole->stream_size[t] = (uint32_t)consumed;
+    }
+    return true;
+}
+
+/* A course from the hole editor. Holes it leaves out keep the cartridge's
+ * own Course 1 hole, as they do on a patched ROM. */
+static bool ReadEditorCourse(const uint8_t *img, const uint8_t *mask, size_t max_end,
+                             KdcParsedIpsPack *out)
+{
+    const uint8_t *tag = img + KDC_COURSE_IPS_TAG;
+    unsigned include = tag[KDC_COURSE_IPS_HOLES];
+    KdcPackCourse *course = calloc(1u, sizeof(*course));
+    uint8_t *scratch = malloc(0x6800u);
+    size_t storage_size = max_end - KDC_COURSE_IPS_TAG;
+    uint8_t *storage = malloc(storage_size);
+    bool ok = course && scratch && storage && include;
+    for (unsigned h = 0; h < KDC_PACK_HOLES_PER_COURSE && ok; ++h) {
+        KdcPackHole *hole = &course->holes[h];
+        hole->rom_map = (uint8_t)h;
+        if (!(include & 1u << h)) continue;
+        hole->external = true;
+        for (unsigned t = 0; t < KDC_PACK_STREAMS && ok; ++t)
+            ok = RangeCovered(mask, max_end, KDC_COURSE_IPS_TABLES + t * kGdcTableStride + h * 3u, 3u);
+        ok = ok && ReadIpsHole(img, mask, max_end, KDC_COURSE_IPS_TABLES, h,
+                               KDC_COURSE_IPS_TAG, scratch, hole);
+    }
+    free(scratch);
+    if (!ok) {
+        free(course);
+        free(storage);
+        return false;
+    }
+    memcpy(storage, tag, storage_size);
+    size_t length = 0;
+    while (length + 1u < sizeof(out->name) && length < KDC_COURSE_IPS_NAME_BYTES) {
+        uint8_t c = tag[KDC_COURSE_IPS_NAME + length];
+        if (!c) break;
+        out->name[length++] = c < 0x20u || c >= 0x7fu ? ' ' : (char)c;
+    }
+    if (!length) snprintf(out->name, sizeof(out->name), "My course");
+    /* The original menus have capitals only. */
+    for (size_t i = 0; i + 1u < sizeof(course->name) && out->name[i]; ++i)
+        course->name[i] = (char)toupper((unsigned char)out->name[i]);
+    out->courses = course;
+    out->course_count = 1u;
+    out->storage = storage;
+    out->storage_size = storage_size;
+    return true;
 }
 
 static bool ParseIpsCoursePack(const uint8_t *ips, size_t ips_size,
@@ -469,7 +566,7 @@ static bool ParseIpsCoursePack(const uint8_t *ips, size_t ips_size,
             if (off + sz > max_end) max_end = off + sz;
         }
     }
-    if (!saw_eof || max_end <= kGdcExpandedMin) {
+    if (!saw_eof || max_end <= KDC_COURSE_IPS_TAG + KDC_COURSE_IPS_TAG_BYTES) {
         SetError(error_buf, error_size, "IPS patch is truncated or does not contain expanded course banks.");
         return false;
     }
@@ -501,9 +598,19 @@ static bool ParseIpsCoursePack(const uint8_t *ips, size_t ips_size,
         }
     }
 
+    if (RangeCovered(mask, max_end, KDC_COURSE_IPS_TAG, KDC_COURSE_IPS_TAG_BYTES) &&
+        !memcmp(img + KDC_COURSE_IPS_TAG, KDC_COURSE_IPS_SIGNATURE,
+                sizeof(KDC_COURSE_IPS_SIGNATURE))) {
+        bool ok = ReadEditorCourse(img, mask, max_end, out);
+        free(img);
+        free(mask);
+        if (!ok) SetError(error_buf, error_size, "This course file is damaged.");
+        return ok;
+    }
+
     /* Validate Grump's Dream Course 11-table map index and metadata coverage. */
-    bool tables_ok = true;
-    for (unsigned t = 0; t < KDC_PACK_STREAMS; ++t) {
+    bool tables_ok = max_end > kGdcExpandedMin;
+    for (unsigned t = 0; tables_ok && t < KDC_PACK_STREAMS; ++t) {
         size_t base = kGdcTableBase + t * kGdcTableStride;
         if (!RangeCovered(mask, max_end, base, kGdcHoles * 3u)) {
             tables_ok = false;
@@ -518,7 +625,7 @@ static bool ParseIpsCoursePack(const uint8_t *ips, size_t ips_size,
         free(img);
         free(mask);
         SetError(error_buf, error_size,
-                 "IPS file does not match Grump's Dream Course 152-hole layout.");
+                 "This IPS is not a course made here or Grump's Dream Course.");
         return false;
     }
 
@@ -536,11 +643,6 @@ static bool ParseIpsCoursePack(const uint8_t *ips, size_t ips_size,
 
     /* GDC bank 0 theme-table permutation mapped to USA scenery themes 0..7. */
     static const uint8_t kGdcThemeMap[8] = {0, 7, 2, 1, 5, 4, 0, 6};
-    static const size_t kStreamMaxOut[KDC_PACK_STREAMS] = {
-        32u, 0x800u, 0x800u, 0x800u, 0x800u,
-        0x800u, 0x800u, 0x800u, 0x6800u, 0x6800u, 0x800u,
-    };
-
     bool valid = true;
     for (unsigned c = 0; c < kGdcCourses && valid; ++c) {
         FormatGdcCourseName(img + kGdcNamesOffset + c * 16u,
@@ -562,58 +664,8 @@ static bool ParseIpsCoursePack(const uint8_t *ips, size_t ips_size,
             hole->rom_map = 0u;
             hole->music_id = MapJpSongToUsa(img[kGdcMusicOffset + hid]);
 
-            size_t hole_cells = 0u;
-            for (unsigned t = 0; t < KDC_PACK_STREAMS; ++t) {
-                uint32_t ptr = ReadLong24(img, kGdcTableBase + t * kGdcTableStride + hid * 3u);
-                uint32_t fo = 0u;
-                if (!LoromToFileOffset(ptr, &fo) || fo < kGdcExpandedMin || fo >= max_end) {
-                    valid = false;
-                    break;
-                }
-                size_t avail = max_end - fo;
-                if (t == 0u) {
-                    if (avail < 32u || !RangeCovered(mask, max_end, fo, 32u)) {
-                        valid = false;
-                        break;
-                    }
-                    unsigned w = ReadWord(img, fo + 2u);
-                    unsigned ht = ReadWord(img, fo + 4u);
-                    if (!w || !ht || w > 255u || ht > 255u || w * ht > 0x800u) {
-                        valid = false;
-                        break;
-                    }
-                    hole_cells = (size_t)w * (size_t)ht;
-                    hole->stream_offset[0] = fo - kGdcExpandedMin;
-                    hole->stream_size[0] = 32u;
-                } else {
-                    size_t dec_len = 0u, consumed = 0u;
-                    if (!KdcHalDecompress(img + fo, avail, scratch, kStreamMaxOut[t],
-                                          &dec_len, &consumed) ||
-                        !RangeCovered(mask, max_end, fo, consumed)) {
-                        valid = false;
-                        break;
-                    }
-                    if (t >= 1u && t <= 4u && dec_len != hole_cells) {
-                        valid = false;
-                        break;
-                    }
-                    if (t == 1u) {
-                        for (size_t k = 0; k < hole_cells; ++k)
-                            if (scratch[k] >= 28u) { valid = false; break; }
-                    } else if (t == 2u) {
-                        bool has_tee = false;
-                        for (size_t k = 0; k < hole_cells; ++k)
-                            if (scratch[k] == 0x0cu || scratch[k] == 0xc3u) { has_tee = true; break; }
-                        if (!has_tee) valid = false;
-                    } else if (t == 3u) {
-                        for (size_t k = 0; k < hole_cells; ++k)
-                            if (scratch[k] >= 100u) { valid = false; break; }
-                    }
-                    if (!valid) break;
-                    hole->stream_offset[t] = fo - kGdcExpandedMin;
-                    hole->stream_size[t] = (uint32_t)consumed;
-                }
-            }
+            valid = ReadIpsHole(img, mask, max_end, kGdcTableBase, hid, kGdcExpandedMin,
+                                scratch, hole);
         }
     }
 
@@ -639,17 +691,26 @@ static bool ParseIpsCoursePack(const uint8_t *ips, size_t ips_size,
     free(img);
 
     out->courses = courses;
+    out->course_count = kGdcCourses;
     out->storage = storage;
     out->storage_size = storage_size;
     return true;
 }
 
-static bool LoadIpsMemoryInternal(const uint8_t *ips, size_t ips_size,
-                                  const char *label,
-                                  char *error_buf, size_t error_size,
-                                  bool *added)
+static void NameEditorPack(KdcCoursePack *p, const char *name)
 {
-    if (added) *added = false;
+    size_t i;
+    for (i = 0; i + 1u < sizeof(p->name) && name[i]; ++i)
+        p->name[i] = (char)toupper((unsigned char)name[i]);
+    p->name[i] = '\0';
+    snprintf(p->short_name, sizeof(p->short_name), "%.8s", p->name);
+}
+
+/* path identifies a file that replaces the version loaded from it before. */
+static bool LoadIpsMemoryInternal(const uint8_t *ips, size_t ips_size,
+                                  const char *label, const char *path,
+                                  char *error_buf, size_t error_size)
+{
     EnsureBuiltins();
     if (!ips || ips_size < 8u || ips_size > kMaxIpsFileBytes ||
         memcmp(ips, "PATCH", 5) != 0) {
@@ -665,7 +726,12 @@ static bool LoadIpsMemoryInternal(const uint8_t *ips, size_t ips_size,
             return true;
         }
     }
-    if (pack_count >= KDC_PACK_MAX_PACKS) {
+    KdcCoursePack *p = NULL;
+    unsigned number = 1u;
+    for (unsigned i = 0; path && i < pack_count; ++i)
+        if (packs[i].external && !strcmp(packs[i].source_path, path) &&
+            !(active && active_pack_index == i)) p = &packs[i];
+    if (!p && pack_count >= KDC_PACK_MAX_PACKS) {
         SetError(error_buf, error_size, "Maximum number of course packs reached.");
         return false;
     }
@@ -673,30 +739,41 @@ static bool LoadIpsMemoryInternal(const uint8_t *ips, size_t ips_size,
     if (!ParseIpsCoursePack(ips, ips_size, &parsed, error_buf, error_size))
         return false;
 
-    unsigned ext_num = KdcCoursePackExternalCount();
-    KdcCoursePack *p = &packs[pack_count++];
+    if (p) {
+        free(p->courses);
+        free(p->storage);
+        number = (unsigned)(p - packs);
+    } else {
+        number = pack_count;
+        p = &packs[pack_count++];
+    }
+    unsigned grump = 0u;
+    for (unsigned i = 0; i < pack_count; ++i)
+        grump += &packs[i] != p && !strncmp(packs[i].id, "gdc", 3);
     memset(p, 0, sizeof(*p));
-    if (ext_num == 0u) {
+    if (parsed.name[0]) {
+        snprintf(p->id, sizeof(p->id), "course-%u", number);
+        NameEditorPack(p, parsed.name);
+    } else if (grump == 0u) {
         snprintf(p->id, sizeof(p->id), "gdc");
         snprintf(p->name, sizeof(p->name), "GRUMP'S DREAM");
         snprintf(p->short_name, sizeof(p->short_name), "GRUMP'S");
     } else {
-        snprintf(p->id, sizeof(p->id), "gdc-%u", ext_num + 1u);
-        snprintf(p->name, sizeof(p->name), "GRUMP'S DREAM %u", ext_num + 1u);
-        snprintf(p->short_name, sizeof(p->short_name), "GDC%u", ext_num + 1u);
+        snprintf(p->id, sizeof(p->id), "gdc-%u", grump + 1u);
+        snprintf(p->name, sizeof(p->name), "GRUMP'S DREAM %u", grump + 1u);
+        snprintf(p->short_name, sizeof(p->short_name), "GDC%u", grump + 1u);
     }
     p->external = true;
-    p->course_count = kGdcCourses;
+    p->course_count = parsed.course_count;
     p->courses = parsed.courses;
     p->storage = parsed.storage;
     p->storage_size = parsed.storage_size;
     memcpy(p->content_sha256, hash, sizeof(p->content_sha256));
-    memset(&parsed, 0, sizeof(parsed));
+    if (path) snprintf(p->source_path, sizeof(p->source_path), "%s", path);
 
     fprintf(stderr, "Course pack loaded (%s): %s (%u courses, %u holes)\n",
             label ? label : "memory", p->name, p->course_count,
             p->course_count * KDC_PACK_HOLES_PER_COURSE);
-    if (added) *added = true;
     return true;
 }
 
@@ -704,7 +781,7 @@ bool KdcCoursePackLoadIpsMemory(const uint8_t *ips, size_t ips_size,
                                 const char *label,
                                 char *error_buf, size_t error_size)
 {
-    return LoadIpsMemoryInternal(ips, ips_size, label, error_buf, error_size, NULL);
+    return LoadIpsMemoryInternal(ips, ips_size, label, NULL, error_buf, error_size);
 }
 
 static uint8_t *ReadIpsFile(const char *path, size_t *out_size,
@@ -766,13 +843,8 @@ bool KdcCoursePackLoadIpsFile(const char *path, char *error_buf, size_t error_si
     size_t ips_size = 0;
     uint8_t *ips = ReadIpsFile(path, &ips_size, error_buf, error_size);
     if (!ips) return false;
-    bool added = false;
-    bool ok = LoadIpsMemoryInternal(ips, ips_size, path, error_buf, error_size, &added);
+    bool ok = LoadIpsMemoryInternal(ips, ips_size, path, path, error_buf, error_size);
     free(ips);
-    if (ok && added) {
-        KdcCoursePack *loaded = &packs[pack_count - 1];
-        snprintf(loaded->source_path, sizeof(loaded->source_path), "%s", path);
-    }
     return ok;
 }
 
@@ -949,7 +1021,57 @@ void KdcCoursePacksEnsureLoaded(void)
         if (!KdcCoursePackLoadIpsFile(configured, err, sizeof(err)))
             fprintf(stderr, "Ignored configured course file %s: %s\n", configured, err);
     }
-    KdcCoursePacksScanDirectory((dropin_dir && dropin_dir[0]) ? dropin_dir : "courses");
+    KdcCoursePacksScanDirectory(KdcCoursePacksDropinDir());
+}
+
+const char *KdcCoursePacksDropinDir(void)
+{
+    return dropin_dir && dropin_dir[0] ? dropin_dir : "courses";
+}
+
+bool KdcCoursePackReadCourse(const uint8_t *ips, size_t ips_size, KdcCoursePack *out)
+{
+    KdcParsedIpsPack parsed;
+    memset(out, 0, sizeof(*out));
+    if (!ParseIpsCoursePack(ips, ips_size, &parsed, NULL, 0)) return false;
+    if (!parsed.name[0]) {
+        FreeParsedIpsPack(&parsed);
+        return false;
+    }
+    memcpy(out->name, parsed.name, sizeof(out->name));
+    out->external = true;
+    out->course_count = parsed.course_count;
+    out->courses = parsed.courses;
+    out->storage = parsed.storage;
+    out->storage_size = parsed.storage_size;
+    return true;
+}
+
+void KdcCoursePackRelease(KdcCoursePack *pack)
+{
+    free(pack->courses);
+    free(pack->storage);
+    memset(pack, 0, sizeof(*pack));
+}
+
+bool KdcCoursePackHoleCells(const KdcCoursePack *pack, const KdcPackHole *hole,
+                            unsigned *width, unsigned *height,
+                            uint8_t *planes[4], size_t cells)
+{
+    if (!hole->external || hole->stream_offset[0] + 32u > pack->storage_size) return false;
+    const uint8_t *header = pack->storage + hole->stream_offset[0];
+    *width = ReadWord(header, 2u);
+    *height = ReadWord(header, 4u);
+    size_t wanted = (size_t)*width * *height;
+    if (!wanted || wanted > cells) return false;
+    for (unsigned i = 0; i < 4u; ++i) {
+        size_t size = 0;
+        uint32_t offset = hole->stream_offset[i + 1u], length = hole->stream_size[i + 1u];
+        if (offset > pack->storage_size || length > pack->storage_size - offset ||
+            !KdcHalDecompress(pack->storage + offset, length, planes[i], cells, &size, NULL) ||
+            size != wanted) return false;
+    }
+    return true;
 }
 
 bool KdcCoursePacksAddCliPath(const char *path)

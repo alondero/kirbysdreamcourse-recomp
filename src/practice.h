@@ -7,13 +7,12 @@ struct Ppu;
 typedef struct {
     int screen; /* 0: game, 1: hole picker, 2: session pause, 3: 2P/CPU course picker */
     int row, mode, course, hole, ability;
-    int editor_group;
     int pack, pack_course; /* screen 3 selection into KdcCoursePack */
     int cpu; /* 0: practice or 2P human, 1..3: CPU match difficulty */
-    bool active, title, title_background, custom_match, editor_orbit;
+    bool active, title, title_background, custom_match;
     const char *error;
 } KdcPracticeView;
-enum { KDC_EDITOR_BOARD = 4, KDC_EDITOR_FILES, KDC_EDITOR_BRUSHES };
+enum { KDC_EDITOR_BOARD = 4 };
 enum { KDC_PRACTICE_ABILITIES = 11 };
 /* Returned by KdcPracticeGuestGlyph for characters the guest's title-menu
  * font sheet does not carry. */
@@ -23,16 +22,23 @@ unsigned KdcPracticeGuestGlyph(char c);
 const KdcPracticeView *KdcPracticeCurrentView(void);
 void KdcPracticeInitialize(void);
 bool KdcPracticeFrame(uint32_t *inputs);
-/* Supplies the host pointer in logical composed-frame coordinates. The state
- * is sampled once per frame; present is false outside the presented image. */
+/* The host's pointer, keys and typed text, sampled once per frame. Positions
+ * are logical composed-frame coordinates and hold their last value while
+ * present is false, outside the presented image. */
 typedef struct {
     float x, y;
     int frame_width;
-    bool present;
+    float pixel_aspect; /* presented width of a frame pixel over its height */
+    bool present, touch;
     unsigned buttons;
-    float wheel_y;
+    float wheel_x, wheel_y;
+    /* Two fingers: movement since the last sample and change of spread. */
+    bool gesture;
+    float gesture_dx, gesture_dy, gesture_zoom;
+    float stick_x, stick_y; /* right stick, -1..1 */
     uint32_t keys;
-    bool touch;
+    bool keyboard; /* some key is down */
+    char text[16]; /* typed since the last sample: ASCII, with \b for backspace */
 } KdcEditorInput;
 
 enum {
@@ -47,26 +53,25 @@ enum {
     KDC_EDITOR_KEY_REDO = 1u << 2,
     KDC_EDITOR_KEY_SAVE = 1u << 3,
     KDC_EDITOR_KEY_PLAYTEST = 1u << 4,
-    KDC_EDITOR_KEY_BRUSH_PREVIOUS = 1u << 5,
-    KDC_EDITOR_KEY_BRUSH_NEXT = 1u << 6,
-    KDC_EDITOR_KEY_GROUP_PREVIOUS = 1u << 7,
-    KDC_EDITOR_KEY_GROUP_NEXT = 1u << 8,
-    KDC_EDITOR_KEY_CAMERA_RESET = 1u << 9,
+    KDC_EDITOR_KEY_PART_PREVIOUS = 1u << 5,
+    KDC_EDITOR_KEY_PART_NEXT = 1u << 6,
+    KDC_EDITOR_KEY_ROTATE_BACK = 1u << 7,
+    KDC_EDITOR_KEY_ROTATE = 1u << 8,
+    KDC_EDITOR_KEY_FIT = 1u << 9,
     KDC_EDITOR_KEY_CAMERA_LEFT = 1u << 10,
     KDC_EDITOR_KEY_CAMERA_RIGHT = 1u << 11,
-    KDC_EDITOR_KEY_CAMERA_IN = 1u << 12,
-    KDC_EDITOR_KEY_CAMERA_OUT = 1u << 13,
+    KDC_EDITOR_KEY_CAMERA_UP = 1u << 12,
+    KDC_EDITOR_KEY_CAMERA_DOWN = 1u << 13,
     KDC_EDITOR_KEY_RAISE = 1u << 14,
     KDC_EDITOR_KEY_LOWER = 1u << 15,
-    KDC_EDITOR_KEY_CATEGORY_TERRAIN = 1u << 16,
-    KDC_EDITOR_KEY_CATEGORY_TEE = 1u << 17,
-    KDC_EDITOR_KEY_CATEGORY_ENEMIES = 1u << 18,
-    KDC_EDITOR_KEY_CATEGORY_OBSTACLES = 1u << 19,
-    KDC_EDITOR_KEY_CATEGORY_CLEAR = 1u << 20
+    KDC_EDITOR_KEY_TAB_1 = 1u << 16, /* five tabs in a row */
+    KDC_EDITOR_KEY_ERASE = 1u << 21,
+    KDC_EDITOR_KEY_HAND = 1u << 22,
+    KDC_EDITOR_KEY_BACK = 1u << 23,
+    KDC_EDITOR_KEY_SUBMIT = 1u << 24,
+    KDC_EDITOR_KEY_SHIFT = 1u << 25
 };
 
-void KdcPracticePointerInput(float x, float y, bool present, bool primary_down,
-                             int frame_width);
 void KdcPracticeEditorInput(const KdcEditorInput *input);
 bool KdcPracticeSnapshotsAllowed(void);
 void KdcPracticeReset(void);

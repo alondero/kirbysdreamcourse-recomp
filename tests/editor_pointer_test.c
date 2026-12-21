@@ -43,19 +43,6 @@ int main(void)
                                      kSnesDisplayAspect_Crt4x3, false, &x, &y));
     CHECK(Near(x, 171) && Near(y, 112));
 
-    /* A stationary mouse does not seize the editor from controller input.
-     * Movement owns that frame, a press/hold continues ownership, and the
-     * release frame is delivered so a stationary tap can complete. */
-    KdcEditorPointerActivation activation = {0};
-    CHECK(!KdcEditorPointerOwnsFrame(&activation, 10, 10, true, false));
-    CHECK(!KdcEditorPointerOwnsFrame(&activation, 10, 10, true, false));
-    CHECK(KdcEditorPointerOwnsFrame(&activation, 11, 10, true, false));
-    CHECK(!KdcEditorPointerOwnsFrame(&activation, 11, 10, true, false));
-    CHECK(KdcEditorPointerOwnsFrame(&activation, 11, 10, true, true));
-    CHECK(KdcEditorPointerOwnsFrame(&activation, 11, 10, true, true));
-    CHECK(KdcEditorPointerOwnsFrame(&activation, 11, 10, true, false));
-    CHECK(!KdcEditorPointerOwnsFrame(&activation, 11, 10, true, false));
-
     /* Empty presentations cannot produce input coordinates. */
     CHECK(!KdcEditorPointerFromWindow(0, 0, 0, 600, 256, 224,
                                       kSnesDisplayAspect_Crt4x3, false, &x, &y));

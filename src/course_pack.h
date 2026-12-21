@@ -13,10 +13,23 @@ enum {
     KDC_PACK_PATH_MAX = 1024,
 };
 
+/* A course made in the hole editor, carried by an IPS patch for the USA ROM
+ * (editor_export.c). The tag opens the expanded area; the patch also points
+ * 1P Course 1's stream tables at the included holes. */
+#define KDC_COURSE_IPS_SIGNATURE "KDC COURSE 1"
+enum {
+    KDC_COURSE_IPS_TABLES = 0x42770,
+    KDC_COURSE_IPS_TAG = 0x100000,
+    KDC_COURSE_IPS_HOLES = 16, /* bit per included hole */
+    KDC_COURSE_IPS_NAME = 32,
+    KDC_COURSE_IPS_NAME_BYTES = 32,
+    KDC_COURSE_IPS_TAG_BYTES = 64,
+};
+
 typedef struct {
     bool external;
     uint8_t rom_map;
-    uint8_t music_id;
+    uint8_t music_id; /* 0: the song of rom_map's hole */
     uint32_t stream_offset[KDC_PACK_STREAMS];
     uint32_t stream_size[KDC_PACK_STREAMS];
 } KdcPackHole;
@@ -74,6 +87,17 @@ bool KdcCoursePackLoadIpsFile(const char *path,
                               char *error_buf, size_t error_size);
 bool KdcCoursePackValidateIpsFile(const char *path,
                                   char *error_buf, size_t error_size);
+/* Reads a hole's cells back out of an external pack: its size and the
+ * terrain, object, height and edge planes, each `cells` bytes. */
+bool KdcCoursePackHoleCells(const KdcCoursePack *pack, const KdcPackHole *hole,
+                            unsigned *width, unsigned *height,
+                            uint8_t *planes[4], size_t cells);
+/* Reads an editor course patch without adding it to the catalogue. False
+ * when the bytes are not one. Release with KdcCoursePackRelease. */
+bool KdcCoursePackReadCourse(const uint8_t *ips, size_t ips_size, KdcCoursePack *out);
+void KdcCoursePackRelease(KdcCoursePack *pack);
+/* Where dropped-in packs are read from. */
+const char *KdcCoursePacksDropinDir(void);
 void KdcCoursePackReadConfig(bool *enabled, char *path, size_t path_cap);
 bool KdcCoursePackWriteConfig(bool enabled, const char *path);
 bool KdcCoursePacksAddCliPath(const char *path);

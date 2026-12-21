@@ -41,36 +41,37 @@ const char *KdcEditorImportRomHole(const uint8_t *rom, size_t rom_size, unsigned
         ELEVATION_TABLE = 0x88b070, EDGE_TABLE = 0x88b370
     };
     static const uint32_t tables[] = {SHAPE_TABLE, OBJECT_TABLE, ELEVATION_TABLE, EDGE_TABLE};
-    if (!rom || rom_size < 0x100000) return "ROM HOLE UNAVAILABLE";
+    if (!rom || rom_size < 0x100000) return "That hole could not be read";
     size_t header_offset;
     if (!TablePointer(rom, rom_size, HEADER_TABLE, map_id, &header_offset) ||
         header_offset + 32 > rom_size)
-        return "ROM HOLE UNAVAILABLE";
+        return "That hole could not be read";
     const uint8_t *header = rom + header_offset;
     unsigned area = Word(header), width = Word(header + 2), height = Word(header + 4);
     if (!width || !height || width > KDC_EDITOR_SIZE || height > KDC_EDITOR_SIZE ||
         area != width * height || area > KDC_EDITOR_MAX_CELLS)
-        return "HOLE TOO LARGE";
+        return "That hole is too large to edit";
     uint8_t shape[KDC_EDITOR_MAX_CELLS], object[KDC_EDITOR_MAX_CELLS];
     uint8_t elevation[KDC_EDITOR_MAX_CELLS], edges[KDC_EDITOR_MAX_CELLS];
     uint8_t *planes[] = {shape, object, elevation, edges};
     for (unsigned i = 0; i < 4; ++i) {
         size_t source, decoded;
         if (!TablePointer(rom, rom_size, tables[i], map_id, &source))
-            return "ROM HOLE UNAVAILABLE";
+            return "That hole could not be read";
         if (!KdcHalDecompress(rom + source, rom_size - source, planes[i], area, &decoded, NULL) ||
             decoded != area)
-            return "ROM HOLE UNAVAILABLE";
+            return "That hole could not be read";
     }
     for (unsigned i = 0; i < area; ++i)
         if (shape[i] > 27 || elevation[i] > KDC_EDITOR_MAX_HEIGHT)
-            return "ROM HOLE UNAVAILABLE";
+            return "That hole could not be read";
     memset(kdc_editor.cells, 0, sizeof(kdc_editor.cells));
     for (unsigned y = 0; y < height; ++y)
         for (unsigned x = 0; x < width; ++x) {
             unsigned i = y * width + x;
             kdc_editor.cells[y][x] = (KdcEditorCell){shape[i], elevation[i], object[i], edges[i]};
         }
+    kdc_editor.origin_x = kdc_editor.origin_y = 0;
     kdc_editor.min_width = (int)width;
     kdc_editor.min_height = (int)height;
     kdc_editor.x = (int)width / 2;
@@ -81,7 +82,7 @@ const char *KdcEditorImportRomHole(const uint8_t *rom, size_t rom_size, unsigned
                 kdc_editor.x = (int)x;
                 kdc_editor.y = (int)y;
             }
+    KdcEditorCenter(&kdc_editor);
     ++kdc_editor.revision;
-    KdcEditorHistoryReset();
     return NULL;
 }

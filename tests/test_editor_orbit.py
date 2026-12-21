@@ -19,7 +19,7 @@ class EditorOrbitTest(unittest.TestCase):
                 compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
                 '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
                 str(root / 'tests/editor_orbit_test.c'), str(root / 'src/editor_orbit.c'),
-                str(root / 'src/editor_map.c'), str(root / 'src/editor_view.c'),
+                str(root / 'src/editor_map.c'), str(root / 'src/editor_view.c'), str(root / 'src/editor_canvas.c'),
                 str(root / 'src/hole_editor.c'), str(root / 'src/course_camera.c'),
                 str(root / 'src/course_geometry.c'), str(root / 'src/course_terrain.c'),
                 str(root / 'src/course_pack.c'),

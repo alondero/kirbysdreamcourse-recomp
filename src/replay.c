@@ -29,7 +29,7 @@
 #include "course_sprites.h"
 #include "cpu_opponent.h"
 #include "dev_start.h"
-#include "editor_export.h"
+#include "editor_course.h"
 #include "game_rtl.h"
 #include "hole_editor.h"
 #include "launcher_settings.h"
@@ -195,17 +195,18 @@ static void BuildCurrentEnv(KdcReplayEnv *env, char *modset_buf, size_t modset_c
     env->has_pack_hash = HasPackHash;
 }
 
-/* Hash of the editor board, matching what an exported custom-course.ips
- * would carry for the same layout. */
+/* Hash of the hole being edited, wherever it lies on the canvas. */
 static void EditorCellsHash(uint8_t out[32])
 {
-    sha256_compute((const uint8_t *)kdc_editor.cells, sizeof(kdc_editor.cells), out);
+    static KdcHoleEditor hole;
+    KdcEditorCrop(&kdc_editor, &hole);
+    sha256_compute((const uint8_t *)hole.cells, sizeof(hole.cells), out);
 }
 
 static bool CustomCourseFileHash(uint8_t out[32])
 {
     char path[1024];
-    if (!KdcEditorExportPath(path, sizeof(path))) return false;
+    if (!KdcEditorCoursePatchPath(path, sizeof(path))) return false;
     FILE *file = fopen(path, "rb");
     if (!file) return false;
     bool ok = false;
@@ -1589,7 +1590,7 @@ static void BrowserAttachSelected(void)
     bool resolved = false;
     if (entry->header.mode == KDC_REPLAY_MODE_EDITOR) {
         char ips[1024];
-        if (KdcEditorExportPath(ips, sizeof(ips))) {
+        if (KdcEditorCoursePatchPath(ips, sizeof(ips))) {
             snprintf(proof, sizeof(proof), "%s", ips);
             size_t len = strlen(proof);
             if (len >= 4u && !strcmp(proof + len - 4u, ".ips"))
@@ -1641,7 +1642,7 @@ static void BrowserConfirmYes(void)
         bool resolved = false;
         if (entry->header.mode == KDC_REPLAY_MODE_EDITOR) {
             char ips[1024];
-            if (KdcEditorExportPath(ips, sizeof(ips))) {
+            if (KdcEditorCoursePatchPath(ips, sizeof(ips))) {
                 snprintf(proof, sizeof(proof), "%s", ips);
                 size_t len = strlen(proof);
                 if (len >= 4u && !strcmp(proof + len - 4u, ".ips"))

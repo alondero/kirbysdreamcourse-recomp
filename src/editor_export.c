@@ -6,19 +6,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#else
-#include <unistd.h>
-#endif
 
 enum {
-    kUsaStreamTableFileBase = 0x42770u,
-    kUsaStreamTableStride = 0x300u,
-    kExpandedRomBase = 0x100000u,
+    kStreamTableBase = KDC_COURSE_IPS_TABLES,
+    kStreamTableStride = 0x300u,
+    kBaseRomBytes = 0x100000u,
+    kExpandedRomBytes = 0x200000u,
+    kFirstStream = KDC_COURSE_IPS_TAG + KDC_COURSE_IPS_TAG_BYTES,
     kLoromBankBytes = 0x8000u,
     kCompressedStreamCap = 0x8000u,
+    kHeaderRomSize = 0x7fd7u, /* log2 of the size in KiB */
+    kHeaderChecksum = 0x7fdcu,
 };
 
 static void SetError(char *buf, size_t cap, const char *message)
@@ -28,8 +26,9 @@ static void SetError(char *buf, size_t cap, const char *message)
 
 typedef struct {
     uint8_t *dst;
-    size_t cap;
-    size_t pos;
+    size_t cap, pos;
+    const uint8_t *rom;
+    uint32_t sum; /* change from the original ROM's byte total */
 } IpsWriter;
 
 static bool IpsPut(IpsWriter *ips, const void *data, size_t size)
@@ -40,13 +39,15 @@ static bool IpsPut(IpsWriter *ips, const void *data, size_t size)
     return true;
 }
 
-static bool IpsRecord(IpsWriter *ips, size_t offset, const void *data, size_t size)
+static bool IpsRecord(IpsWriter *ips, size_t offset, const uint8_t *data, size_t size)
 {
-    if (!size || size > 0xffffu || offset > 0xffffffu) return false;
+    if (!size || size > 0xffffu || offset + size > kExpandedRomBytes) return false;
     uint8_t header[5] = {
         (uint8_t)(offset >> 16), (uint8_t)(offset >> 8), (uint8_t)offset,
         (uint8_t)(size >> 8), (uint8_t)size,
     };
+    for (size_t i = 0; i < size; ++i)
+        ips->sum += data[i] - (offset + i < kBaseRomBytes ? ips->rom[offset + i] : 0u);
     return IpsPut(ips, header, sizeof(header)) && IpsPut(ips, data, size);
 }
 
@@ -81,12 +82,12 @@ static bool SerializeHole(const KdcHoleEditor *hole, unsigned hole_index,
     KdcEditorMapInvalidate();
     const char *check = KdcEditorCheck();
     if (check) {
-        if (error && error_size) snprintf(error, error_size, "SLOT %u: %s", hole_index + 1u, check);
+        if (error && error_size) snprintf(error, error_size, "Hole %u: %s", hole_index + 1u, check);
         return false;
     }
     if (!KdcEditorMapExportData(map)) {
         if (error && error_size)
-            snprintf(error, error_size, "SLOT %u: HOLE USES TOO MANY MAP TILES", hole_index + 1u);
+            snprintf(error, error_size, "Hole %u is too big to play", hole_index + 1u);
         return false;
     }
     memset(map->header + 16, ' ', 12);
@@ -95,126 +96,106 @@ static bool SerializeHole(const KdcHoleEditor *hole, unsigned hole_index,
     return true;
 }
 
+/* Makes the expanded cartridge a valid 2 MiB image: the declared size, its
+ * full length for patchers that do not pad, and the checksum. */
+static bool FinishCartridge(IpsWriter *ips)
+{
+    static const uint8_t size = 0x0b, last = 0;
+    if (!IpsRecord(ips, kHeaderRomSize, &size, 1) ||
+        !IpsRecord(ips, kExpandedRomBytes - 1u, &last, 1)) return false;
+    uint32_t sum = ips->sum;
+    for (size_t i = 0; i < kBaseRomBytes; ++i) sum += ips->rom[i];
+    for (unsigned i = 0; i < 4; ++i) sum -= ips->rom[kHeaderChecksum + i];
+    sum += 2u * 0xffu; /* the field and its complement always add up to this */
+    uint8_t field[4] = {(uint8_t)~sum, (uint8_t)(~sum >> 8), (uint8_t)sum, (uint8_t)(sum >> 8)};
+    return IpsRecord(ips, kHeaderChecksum, field, sizeof(field));
+}
+
 bool KdcEditorExportBuildIps(const KdcHoleEditor holes[KDC_EXPORT_COURSE_HOLES],
+                             unsigned include, const char *name,
+                             const uint8_t *rom, size_t rom_size,
                              uint8_t *dst, size_t dst_cap, size_t *out_size,
                              char *error, size_t error_size)
 {
-    if (!holes || !dst || !out_size) {
-        SetError(error, error_size, "EXPORT STORAGE UNAVAILABLE");
+    include &= (1u << KDC_EXPORT_COURSE_HOLES) - 1u;
+    if (!holes || !name || !dst || !out_size || !rom || rom_size != kBaseRomBytes) {
+        SetError(error, error_size, "The course could not be exported");
+        return false;
+    }
+    if (!include) {
+        SetError(error, error_size, "Finish a hole first");
         return false;
     }
     KdcEditorMapData *map = malloc(sizeof(*map));
+    KdcHoleEditor *original = malloc(sizeof(*original));
     uint8_t *compressed = malloc(kCompressedStreamCap);
-    if (!map || !compressed) {
+    if (!map || !original || !compressed) {
         free(map);
+        free(original);
         free(compressed);
-        SetError(error, error_size, "NOT ENOUGH MEMORY");
+        SetError(error, error_size, "Not enough memory");
         return false;
     }
+    *original = kdc_editor;
 
-    KdcHoleEditor original = kdc_editor;
-    IpsWriter ips = {dst, dst_cap, 0};
-    uint8_t tables[KDC_PACK_STREAMS][KDC_EXPORT_COURSE_HOLES * 3u] = {0};
-    size_t rom_offset = kExpandedRomBase;
-    bool ok = IpsPut(&ips, "PATCH", 5);
-    char failure[96] = {0};
+    IpsWriter ips = {dst, dst_cap, 0, rom, 0};
+    uint8_t tables[KDC_PACK_STREAMS][KDC_EXPORT_COURSE_HOLES][3] = {{{0}}};
+    uint8_t tag[KDC_COURSE_IPS_TAG_BYTES] = {0};
+    memcpy(tag, KDC_COURSE_IPS_SIGNATURE, sizeof(KDC_COURSE_IPS_SIGNATURE));
+    tag[KDC_COURSE_IPS_HOLES] = (uint8_t)include;
+    snprintf((char *)tag + KDC_COURSE_IPS_NAME, KDC_COURSE_IPS_NAME_BYTES, "%s", name);
+    size_t rom_offset = kFirstStream;
+    bool valid = true;
+    bool room = IpsPut(&ips, "PATCH", 5) &&
+        IpsRecord(&ips, KDC_COURSE_IPS_TAG, tag, sizeof(tag));
 
-    for (unsigned hole_index = 0; hole_index < KDC_EXPORT_COURSE_HOLES && ok; ++hole_index) {
-        if (!SerializeHole(&holes[hole_index], hole_index, map, failure, sizeof(failure))) {
-            SetError(error, error_size, failure);
-            ok = false;
+    for (unsigned hole = 0; hole < KDC_EXPORT_COURSE_HOLES && valid && room; ++hole) {
+        if (!(include & 1u << hole)) continue;
+        if (!SerializeHole(&holes[hole], hole, map, error, error_size)) {
+            valid = false;
             break;
         }
         for (unsigned stream = 0; stream < KDC_PACK_STREAMS; ++stream) {
-            size_t compressed_size = 0;
-            const uint8_t *plain = StreamBytes(map, stream);
-            if (!KdcHalCompress(plain, map->stream_size[stream], compressed,
-                                kCompressedStreamCap, &compressed_size)) {
-                SetError(error, error_size, "EXPORT COMPRESSION FAILED");
-                ok = false;
-                break;
+            const uint8_t *bytes = StreamBytes(map, stream);
+            size_t size = map->stream_size[stream];
+            /* The game copies the first stream, the hole's header, as it
+             * stands and decompresses the others. */
+            if (stream) {
+                size_t plain = size;
+                if (!KdcHalCompress(bytes, plain, compressed, kCompressedStreamCap, &size)) {
+                    room = false;
+                    break;
+                }
+                bytes = compressed;
             }
             size_t bank_used = rom_offset & (kLoromBankBytes - 1u);
-            if (bank_used + compressed_size > kLoromBankBytes)
+            if (bank_used + size > kLoromBankBytes)
                 rom_offset += kLoromBankBytes - bank_used;
             uint32_t address = LoromAddress(rom_offset);
-            tables[stream][hole_index * 3u + 0u] = (uint8_t)address;
-            tables[stream][hole_index * 3u + 1u] = (uint8_t)(address >> 8);
-            tables[stream][hole_index * 3u + 2u] = (uint8_t)(address >> 16);
-            if (!IpsRecord(&ips, rom_offset, compressed, compressed_size)) {
-                SetError(error, error_size, "EXPORT BUFFER TOO SMALL");
-                ok = false;
+            for (unsigned i = 0; i < 3; ++i)
+                tables[stream][hole][i] = (uint8_t)(address >> 8 * i);
+            if (!IpsRecord(&ips, rom_offset, bytes, size)) {
+                room = false;
                 break;
             }
-            rom_offset += compressed_size;
+            rom_offset += size;
         }
     }
-
-    for (unsigned stream = 0; stream < KDC_PACK_STREAMS && ok; ++stream)
-        if (!IpsRecord(&ips, kUsaStreamTableFileBase + stream * kUsaStreamTableStride,
-                       tables[stream], sizeof(tables[stream]))) {
-            SetError(error, error_size, "EXPORT BUFFER TOO SMALL");
-            ok = false;
+    for (unsigned stream = 0; stream < KDC_PACK_STREAMS && valid && room; ++stream)
+        for (unsigned hole = 0, end; hole < KDC_EXPORT_COURSE_HOLES && room; hole = end) {
+            end = hole + 1;
+            if (!(include & 1u << hole)) continue;
+            while (end < KDC_EXPORT_COURSE_HOLES && include & 1u << end) ++end;
+            room = IpsRecord(&ips, kStreamTableBase + stream * kStreamTableStride + 3u * hole,
+                             tables[stream][hole], 3u * (end - hole));
         }
-    if (ok && !IpsPut(&ips, "EOF", 3)) {
-        SetError(error, error_size, "EXPORT BUFFER TOO SMALL");
-        ok = false;
-    }
-    kdc_editor = original;
+    room = room && (!valid || (FinishCartridge(&ips) && IpsPut(&ips, "EOF", 3)));
+    kdc_editor = *original;
     KdcEditorMapInvalidate();
-    if (ok) *out_size = ips.pos;
+    if (valid && !room) SetError(error, error_size, "This course is too big to export");
+    if (valid && room) *out_size = ips.pos;
     free(compressed);
+    free(original);
     free(map);
-    return ok;
-}
-
-bool KdcEditorExportPath(char *out, size_t out_size)
-{
-    return KdcEditorStoragePath("custom-course.ips", out, out_size);
-}
-
-const char *KdcEditorExportCourse(void)
-{
-    static char message[160];
-    char path[1024], temp[sizeof(path) + 32];
-    if (!KdcEditorExportPath(path, sizeof(path))) return "CANNOT WRITE FILE";
-#ifdef _WIN32
-    unsigned long pid = GetCurrentProcessId();
-#else
-    unsigned long pid = (unsigned long)getpid();
-#endif
-    snprintf(temp, sizeof(temp), "%s.%lu.tmp", path, pid);
-
-    KdcHoleEditor holes[KDC_EXPORT_COURSE_HOLES] = {0};
-    for (unsigned i = 0; i < KDC_EXPORT_COURSE_HOLES; ++i) {
-        const char *read_error = KdcEditorReadSlot((int)i, &holes[i]);
-        if (read_error) {
-            snprintf(message, sizeof(message), "SLOT %u: %s", i + 1u, read_error);
-            return message;
-        }
-    }
-    uint8_t *ips = malloc(KDC_EDITOR_IPS_CAPACITY);
-    if (!ips) return "NOT ENOUGH MEMORY";
-    size_t ips_size = 0;
-    char error[160] = {0};
-    if (!KdcEditorExportBuildIps(holes, ips, KDC_EDITOR_IPS_CAPACITY, &ips_size,
-                                 error, sizeof(error))) {
-        free(ips);
-        snprintf(message, sizeof(message), "%s", error[0] ? error : "EXPORT FAILED");
-        return message;
-    }
-    FILE *file = fopen(temp, "wb");
-    bool ok = file && fwrite(ips, 1, ips_size, file) == ips_size;
-    if (file && fclose(file)) ok = false;
-    free(ips);
-#ifdef _WIN32
-    if (ok) ok = MoveFileExA(temp, path, MOVEFILE_REPLACE_EXISTING) != 0;
-#else
-    if (ok) ok = rename(temp, path) == 0;
-#endif
-    if (!ok) {
-        remove(temp);
-        return "EXPORT FAILED";
-    }
-    return "COURSE IPS EXPORTED";
+    return valid && room;
 }

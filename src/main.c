@@ -49,6 +49,8 @@
 #include "replay.h"
 #include "replay_draw.h"
 #include "editor_pointer_host.h"
+#include "editor_course.h"
+#include "editor_ui.h"
 #include "regional_scenes.h"
 #include "netplay.h"
 #include "widescreen.h"
@@ -245,8 +247,11 @@ static void PrepareWideFrame(int drawable_w, int drawable_h, int *width, int *he
 {
     *height = 224;
     *width = 256;
-    if (!g_config.widescreen ||
-        (!KdcUseUsEnhancements() && (!g_ppu || !KdcCanWidenMenu(g_ppu)))) return;
+    /* The hole editor is not a picture of the console's screen, so it takes
+     * all the room the window has. */
+    bool editor = KdcUseUsEnhancements() && KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD;
+    if (!editor && (!g_config.widescreen ||
+        (!KdcUseUsEnhancements() && (!g_ppu || !KdcCanWidenMenu(g_ppu))))) return;
     int extra = PpuWsExtraOverride();
     if (extra >= 0) {
         *width += 2 * extra;
@@ -255,7 +260,7 @@ static void PrepareWideFrame(int drawable_w, int drawable_h, int *width, int *he
     double aspect = drawable_h > 0 ? (double)drawable_w / drawable_h : 4.0 / 3.0;
     static const double ratios[] = {0.0, 16.0 / 9.0, 21.0 / 9.0, 32.0 / 9.0};
     int selected = KdcWidescreenAspect();
-    if (selected) aspect = ratios[selected];
+    if (selected && !editor) aspect = ratios[selected];
     *width = SnesDisplayAspect_ComputeAdaptiveFrame(
         256, 224, kPpuBufWidth, aspect,
         SnesDisplayAspect_Clamp(g_config.display_aspect)).width;
@@ -297,6 +302,8 @@ static int NetplayReady(char *reason, size_t size)
 
 static void Shutdown(void)
 {
+    if (KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD && !KdcEditorCourseSave())
+        fputs("Editor: the open course could not be saved\n", stderr);
     KdcReplayShutdown();
     KdcNetplayShutdown();
 }
@@ -381,7 +388,10 @@ static int FrameSpeed(void)
 
 static unsigned HdScale(void)
 {
-    return KdcUseUsEnhancements() ? KdcHdScale() : 0;
+    if (!KdcUseUsEnhancements()) return 0;
+    unsigned scale = KdcHdScale();
+    /* The hole editor has its own full-resolution artwork and interface. */
+    return KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD ? KDC_EDITOR_UI_SCALE : scale;
 }
 
 static int DrawFrame(uint8_t *dst, size_t pitch, const uint8_t *field,

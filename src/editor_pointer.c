@@ -32,17 +32,3 @@ bool KdcEditorPointerFromWindow(float x, float y, int window_width, int window_h
     return KdcEditorPointerFromViewport(x, y, frame_width, frame_height,
                                         &viewport, frame_x, frame_y);
 }
-
-bool KdcEditorPointerOwnsFrame(KdcEditorPointerActivation *activation,
-                               float x, float y, bool inside, bool primary_down)
-{
-    if (!activation) return false;
-    bool moved = activation->have_last &&
-        (x != activation->last_x || y != activation->last_y);
-    bool primary_release = activation->last_primary_down && !primary_down;
-    activation->last_x = x;
-    activation->last_y = y;
-    activation->have_last = true;
-    activation->last_primary_down = primary_down;
-    return inside && (moved || primary_down || primary_release);
-}

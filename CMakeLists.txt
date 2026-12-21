@@ -132,7 +132,7 @@ else()
     endif()
 endif()
 target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
-    src/main.c src/portrait_layout.c src/host_contract.c src/game_rtl.c src/decomp_sprite_queue.c src/decomp_projection.c src/decomp_sprite_submit.c src/course_view.c src/course_sprites.c src/course_pack.c src/course_pack_runtime.c src/dev_start.c src/practice.c src/hole_editor.c src/hole_import.c src/editor_map.c src/editor_export.c src/editor_view.c src/editor_orbit.c src/editor_pointer.c src/editor_pointer_host.c src/practice_draw.c src/replay_format.c src/replay.c src/replay_draw.c src/gen_stubs.c
+    src/main.c src/portrait_layout.c src/host_contract.c src/game_rtl.c src/decomp_sprite_queue.c src/decomp_projection.c src/decomp_sprite_submit.c src/course_view.c src/course_sprites.c src/course_pack.c src/course_pack_runtime.c src/dev_start.c src/practice.c src/hole_editor.c src/hole_import.c src/editor_map.c src/editor_export.c src/editor_canvas.c src/editor_parts.c src/editor_course.c src/editor_ui.c src/editor_view.c src/editor_orbit.c src/editor_pointer.c src/editor_pointer_host.c src/practice_draw.c src/replay_format.c src/replay.c src/replay_draw.c src/gen_stubs.c
     src/course_camera.c src/course_geometry.c src/course_collision.c src/course_orbit.c src/course_camera_host.c src/course_hud.c
     src/course_orbit_correspondence.c
     src/course_sprite_view.c src/cpu_opponent.c src/cpu_preview.c src/cpu_label.c
@@ -363,7 +363,9 @@ recomp_target_launcher_ui(KirbyDreamCourseRecomp CONSOLE snes)
 # Online play uses the framework's recomp-net lobby/transport. ICE is required
 # for WAN peers; rollback is included by this helper and remains the session default,
 # with SNES_NET_MODE=delay as the runtime lockstep fallback.
-set(SNESRECOMP_NET_ICE ON CACHE BOOL "Enable ICE/libjuice transport in recomp-net" FORCE)
+# KDC_NETPLAY_ICE=OFF is for builds that cannot fetch libjuice; LAN play remains.
+option(KDC_NETPLAY_ICE "Build WAN netplay transport (downloads libjuice)" ON)
+set(SNESRECOMP_NET_ICE ${KDC_NETPLAY_ICE} CACHE BOOL "Enable ICE/libjuice transport in recomp-net" FORCE)
 snesrecomp_enable_recomp_net(KirbyDreamCourseRecomp)
 target_sources(KirbyDreamCourseRecomp PRIVATE src/launcher_settings.c)
 
@@ -386,6 +388,8 @@ add_custom_command(TARGET KirbyDreamCourseRecomp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/retcomm-rbengine"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SNESRECOMP_RBENGINE_ROOT}/LICENSE"
         "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/retcomm-rbengine/LICENSE.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/licenses/fredoka"
+        "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/licenses/fredoka"
     VERBATIM)
 
 if(EXISTS "${CMAKE_BINARY_DIR}/_deps/libjuice-src/LICENSE")
