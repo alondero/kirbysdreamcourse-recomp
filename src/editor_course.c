@@ -233,6 +233,8 @@ static int FreeNumber(void)
     return 0;
 }
 
+static bool HasRoom(void) { return library_count < KDC_COURSE_LIBRARY && FreeNumber(); }
+
 static bool AddEntry(const char *name)
 {
     int number = library_count < KDC_COURSE_LIBRARY ? FreeNumber() : 0;
@@ -305,7 +307,7 @@ static bool StartCourse(const char *name)
 bool KdcEditorCourseNew(void)
 {
     char name[KDC_COURSE_NAME];
-    if (!KdcEditorCourseSave() || library_count >= KDC_COURSE_LIBRARY) return false;
+    if (!KdcEditorCourseSave() || !HasRoom()) return false;
     for (int number = library_count + 1;; ++number) {
         bool used = false;
         snprintf(name, sizeof(name), "My course %d", number);
@@ -520,15 +522,40 @@ static bool BuildPatch(const uint8_t *rom, size_t rom_size, uint8_t **ips, size_
     return false;
 }
 
-static void PatchLeaf(char out[KDC_COURSE_NAME + 8])
+/* Letters and digits of the name, with single dashes between. */
+static size_t NameLeaf(const char *name, char out[KDC_COURSE_NAME])
 {
     size_t length = 0;
-    for (const char *c = KdcEditorCourseName(current); *c; ++c) {
+    for (const char *c = name; *c; ++c) {
         if (isalnum((unsigned char)*c)) out[length++] = *c;
         else if (length && out[length - 1] != '-') out[length++] = '-';
     }
     while (length && out[length - 1] == '-') --length;
-    snprintf(out + length, 8, length ? ".ips" : "my.ips");
+    if (!length) memcpy(out, "my", length = 2);
+    out[length] = 0;
+    return length;
+}
+
+static bool SameLeaf(const char *a, const char *b)
+{
+    while (*a && tolower((unsigned char)*a) == tolower((unsigned char)*b)) ++a, ++b;
+    return !*a && !*b;
+}
+
+/* Courses whose names come out alike are told apart by number; a name never
+ * makes an underscore itself. */
+static void PatchLeaf(char out[KDC_COURSE_NAME + 8])
+{
+    char other[KDC_COURSE_NAME];
+    size_t length = NameLeaf(library[current].name, out);
+    bool shared = false;
+    for (int i = 0; i < library_count; ++i) {
+        if (i == current) continue;
+        NameLeaf(library[i].name, other);
+        shared |= SameLeaf(out, other);
+    }
+    if (shared) snprintf(out + length, 9, "_%02u.ips", (unsigned)library[current].number % 100u);
+    else snprintf(out + length, 9, ".ips");
 }
 
 static bool FileExists(const char *path)
@@ -576,12 +603,16 @@ static bool AddPack(const uint8_t *ips, size_t size, const char *leaf, bool repl
         snprintf(message, message_size, "%s is already in your game", leaf);
         return false;
     }
+    bool existed = ok && FileExists(path);
     ok = ok && KdcEditorWriteFile(path, ips, size);
     if (!ok) {
         snprintf(message, message_size, "The course could not be added");
         return false;
     }
+    /* A pack chosen for an earlier practice hole is not in use here. */
+    KdcCoursePackClearActive();
     if (!KdcCoursePackLoadIpsFile(path, error, sizeof(error))) {
+        if (!existed) (void)remove(path);
         snprintf(message, message_size, "%s", error);
         return false;
     }
@@ -603,6 +634,25 @@ bool KdcEditorCourseAddToGame(const uint8_t *rom, size_t rom_size,
     free(ips);
     if (ok) snprintf(message, message_size, "Added! Find it in Practice and 2P More Courses");
     return ok;
+}
+
+/* Makes loaded holes the open course, or says why not. Nothing changes
+ * unless it can be finished. */
+static bool AdoptCourse(const KdcHoleEditor loaded[HOLES], const char *title,
+                        char *message, size_t message_size)
+{
+    if (!HasRoom()) {
+        snprintf(message, message_size, "There's no room for another course");
+        return false;
+    }
+    if (!KdcEditorCourseSave()) {
+        snprintf(message, message_size, "Your open course couldn't be saved. Check the free space");
+        return false;
+    }
+    for (int i = 0; i < HOLES; ++i) CopyHole(&holes[i], &loaded[i]);
+    if (!StartCourse(title)) return false;
+    snprintf(message, message_size, "Opened %s", KdcEditorCourseName(current));
+    return true;
 }
 
 static bool ImportPack(const uint8_t *bytes, size_t size, char *message, size_t message_size)
@@ -638,15 +688,10 @@ static bool ImportPack(const uint8_t *bytes, size_t size, char *message, size_t 
         ok = !KdcEditorDecodeHole(encoded, length, target);
         if (ok) KdcEditorCenter(target);
     }
-    if (ok) ok = KdcEditorCourseSave() && library_count < KDC_COURSE_LIBRARY;
-    if (ok) {
-        for (int i = 0; i < HOLES; ++i) CopyHole(&holes[i], &loaded[i]);
-        ok = StartCourse(pack.name);
-    }
+    if (ok) ok = AdoptCourse(loaded, pack.name, message, message_size);
+    else snprintf(message, message_size, "That course could not be opened");
     free(loaded);
     KdcCoursePackRelease(&pack);
-    snprintf(message, message_size, ok ? "Opened %s" : "%s could not be opened",
-             ok ? KdcEditorCourseName(current) : "That course");
     return ok;
 }
 
@@ -671,14 +716,12 @@ bool KdcEditorCourseImport(const uint8_t *bytes, size_t size, const char *name,
     if (size >= 4 && !memcmp(bytes, "KDCC", 4)) {
         char title[KDC_COURSE_NAME];
         KdcHoleEditor *loaded = calloc(HOLES, sizeof(*loaded));
-        bool ok = loaded && DecodeCourse(bytes, size, loaded, title) && KdcEditorCourseSave() &&
-            library_count < KDC_COURSE_LIBRARY;
-        if (ok) {
-            for (int i = 0; i < HOLES; ++i) CopyHole(&holes[i], &loaded[i]);
-            ok = StartCourse(title);
-        }
+        bool ok = false;
+        if (!loaded) snprintf(message, message_size, "Not enough memory");
+        else if (!DecodeCourse(bytes, size, loaded, title))
+            snprintf(message, message_size, "That course file is damaged");
+        else ok = AdoptCourse(loaded, title, message, message_size);
         free(loaded);
-        if (ok) snprintf(message, message_size, "Opened %s", title);
         return ok;
     }
     if (size >= 5 && !memcmp(bytes, "PATCH", 5)) {
@@ -691,7 +734,12 @@ bool KdcEditorCourseImport(const uint8_t *bytes, size_t size, const char *name,
         const char *leaf = name ? name : "course.ips";
         for (const char *c = leaf; *c; ++c) if (*c == '/' || *c == '\\') leaf = c + 1;
         char error[160] = "";
-        if (!KdcCoursePackLoadIpsMemory(bytes, size, leaf, error, sizeof(error))) {
+        size_t length = strlen(leaf);
+        if (length < 5 || !SameLeaf(leaf + length - 4, ".ips")) {
+            snprintf(message, message_size, "The file's name has to end in .ips");
+            return false;
+        }
+        if (!KdcCoursePackValidateIpsMemory(bytes, size, error, sizeof(error))) {
             snprintf(message, message_size, "%s", error);
             return false;
         }

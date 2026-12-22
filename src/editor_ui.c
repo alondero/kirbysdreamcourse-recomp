@@ -258,15 +258,23 @@ static void Layout(void)
     if (part->count > 1) {
         float chip = part->count > 12 ? 48 : 54;
         float name = KdcCanvasTextWidth(part->name, 25);
-        float total = 24 + name + 16 + 58 + part->count * chip + 12;
+        float rest = 24 + name + 16 + 58 + 12;
+        int first_chip = 0, chips = part->count;
+        if (rest + chips * chip > room) chip = (room - rest) / chips;
+        if (chip < 40) {
+            /* No room for them all: show the current one beside Turn. */
+            chip = 54;
+            first_chip = ui.variant[ui.part];
+            chips = 1;
+        }
+        float total = rest + chips * chip;
         float at = middle - total / 2;
-        if (total > room) at = -4 * width; /* no space beside the drawer */
         Panel(at, VARIANT_TOP, total, VARIANT_HEIGHT);
         Add(W_ROTATE, ICON, at + 24 + name + 10, VARIANT_TOP + 4, 50, 50, "Turn");
         at += 24 + name + 16 + 58;
-        for (int i = 0; i < part->count; ++i)
-            Add(W_VARIANT + i, VARIANT, at + i * chip, VARIANT_TOP + 4, chip - 4, 50,
-                part->labels[i])->on = ui.variant[ui.part] == i;
+        for (int i = 0; i < chips; ++i)
+            Add(W_VARIANT + first_chip + i, VARIANT, at + i * chip, VARIANT_TOP + 4, chip - 4, 50,
+                part->labels[first_chip + i])->on = ui.variant[ui.part] == first_chip + i;
     }
 
     Add(W_PLAY, STRONG, EDGE, H - EDGE - 92, 194, 92, "Play");
@@ -322,15 +330,13 @@ static void ClearArea(double *left, double *top, double *right, double *bottom)
     *bottom = BAR_TOP - 24;
 }
 
-static void FitView(void)
+static void FitBoard(void)
 {
     double left, top, right, bottom;
     if (ui.width < 1) {
         run.fit = true;
         return;
     }
-    /* A new picture; whatever was said about the last one is over. */
-    ui.notice[0] = 0;
     ClearArea(&left, &top, &right, &bottom);
     KdcEditorViewResize(ui.width, H);
     KdcEditorViewFit(left, top, right, bottom);
@@ -338,9 +344,19 @@ static void FitView(void)
     run.fit = false;
 }
 
+/* A new picture; whatever was said about the last one is over. */
+static void FitView(void)
+{
+    ui.notice[0] = 0;
+    FitBoard();
+}
+
 /* ---- Actions -------------------------------------------------------- */
 
-void KdcEditorUiSetHost(const KdcEditorHost *services) { host = *services; }
+void KdcEditorUiSetHost(const KdcEditorHost *services)
+{
+    host = services ? *services : (KdcEditorHost){0};
+}
 
 void KdcEditorUiNotice(const char *text)
 {
@@ -632,6 +648,7 @@ void KdcEditorUiOpen(void)
     ui.drawer = DRAWER_NONE;
     ui.typing = ui.confirm_delete = ui.focused = ui.cell_shown = false;
     ui.hover = ui.pressed = 0;
+    ui.notice[0] = 0;
     run.capture = CAPTURE_IGNORE;
     run.pad_block = ~0u;
     run.fit = true;
@@ -1095,6 +1112,12 @@ static void PadUi(uint32_t pressed)
         /* The drawer's top and bottom rows meet. */
         if (ui.drawer && dy && next == ui.focus)
             next = dy < 0 ? W_SAVE_EXIT : W_DRAWER_TAB + (int)ui.drawer - 1;
+        /* Up and down go between a tab, its part and that part's choices. */
+        if (dy > 0 && ui.focus >= W_TAB && ui.focus < W_TAB + KDC_PART_TABS) next = W_PART + ui.part;
+        if (dy > 0 && ui.focus >= W_PART && KdcEditorPartGet(ui.part)->count > 1)
+            next = W_VARIANT + ui.variant[ui.part];
+        if (dy < 0 && ui.focus >= W_PART) next = W_TAB + ui.tab;
+        if (dy < 0 && ui.focus >= W_VARIANT && ui.focus < W_LIBRARY) next = W_PART + ui.part;
         /* Down from the shelf's lowest row returns to the board. */
         const Widget *w = FindWidget(next);
         if (dy > 0 && !ui.drawer && (ui.focus >= W_PART ||
@@ -1103,11 +1126,6 @@ static void PadUi(uint32_t pressed)
             ui.focused = false;
             return;
         }
-        if (dy > 0 && ui.focus >= W_TAB && ui.focus < W_TAB + KDC_PART_TABS) next = W_PART + ui.part;
-        if (dy > 0 && ui.focus >= W_PART && KdcEditorPartGet(ui.part)->count > 1)
-            next = W_VARIANT + ui.variant[ui.part];
-        if (dy < 0 && ui.focus >= W_PART) next = W_TAB + ui.tab;
-        if (dy < 0 && ui.focus >= W_VARIANT && ui.focus < W_LIBRARY) next = W_PART + ui.part;
         if (next) Focus(next);
         Layout();
     }
@@ -1122,7 +1140,11 @@ static void PadUi(uint32_t pressed)
             if (ui.focus >= W_PART) ui.focus = W_PART + ui.part;
         }
     }
-    if (pressed & SNES_PAD_X) SelectVariant(ui.variant[ui.part] + 1);
+    if (pressed & SNES_PAD_X) {
+        SelectVariant(ui.variant[ui.part] + 1);
+        if (ui.focus >= W_VARIANT && ui.focus < W_LIBRARY) ui.focus = W_VARIANT + ui.variant[ui.part];
+        Layout();
+    }
     if (pressed & SNES_PAD_A) {
         bool shelf = ui.focus >= W_PART || (ui.focus >= W_VARIANT && ui.focus < W_LIBRARY);
         Activate(ui.focus);
@@ -1253,7 +1275,7 @@ KdcEditorUiAction KdcEditorUiFrame(const KdcEditorInput *in, uint32_t held, uint
     run.rom = rom;
     run.rom_size = rom_size;
     run.action = KDC_EDITOR_UI_STAY;
-    if (run.fit) FitView();
+    if (run.fit) FitBoard();
     Layout();
     /* A held controller button keeps its stroke; the pointer waits. */
     if (!(ui.pad && run.capture == CAPTURE_STROKE)) Pointer(in);
@@ -1275,7 +1297,7 @@ KdcEditorUiAction KdcEditorUiFrame(const KdcEditorInput *in, uint32_t held, uint
     if (run.notice_frames && !--run.notice_frames) ui.notice[0] = 0;
     if (run.confirm_frames && !--run.confirm_frames) ui.confirm_delete = false;
     AutoSave();
-    if (run.fit) FitView();
+    if (run.fit) FitBoard();
     Layout();
     return run.action;
 }
@@ -1768,7 +1790,7 @@ void KdcEditorUiDraw(uint32_t *dst, int stride, int width, int height,
         /* The window changed since the last input frame. */
         ui.width = width;
         KdcEditorViewResize(width, H);
-        FitView();
+        FitBoard();
         Layout();
         board_ready = shown_ready = false;
     }
@@ -1805,7 +1827,7 @@ void KdcEditorUiDraw(uint32_t *dst, int stride, int width, int height,
         canvas.pixels = shown;
         DrawCellCursor(&canvas);
         DrawInterface(&canvas);
-        drawn = ui;
+        memcpy(&drawn, &ui, sizeof(drawn)); /* padding too, for memcmp */
         shown_ready = true;
     }
     for (int y = 0; y < height; ++y)

@@ -49,7 +49,7 @@ class EditorUiTest(unittest.TestCase):
             self.assertEqual((home / 'hole-03.kdchole').read_bytes(), bytes(old))
             # Adding a course to the game switches extra courses on.
             self.assertEqual([p.name for p in caller.iterdir()], ['kdc-courses.cfg'])
-            self.assertEqual(len(list(courses.glob('*.ips'))), 1)
+            self.assertEqual(len(list(courses.iterdir())), 2)
             self.assertFalse(list(home.rglob('*.tmp')))
 
 
