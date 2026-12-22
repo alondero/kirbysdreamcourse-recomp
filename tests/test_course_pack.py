@@ -7,26 +7,15 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.native import NativeTest
 
-class CoursePackTest(unittest.TestCase):
+
+class CoursePackTest(NativeTest):
     def test_hal_decompress_ips_loader_and_hooks(self):
-        root = Path(__file__).resolve().parents[1]
-        framework = Path(os.environ.get('SNESRECOMP_ROOT', root / 'local/guarded-framework'))
-        compiler = shutil.which('gcc')
-        if not compiler or not (framework / 'runner/src/cpu_state.h').is_file():
-            self.skipTest('Requires GCC and pinned framework (SNESRECOMP_ROOT)')
         with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / 'course_pack_test.exe'
-            build = subprocess.run([
-                compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
-                '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
-                str(root / 'tests/course_pack_test.c'),
-                str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'), str(root / 'src/editor_map.c'),
-                str(framework / 'runner/src/host_paths.c'),
-                str(framework / 'runner/src/sha256.c'),
-                str(root / 'src/course_pack_runtime.c'),
-                '-o', str(exe)], capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            exe = self.build(directory, 'course_pack_test', 'src/course_pack.c', 'src/hole_editor.c',
+                             'src/editor_map.c', 'src/course_pack_runtime.c',
+                             'runner/host_paths.c', 'runner/sha256.c')
             scan_dir = Path(directory) / 'scan'
             scan_dir.mkdir()
             (scan_dir / 'subdir.ips').mkdir()
@@ -48,7 +37,7 @@ class CoursePackTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('KDC_TEST_COURSE_PACK') == '1',
                      'set KDC_TEST_COURSE_PACK=1 for real-ROM extra-course checks')
-class CoursePackRuntimeTest(unittest.TestCase):
+class CoursePackRuntimeTest(NativeTest):
     @classmethod
     def setUpClass(cls):
         cls.root = Path(__file__).resolve().parents[1]
@@ -433,8 +422,6 @@ class CoursePackRuntimeTest(unittest.TestCase):
                 # Verify ordinary -DevHole normal:1:1 does not pass --course-pack-dir
                 # using a compiled legacy-host stub that rejects unknown course-pack
                 # flags (would fail if the wrapper passed --course-pack-dir).
-                compiler = shutil.which('gcc')
-                self.assertIsNotNone(compiler, 'GCC required to compile legacy argument-checking stub')
                 legacy_install = proj_root / 'older-install'
                 legacy_install.mkdir()
                 (legacy_install / 'courses').mkdir()
@@ -452,8 +439,7 @@ class CoursePackRuntimeTest(unittest.TestCase):
                     '  return 0;\n'
                     '}\n', encoding='ascii')
                 legacy_exe = legacy_install / 'KirbyDreamCourseRecomp.exe'
-                subprocess.run([compiler, '-std=c11', str(legacy_src), '-o', str(legacy_exe)],
-                               check=True, capture_output=True, text=True)
+                self.build(legacy_install, legacy_src, framework=False).replace(legacy_exe)
                 # Confirm the stub itself rejects --course-pack-dir (guards against a vacuous check).
                 self.assertEqual(subprocess.run([str(legacy_exe), '--course-pack-dir', 'x'],
                                                 capture_output=True).returncode, 2)

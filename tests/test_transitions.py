@@ -1,28 +1,18 @@
 import os
 import hashlib
-import json
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
 
+from tests.native import NativeTest
 
-class TransitionsTest(unittest.TestCase):
+
+class TransitionsTest(NativeTest):
     def test_boundaries_and_exclusions_do_not_change_guest_state(self):
-        root = Path(__file__).resolve().parents[1]
-        framework = Path(os.environ.get('SNESRECOMP_ROOT', root / 'local/guarded-framework'))
-        compiler = shutil.which('gcc')
-        if not compiler or not (framework / 'runner/src/cpu_state.h').is_file():
-            self.skipTest('Requires GCC and pinned framework')
         with tempfile.TemporaryDirectory() as directory:
-            executable = Path(directory) / 'transitions.exe'
-            result = subprocess.run([
-                compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
-                str(root / 'tests/transitions_test.c'), str(root / 'src/transitions.c'),
-                '-o', str(executable)], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            executable = self.build(directory, 'transitions_test', 'src/transitions.c')
             env = dict(os.environ, SNESRECOMP_APU_BEAM_ELAPSED='1', SNESRECOMP_APU_HANDOFF='1',
                        SNESRECOMP_APU_ABSOLUTE_PREANCHOR='1')
             result = subprocess.run([str(executable)], env=env, capture_output=True, text=True)

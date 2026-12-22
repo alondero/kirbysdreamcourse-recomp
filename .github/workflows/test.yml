@@ -21,7 +21,7 @@ jobs:
       run:
         shell: pwsh
     env:
-      KDC_REQUIRE_TERRAIN_CACHE_PRESSURE: '1'
+      KDC_REQUIRE_NATIVE: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, MIT
         with:
@@ -38,6 +38,17 @@ jobs:
 
       - name: Prepare the pinned test framework
         run: python tools/setup.py --framework-only
+
+      - name: Compile and link the whole host without a ROM
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          if ($LASTEXITCODE -ne 0) { throw 'apt-get update failed.' }
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3 pkg-config binutils libgl1-mesa-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev xvfb xauth
+          if ($LASTEXITCODE -ne 0) { throw 'Build package install failed.' }
+          python tools/setup.py --rom-free
+          if ($LASTEXITCODE -ne 0) { throw 'The host does not build.' }
+          'KDC_HOST_BUILD=local/romfree-build' | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Run the ROM-free test suite
         run: python -m unittest discover -s tests -p 'test_*.py' -v

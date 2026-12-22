@@ -642,15 +642,34 @@ static RecompReturn TilemapScroll(CpuState *cpu) {
     return Rtl(cpu, 0xbf4c);
 }
 
-#define ENTRY(Name, pc, frame, Body) \
-    RecompReturn Name(CpuState *cpu) { \
-        return GuestEnter(cpu, pc, frame, GuestNative16(cpu), Body); }
+RecompReturn KdcHleTilemapDrawAll(CpuState *cpu) {
+    return GuestEnter(cpu, 0xbb8b, 3, GuestNative16(cpu), TilemapDrawAll);
+}
 
-ENTRY(KdcHleTilemapDrawAll, 0xbb8b, 3, TilemapDrawAll)
-ENTRY(KdcHleTilemapCameraColumn, 0xbbae, 2, CameraColumn)
-ENTRY(KdcHleTilemapCameraRow, 0xbbc3, 2, CameraRow)
-ENTRY(KdcHleTilemapDrawRow, 0xbbd8, 2, DrawRow)
-ENTRY(KdcHleTilemapDrawColumn, 0xbd87, 2, DrawColumn)
-ENTRY(KdcHleTilemapScroll, 0xbef2, 3, TilemapScroll)
-ENTRY(KdcHleCameraCommit, 0xbf4d, 3, CameraCommit)
-ENTRY(KdcHleCameraEase, 0xba8a, 3, CameraEase)
+RecompReturn KdcHleTilemapCameraColumn(CpuState *cpu) {
+    return GuestEnter(cpu, 0xbbae, 2, GuestNative16(cpu), CameraColumn);
+}
+
+RecompReturn KdcHleTilemapCameraRow(CpuState *cpu) {
+    return GuestEnter(cpu, 0xbbc3, 2, GuestNative16(cpu), CameraRow);
+}
+
+RecompReturn KdcHleTilemapDrawRow(CpuState *cpu) {
+    return GuestEnter(cpu, 0xbbd8, 2, GuestNative16(cpu), DrawRow);
+}
+
+RecompReturn KdcHleTilemapDrawColumn(CpuState *cpu) {
+    return GuestEnter(cpu, 0xbd87, 2, GuestNative16(cpu), DrawColumn);
+}
+
+RecompReturn KdcHleTilemapScroll(CpuState *cpu) {
+    return GuestEnter(cpu, 0xbef2, 3, GuestNative16(cpu), TilemapScroll);
+}
+
+RecompReturn KdcHleCameraCommit(CpuState *cpu) {
+    return GuestEnter(cpu, 0xbf4d, 3, GuestNative16(cpu), CameraCommit);
+}
+
+RecompReturn KdcHleCameraEase(CpuState *cpu) {
+    return GuestEnter(cpu, 0xba8a, 3, GuestNative16(cpu), CameraEase);
+}

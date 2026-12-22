@@ -538,17 +538,42 @@ static RecompReturn TrailSubmit(CpuState *cpu) {
     return Rtl(cpu, 0xaf81);
 }
 
-#define ENTRY(Name, pc, frame, Body) \
-    RecompReturn Name(CpuState *cpu) { \
-        return GuestEnter(cpu, pc, frame, GuestNative16(cpu), Body); }
+RecompReturn KdcHleOamFinish(CpuState *cpu) {
+    return GuestEnter(cpu, 0x8866, 3, GuestNative16(cpu), OamFinish);
+}
 
-ENTRY(KdcHleOamFinish, 0x8866, 3, OamFinish)
-ENTRY(KdcHleBallsSubmit, 0x9fc3, 3, BallsSubmit)
-ENTRY(KdcHleBallOverlayBefore, 0xa08a, 2, BallOverlayBefore)
-ENTRY(KdcHleBallOverlayAfter, 0xa095, 2, BallOverlayAfter)
-ENTRY(KdcHleBallOverlaySubmit, 0xa0a0, 2, BallOverlaySubmit)
-ENTRY(KdcHleBallDrawOrder, 0xa0c7, 2, BallDrawOrder)
-ENTRY(KdcHleCourseMarkersSubmit, 0xae36, 3, CourseMarkersSubmit)
-ENTRY(KdcHleTrailSubmit, 0xaeaf, 3, TrailSubmit)
-ENTRY(KdcHleOccluderTest, 0xe608, 3, OccluderTest)
-ENTRY(KdcHleOccluderBucket, 0xe658, 3, OccluderBucket)
+RecompReturn KdcHleBallsSubmit(CpuState *cpu) {
+    return GuestEnter(cpu, 0x9fc3, 3, GuestNative16(cpu), BallsSubmit);
+}
+
+RecompReturn KdcHleBallOverlayBefore(CpuState *cpu) {
+    return GuestEnter(cpu, 0xa08a, 2, GuestNative16(cpu), BallOverlayBefore);
+}
+
+RecompReturn KdcHleBallOverlayAfter(CpuState *cpu) {
+    return GuestEnter(cpu, 0xa095, 2, GuestNative16(cpu), BallOverlayAfter);
+}
+
+RecompReturn KdcHleBallOverlaySubmit(CpuState *cpu) {
+    return GuestEnter(cpu, 0xa0a0, 2, GuestNative16(cpu), BallOverlaySubmit);
+}
+
+RecompReturn KdcHleBallDrawOrder(CpuState *cpu) {
+    return GuestEnter(cpu, 0xa0c7, 2, GuestNative16(cpu), BallDrawOrder);
+}
+
+RecompReturn KdcHleCourseMarkersSubmit(CpuState *cpu) {
+    return GuestEnter(cpu, 0xae36, 3, GuestNative16(cpu), CourseMarkersSubmit);
+}
+
+RecompReturn KdcHleTrailSubmit(CpuState *cpu) {
+    return GuestEnter(cpu, 0xaeaf, 3, GuestNative16(cpu), TrailSubmit);
+}
+
+RecompReturn KdcHleOccluderTest(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe608, 3, GuestNative16(cpu), OccluderTest);
+}
+
+RecompReturn KdcHleOccluderBucket(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe658, 3, GuestNative16(cpu), OccluderBucket);
+}

@@ -481,18 +481,46 @@ static RecompReturn TaskFreeType(CpuState *cpu) {
     return Rtl(cpu, 0xe67e);
 }
 
-#define ENTRY(Name, pc, Body) \
-    RecompReturn Name(CpuState *cpu) { \
-        return GuestEnter(cpu, pc, 3, GuestNative16(cpu), Body); }
+RecompReturn KdcHleTaskCreate(CpuState *cpu) {
+    return GuestEnter(cpu, 0xdfba, 3, GuestNative16(cpu), TaskCreate);
+}
 
-ENTRY(KdcHleTaskCreate, 0xdfba, TaskCreate)
-ENTRY(KdcHleTaskFree, 0xe060, TaskFree)
-ENTRY(KdcHleTaskRunFrame, 0xe0c0, TaskRunFrame)
-ENTRY(KdcHleTaskSuspendAll, 0xe46b, TaskSuspendAll)
-ENTRY(KdcHleTaskResumeOne, 0xe487, TaskResumeOne)
-ENTRY(KdcHleTaskResumeAll, 0xe49a, TaskResumeAll)
-ENTRY(KdcHleTaskCreateWorldFlipped, 0xe4b6, TaskCreateWorldFlipped)
-ENTRY(KdcHleTaskCreateWorld, 0xe4f2, TaskCreateWorld)
-ENTRY(KdcHleTaskCreateScreen, 0xe526, TaskCreateScreen)
-ENTRY(KdcHleTaskFind, 0xe654, TaskFind)
-ENTRY(KdcHleTaskFreeType, 0xe667, TaskFreeType)
+RecompReturn KdcHleTaskFree(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe060, 3, GuestNative16(cpu), TaskFree);
+}
+
+RecompReturn KdcHleTaskRunFrame(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe0c0, 3, GuestNative16(cpu), TaskRunFrame);
+}
+
+RecompReturn KdcHleTaskSuspendAll(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe46b, 3, GuestNative16(cpu), TaskSuspendAll);
+}
+
+RecompReturn KdcHleTaskResumeOne(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe487, 3, GuestNative16(cpu), TaskResumeOne);
+}
+
+RecompReturn KdcHleTaskResumeAll(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe49a, 3, GuestNative16(cpu), TaskResumeAll);
+}
+
+RecompReturn KdcHleTaskCreateWorldFlipped(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe4b6, 3, GuestNative16(cpu), TaskCreateWorldFlipped);
+}
+
+RecompReturn KdcHleTaskCreateWorld(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe4f2, 3, GuestNative16(cpu), TaskCreateWorld);
+}
+
+RecompReturn KdcHleTaskCreateScreen(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe526, 3, GuestNative16(cpu), TaskCreateScreen);
+}
+
+RecompReturn KdcHleTaskFind(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe654, 3, GuestNative16(cpu), TaskFind);
+}
+
+RecompReturn KdcHleTaskFreeType(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe667, 3, GuestNative16(cpu), TaskFreeType);
+}

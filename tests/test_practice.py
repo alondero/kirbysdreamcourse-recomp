@@ -6,37 +6,21 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.native import NativeTest
 
-class PracticeTest(unittest.TestCase):
+
+SOURCES = [f'src/{name}.c' for name in (
+    'practice', 'netplay', 'editor_view', 'editor_orbit', 'course_camera', 'course_geometry',
+    'course_terrain', 'hd_image', 'hd_scaler', 'host_parallel', 'practice_draw', 'hd_pack',
+    'course_hud', 'course_pack', 'hole_editor', 'hole_import', 'editor_map', 'editor_export',
+    'editor_canvas', 'editor_parts', 'editor_course', 'editor_ui', 'dev_start')]
+
+
+class PracticeTest(NativeTest):
     def test_menu_and_save_lifecycle(self):
-        root = Path(__file__).resolve().parents[1]
-        framework = Path(os.environ.get('SNESRECOMP_ROOT', root / 'local/guarded-framework'))
-        compiler = shutil.which('gcc')
-        if not compiler or not (framework / 'runner/src/cpu_state.h').is_file():
-            self.skipTest('Requires GCC and pinned framework (SNESRECOMP_ROOT)')
         with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / 'practice_test.exe'
-            build = subprocess.run([
-                compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
-                '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
-                str(root / 'tests/practice_test.c'), str(root / 'src/practice.c'),
-                str(root / 'src/netplay.c'),
-                str(root / 'src/editor_view.c'), str(root / 'src/editor_orbit.c'),
-                str(root / 'src/course_camera.c'), str(root / 'src/course_geometry.c'),
-                str(root / 'src/course_terrain.c'),
-                str(root / 'src/hd_image.c'), str(root / 'src/hd_scaler.c'), str(root / 'src/host_parallel.c'),
-                str(root / 'src/practice_draw.c'), str(root / 'src/hd_pack.c'),
-                str(root / 'src/course_hud.c'), str(root / 'src/course_pack.c'), str(root / 'src/hole_editor.c'),
-                str(root / 'src/hole_import.c'), str(root / 'src/editor_map.c'),
-                str(root / 'src/editor_export.c'), str(root / 'src/editor_canvas.c'),
-                str(root / 'src/editor_parts.c'), str(root / 'src/editor_course.c'),
-                str(root / 'src/editor_ui.c'),
-                str(framework / 'runner/src/host_paths.c'),
-                str(framework / 'runner/src/sha256.c'),
-                str(root / 'src/dev_start.c'),
-                str(framework / 'runner/src/snes_overlay_draw.c'),
-                '-lm', '-lpthread', '-o', str(exe)], capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            exe = self.build(directory, 'practice_test', *SOURCES, 'runner/host_paths.c',
+                             'runner/sha256.c', 'runner/snes_overlay_draw.c')
             caller = Path(directory) / 'caller'
             caller.mkdir()
             result = subprocess.run([str(exe)], cwd=caller, capture_output=True, text=True)

@@ -274,19 +274,44 @@ static RecompReturn PaletteCopy(CpuState *cpu) {
     return Rtl(cpu, 0x90e6);
 }
 
-#define ENTRY(Name, pc, frame, supported, Body) \
-    RecompReturn Name(CpuState *cpu) { \
-        return GuestEnter(cpu, pc, frame, supported(cpu), Body); }
-
 /* These set their own register widths. */
-ENTRY(KdcHleUploadListQueue, 0x8696, 3, GuestNative, UploadListQueue)
-ENTRY(KdcHleHdmaChannelStageLong, 0x8799, 3, GuestNative, HdmaChannelStageLong)
-ENTRY(KdcHleHdmaChannelStage, 0x879d, 2, GuestNative, HdmaChannelStage)
-ENTRY(KdcHleHdmaStageWindow1, 0x9091, 3, GuestNative, HdmaStageWindow1)
-ENTRY(KdcHleHdmaStageWindows, 0x90a9, 3, GuestNative, HdmaStageWindows)
+RecompReturn KdcHleUploadListQueue(CpuState *cpu) {
+    return GuestEnter(cpu, 0x8696, 3, GuestNative(cpu), UploadListQueue);
+}
+
+RecompReturn KdcHleHdmaChannelStageLong(CpuState *cpu) {
+    return GuestEnter(cpu, 0x8799, 3, GuestNative(cpu), HdmaChannelStageLong);
+}
+
+RecompReturn KdcHleHdmaChannelStage(CpuState *cpu) {
+    return GuestEnter(cpu, 0x879d, 2, GuestNative(cpu), HdmaChannelStage);
+}
+
+RecompReturn KdcHleHdmaStageWindow1(CpuState *cpu) {
+    return GuestEnter(cpu, 0x9091, 3, GuestNative(cpu), HdmaStageWindow1);
+}
+
+RecompReturn KdcHleHdmaStageWindows(CpuState *cpu) {
+    return GuestEnter(cpu, 0x90a9, 3, GuestNative(cpu), HdmaStageWindows);
+}
+
 /* These inherit 16-bit registers. */
-ENTRY(KdcHleUploadQueue, 0x86e6, 3, GuestNative16, UploadQueue)
-ENTRY(KdcHleUploadBufferReserveLong, 0x8768, 3, GuestNative16, UploadBufferReserveLong)
-ENTRY(KdcHleUploadBufferReserve, 0x876c, 2, GuestNative16, UploadBufferReserve)
-ENTRY(KdcHleHdmaDisableChannel4, 0x90c1, 3, GuestNative16, HdmaDisableChannel4)
-ENTRY(KdcHlePaletteCopy, 0x90c8, 3, GuestNative16, PaletteCopy)
+RecompReturn KdcHleUploadQueue(CpuState *cpu) {
+    return GuestEnter(cpu, 0x86e6, 3, GuestNative16(cpu), UploadQueue);
+}
+
+RecompReturn KdcHleUploadBufferReserveLong(CpuState *cpu) {
+    return GuestEnter(cpu, 0x8768, 3, GuestNative16(cpu), UploadBufferReserveLong);
+}
+
+RecompReturn KdcHleUploadBufferReserve(CpuState *cpu) {
+    return GuestEnter(cpu, 0x876c, 2, GuestNative16(cpu), UploadBufferReserve);
+}
+
+RecompReturn KdcHleHdmaDisableChannel4(CpuState *cpu) {
+    return GuestEnter(cpu, 0x90c1, 3, GuestNative16(cpu), HdmaDisableChannel4);
+}
+
+RecompReturn KdcHlePaletteCopy(CpuState *cpu) {
+    return GuestEnter(cpu, 0x90c8, 3, GuestNative16(cpu), PaletteCopy);
+}

@@ -152,13 +152,26 @@ static RecompReturn BallStateRestore(CpuState *cpu) {
     return BallTerrainRestore(cpu);
 }
 
-#define ENTRY(Name, pc, Body) \
-    RecompReturn Name(CpuState *cpu) { \
-        return GuestEnter(cpu, pc, 3, GuestNative16(cpu), Body); }
+RecompReturn KdcHlePlayerStateLoad(CpuState *cpu) {
+    return GuestEnter(cpu, 0xefcf, 3, GuestNative16(cpu), PlayerStateLoad);
+}
 
-ENTRY(KdcHlePlayerStateLoad, 0xefcf, PlayerStateLoad)
-ENTRY(KdcHlePlayerStateStore, 0xf15f, PlayerStateStore)
-ENTRY(KdcHlePlayerMotionClear, 0xf2ef, PlayerMotionClear)
-ENTRY(KdcHleBallStateSnapshot, 0x8751, BallStateSnapshot)
-ENTRY(KdcHleBallStateRestore, 0x87b2, BallStateRestore)
-ENTRY(KdcHleBallTerrainRestore, 0x87ca, BallTerrainRestore)
+RecompReturn KdcHlePlayerStateStore(CpuState *cpu) {
+    return GuestEnter(cpu, 0xf15f, 3, GuestNative16(cpu), PlayerStateStore);
+}
+
+RecompReturn KdcHlePlayerMotionClear(CpuState *cpu) {
+    return GuestEnter(cpu, 0xf2ef, 3, GuestNative16(cpu), PlayerMotionClear);
+}
+
+RecompReturn KdcHleBallStateSnapshot(CpuState *cpu) {
+    return GuestEnter(cpu, 0x8751, 3, GuestNative16(cpu), BallStateSnapshot);
+}
+
+RecompReturn KdcHleBallStateRestore(CpuState *cpu) {
+    return GuestEnter(cpu, 0x87b2, 3, GuestNative16(cpu), BallStateRestore);
+}
+
+RecompReturn KdcHleBallTerrainRestore(CpuState *cpu) {
+    return GuestEnter(cpu, 0x87ca, 3, GuestNative16(cpu), BallTerrainRestore);
+}

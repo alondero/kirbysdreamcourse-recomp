@@ -62,6 +62,11 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+# tests/test_host_build.py checks this against a real build.
+WRONG_ROM_REFUSAL = ("Choose a supported headerless Kirby's Dream Course (USA) "
+                     "or Kirby Bowl (Japan) ROM.")
+
+
 def windows_archive_name(tag):
     return f"kirbysdreamcourse-recomp-{tag}-windows-x64.zip"
 
@@ -514,10 +519,8 @@ def smoke_binary(args, windows):
         result = subprocess.run((str(case / binary_name), "--no-launcher", "--game", str(invalid),
                                  "--data", str(invalid_data)),
                                 cwd=case, env=env, capture_output=True, timeout=30)
-        refusal = ("Choose a supported headerless Kirby's Dream Course (USA) "
-                   "or Kirby Bowl (Japan) ROM.")
         if (result.returncode == 0 or invalid_log.exists()
-                or refusal not in result.stderr.decode(errors="replace")):
+                or WRONG_ROM_REFUSAL not in result.stderr.decode(errors="replace")):
             raise ValueError("Wrong-ROM input was not clearly rejected before guest execution")
         print("Wrong-ROM input rejected before guest execution")
     print("Untested here: interactive launcher, physical controllers, audio quality and full-game/reference replay.")
@@ -591,7 +594,7 @@ def main():
     stage.add_argument("--objdump", required=True)
     stage.add_argument("--toolchain-notices", required=True)
     stage.set_defaults(action=stage_windows)
-    linux = commands.add_parser("package-linux", help="Stage, inspect ELF dependencies and ZIP a guarded Linux build")
+    linux = commands.add_parser("package-linux", help="Stage, inspect ELF dependencies and archive a guarded Linux build")
     linux.add_argument("--target", required=True)
     linux.add_argument("--version", required=True, type=version)
     linux.add_argument("--build", required=True)

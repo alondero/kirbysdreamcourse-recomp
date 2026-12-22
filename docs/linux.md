@@ -49,7 +49,7 @@ python3 .agents/skills/release/scripts/release.py smoke-linux --archive local/re
 
 Packaging checks ELF architecture, reviewed system dependencies, absence of
 build-directory RPATH/RUNPATH, version/defaults and resource/notice inventory.
-Only the reviewed stage is zipped. The smoke test extracts that ZIP, runs
+Only the reviewed stage is packaged. The smoke test extracts that archive, runs
 native/fallback with a clean PATH, compares direct launch defaults with
 explicit settings for 400 frames and checks rejection of a wrong ROM before
 guest execution. No ROM, generated source, saves or recordings enter staging.
@@ -57,7 +57,7 @@ guest execution. No ROM, generated source, saves or recordings enter staging.
 The manual `Build & Release` workflow uses `ubuntu-24.04` and the existing
 private ROM repository credentials. It runs the full build/package command,
 ROM-free tests and extracted-package smoke checks, removes private inputs and
-generated source, then uploads only the Linux ZIP. Publication waits for both
+generated source, then uploads only the Linux archive. Publication waits for both
 Windows and Linux builds. A `publish=false` dispatch validates both without
 creating a release or tag.
 

@@ -1,17 +1,14 @@
-import shutil
 import os
 import subprocess
 import tempfile
 import unittest
+
+from tests.native import NativeTest
 from pathlib import Path
 
 
-class CameraInputTest(unittest.TestCase):
+class CameraInputTest(NativeTest):
     def test_seated_input_keyboard_conflicts_and_gating(self):
-        compiler = shutil.which('gcc')
-        if compiler is None:
-            self.skipTest('GCC is required for the ROM-free input fixture')
-        root = Path(__file__).resolve().parents[1]
         headers = {
             'host_api.h': '''#pragma once
 #include <stdbool.h>
@@ -54,12 +51,8 @@ SDL_Keymod SDL_GetModState(void);
                 path = temporary / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(contents, encoding='ascii')
-            executable = temporary / 'camera_input_test.exe'
-            subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-I', str(temporary), '-I', str(root / 'src'),
-                            str(root / 'tests/course_camera_host_test.c'),
-                            str(root / 'src/course_camera_host.c'),
-                            '-o', str(executable)], check=True, capture_output=True)
+            executable = self.build(directory, 'course_camera_host_test', 'src/course_camera_host.c',
+                                    framework=False, includes=[temporary])
             environment = dict(os.environ)
             environment.pop('KDC_CAMERA_SCRIPT', None)
             subprocess.run([str(executable)], check=True, capture_output=True, env=environment)

@@ -728,9 +728,15 @@ static bool LoadIpsMemoryInternal(const uint8_t *ips, size_t ips_size,
     }
     KdcCoursePack *p = NULL;
     unsigned number = 1u;
-    for (unsigned i = 0; path && i < pack_count; ++i)
-        if (packs[i].external && !strcmp(packs[i].source_path, path) &&
-            !(active && active_pack_index == i)) p = &packs[i];
+    for (unsigned i = 0; path && i < pack_count; ++i) {
+        if (!packs[i].external || strcmp(packs[i].source_path, path)) continue;
+        /* Its layouts are being played from. */
+        if (active && active_pack_index == i) {
+            SetError(error_buf, error_size, "That course is being played.");
+            return false;
+        }
+        p = &packs[i];
+    }
     if (!p && pack_count >= KDC_PACK_MAX_PACKS) {
         SetError(error_buf, error_size, "Maximum number of course packs reached.");
         return false;
@@ -848,15 +854,26 @@ bool KdcCoursePackLoadIpsFile(const char *path, char *error_buf, size_t error_si
     return ok;
 }
 
+bool KdcCoursePackValidateIpsMemory(const uint8_t *ips, size_t ips_size,
+                                    char *error_buf, size_t error_size)
+{
+    if (!ips || ips_size < 8u || ips_size > kMaxIpsFileBytes || memcmp(ips, "PATCH", 5) != 0) {
+        SetError(error_buf, error_size, "Not a valid IPS file.");
+        return false;
+    }
+    KdcParsedIpsPack parsed;
+    bool ok = ParseIpsCoursePack(ips, ips_size, &parsed, error_buf, error_size);
+    FreeParsedIpsPack(&parsed);
+    return ok;
+}
+
 bool KdcCoursePackValidateIpsFile(const char *path, char *error_buf, size_t error_size)
 {
     size_t ips_size = 0;
     uint8_t *ips = ReadIpsFile(path, &ips_size, error_buf, error_size);
     if (!ips) return false;
-    KdcParsedIpsPack parsed;
-    bool ok = ParseIpsCoursePack(ips, ips_size, &parsed, error_buf, error_size);
+    bool ok = KdcCoursePackValidateIpsMemory(ips, ips_size, error_buf, error_size);
     free(ips);
-    FreeParsedIpsPack(&parsed);
     return ok;
 }
 
