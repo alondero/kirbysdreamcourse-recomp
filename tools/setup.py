@@ -207,27 +207,9 @@ def find_native_cmake(requested: str = "cmake") -> str:
     raise ValueError(f"No native Windows CMake was found.{detail}")
 
 
-def build(args):
+def generate(args, project, framework, config):
+    """Translate the verified ROM into the project's private generated source."""
     rom = Path(args.rom).resolve(strict=True)
-    with rom.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != ROM_SHA256:
-            raise ValueError("ROM SHA-256 mismatch. Use the supported headerless USA ROM.")
-    if not re.fullmatch(r"[A-Za-z0-9._+-]+", args.version):
-        raise ValueError("Unsupported build version")
-    cmake = find_native_cmake(args.cmake)
-    for command in ("git", "gcc", "g++", "cargo", "ninja"):
-        if not shutil.which(command):
-            raise ValueError(f"Missing build tool: {command}")
-    project = ROOT / "local" / args.name
-    output = project.with_name(f"{args.name}-build")
-    for directory in (project, output):
-        if directory.exists() and not directory.is_dir():
-            raise ValueError(f"{directory} exists but is not a directory")
-    framework = prepare_framework(args.name, android=bool(args.android_ndk),
-                                  apu_boundary_sync=args.apu_boundary_sync)
-    project.mkdir(parents=True, exist_ok=True)
-    config = project / "recomp"
-    config.mkdir(parents=True, exist_ok=True)
     for bank_cfg in (ROOT / "recomp").glob("bank*.cfg"):
         shutil.copy2(bank_cfg, config)
     symbols = args.symbols.read_text(encoding="utf-8-sig")
@@ -239,6 +221,33 @@ def build(args):
         "--project-root", project, "--cfg-dir", "recomp", "--out-dir", "generated",
         "--funcs-h", "recomp/funcs.h", "--expected-crc32", "df8153d9",
         "--expected-sha256", ROM_SHA256, env=env)
+
+
+def build(args):
+    if not args.rom_free:
+        with Path(args.rom).resolve(strict=True).open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != ROM_SHA256:
+                raise ValueError("ROM SHA-256 mismatch. Use the supported headerless USA ROM.")
+    if not re.fullmatch(r"[A-Za-z0-9._+-]+", args.version):
+        raise ValueError("Unsupported build version")
+    cmake = find_native_cmake(args.cmake)
+    for command in ("git", "gcc", "g++", "ninja", *(() if args.rom_free else ("cargo",))):
+        if not shutil.which(command):
+            raise ValueError(f"Missing build tool: {command}")
+    project = ROOT / "local" / args.name
+    output = project.with_name(f"{args.name}-build")
+    for directory in (project, output):
+        if directory.exists() and not directory.is_dir():
+            raise ValueError(f"{directory} exists but is not a directory")
+    # The ROM-free build shares the framework that the ROM-free tests use.
+    framework = prepare_framework("guarded" if args.rom_free else args.name,
+                                  android=bool(args.android_ndk),
+                                  apu_boundary_sync=args.apu_boundary_sync)
+    project.mkdir(parents=True, exist_ok=True)
+    config = project / "recomp"
+    config.mkdir(parents=True, exist_ok=True)
+    if not args.rom_free:
+        generate(args, project, framework, config)
     ninja = shutil.which("ninja")
     if not ninja:
         raise ValueError("Ninja is required for the generated CMake build")
@@ -250,6 +259,8 @@ def build(args):
         f"-DKDC_FUNCTIONS_DIR={config}",
         *[f"-DKDC_EXPERIMENTAL_{name}=ON" for name in STATE_OPTIONS],
     ]
+    if args.rom_free:
+        options.append("-DSNESRECOMP_SETUP_HOST=ON")
     if args.apu_boundary_sync:
         options.append("-DKDC_EXPERIMENTAL_APU_BOUNDARY_STATE=ON")
     if args.sdl_source:
@@ -297,7 +308,7 @@ def main():
     parser.add_argument("--sdl-source")
     parser.add_argument("--android-ndk", help="Cross-compile the shared game library for Android arm64")
     parser.add_argument("--version", default="dev")
-    parser.add_argument("--name", default="guarded")
+    parser.add_argument("--name", help="Build directory prefix (default: guarded, or romfree with --rom-free)")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--release-defaults", action="store_true")
     parser.add_argument("--apu-boundary-sync", action="store_true")
@@ -305,9 +316,13 @@ def main():
                         help="Use a local candidate symbol map for an AOT experiment")
     parser.add_argument("--trace-aot", action="store_true",
                         help="Build an instrumented executable that logs each executed AOT instruction")
-    parser.add_argument("--framework-only", action="store_true",
-                        help="Prepare the pinned, patched framework without a ROM or build tools")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--framework-only", action="store_true",
+                      help="Prepare the pinned, patched framework without a ROM or build tools")
+    mode.add_argument("--rom-free", action="store_true",
+                      help="Compile and link the whole host without a ROM; it opens the launcher but cannot play")
     args = parser.parse_args()
+    args.name = args.name or ("romfree" if args.rom_free else "guarded")
     try:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", args.name):
             raise ValueError("Unsupported build name")
