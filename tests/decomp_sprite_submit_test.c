@@ -82,6 +82,9 @@ uint32_t snes_master_clocks_until_irq(const Snes *snes) {
     return 0;
 }
 
+/* Not modeled here. decomp_guest_units_test.c runs these entries with refresh. */
+void snes_refresh_charge(void) {}
+
 void snes_sync_master_clock(Snes *snes, uint64_t master_clock) {
     if (!snes || master_clock <= snes->beamMasterLast) return;
     uint64_t position = (uint64_t)snes->vPos * 1364u + snes->hPos +

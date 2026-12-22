@@ -304,3 +304,456 @@ source = "src/decomp_sprite_submit.c"
 documentation = "docs/viewport-culling-submission.md"
 verification = "python -m unittest tests.test_decomp_sprite_submit - independent interp816 oracle covers every eligibility branch, directed bounds, mirror-bank, FastROM, direct-page/DB and cross-bank pointer variants plus a deterministic sweep; compares full WRAM, registers/flags, observer order, exact final CPU-cycle and master-clock totals, unsupported decimal fallback, and exact deadline resume PCs"
 notes = "Unsupported emulation/decimal/width states delegate to the original interpreter. Preserves both DB:$2880 bucket writes, uses the DP long pointer for layout lookup, tests X/Y [-24,296)/[-24,280), and tail-jumps into the staged sprite queue replacement."
+
+[[replacement]]
+symbol = "KdcFn_80DFBA"
+label = "Task creation"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+absorbs = ["KdcFn_80E013", "KdcFn_80E022", "KdcFn_80E031", "KdcFn_80E040", "KdcFn_80E04F"]
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E060"
+label = "Task removal"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+absorbs = ["KdcFn_80E08E", "KdcFn_80E098", "KdcFn_80E0A2", "KdcFn_80E0AC", "KdcFn_80E0B6"]
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E0C0"
+label = "Task frame pass"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+absorbs = ["KdcFn_80E100", "KdcFn_80E114", "KdcFn_80E128", "KdcFn_80E13C", "KdcFn_80E150"]
+notes = "The dispatcher at $80:E434 and the yield primitive at $80:E437 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E46B"
+label = "Suspend every task"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E487"
+label = "Resume one task"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E49A"
+label = "Resume every task"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E4B6"
+label = "World sprite task, Y from course bottom"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E4F2"
+label = "World sprite task"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E526"
+label = "Screen sprite task"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E654"
+label = "Find task by type"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80E667"
+label = "Remove tasks by type"
+unit = "task-scheduler"
+status = "behavioral"
+source = "src/decomp_task_scheduler.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_808696"
+label = "Queue upload request list"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "A full ring waits for NMI in the interpreter; the forced-blank DMA branch it reaches is also interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8086E6"
+label = "Queue one upload request"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "A full ring waits for NMI, and the forced-blank DMA branch at $80:8730 runs, in the interpreter. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_808768"
+label = "Upload buffer reservation (RTL)"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "A full buffer waits for NMI in the interpreter. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80876C"
+label = "Upload buffer reservation"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "A full buffer waits for NMI in the interpreter. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_808799"
+label = "HDMA channel staging (RTL)"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80879D"
+label = "HDMA channel staging"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_809091"
+label = "Stage window 1 HDMA"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8090A9"
+label = "Stage both-window HDMA"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8090C1"
+label = "Disable HDMA channel 4"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8090C8"
+label = "Palette copy and dirty marking"
+unit = "upload-queue"
+status = "behavioral"
+source = "src/decomp_upload_queue.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_808866"
+label = "OAM finish"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_819FC3"
+label = "Ball sprite submission"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81A08A"
+label = "Ball overlay, before balls"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81A095"
+label = "Ball overlay, after balls"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81A0A0"
+label = "Ball overlay submission"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81A0C7"
+label = "Ball draw order"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81AE36"
+label = "Course marker submission"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81AEAF"
+label = "Trail point submission"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82E608"
+label = "Occluder box test"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82E658"
+label = "Occluder bucket lookup"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80BB8B"
+label = "Draw the visible course tilemap"
+unit = "camera-tilemap"
+status = "behavioral"
+source = "src/decomp_camera_scroll.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80BBAE"
+label = "Camera X to tile column"
+unit = "camera-tilemap"
+status = "behavioral"
+source = "src/decomp_camera_scroll.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80BBC3"
+label = "Camera Y to tile row"
+unit = "camera-tilemap"
+status = "behavioral"
+source = "src/decomp_camera_scroll.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80BBD8"
+label = "Tilemap row upload"
+unit = "camera-tilemap"
+status = "behavioral"
+source = "src/decomp_camera_scroll.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80BD87"
+label = "Tilemap column upload"
+unit = "camera-tilemap"
+status = "behavioral"
+source = "src/decomp_camera_scroll.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80BEF2"
+label = "Tilemap follow camera"
+unit = "camera-tilemap"
+status = "behavioral"
+source = "src/decomp_camera_scroll.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80BF4D"
+label = "Camera scroll commit"
+unit = "camera-tilemap"
+status = "behavioral"
+source = "src/decomp_camera_scroll.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81BA8A"
+label = "Camera easing"
+unit = "camera-tilemap"
+status = "behavioral"
+source = "src/decomp_camera_scroll.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818751"
+label = "Ball state snapshot"
+unit = "player-state"
+status = "behavioral"
+source = "src/decomp_player_state.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8187B2"
+label = "Ball state restore"
+unit = "player-state"
+status = "behavioral"
+source = "src/decomp_player_state.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8187CA"
+label = "Ball terrain restore"
+unit = "player-state"
+status = "behavioral"
+source = "src/decomp_player_state.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82EFCF"
+label = "Player record load"
+unit = "player-state"
+status = "behavioral"
+source = "src/decomp_player_state.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82F15F"
+label = "Player record store"
+unit = "player-state"
+status = "behavioral"
+source = "src/decomp_player_state.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Preserves the original asymmetry: load writes $DA2C, store reads $D9DA. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82F2EF"
+label = "Clear saved player motion"
+unit = "player-state"
+status = "behavioral"
+source = "src/decomp_player_state.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."

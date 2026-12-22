@@ -82,6 +82,9 @@ uint32_t snes_master_clocks_until_irq(const Snes *snes) {
     return 0;
 }
 
+/* Not modeled here. decomp_guest_units_test.c runs these entries with refresh. */
+void snes_refresh_charge(void) {}
+
 void snes_sync_master_clock(Snes *snes, uint64_t master_clock) {
     if (!snes || master_clock <= snes->beamMasterLast) return;
     uint64_t position = (uint64_t)snes->vPos * 1364u + snes->hPos +
@@ -1232,7 +1235,9 @@ static int beam_guard_deadline_yield_case(void) {
     g_bus_machine = NULL;
     g_observer_outcome = NULL;
     if (r != (RecompReturn)RECOMP_RETURN_LLE_UNWIND_BASE ||
-        g_test_yield_pc != 0x808d8b || g_hdma_services != 1 || cpu.X != 0x600) {
+        /* The due slot is left to the frame driver, as the interpreter leaves
+         * it; servicing it first made the driver rewind the guest clock. */
+        g_test_yield_pc != 0x808d8b || g_hdma_services != 0 || cpu.X != 0x600) {
         printf("FAIL %-30s result=%d resume=%06X services=%u X=%04X\n",
                "queued-expansion-deadline-yield", (int)r, g_test_yield_pc,
                g_hdma_services, (unsigned)cpu.X);

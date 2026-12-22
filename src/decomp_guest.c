@@ -1,0 +1,56 @@
+#include "decomp_guest.h"
+
+#include "beam_frame_driver.h"
+#include "common_cpu_infra.h"
+#include "snes/snes.h"
+
+extern Snes *g_snes;
+
+jmp_buf g_guest_yield_env[GUEST_YIELD_DEPTH];
+unsigned g_guest_yield_depth;
+uint32_t g_guest_yield_pc;
+int g_guest_op_internal_cycles;
+
+/* Refresh is 40 clocks per scanline. Charging it late would sample a deadline
+ * early by that much for every line the body has crossed.
+ *
+ * The next HDMA slot is read before the beam advances, because the driver
+ * derives it from the beam position and would skip a slot already passed. A due
+ * deadline is reported before servicing the slot, which then belongs to the
+ * frame driver; servicing it here would make the driver rewind the guest clock.
+ * HDMA takes bus time, so the deadline is sampled again after each event. */
+bool GuestDeadlineDue(CpuState *cpu) {
+    for (unsigned serviced = 0; ; ++serviced) {
+        bool init = false;
+        snes_refresh_charge();
+        const uint64_t event = g_snes ? snes_beam_frame_driver_next_hdma_event(&init)
+                                      : UINT64_MAX;
+        if (g_snes) snes_sync_master_clock(g_snes, cpu->master_cycles);
+        if (interp_bridge_lle_master_deadline_reached(cpu)) return true;
+        /* The beam can stop short of the slot at an IRQ latch. */
+        if (cpu->master_cycles < event || g_snes->beamMasterLast < event ||
+            serviced == 8)
+            return false;
+        snes_beam_frame_driver_service_hdma_event(init, event);
+    }
+}
+
+RecompReturn GuestRunOriginal(CpuState *cpu, uint16_t pc, uint8_t frame_size) {
+    uint32_t target = ((uint32_t)cpu->PB << 16) | pc;
+    return interp_tier_run_call_frame(cpu, target, target, frame_size, NULL);
+}
+
+RecompReturn GuestEnter(CpuState *cpu, uint16_t pc, uint8_t frame_size,
+                        bool supported, GuestBody body) {
+    if (!supported || g_guest_yield_depth >= GUEST_YIELD_DEPTH)
+        return GuestRunOriginal(cpu, pc, frame_size);
+    cpu_mirrors_to_p(cpu);
+    const unsigned slot = g_guest_yield_depth++;
+    if (setjmp(g_guest_yield_env[slot]) != 0) {
+        g_guest_yield_depth = slot;
+        return interp_bridge_lle_yield_unwind(cpu, g_guest_yield_pc);
+    }
+    RecompReturn result = body(cpu);
+    g_guest_yield_depth = slot;
+    return result;
+}

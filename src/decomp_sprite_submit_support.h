@@ -5,7 +5,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "beam_frame_driver.h"
 #include "snes/snes.h"
 #include "snes/snes_cycles.h"
 
@@ -120,32 +119,15 @@ static jmp_buf s_sprite_submit_yield_env[SPRITE_SUBMIT_YIELD_DEPTH];
 static unsigned s_sprite_submit_yield_depth;
 static uint32_t s_sprite_submit_yield_pc;
 
-static void SpriteSubmitServiceCrossedHdma(CpuState *cpu) {
-    if (!g_snes)
-        return;
-    for (unsigned depth = 0; depth < 8; ++depth) {
-        bool init = false;
-        uint64_t event = snes_beam_frame_driver_next_hdma_event(&init);
-        if (cpu->master_cycles < event)
-            break;
-        snes_sync_master_clock(g_snes, cpu->master_cycles);
-        if (g_snes->beamMasterLast < event)
-            break;
-        snes_beam_frame_driver_service_hdma_event(init, event);
-    }
-}
-
 static void SpriteSubmitInstructionBoundary(CpuState *cpu, uint16 pc) {
-    SpriteSubmitServiceCrossedHdma(cpu);
-    if (s_sprite_submit_yield_depth &&
-        interp_bridge_lle_master_deadline_reached(cpu)) {
+    if (GuestDeadlineDue(cpu) && s_sprite_submit_yield_depth) {
         s_sprite_submit_yield_pc = ((uint32_t)cpu->PB << 16) | pc;
         longjmp(s_sprite_submit_yield_env[s_sprite_submit_yield_depth - 1], 1);
     }
 }
 
 static void SpriteSubmitReturnBoundary(CpuState *cpu) {
-    SpriteSubmitServiceCrossedHdma(cpu);
+    (void)GuestDeadlineDue(cpu); /* the caller's next boundary yields */
 }
 
 static RecompReturn SpriteSubmitRunProtected(CpuState *cpu,

@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <setjmp.h>
 
-#include "beam_frame_driver.h"
+#include "decomp_guest.h"
 #include "course_sprites.h"
 #include "snes/snes.h"
 #include "snes/snes_cycles.h"
@@ -109,31 +109,15 @@ static jmp_buf s_deadline_yield_env[DEADLINE_YIELD_DEPTH];
 static unsigned s_deadline_yield_depth;
 static uint32_t s_deadline_yield_pc;
 
-static void ServiceCrossedHdma(CpuState *cpu) {
-    if (!g_snes)
-        return;
-    for (unsigned depth = 0; depth < 8; ++depth) {
-        bool init = false;
-        uint64_t event = snes_beam_frame_driver_next_hdma_event(&init);
-        if (cpu->master_cycles < event)
-            break;
-        snes_sync_master_clock(g_snes, cpu->master_cycles);
-        if (g_snes->beamMasterLast < event)
-            break;
-        snes_beam_frame_driver_service_hdma_event(init, event);
-    }
-}
-
 static void BeamInstructionBoundary(CpuState *cpu, uint16 pc) {
-    ServiceCrossedHdma(cpu);
-    if (s_deadline_yield_depth && interp_bridge_lle_master_deadline_reached(cpu)) {
+    if (GuestDeadlineDue(cpu) && s_deadline_yield_depth) {
         s_deadline_yield_pc = ((uint32_t)cpu->PB << 16) | pc;
         longjmp(s_deadline_yield_env[s_deadline_yield_depth - 1], 1);
     }
 }
 
 static void BeamReturnBoundary(CpuState *cpu) {
-    ServiceCrossedHdma(cpu);
+    (void)GuestDeadlineDue(cpu); /* the caller's next boundary yields */
 }
 
 static RecompReturn RunProtected(CpuState *cpu, RecompReturn (*body)(CpuState *)) {
@@ -200,7 +184,10 @@ static void WriteAbsX16(CpuState *cpu, uint16 addr, uint16 value) {
 #include "decomp_sprite_queue_ops.h"
 #include "decomp_sprite_queue_expander.h"
 
+/* Yield first: a yield after observing would resume at this PC, where the
+ * interpreter's own hook observes again. */
 static void Observe(CpuState *cpu, uint16 pc) {
+    BeamInstructionBoundary(cpu, pc);
     KdcObserveSprites(cpu, 0x800000u | pc);
 }
 
