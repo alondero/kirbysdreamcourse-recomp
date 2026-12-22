@@ -1,7 +1,7 @@
 name: Build & Release
 
 # Private ROM inputs are fetched only on manual dispatch. Generate/compile on
-# the runner; upload only binary ZIPs. Players still supply their runtime ROM.
+# the runner; upload only binary packages. Players still supply their runtime ROM.
 on:
   workflow_dispatch:
     inputs:
@@ -101,9 +101,12 @@ jobs:
         run: |
           ./tools/build_release.ps1 -Version $env:BUILD_VERSION -Rom "rom-assets/Kirby's Dream Course (USA).sfc"
 
-      - name: Run ROM-free tests and packaged native/fallback smoke checks
+      - name: Run the test suite with original-code oracles and packaged native/fallback smoke checks
         env:
           BUILD_VERSION: ${{ steps.inputs.outputs.version }}
+          KDC_REQUIRE_NATIVE: '1'
+          KDC_HOST_BUILD: local/guarded-build
+          KDC_USA_ROM: "rom-assets/Kirby's Dream Course (USA).sfc"
         run: |
           python -m unittest discover -s tests -p 'test_*.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'ROM-free regression tests failed.' }
@@ -196,9 +199,12 @@ jobs:
           BUILD_VERSION: ${{ steps.inputs.outputs.version }}
         run: python3 tools/build_release.py --version "$BUILD_VERSION" --rom "rom-assets/Kirby's Dream Course (USA).sfc"
 
-      - name: Run ROM-free tests and packaged native/fallback smoke checks
+      - name: Run the test suite with original-code oracles and packaged native/fallback smoke checks
         env:
           BUILD_VERSION: ${{ steps.inputs.outputs.version }}
+          KDC_REQUIRE_NATIVE: '1'
+          KDC_HOST_BUILD: local/guarded-build
+          KDC_USA_ROM: "rom-assets/Kirby's Dream Course (USA).sfc"
         run: |
           python3 -m unittest discover -s tests -p 'test_*.py' -v
           xvfb-run -a env KDC_TEST_LAUNCHER=1 KDC_LAUNCHER_ROM="$GITHUB_WORKSPACE/rom-assets/Kirby's Dream Course (USA).sfc" python3 -m unittest discover -s tests -p 'test_launcher_startup.py' -v
@@ -247,7 +253,7 @@ jobs:
                   shutil.rmtree(target)
           PY
 
-      - name: Upload only the binary ZIP
+      - name: Upload only the binary archive
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, MIT
         with:
           name: kirbysdreamcourse-recomp-linux-x64

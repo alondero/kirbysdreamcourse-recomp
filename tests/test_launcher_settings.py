@@ -1,11 +1,11 @@
 import os
 import hashlib
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import tempfile
-import unittest
+
+from tests.native import NativeTest
 
 
 def ips_record(offset, payload):
@@ -79,49 +79,20 @@ def synthetic_gdc_ips():
     return bytes(out)
 
 
-class LauncherSettingsTest(unittest.TestCase):
-    def toolchain(self):
-        root = Path(__file__).resolve().parents[1]
-        compiler = shutil.which('gcc')
-        ui = os.environ.get('RECOMP_UI_ROOT')
-        if not ui:
-            cache = root / 'local/guarded-build/CMakeCache.txt'
-            if cache.is_file():
-                for line in cache.read_text(errors='replace').splitlines():
-                    if line.startswith('RECOMP_UI_ROOT:PATH='):
-                        ui = line.split('=', 1)[1]
-                        break
-        ui = Path(ui or root / 'local/guarded-build/_deps/kdc_recomp_ui-src')
-        framework = Path(os.environ.get('SNESRECOMP_ROOT', root / 'local/guarded-framework'))
-        if (compiler is None or not (ui / 'src/recomp_launcher.h').is_file() or
-                not (framework / 'runner/src/snes/ppu.h').is_file()):
-            self.skipTest('Requires GCC and the patched launcher and framework; run tools/setup.ps1')
-        return root, compiler, ui, framework
+class LauncherSettingsTest(NativeTest):
+    def build_settings(self, directory, test, flags):
+        ui = self.launcher_ui()
+        return self.build(directory, test, 'src/launcher_settings.c', 'src/course_pack.c',
+                          'src/hd_pack.c', ui / 'src/common/sha256.c', 'runner/sha256.c',
+                          includes=[ui / 'src'], flags=flags)
 
     def test_enhancement_layout(self):
-        root, compiler, ui, framework = self.toolchain()
         for platform, flags in (('desktop', []), ('android', ['-D__ANDROID__'])):
             with self.subTest(platform=platform), tempfile.TemporaryDirectory() as directory:
-                executable = Path(directory) / f'launcher_layout_{platform}.exe'
-                result = subprocess.run(
-                    [compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', *flags,
-                     '-I', str(root / 'src'), '-I', str(ui / 'src'),
-                     '-I', str(framework / 'runner/src'),
-                     str(root / 'tests/launcher_layout_test.c'),
-                     str(root / 'src/launcher_settings.c'),
-                     str(root / 'src/course_pack.c'),
-                     str(root / 'src/hd_pack.c'),
-                     str(ui / 'src/common/sha256.c'),
-                     str(framework / 'runner/src/sha256.c'),
-                     '-o', str(executable)],
-                    capture_output=True, text=True)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                result = subprocess.run([str(executable)], capture_output=True, text=True,
-                                        cwd=directory)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                executable = self.build_settings(directory, 'launcher_layout_test', flags)
+                self.execute(executable, cwd=directory)
 
     def test_widescreen_staging_and_commit(self):
-        root, compiler, ui, framework = self.toolchain()
         with tempfile.TemporaryDirectory() as directory:
             case = Path(directory)
             rom = Path(directory) / 'synthetic.sfc'
@@ -145,20 +116,9 @@ class LauncherSettingsTest(unittest.TestCase):
                     modified.write_bytes(data[:-1] + b'\x01')
                     for image in (rom, modified):
                         os.utime(image, (1_600_000_000, 1_600_000_000))
-                    executable = Path(directory) / f'launcher_settings_{name}.exe'
-                    result = subprocess.run(
-                        [compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', *flags,
-                         '-I', str(root / 'src'), '-I', str(ui / 'src'),
-                         '-I', str(framework / 'runner/src'),
-                         str(root / 'tests/launcher_settings_test.c'),
-                         str(root / 'src/launcher_settings.c'),
-                         str(root / 'src/course_pack.c'),
-                         str(root / 'src/hd_pack.c'),
-                         str(ui / 'src/common/sha256.c'), '-Wl,--wrap=recompui_sha256_compute',
-                         str(framework / 'runner/src/sha256.c'),
-                         '-o', str(executable)],
-                        capture_output=True, text=True)
-                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    executable = self.build_settings(
+                        directory, 'launcher_settings_test',
+                        [*flags, '-Wl,--wrap=recompui_sha256_compute'])
                     args = [str(executable), str(rom), hashlib.sha256(data).hexdigest(),
                             str(headered), str(modified)]
                     result = subprocess.run(args, capture_output=True, text=True, cwd=directory, env=env)

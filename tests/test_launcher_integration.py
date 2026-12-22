@@ -11,10 +11,11 @@ not describe SNESRecomp `.snesmod` catalogs.
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import unittest
+
+from tests.native import NativeTest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,25 +104,14 @@ class LauncherParserPatchTests(unittest.TestCase):
         self.assertNotIn("snesrecomp_exe_dir_path(leaf", source)
 
 
-class HostParserCompileTests(unittest.TestCase):
+class HostParserCompileTests(NativeTest):
     """Compile and run the real patched parser (skips without GCC/framework)."""
 
     def test_host_launcher_integration_harness(self):
-        framework = Path(os.environ.get("SNESRECOMP_ROOT", ROOT / "local" / "guarded-framework"))
-        source = framework / "runner" / "src"
-        compiler = shutil.which("gcc")
-        if not compiler or not (source / "host_args.c").exists():
-            self.skipTest("Requires GCC and the patched pinned framework")
         with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / ("host_test.exe" if os.name == "nt" else "host_test")
-            command = [compiler, "-std=c11", "-O1",
-                       f"-I{source}", f"-I{source / 'snes'}",
-                       str(ROOT / "tests" / "host_launcher_integration_test.c"),
-                       str(source / "host_args.c"), str(source / "host_paths.c"),
-                       str(source / "snes" / "tier2_capture.c"), str(source / "sha256.c"),
-                       "-lm", "-o", str(exe)]
-            compiled = subprocess.run(command, capture_output=True, text=True, timeout=180)
-            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            exe = self.build(directory, "host_launcher_integration_test", "runner/host_args.c",
+                             "runner/host_paths.c", "runner/snes/tier2_capture.c", "runner/sha256.c",
+                             strict=False, includes=["runner/snes"], flags=["-O1"])
             env = {k: v for k, v in os.environ.items()
                    if not k.startswith(("SNESRECOMP_", "SDL_")) and k != "RECOMPLAUNCHER_DATA"}
             result = subprocess.run([str(exe)], env=env, cwd=directory,

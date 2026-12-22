@@ -514,7 +514,7 @@ courses and explains how to generate a local screenshot gallery from your ROM.
 Maintainers use the `Build & Release` workflow and the repository's release
 skill. The workflow fetches build inputs from a private companion repository via
 `ROM_ASSETS_REPO` and `ROM_ASSETS_PAT`, verifies the ROM hash, generates and
-compiles on each platform's runner, and uploads the desktop ZIPs and Android APK.
+compiles on each platform's runner, and uploads the desktop archives and Android APK.
 See [release setup](docs/release.md) for configuration, dry runs and validation.
 
 ## Known limits

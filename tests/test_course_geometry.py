@@ -1,24 +1,11 @@
-import shutil
-import subprocess
-import tempfile
 import unittest
-from pathlib import Path
+
+from tests.native import NativeTest
 
 
-class CourseGeometryTest(unittest.TestCase):
+class CourseGeometryTest(NativeTest):
     def test_collision_geometry_and_bounds(self):
-        compiler = shutil.which('gcc')
-        if compiler is None:
-            self.skipTest('GCC is required for the ROM-free geometry fixture')
-        root = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            executable = Path(directory) / 'course_geometry_test.exe'
-            subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-I', str(root / 'src'),
-                            str(root / 'tests/course_geometry_test.c'),
-                            str(root / 'src/course_geometry.c'),
-                            '-lm', '-o', str(executable)], check=True, capture_output=True)
-            subprocess.run([str(executable)], check=True, capture_output=True)
+        self.run_fixture('course_geometry_test', 'src/course_geometry.c', framework=False)
 
 
 if __name__ == '__main__':

@@ -23,6 +23,20 @@ check, missing capture, early exit or timeout returns a nonzero status. Check
 the saved `scenario-resolved.json` with the same executable and CLI options.
 Keep captures, saves, ROMs, recordings and generated game source local.
 
+## Without a ROM
+
+```sh
+python tools/setup.py --rom-free
+KDC_REQUIRE_NATIVE=1 KDC_HOST_BUILD=local/romfree-build python -m unittest discover -s tests -p 'test_*.py'
+python tools/editor_shot.py --width 256 "press tab 2" "press Gordo on a path" "press variant 3" "shot choices"
+```
+
+The first command compiles and links the whole host, which opens the launcher
+but cannot play. `editor_shot.py` drives the hole editor by control name and
+fails when a control cannot be reached; check both widths. With a ROM, set
+`KDC_USA_ROM` so the tests also compare C replacements with the original code.
+State in the PR which of these ran.
+
 ## Verify the affected path
 
 1. Start with the closest scenario. Choose a developer hole for a short route

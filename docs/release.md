@@ -97,8 +97,11 @@ limits and the existing first known reference divergence in release notes.
 `test.yml` runs the ROM-free suite for pull requests and pushes to `main`
 on Windows and Linux. To prepare the same pinned framework locally, run
 `python tools/setup.py --framework-only`, then
-`python -m unittest discover -s tests -p 'test_*.py' -v`. CI requires the
-terrain cache pressure fixture to run on both platforms.
+`python -m unittest discover -s tests -p 'test_*.py' -v`. CI sets
+`KDC_REQUIRE_NATIVE=1`, so a missing compiler or framework fails instead of
+skipping, and Linux also builds the whole host with `tools/setup.py --rom-free`.
+`build-release.yml` has the ROM, so it also runs the tests that compare C
+replacements with original code; pull requests skip those.
 
 `.github/workflows/build-release.yml` is manual only. It must be available on
 the default branch before its first normal dispatch.
@@ -108,7 +111,7 @@ gh workflow run build-release.yml --repo alondero/kirbysdreamcourse-recomp --ref
 ```
 
 A dry run builds the dispatched commit with a `v0.0.0-dryrun-<sha>` version,
-uploads the Windows and Linux ZIPs and Android APK and skips publication. It uses private inputs and
+uploads the Windows ZIP, Linux tar.gz and Android APK and skips publication. It uses private inputs and
 CI minutes. Editing the release skill alone does not authorize dispatch.
 
 After a tested commit is tagged and the tag pushed:

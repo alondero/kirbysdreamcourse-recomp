@@ -1,61 +1,17 @@
-import hashlib
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
-from pathlib import Path
+
+from tests.native import ROOT, NativeTest
 
 
-ROOT = Path(__file__).resolve().parents[1]
-ROM = ROOT / "Kirby's Dream Course (USA).sfc"
-EXPECTED_SHA256 = "0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b"
 
-
-def framework_root():
-    candidates = [
-        os.environ.get("SNESRECOMP_ROOT"),
-        ROOT / "local/guarded-framework",
-        ROOT.parent.parent / "local/guarded-framework",
-    ]
-    return next((Path(p) for p in candidates if p and (Path(p) / "runner/src/snes/interp816.c").is_file()), None)
-
-
-class DecompAimingTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        if not ROM.exists():
-            raise unittest.SkipTest("verified USA ROM not present")
-        digest = hashlib.sha256(ROM.read_bytes()).hexdigest()
-        if digest != EXPECTED_SHA256:
-            raise unittest.SkipTest("USA ROM hash does not match the verified dump")
-        cls.framework = framework_root()
-        if cls.framework is None:
-            raise unittest.SkipTest("guarded framework with interp816 not present")
-
+class DecompAimingTest(NativeTest):
     def build_oracle(self, tmp):
-        compiler = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
-        self.assertIsNotNone(compiler, "no C compiler found")
-        exe = Path(tmp) / ("decomp_aiming_test.exe" if os.name == "nt" else "decomp_aiming_test")
-        source = self.framework / "runner/src"
-        cmd = [
-            compiler,
-            "-std=c99",
-            "-O2",
-            "-Wall",
-            "-Wextra",
-            "-DKDC_AIMING_TEST_TRACE",
-            "-I", str(ROOT / "src"),
-            "-I", str(source),
-            str(ROOT / "tests/decomp_aiming_test.c"),
-            str(ROOT / "src/decomp_aiming.c"),
-            str(ROOT / "src/course_collision.c"),
-            str(source / "snes/interp816.c"),
-            "-o", str(exe),
-        ]
-        build = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
-        self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-        return exe
+        return self.build(tmp, 'decomp_aiming_test', 'src/decomp_aiming.c', 'src/course_collision.c',
+                          'runner/snes/interp816.c', strict=False,
+                          flags=['-O2', '-DKDC_AIMING_TEST_TRACE'])
 
     def run_oracle(self, exe, extra_env=None):
         env = os.environ.copy()
@@ -68,7 +24,7 @@ class DecompAimingTest(unittest.TestCase):
         env.setdefault("KDC_AIMING_IGNORE_TIMING", "1")
         if extra_env:
             env.update(extra_env)
-        run = subprocess.run([str(exe), str(ROM)], cwd=ROOT, env=env, text=True, capture_output=True)
+        run = subprocess.run([str(exe), str(self.usa_rom())], cwd=ROOT, env=env, text=True, capture_output=True)
         if run.returncode != 0:
             self.fail(run.stdout + run.stderr)
         return run.stdout
@@ -85,11 +41,13 @@ class DecompAimingTest(unittest.TestCase):
         }
 
     def test_preview_matches_original_65816_oracle(self):
+        self.usa_rom()
         with tempfile.TemporaryDirectory(prefix="kdc-aiming-") as tmp:
             exe = self.build_oracle(tmp)
             self.run_oracle(exe)
 
     def test_edge_path_scans_match_original_65816_oracle(self):
+        self.usa_rom()
         image = ROOT / "local/aiming-fixtures/hard-planning-image.wram.bin"
         if not image.exists():
             self.skipTest("local realistic planning WRAM fixture not present")

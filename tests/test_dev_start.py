@@ -6,22 +6,14 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.native import NativeTest
 
-class DevStartTest(unittest.TestCase):
+
+class DevStartTest(NativeTest):
     def test_selection_and_lifecycle(self):
-        root = Path(__file__).resolve().parents[1]
-        framework = Path(os.environ.get('SNESRECOMP_ROOT', root / 'local/guarded-framework'))
-        compiler = shutil.which('gcc')
-        if not compiler or not (framework / 'runner/src/cpu_state.h').is_file():
-            self.skipTest('Requires GCC and pinned framework (SNESRECOMP_ROOT)')
         with tempfile.TemporaryDirectory() as temp:
-            exe = Path(temp) / 'dev_start_test.exe'
-            subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
-                            str(root / 'tests/dev_start_test.c'), str(root / 'src/dev_start.c'),
-                            str(root / 'src/course_pack.c'),
-                            str(framework / 'runner/src/sha256.c'),
-                            '-o', str(exe)], check=True, capture_output=True)
+            exe = self.build(temp, 'dev_start_test', 'src/dev_start.c', 'src/course_pack.c',
+                             'runner/sha256.c')
             for target, map_id, course, players in (
                     ('normal:8:8', 63, 7, 0), ('extra:8:8', 127, 15, 0),
                     ('multi:4:8', 159, 19, 1), ('multi-extra:4:8', 223, 27, 1),

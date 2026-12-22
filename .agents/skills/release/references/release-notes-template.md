@@ -39,11 +39,11 @@ captures out of public reports.
 
 ## How to run
 
-1. Extract `kirbysdreamcourse-recomp-windows-x64.zip` into a fresh directory.
+1. Extract `kirbysdreamcourse-recomp-<version>-windows-x64.zip` into a fresh directory.
 2. Place your supported `Kirby's Dream Course (USA).sfc` beside the EXE.
 3. Double-click `KirbyDreamCourseRecomp.exe`.
 
-On Linux, extract `kirbysdreamcourse-recomp-linux-x64.zip`, place the ROM beside
+On Linux, extract `kirbysdreamcourse-recomp-<version>-linux-x64.tar.gz`, place the ROM beside
 `KirbyDreamCourseRecomp`, and run `./start.sh`. If needed, restore executable
 permissions with `chmod +x start.sh KirbyDreamCourseRecomp`.
 
@@ -61,9 +61,9 @@ location. Link README.md at this tag for the full control/settings guide.>
 ## Build provenance
 
 - Commit: `<full-sha>`
-- Package: `kirbysdreamcourse-recomp-windows-x64.zip` (Windows x64 binary)
-- Package: `kirbysdreamcourse-recomp-linux-x64.zip` (Linux x64 binary)
-- Package: `kirbysdreamcourse-recomp-android-arm64.apk` (Android arm64)
+- Package: `kirbysdreamcourse-recomp-<version>-windows-x64.zip` (Windows x64 binary)
+- Package: `kirbysdreamcourse-recomp-<version>-linux-x64.tar.gz` (Linux x64 binary)
+- Package: `kirbysdreamcourse-recomp-<version>-android-arm64.apk` (Android arm64)
 - SHA-256 for each download: `<checksums>`
 - Build/package command: `<exact-command>`
 - Validation: <checks run on this commit and package; disclose skipped checks>

@@ -1,7 +1,6 @@
 """ROM-free contract for the shared desktop GLSL shader presets."""
 
 from pathlib import Path
-import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]

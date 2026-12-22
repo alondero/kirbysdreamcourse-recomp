@@ -10,7 +10,7 @@ $source = Join-Path $root 'local/snesrecomp'
 $destination = Join-Path (Join-Path $root 'local') $Name
 $patch = Join-Path $root 'patches/snesrecomp-apu-handoff.patch'
 $pin = '147b55e252dcb3e7680a99c7c2f50e7183891844'
-if (-not (Test-Path (Join-Path $source '.git'))) { throw 'Pinned source checkout is missing; see docs/framework-spike.md.' }
+if (-not (Test-Path (Join-Path $source '.git'))) { throw 'Pinned source checkout is missing; run python tools/setup.py.' }
 $head = Invoke-NativeCommand -FilePath 'git' -ArgumentList @('-C', $source, 'rev-parse', 'HEAD') -Quiet
 if ($head.ExitCode -ne 0 -or ($head.Output | Select-Object -Last 1) -ne $pin) {
     throw 'Source checkout does not match the framework pin.'
