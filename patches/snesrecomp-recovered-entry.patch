@@ -22,12 +22,6 @@ index 2451171e..da8b8af3 100644
  
  `tests/v2/test_hle_func_seam.py` pins every compiled arrival shape in the
  table, with and without a `func` line.
-diff --git a/lib/recomp-net b/lib/recomp-net
---- a/lib/recomp-net
-+++ b/lib/recomp-net
-@@ -1 +1 @@
--Subproject commit 8c76fb643339144a3a84d5ba8f5defe6250dcd26
-+Subproject commit 8c76fb643339144a3a84d5ba8f5defe6250dcd26-dirty
 diff --git a/runner/src/snes/interp_bridge.c b/runner/src/snes/interp_bridge.c
 index f9728c7b..99500e9c 100644
 --- a/runner/src/snes/interp_bridge.c

@@ -200,11 +200,12 @@ python -m unittest tests.test_decomp_guest_units -v
 ```
 
 The test runs the original ROM bytes in `interp816` and the C replacement from
-the same randomized state: 147 entries, 20,450 completed cases. They cover the
+the same randomized state: 147 entries, 21,087 completed cases. They cover the
 routines above, the 20 older entries that share the boundary, and every recovered
 block. The test compares all of WRAM, registers and flags, CPU cycles, master clocks
 including refresh, the order of observers and flow points, I/O writes, the
-instruction trace, and the state at each simulated NMI.
+instruction trace, and the state at each simulated NMI. Routines that compiled
+code calls are entered both ways, from the interpreter and from a compiled caller.
 Every reachable original byte is executed; `$81:A582-$A590` is dead code behind a
 constant. Two directed checks cover the page-crossing cost of 8-bit indexing,
 which no recovered routine uses yet, and an HDMA event that crosses a deadline.

@@ -35,11 +35,19 @@ enum {
 #define STREAM_DECODE 0x809f18u
 #define UPLOAD_LIST 0x808696u
 
+#define ANNOUNCE(pc) \
+    GuestBoundary(cpu, (pc)); \
+    uint32_t flow_next = KdcFlowReach(cpu, (uint32_t)cpu->PB << 16 | (pc)); \
+    if (flow_next) return interp_bridge_lle_yield_unwind(cpu, flow_next)
 #define REACH(pc) do { \
-        GuestBoundary(cpu, (pc)); \
-        uint32_t flow_next = KdcFlowReach(cpu, (uint32_t)cpu->PB << 16 | (pc)); \
-        if (flow_next) return interp_bridge_lle_yield_unwind(cpu, flow_next); \
+        ANNOUNCE(pc); \
         if (!GuestNative16(cpu)) return GuestDecline(cpu, (pc)); \
+    } while (0)
+/* A point on the first instruction of a routine that compiled code calls too.
+ * Declining there would unwind to the interpreter, which announces it again. */
+#define REACH_ENTRY(pc, frame_size) do { \
+        ANNOUNCE(pc); \
+        if (!GuestNative16(cpu)) return GuestRunOriginal(cpu, (pc), (frame_size)); \
     } while (0)
 
 /* JSL or JSR to a routine that is not recovered; interpretation continues there. */
@@ -570,7 +578,7 @@ BLOCK(KdcFlowCourseSelect, 0xd518, CourseSelect)
 
 /* $83:DD22: draw both halves of the handicap grid's three rows. */
 static RecompReturn HandicapGrid(CpuState *cpu) {
-    REACH(0xdd22);
+    REACH_ENTRY(0xdd22, 2);
     for (unsigned i = 0; i < 6; ++i) {
         uint16_t pc = (uint16_t)(0xdd22 + 6 * i);
         LdaImm(cpu, pc, (uint16_t)(i % 3));
@@ -581,13 +589,13 @@ static RecompReturn HandicapGrid(CpuState *cpu) {
     return Rts(cpu, 0xdd4d);
 }
 RecompReturn KdcFlowHandicapGrid(CpuState *cpu) {
-    return GuestContinue(cpu, 0xdd22, HandicapGrid);
+    return GuestEnter(cpu, 0xdd22, 2, true, HandicapGrid);
 }
 
 /* $83:DFC0: put the current player's handicap settings into play. */
 static RecompReturn HandicapApply(CpuState *cpu) {
     enum { POWER_LEVEL = 0xecfb, GUIDE_LEVEL = 0xecff, SPIN_LEVEL = 0xed03 };
-    REACH(0xdfc0);
+    REACH_ENTRY(0xdfc0, 3);
     LdyAbs(cpu, 0xdfc0, PLAYER_WORD);
     LdaAbsY(cpu, 0xdfc3, POWER_LEVEL);
     StaAbs(cpu, 0xdfc6, 0xecf9);
@@ -607,7 +615,7 @@ static RecompReturn HandicapApply(CpuState *cpu) {
     return Rtl(cpu, 0xdfea);
 }
 RecompReturn KdcFlowHandicapApply(CpuState *cpu) {
-    return GuestContinue(cpu, 0xdfc0, HandicapApply);
+    return GuestEnter(cpu, 0xdfc0, 3, true, HandicapApply);
 }
 
 /* ---- Scores, bank $83 ------------------------------------------------------ */

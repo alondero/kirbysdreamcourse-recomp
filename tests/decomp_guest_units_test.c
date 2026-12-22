@@ -408,6 +408,14 @@ static unsigned g_saved;
  * past the frame's deadline. C hands such calls to the interpreter instead. */
 enum { STREAM_DECODER = 0x809f18 };
 static unsigned g_dispatched;    /* calls C has made and is waiting for */
+static bool g_compiled_call;     /* a compiled caller, not the interpreter, enters next */
+static uint32_t g_called[256];   /* PCs replaced for compiled callers */
+static unsigned g_called_count;
+static bool is_called(uint32_t pc) {
+    for (unsigned i = 0; i < g_called_count; ++i)
+        if (((g_called[i] ^ pc) & 0x7fffff) == 0) return true;
+    return false;
+}
 static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
     const uint16_t end_s = (uint16_t)(g_m->cpu.S + frame + (outermost ? g_saved : 0));
     const uint32_t ret = return_address(end_s, frame);
@@ -435,6 +443,9 @@ static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
         if (!unit) { step_original(); continue; }
 
         const uint16_t entry_s = g_m->cpu.S;
+        const uint32_t entry_pc = g_m->pc;
+        const bool compiled = g_compiled_call;
+        g_compiled_call = false;
         const uint8_t entry_pb = g_m->cpu.PB = (uint8_t)(g_m->pc >> 16);
         ++g_c_calls;
         RecompReturn r = unit->fn(&g_m->cpu);
@@ -449,13 +460,16 @@ static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
                 g_m->failed = true;
             }
             g_m->pc = unit_ret;
-        } else if (!outermost) {
+        } else if (!outermost && (g_yield_deadline || compiled)) {
             return YIELD;
         } else {
-            /* A body that yields to its own PC with no deadline due declines:
-             * the interpreter executes that instruction. */
+            /* A deadline leaves every run; any other yield resumes in the run that
+             * entered the body. One to the body's own PC declines: the interpreter
+             * executes that instruction. Below a compiled caller it instead unwinds
+             * to the interpreter, which enters the body again. */
             snes_refresh_charge();   /* as the port does before the next opcode */
-            suppress = !g_yield_deadline && ((g_yield_pc ^ g_m->pc) & 0x7fffff) == 0;
+            suppress = !compiled && !g_yield_deadline &&
+                       ((g_yield_pc ^ entry_pc) & 0x7fffff) == 0;
             g_m->pc = g_yield_pc;
         }
     }
@@ -466,6 +480,7 @@ RecompReturn cpu_dispatch_call_pc_pushed(CpuState *cpu, uint32 pc24, uint32 site
     (void)cpu; (void)site; (void)ret;
     g_m->pc = pc24;
     ++g_dispatched;
+    g_compiled_call = g_use_replacements && is_called(pc24);
     RecompReturn r = run_frame(frame, false, false);
     --g_dispatched;
     return r;
@@ -977,7 +992,7 @@ static void setup_frame_step(void) {
 }
 /* In decimal mode this delegates to the original, which would not stop at the
  * end of the block. */
-static void setup_course_music(void) {
+static void setup_delegating_block(void) {
     setup_flow();
     start()->P &= (uint8_t)~CPU_P_D;
     cpu_p_to_mirrors(start());
@@ -1103,14 +1118,14 @@ const Unit kUnits[] = {
     { "hole finished", 0x80f48c, 3, KdcFlowHoleFinished, setup_flow, ONE(0xf48c, 0xf495), 40, true },
     { "frame step", 0x808f5b, 3, KdcFlowFrameStep, setup_frame_step, ONE(0x8f5b, 0x8f5e), 40, true },
     { "map selected", 0x80c168, 3, KdcFlowMapSelected, setup_flow, ONE(0xc168, 0xc16e), 40, true },
-    { "course music", 0x80c967, 3, KdcHleCourseMusic, setup_course_music, ONE(0xc967, 0xc99d), 100, true },
+    { "course music", 0x80c967, 3, KdcHleCourseMusic, setup_delegating_block, ONE(0xc967, 0xc99d), 100, true },
     { "hole music", 0x80c988, 3, KdcFlowHoleMusic, setup_flow, ONE(0xc988, 0xc99d), 60, true },
     { "backdrop ramp", 0x80d4dd, 3, KdcHleBackdropRamp, setup_flow, ONE(0xd4dd, 0xd517), 100 },
     { "scenery ramp", 0x80d4fd, 3, KdcFlowSceneryRamp, setup_flow, ONE(0xd4fd, 0xd517), 60 },
-    { "scenery load a", 0x80d6e2, 3, KdcHleSceneryLoadA, setup_flow, ONE(0xd6e2, 0xd6fd), 40, true },
+    { "scenery load a", 0x80d6e2, 3, KdcHleSceneryLoadA, setup_delegating_block, ONE(0xd6e2, 0xd6fd), 40, true },
     { "scenery tiles a", 0x80d6e8, 3, KdcFlowSceneryTilesA, setup_flow, ONE(0xd6e8, 0xd6fd), 40, true },
     { "scenery map a", 0x80d703, 3, KdcFlowSceneryMapA, setup_flow, ONE(0xd703, 0xd712), 40 },
-    { "scenery load b", 0x80d712, 3, KdcHleSceneryLoadB, setup_flow, ONE(0xd712, 0xd72d), 40, true },
+    { "scenery load b", 0x80d712, 3, KdcHleSceneryLoadB, setup_delegating_block, ONE(0xd712, 0xd72d), 40, true },
     { "scenery tiles b", 0x80d718, 3, KdcFlowSceneryTilesB, setup_flow, ONE(0xd718, 0xd72d), 40, true },
     { "scenery map b", 0x80d733, 3, KdcFlowSceneryMapB, setup_flow, ONE(0xd733, 0xd748), 40 },
     { "course palette", 0x80d839, 3, KdcHleCoursePaletteMain, setup_flow, ONE(0xd839, 0xd851), 60 },
@@ -1139,8 +1154,8 @@ const Unit kUnits[] = {
     { "score store", 0x83d4f6, 3, KdcHleScoreStore, setup_flow, ONE(0xd4f6, 0xd518), 60 },
     { "score stored", 0x83d50a, 3, KdcFlowScoreStored, setup_flow, ONE(0xd50a, 0xd50b), 20 },
     { "course select", 0x83d518, 3, KdcFlowCourseSelect, setup_flow, ONE(0xd518, 0xd535), 40, true },
-    { "handicap grid", 0x83dd22, 2, KdcFlowHandicapGrid, setup_flow, ONE(0xdd22, 0xdd4e), 40 },
-    { "handicap apply", 0x83dfc0, 3, KdcFlowHandicapApply, setup_flow, ONE(0xdfc0, 0xdfeb), 60 },
+    { "handicap grid", 0x83dd22, 2, KdcFlowHandicapGrid, setup_flow, ONE(0xdd22, 0xdd4e), 400 },
+    { "handicap apply", 0x83dfc0, 3, KdcFlowHandicapApply, setup_flow, ONE(0xdfc0, 0xdfeb), 400 },
     { "palette scripts", 0x8482b2, 3, KdcFlowPaletteScripts, setup_flow, ONE(0x82b2, 0x82c3), 40, true },
     { "weather select", 0x84cd38, 3, KdcFlowWeatherSelect, setup_flow, ONE(0xcd38, 0xcd42), 40, true },
     { "course intro", 0x86fc95, 3, KdcFlowCourseIntro, setup_flow, ONE(0xfc95, 0xfc98), 20, true },
@@ -1188,7 +1203,7 @@ static void make_case(const Unit *unit, uint64_t seed) {
     g_start.pc = (uint32_t)c->PB << 16 | (uint16_t)unit->pc;
 }
 
-static bool run_case(const Unit *unit, Machine *m, bool replaced, unsigned budget) {
+static bool run_case(const Unit *unit, Machine *m, bool replaced, bool compiled, unsigned budget) {
     *m = g_start;
     g_m = m;
     g_use_replacements = replaced;
@@ -1197,6 +1212,7 @@ static bool run_case(const Unit *unit, Machine *m, bool replaced, unsigned budge
     g_trace_count = 0;
     g_at_boundary = false;
     g_block = unit->block ? unit : NULL;
+    g_compiled_call = compiled;
     (void)run_frame(unit->frame, true, false);
     g_block = NULL;
     if (!replaced) g_trace_original_count = g_trace_count;
@@ -1337,9 +1353,13 @@ int main(int argc, char **argv) {
     FILE *f = fopen(argv[1], "rb");
     if (!f || fread(g_rom, 1, ROM_SIZE, f) != ROM_SIZE) return 2;
     fclose(f);
-    /* Optional shard: unit index modulo N. */
+    /* Optional shard: unit index modulo N. Then the PCs compiled code calls. */
     unsigned shards = argc > 3 ? (unsigned)atoi(argv[3]) : 1;
     unsigned shard = argc > 3 ? (unsigned)atoi(argv[2]) : 0;
+    for (int i = 4; i < argc; ++i) {
+        if (g_called_count == sizeof(g_called) / sizeof(g_called[0])) return 2;
+        g_called[g_called_count++] = (uint32_t)strtoul(argv[i], NULL, 16);
+    }
     index_task_types();
     unsigned failures = shard == 0 ? indexed_timing() + hdma_boundary() : 0, total = 0;
     for (unsigned u = 0; u < kUnitCount; ++u) {
@@ -1351,10 +1371,10 @@ int main(int argc, char **argv) {
             uint64_t seed = (uint64_t)unit->pc << 32 | i;
             make_case(unit, seed);
             memset(g_pending, 0, sizeof(g_pending));
-            if (!run_case(unit, &g_original, false, 400000)) continue;
+            if (!run_case(unit, &g_original, false, false, 400000)) continue;
             ++done;
             for (unsigned j = 0; j < sizeof(g_covered); ++j) g_covered[j] |= g_pending[j];
-            if (!run_case(unit, &g_replaced, true, 1000000) || g_replaced.failed) {
+            if (!run_case(unit, &g_replaced, true, (i & 1) && is_called(unit->pc), 1000000) || g_replaced.failed) {
                 fprintf(stderr, "%s seed %llu: replacement did not return\n", unit->name,
                         (unsigned long long)seed);
                 ++bad;

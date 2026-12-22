@@ -40,6 +40,11 @@ class RepositoryContractTest(unittest.TestCase):
         missing = observed - set(re.findall(r'^    \{ 0x([0-9a-f]{6}),', entries, re.M))
         self.assertEqual(missing, set(), 'observed only when everything is interpreted')
 
+    def test_framework_patches_leave_submodules_alone(self):
+        changed = [name for name in tracked('patches/*.patch')
+                   if 'Subproject commit' in (ROOT / name).read_text(encoding='utf-8')]
+        self.assertEqual(changed, [], 'exported from a dirty framework checkout')
+
     def test_instructions_name_files_that_exist(self):
         # THIRD_PARTY_ATTRIBUTION.md quotes upstream paths.
         files = [name for name in tracked('*.md', '.agents', 'tools', 'CMakeLists.txt')
