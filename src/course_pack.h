@@ -85,6 +85,9 @@ bool KdcCoursePackLoadIpsMemory(const uint8_t *ips, size_t ips_size,
                                 char *error_buf, size_t error_size);
 bool KdcCoursePackLoadIpsFile(const char *path,
                               char *error_buf, size_t error_size);
+/* The same check without adding anything to the catalog. */
+bool KdcCoursePackValidateIpsMemory(const uint8_t *ips, size_t ips_size,
+                                    char *error_buf, size_t error_size);
 bool KdcCoursePackValidateIpsFile(const char *path,
                                   char *error_buf, size_t error_size);
 /* Reads a hole's cells back out of an external pack: its size and the

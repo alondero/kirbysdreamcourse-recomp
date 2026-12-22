@@ -7,6 +7,7 @@
 #include "editor_orbit.h"
 #include "course_pack.h"
 #include "practice.h"
+#include "synthetic_ips.h"
 #include "snes_overlay_draw.h"
 #include <math.h>
 #include <stdio.h>
@@ -464,6 +465,109 @@ static void CheckOrbitAndPlay(void)
     CHECK(Press("exit") == KDC_EDITOR_UI_EXIT);
 }
 
+/* Every part with choices can be turned by controller and by clicking, at
+ * the narrowest window with the menu open as well as at a wide one. */
+static void CheckVariants(void)
+{
+    static const int widths[] = {256, WIDTH};
+    float x, y;
+    char control[16];
+    for (int w = 0; w < 2; ++w) {
+        in.frame_width = widths[w];
+        Frame(0);
+        for (int drawer = 0; drawer < 2; ++drawer) {
+            if (drawer) Press("menu");
+            for (int part = 0; part < KdcEditorPartCount(); ++part) {
+                const KdcEditorPart *p = KdcEditorPartGet(part);
+                if (p->count < 2) continue;
+                snprintf(control, sizeof(control), "tab %d", p->tab);
+                Press(control);
+                for (int i = 0; !KdcEditorUiFind(p->name, &x, &y); ++i) {
+                    CHECK(i < 200);
+                    Key(KDC_EDITOR_KEY_PART_NEXT);
+                    for (int f = 0; f < 20; ++f) Frame(0);
+                }
+                Press(p->name);
+                CHECK(KdcEditorUiFind("turn", &x, &y) && x > 0 && x < widths[w]);
+                int before = KdcEditorActiveBrush()->value;
+                Press("turn");
+                CHECK(KdcEditorActiveBrush()->value != before);
+                if (drawer) continue;
+                for (int i = 0; i < p->count; ++i) {
+                    snprintf(control, sizeof(control), "variant %d", i);
+                    Press(control);
+                    CHECK(KdcEditorActiveBrush()->value == p->values[i]);
+                }
+                /* Down reaches the choices, Right moves along them. */
+                Press("variant 0");
+                in.present = false;
+                Tap(SNES_PAD_Y);
+                Tap(SNES_PAD_DOWN);
+                Tap(SNES_PAD_RIGHT);
+                CHECK(KdcEditorActiveBrush()->value == p->values[1]);
+                Tap(SNES_PAD_B);
+                in.present = true;
+            }
+            if (drawer) Press("close");
+        }
+    }
+}
+
+/* Another author's pack is added whole or not at all. */
+static void CheckOtherPacks(const char *courses)
+{
+    char message[160], path[1100];
+    size_t size;
+    uint8_t *ips = BuildSyntheticGdcIps(&size, 5u, 0x0cu);
+    unsigned packs = KdcCoursePackCount();
+    static const char *const names[] = {"pack.zip", ".ips", "folder/", ""};
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(!KdcEditorCourseImport(ips, size, names[i], message, sizeof(message)));
+    CHECK(strstr(message, ".ips"));
+    snprintf(path, sizeof(path), "%s/taken.ips", courses);
+    FILE *file = fopen(path, "wb");
+    CHECK(file && fputs("mine", file) >= 0 && !fclose(file));
+    CHECK(!KdcEditorCourseImport(ips, size, "from/taken.ips", message, sizeof(message)));
+    CHECK(strstr(message, "already"));
+    CHECK(KdcCoursePackCount() == packs);
+    CHECK(!remove(path));
+    CHECK(KdcEditorCourseImport(ips, size, "from/Other.IPS", message, sizeof(message)));
+    CHECK(KdcCoursePackCount() == packs + 1);
+    snprintf(path, sizeof(path), "%s/Other.IPS", courses);
+    CHECK(!strcmp(KdcCoursePackGet(packs)->source_path, path));
+    free(ips);
+}
+
+static void CheckLibraryLimits(void)
+{
+    char first[1024], second[1024], message[160];
+    /* Names that make the same file name still get their own files. */
+    CHECK(KdcEditorCourseNew());
+    KdcEditorCourseRename("Twin Peaks");
+    int twin = KdcEditorCourseCurrent();
+    CHECK(KdcEditorCourseNew());
+    KdcEditorCourseRename("twin-peaks!");
+    CHECK(KdcEditorCoursePatchPath(second, sizeof(second)));
+    CHECK(KdcEditorCourseOpen(twin));
+    CHECK(KdcEditorCoursePatchPath(first, sizeof(first)));
+    CHECK(strcmp(first, second));
+
+    /* A full library says so and keeps the open course as it was. */
+    size_t size;
+    uint8_t *saved = ReadAll("../course-01.kdccourse", &size);
+    CHECK(KdcEditorCourseImport(saved, size, "a.kdccourse", message, sizeof(message)));
+    while (KdcEditorCourseNew()) {}
+    CHECK(KdcEditorCourseCount() == KDC_COURSE_LIBRARY);
+    KdcEditorCourseRename("Last");
+    unsigned revision = kdc_editor.revision;
+    CHECK(!KdcEditorCourseImport(saved, size, "a.kdccourse", message, sizeof(message)));
+    CHECK(strstr(message, "room") && kdc_editor.revision == revision);
+    CHECK(KdcEditorCourseHoleState(1) == KDC_HOLE_EMPTY);
+    CHECK(!KdcEditorCourseImport(saved, size - 1, "a.kdccourse", message, sizeof(message)));
+    CHECK(strstr(message, "damaged"));
+    free(saved);
+}
+
 int main(int argc, char **argv)
 {
     static uint32_t picture[WIDTH * 4 * KDC_EDITOR_UI_HEIGHT];
@@ -502,6 +606,13 @@ int main(int argc, char **argv)
     CHECK(KdcEditorCourseHoleState(0) == KDC_HOLE_READY);
     CheckCourse();
     CheckOrbitAndPlay();
+    KdcEditorUiOpen();
+    in.buttons = 0;
+    Frame(0);
+    KdcEditorUiSetHost(NULL);
+    CheckVariants();
+    CheckOtherPacks(argv[1]);
+    CheckLibraryLimits();
 
     /* Without a readable cartridge the interface still draws. */
     KdcEditorUiOpen();

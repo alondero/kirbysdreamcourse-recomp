@@ -152,8 +152,9 @@ static void PrepareInk(void)
 static void PrepareSky(void)
 {
     const KdcScenery *scenery = KdcSceneryFromTiles(chars, palette, map, true);
+    if (!scenery) return; /* the backdrop stays a plain colour */
     sky = malloc(1024 * 1024 * sizeof(*sky));
-    if (!sky || !scenery) return;
+    if (!sky) return;
     uint32_t back = Color(palette[0]);
     for (unsigned i = 0; i < 1024 * 1024; ++i) {
         unsigned ink = scenery->hd ? scenery->hd[i] :
@@ -444,7 +445,8 @@ const KdcImage *KdcEditorCellImage(KdcEditorCell cell)
         for (int y = 0; y < pose->height; ++y)
             for (int x = 0; x < pose->width; ++x) {
                 uint32_t ink = pose->levels[0][(size_t)y * pose->width + x];
-                if (ink && left + x >= 0 && left + x < WIDTH * kScale && top + y >= 0)
+                if (ink && left + x >= 0 && left + x < WIDTH * kScale &&
+                    top + y >= 0 && top + y < height * kScale)
                     pixels[(size_t)(top + y) * WIDTH * kScale + left + x] = ink;
             }
     }
