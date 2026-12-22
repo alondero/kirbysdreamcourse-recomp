@@ -147,9 +147,10 @@ saved word; the replacement keeps that asymmetry.
 ## Shared instruction layer
 
 `src/decomp_65816.h` supplies one helper per 65816 instruction, named with its
-original PC. `src/decomp_guest.c` holds the single yield stack and the boundary
-that every recovered unit uses, including the older sprite queue, submission and
-projection units. Between instructions it does what the interpreter does:
+original PC. `src/decomp_guest.c` holds the one yield stack these five units
+share, and the instruction boundary that every timed unit uses. The older sprite
+queue, submission and projection units use that boundary but keep their own yield
+stacks. Between instructions it does what the interpreter does:
 
 1. charge DRAM refresh (40 clocks per scanline);
 2. read the next HDMA slot, then advance the beam;

@@ -1,9 +1,10 @@
 #ifndef KDC_DECOMP_GUEST_H
 #define KDC_DECOMP_GUEST_H
 
-/* Timing and yielding shared by every recovered unit. The state lives in
- * decomp_guest.c: one yield stack and one instruction in progress, however many
- * units are linked. */
+/* Timing and yielding shared by recovered units. The state lives in
+ * decomp_guest.c: one yield stack and one instruction in progress for every unit
+ * on decomp_65816.h. The older sprite queue, submission and projection units use
+ * only GuestDeadlineDue and keep their own yield stacks. */
 
 #include <setjmp.h>
 #include <stdbool.h>
