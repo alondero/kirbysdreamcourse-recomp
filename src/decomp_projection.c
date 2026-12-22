@@ -4,6 +4,7 @@
 #include <setjmp.h>
 
 #include "beam_frame_driver.h"
+#include "common_cpu_infra.h"
 #include "course_sprites.h"
 #include "snes/snes.h"
 #include "snes/snes_cycles.h"

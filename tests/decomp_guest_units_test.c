@@ -1,0 +1,879 @@
+/* Differential oracle for the recovered units built on src/decomp_65816.h.
+ *
+ * Each case runs twice from one randomized machine: once with only the
+ * original bytes on interp816, once with the C replacements installed at their
+ * entry points. Both runs take a simulated NMI at the same random master
+ * clocks. The replacement run reaches it the way the port does: C yields its
+ * exact PC, the C frames unwind, and the interpreter continues mid-routine
+ * until the next replaced entry. The full machine state is logged at every
+ * delivery, so a wrong register, flag, stack byte, WRAM byte or clock at any
+ * sampled instruction boundary is a failure, not only a wrong result. The PC of
+ * every executed instruction, hence every possible resume PC, is compared too.
+ *
+ * Cases whose original run does not return within a step budget (random state
+ * can make either program hang) are discarded, and every entry must still
+ * reach full instruction coverage of its original bytes from completed cases.
+ *
+ * No ROM bytes are embedded in this file. */
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "common_cpu_infra.h"
+#include "cpu_state.h"
+#include "decomp_camera_scroll.h"
+#include "decomp_player_state.h"
+#include "decomp_sprite_finish.h"
+#include "decomp_task_scheduler.h"
+#include "decomp_upload_queue.h"
+#include "interp816.h"
+#include "snes/snes.h"
+#include "snes/snes_cycles.h"
+
+#define WRAM_SIZE 0x20000u
+#define ROM_SIZE 0x100000u
+#define MAX_LOG 4096
+#define YIELD ((RecompReturn)RECOMP_RETURN_LLE_UNWIND_BASE)
+
+typedef struct Event {
+    uint32_t kind_pc;
+    uint64_t master, cycles, wram;
+    uint16_t a, x, y, s, d;
+    uint8_t db, p, pb;
+} Event;
+
+typedef struct Machine {
+    uint8_t wram[WRAM_SIZE];
+    CpuState cpu;
+    uint32_t pc;                 /* 24-bit; meaningful while interpreting */
+    Event log[MAX_LOG];
+    unsigned log_count;
+    uint64_t next_nmi;
+    uint64_t refresh_phase, refresh_upto;
+    uint32_t nmi_period;         /* zero: no interrupts */
+    unsigned steps;
+    bool capped, failed;
+} Machine;
+
+static uint8_t g_rom[ROM_SIZE];
+static Machine g_start, g_original, g_replaced;
+static Machine *g_m;
+static bool g_use_replacements;
+static uint32_t g_yield_pc;
+static unsigned g_step_budget;
+static uint8_t g_covered[0x800000 / 8], g_pending[0x800000 / 8];
+static uint64_t g_bus_master;
+static unsigned g_bus_count;
+static unsigned g_c_calls, g_c_yields;
+
+Snes *g_snes;                    /* NULL: no HDMA events in this oracle */
+uint8_t g_memsel;
+
+/* ---- Bus -------------------------------------------------------------------- */
+
+static uint32_t speed(uint32_t adr) {
+    uint8_t bank = (uint8_t)(adr >> 16);
+    uint16_t addr = (uint16_t)adr;
+    if (bank >= 0x40 && bank <= 0x7f) return 8;
+    if (bank >= 0xc0) return g_memsel ? 6 : 8;
+    if (addr >= 0x8000) return bank <= 0x3f ? 8 : g_memsel ? 6 : 8;
+    if (addr < 0x2000) return 8;
+    if (addr < 0x4000) return 6;
+    if (addr < 0x4200) return 12;
+    if (addr < 0x6000) return 6;
+    return 8;
+}
+
+/* Program counters in execution order. A recovered instruction polls the
+ * deadline and then prices its own fetch, which names the PC it would yield. */
+#define MAX_TRACE 1000000
+static uint32_t g_trace_original[MAX_TRACE], g_trace_replaced[MAX_TRACE];
+static uint32_t *g_trace;
+static unsigned g_trace_count, g_trace_original_count;
+static bool g_at_boundary;
+
+static void trace(uint32_t pc) {
+    if (g_trace && g_trace_count < MAX_TRACE) g_trace[g_trace_count++] = pc;
+}
+uint32_t cpu_region_speed(uint32_t adr) {
+    if (g_at_boundary) { g_at_boundary = false; trace(adr); }
+    return speed(adr);
+}
+
+static int wram_offset(uint32_t adr) {
+    uint8_t bank = (uint8_t)(adr >> 16);
+    uint16_t addr = (uint16_t)adr;
+    if (bank == 0x7e || bank == 0x7f) return (int)(adr - 0x7e0000);
+    if (addr < 0x2000 && !(bank & 0x40)) return addr;
+    return -1;
+}
+
+static void log_event(uint32_t kind_pc, bool full) {
+    if (g_m->log_count >= MAX_LOG) { g_m->capped = true; return; }
+    Event *e = &g_m->log[g_m->log_count++];
+    memset(e, 0, sizeof(*e));
+    e->kind_pc = kind_pc;
+    if (!full) return;
+    const CpuState *c = &g_m->cpu;
+    e->master = c->master_cycles; e->cycles = c->cycles;
+    e->a = c->A; e->x = c->X; e->y = c->Y; e->s = c->S; e->d = c->D;
+    e->db = c->DB; e->p = c->P; e->pb = c->PB;
+    uint64_t h = 1469598103934665603ull, w;
+    for (unsigned i = 0; i < WRAM_SIZE; i += 8) {
+        memcpy(&w, g_m->wram + i, 8);
+        h = (h ^ w) * 1099511628211ull;
+        h ^= h >> 29;
+    }
+    e->wram = h;
+}
+
+static uint8_t bus_read(uint32_t adr) {
+    int off = wram_offset(adr);
+    if (off >= 0) return g_m->wram[off];
+    uint16_t addr = (uint16_t)adr;
+    if (addr >= 0x8000)
+        return g_rom[((((adr >> 16) & 0x7f) << 15) | (addr & 0x7fff)) % ROM_SIZE];
+    return (uint8_t)(addr * 37u >> 3);
+}
+
+static void bus_write(uint32_t adr, uint8_t value) {
+    int off = wram_offset(adr);
+    if (off >= 0) g_m->wram[off] = value;
+    else if ((uint16_t)adr < 0x8000)
+        log_event(0x40000000u | (uint32_t)(uint16_t)adr << 8 | value, false);
+}
+
+static uint8_t interp_read(void *mem, uint32_t adr) {
+    (void)mem;
+    g_bus_master += speed(adr); ++g_bus_count;
+    return bus_read(adr);
+}
+static void interp_write(void *mem, uint32_t adr, uint8_t value) {
+    (void)mem;
+    g_bus_master += speed(adr); ++g_bus_count;
+    bus_write(adr, value);
+}
+
+uint8 cpu_read8_paced(CpuState *cpu, uint8 bank, uint16 addr) {
+    uint32_t adr = ((uint32_t)bank << 16) | addr;
+    cpu->master_cycles += speed(adr);
+    return bus_read(adr);
+}
+void cpu_write8_paced(CpuState *cpu, uint8 bank, uint16 addr, uint8 value) {
+    uint32_t adr = ((uint32_t)bank << 16) | addr;
+    cpu->master_cycles += speed(adr);
+    bus_write(adr, value);
+}
+
+/* ---- Framework services the replacements use ---------------------------------- */
+
+void snes_sync_master_clock(Snes *snes, uint64_t clock) { (void)snes; (void)clock; }
+uint64_t snes_beam_frame_driver_next_hdma_event(bool *init) { *init = false; return UINT64_MAX; }
+void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) { (void)init; (void)event; }
+int interp816_opcode_hook(uint32_t addr) { (void)addr; return 0; }
+
+/* DRAM refresh: 40 clocks per scanline, the stall itself included. The original
+ * settles after every instruction, so a replacement must do the same. */
+void snes_refresh_charge(void) {
+    uint64_t *clock = &g_m->cpu.master_cycles;
+    g_m->refresh_phase += *clock - g_m->refresh_upto;
+    while (g_m->refresh_phase >= 1364) {
+        g_m->refresh_phase += 40 - 1364;
+        *clock += 40;
+    }
+    g_m->refresh_upto = *clock;
+}
+
+static bool nmi_due(void) {
+    return g_m->nmi_period && g_m->cpu.master_cycles >= g_m->next_nmi;
+}
+int interp_bridge_lle_master_deadline_reached(const CpuState *cpu) {
+    (void)cpu;
+    g_at_boundary = true;
+    return nmi_due();
+}
+RecompReturn interp_bridge_lle_yield_unwind(CpuState *cpu, uint32 pc24) {
+    (void)cpu;
+    g_yield_pc = pc24;
+    g_at_boundary = false;
+    ++g_c_yields;
+    return YIELD;
+}
+
+void KdcObserveSprites(const CpuState *cpu, uint32_t pc) {
+    (void)cpu;
+    log_event(0x800000u | pc, true);
+}
+void KdcObserveProjection(const CpuState *cpu, uint32_t pc) {
+    (void)cpu;
+    log_event(0x800000u | pc, true);
+}
+static bool is_observed(uint32_t pc) {
+    switch (pc & 0x7fffff) {
+    case 0x00dfc0: case 0x00e525:
+    case 0x01aefc: case 0x01af2d: case 0x01af58: case 0x01ae70: case 0x01aea1:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* ---- Units ------------------------------------------------------------------- */
+
+typedef struct Unit {
+    const char *name;
+    uint32_t pc;
+    uint8_t frame;
+    RecompReturn (*fn)(CpuState *);
+    void (*setup)(void);
+    uint16_t range[2][2];        /* original code bytes, end exclusive */
+    unsigned cases;
+} Unit;
+extern const Unit kUnits[];
+extern const unsigned kUnitCount;
+
+static const Unit *find_unit(uint32_t pc) {
+    for (unsigned i = 0; i < kUnitCount; ++i)
+        if ((kUnits[i].pc & 0x7fffff) == (pc & 0x7fffff)) return &kUnits[i];
+    return NULL;
+}
+
+/* ---- Execution ------------------------------------------------------------------ */
+
+static Interp816 *s_ip;
+
+static void step_original(void) {
+    CpuState *c = &g_m->cpu;
+    trace(g_m->pc);
+    if (is_observed(g_m->pc)) log_event(0x800000u | g_m->pc, true);
+    if (!s_ip) s_ip = interp816_init(NULL, interp_read, interp_write);
+    Interp816 *ip = s_ip;
+    ip->a = c->A; ip->x = c->X; ip->y = c->Y; ip->sp = c->S; ip->dp = c->D;
+    ip->db = c->DB; ip->k = (uint8_t)(g_m->pc >> 16); ip->pc = (uint16_t)g_m->pc;
+    ip->e = c->emulation;
+    ip->waiting = ip->stopped = false;           /* a discarded case may STP */
+    interp816_setFlags(ip, c->P);
+    if (!g_use_replacements) {
+        /* Mark opcode and operand bytes; at most four per instruction. */
+        uint8_t op = bus_read(g_m->pc);
+        unsigned mode = SNES_OP_MODE[op], length = 2;
+        bool m = c->m_flag, x = c->x_flag;
+        if (mode == SNES_MODE_IMP || mode == SNES_MODE_ACC) length = 1;
+        else if (mode == SNES_MODE_IMM) {
+            bool index = op == 0xa0 || op == 0xa2 || op == 0xc0 || op == 0xe0;
+            length = (op == 0xc2 || op == 0xe2) ? 2
+                   : (op == 0x44 || op == 0x54) ? 3 : (index ? x : m) ? 2 : 3;
+        } else if (mode == SNES_MODE_LONG || mode == SNES_MODE_LONG_X) length = 4;
+        else if (mode == SNES_MODE_ABS || mode == SNES_MODE_ABS_X ||
+                 mode == SNES_MODE_ABS_Y || mode == SNES_MODE_REL16 ||
+                 mode == SNES_MODE_INDIR || mode == SNES_MODE_INDIR_X) length = 3;
+        for (unsigned i = 0; i < length; ++i) {
+            uint32_t at = (g_m->pc + i) & 0x7fffff;
+            g_pending[at >> 3] |= (uint8_t)(1u << (at & 7));
+        }
+    }
+    g_bus_master = 0; g_bus_count = 0;
+    unsigned cycles = (unsigned)interp816_runOpcode(ip);
+    unsigned internal = cycles > g_bus_count ? cycles - g_bus_count : 0;
+    c->A = ip->a; c->X = ip->x; c->Y = ip->y; c->S = ip->sp; c->D = ip->dp;
+    c->DB = ip->db; c->PB = ip->k; c->emulation = ip->e;
+    c->P = interp816_getFlags(ip);
+    cpu_p_to_mirrors(c);
+    c->cycles += cycles;
+    c->master_cycles += g_bus_master + (uint64_t)internal * 6u;
+    snes_refresh_charge();
+    g_m->pc = (uint32_t)ip->k << 16 | ip->pc;
+}
+
+/* What the game's NMI handler does to the state these routines wait on. */
+static void deliver_nmi(void) {
+    uint8_t *w = g_m->wram;
+    log_event(g_m->pc, true);
+    w[0x26] = w[0x27] = 0;                          /* byte budget */
+    w[0x22] = w[0x24]; w[0x23] = w[0x25];           /* ring drained */
+    w[0x2a] = 0xff; w[0x2b] = 0xff;                 /* buffer drained */
+    w[0x4d] = 1; w[0x4e] = 0;
+    g_m->next_nmi = g_m->cpu.master_cycles + g_m->nmi_period;
+}
+
+static uint32_t return_address(uint8_t frame) {
+    uint16_t s = g_m->cpu.S;
+    uint16_t pc = (uint16_t)(g_m->wram[(uint16_t)(s + 1)] |
+                             g_m->wram[(uint16_t)(s + 2)] << 8);
+    uint8_t bank = frame == 3 ? g_m->wram[(uint16_t)(s + 3)]
+                              : (uint8_t)(g_m->pc >> 16);
+    return (uint32_t)bank << 16 | (uint16_t)(pc + 1);
+}
+
+/* Run from g_m->pc until the frame on the stack has been consumed. Below the
+ * outermost level an interrupt or a C yield unwinds to that level. */
+static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
+    const uint32_t ret = return_address(frame);
+    const uint16_t end_s = (uint16_t)(g_m->cpu.S + frame);
+    for (;;) {
+        if (g_m->cpu.S == end_s && g_m->pc == ret) return RECOMP_RETURN_NORMAL;
+        if (g_m->capped || g_m->failed || ++g_m->steps > g_step_budget) {
+            g_m->capped = true;
+            return YIELD;
+        }
+        if (nmi_due()) {
+            if (!outermost) { g_yield_pc = g_m->pc; return YIELD; }
+            deliver_nmi();
+        }
+        const Unit *unit = g_use_replacements && !suppress ? find_unit(g_m->pc) : NULL;
+        suppress = false;
+        if (!unit) { step_original(); continue; }
+
+        const uint32_t unit_ret = return_address(unit->frame);
+        const uint16_t unit_s = (uint16_t)(g_m->cpu.S + unit->frame);
+        g_m->cpu.PB = (uint8_t)(g_m->pc >> 16);
+        ++g_c_calls;
+        RecompReturn r = unit->fn(&g_m->cpu);
+        if (r == RECOMP_RETURN_NORMAL) {
+            if (g_m->cpu.S != unit_s || g_m->cpu.PB != unit_ret >> 16) {
+                fprintf(stderr, "%s: bad return S=%04X PB=%02X\n", unit->name,
+                        g_m->cpu.S, g_m->cpu.PB);
+                g_m->failed = true;
+            }
+            g_m->pc = unit_ret;
+        } else if (!outermost) {
+            return YIELD;
+        } else {
+            g_m->pc = g_yield_pc;
+        }
+    }
+}
+
+RecompReturn cpu_dispatch_call_pc_pushed(CpuState *cpu, uint32 pc24, uint32 site,
+                                         uint8 frame, uint32 *ret) {
+    (void)cpu; (void)site; (void)ret;
+    g_m->pc = pc24;
+    return run_frame(frame, false, false);
+}
+RecompReturn interp_tier_run_call_frame(CpuState *cpu, uint32 pc24, uint32 site,
+                                        uint8 frame, uint32 *ret) {
+    (void)cpu; (void)site; (void)ret;
+    g_m->pc = pc24;
+    return run_frame(frame, false, true);
+}
+
+/* ---- State generation -------------------------------------------------------- */
+
+static uint64_t s_rng;
+static uint32_t rnd(void) {
+    s_rng ^= s_rng << 13; s_rng ^= s_rng >> 7; s_rng ^= s_rng << 17;
+    return (uint32_t)(s_rng >> 16);
+}
+static uint32_t below(uint32_t n) { return rnd() % n; }
+static int32_t range(int32_t lo, int32_t hi) { return lo + (int32_t)below((uint32_t)(hi - lo + 1)); }
+static bool chance(uint32_t percent) { return below(100) < percent; }
+
+static void put(uint32_t at, uint32_t v) {
+    g_start.wram[at] = (uint8_t)v;
+    g_start.wram[at + 1] = (uint8_t)(v >> 8);
+}
+static uint16_t get(uint32_t at) {
+    return (uint16_t)(g_start.wram[at] | g_start.wram[at + 1] << 8);
+}
+static uint8_t rom_byte(uint32_t adr) {
+    return g_rom[((((adr >> 16) & 0x7f) << 15) | (adr & 0x7fff)) % ROM_SIZE];
+}
+static CpuState *start(void) { return &g_start.cpu; }
+
+/* Execute an original routine while preparing a case. */
+static void prepare_with(uint32_t pc) {
+    CpuState saved = g_start.cpu;
+    uint32_t period = g_start.nmi_period;
+    g_m = &g_start;
+    g_trace = NULL;
+    g_use_replacements = false;
+    g_start.nmi_period = 0;
+    g_start.cpu.S -= 3;
+    put(g_start.cpu.S + 1u, 0x8fff);
+    g_start.wram[(uint16_t)(g_start.cpu.S + 3)] = 0x80;
+    g_start.pc = pc;
+    (void)run_frame(3, true, false);
+    g_start.cpu = saved;
+    g_start.nmi_period = period;
+    g_start.steps = 0;
+    g_start.log_count = 0;
+}
+
+enum { SLOTS = 64 };
+static unsigned s_type_of_priority[5][256], s_type_count[5];
+
+/* No type inside the game's table has priority zero, but the list exists; two
+ * indices past the table's end read as such and reach it. */
+static void index_task_types(void) {
+    for (unsigned type = 0; type < 0x100; ++type) {
+        unsigned priority = rom_byte(0x80ed3a + 4 * type + 3);
+        if (priority <= 8 && !(priority & 1))
+            s_type_of_priority[priority / 2][s_type_count[priority / 2]++] = type;
+    }
+}
+static unsigned random_type(void) {
+    unsigned p;
+    do p = below(5); while (!s_type_count[p]);
+    return s_type_of_priority[p][below(s_type_count[p])];
+}
+
+static void task_arrays(unsigned live_percent) {
+    unsigned live = 0;
+    for (unsigned i = 0; i < SLOTS; ++i) {
+        bool on = chance(live_percent) || i == 1;
+        if (i == 5) on = false;
+        put(0x4e1c + 2 * i, on ? below(6) : 0xffff);
+        put(0x4e9c + 2 * i, on ? 2 * below(5) : 0xffff);
+        put(0x4f1c + 2 * i, 2 * below(SLOTS));
+        put(0x679c + 2 * i, on && chance(50) ? 2 * below(5) : 0xffff);
+        live += on;
+    }
+    put(0x6820, live);
+    put(0x681e, chance(50) ? 0xffff : below(3));
+    put(0x681c, below(4));
+    put(0x6824, 10); put(0x6822, 5);
+    for (unsigned dp = 0xec; dp <= 0xf4; dp += 2)
+        put(start()->D + dp, 2 * below(SLOTS));
+}
+
+static void setup_plain(void) {
+    put(0x1807, 2 * below(2)); put(0x180b, 2 * below(2));
+}
+static void setup_task_create(void) {
+    task_arrays(chance(20) ? 98 : 40);
+    start()->A = (uint16_t)random_type();
+}
+static void setup_task_free(void) {
+    task_arrays(60);
+    unsigned slot = below(SLOTS);
+    put(0x4e9c + 2 * slot, 2 * below(5));
+    start()->Y = (uint16_t)(2 * slot);
+}
+static void setup_task_suspend(void) { task_arrays(1 + below(90)); }
+static void setup_task_resume_all(void) {
+    task_arrays(1 + below(90));
+    unsigned suspended = 0;
+    put(0x679c, 4);
+    for (unsigned i = 0; i < SLOTS; ++i) suspended += !(get(0x679c + 2 * i) & 0x8000);
+    put(0x681c, suspended);
+}
+static void setup_task_resume_one(void) { setup_task_free(); }
+static void setup_task_find(void) { task_arrays(70); start()->A = (uint16_t)below(8); }
+
+/* Synthetic tasks in WRAM bank $7E. DB = $7E and D = $1E00 while they run. */
+enum { CODE_COUNT = 0xf000, CODE_CREATE = 0xf010, CODE_TASK = 0xf060, CODE_FREE = 0xf0a0 };
+static void assemble_tasks(void) {
+    static const uint8_t count[] = { 0xee,0x00,0xe0, 0x6b };          /* INC $E000 */
+    static const uint8_t create[] = {
+        0xad,0x02,0xe0, 0xc9,0x06,0x00, 0xb0,0x23,                    /* if made < 6 */
+        0xee,0x02,0xe0, 0x0a, 0xaa, 0xbd,0x10,0xe0,                   /* A = type list */
+        0x22,0xba,0xdf,0x80,                                          /* create */
+        0xa9,0x60,0xf0, 0x99,0x9c,0x4f, 0xa9,0x7e,0x00, 0x99,0x1c,0x50,
+        0xad,0x04,0xe0, 0x99,0x9c,0x52,                               /* delay */
+        0xea, 0xea, 0x6b };
+    static const uint8_t task[] = {
+        0xee,0x06,0xe0, 0xa9,0x05,0x00, 0x22,0x37,0xe4,0x80,          /* yield */
+        0xee,0x08,0xe0, 0xa9,0x07,0x01, 0x22,0x37,0xe4,0x80,          /* yield */
+        0xa4,0xd2, 0x22,0x60,0xe0,0x80, 0x6b };                       /* free self */
+    static const uint8_t release[] = { 0x22,0x60,0xe0,0x80, 0x6b };
+    memcpy(g_start.wram + CODE_COUNT, count, sizeof(count));
+    memcpy(g_start.wram + CODE_CREATE, create, sizeof(create));
+    memcpy(g_start.wram + CODE_TASK, task, sizeof(task));
+    memcpy(g_start.wram + CODE_FREE, release, sizeof(release));
+    g_start.wram[CODE_CREATE + 7] = sizeof(create) - 9;               /* to RTL */
+}
+static void setup_task_frame(void) {
+    static const uint16_t callbacks[] = { 0, 0, CODE_COUNT, CODE_CREATE, CODE_FREE };
+    assemble_tasks();
+    start()->D = 0x1e00; start()->DB = 0x7e;
+    put(0xe002, chance(30) ? 6 : 0);
+    put(0xe004, below(3) - 1u);
+    for (unsigned i = 0; i < 8; ++i) put(0xe010 + 2 * i, random_type());
+    unsigned live = 0, density = below(4) ? below(50) : 0;
+    for (unsigned i = 0; i < SLOTS; ++i) {
+        bool on = i != 5 && chance(density);
+        put(0x4e1c + 2 * i, on ? below(6) : 0xffff);
+        put(0x4e9c + 2 * i, on ? 2 * below(5) : 0xffff);
+        put(0x4f9c + 2 * i, chance(50) ? CODE_TASK : CODE_COUNT);
+        put(0x501c + 2 * i, 0x7e);
+        put(0x529c + 2 * i, below(4) - 1u);
+        put(0x509c + 2 * i, on ? callbacks[below(5)] : 0);
+        put(0x511c + 2 * i, 0x7e);
+        put(0x519c + 2 * i, on ? callbacks[below(5)] : 0);
+        put(0x521c + 2 * i, 0x7e);
+        live += on;
+    }
+    put(0x6820, live);
+    put(0x681e, 0xffff);
+    put(0x6824, 10); put(0x6822, 5);
+}
+
+/* A list the game itself passes: LDA #address / JSL $80:8696. */
+static bool find_list_call(uint16_t *address, uint8_t *bank) {
+    uint32_t at = rnd() % (ROM_SIZE - 8);
+    for (unsigned i = 0; i < ROM_SIZE - 8; ++i, at = (at + 1) % (ROM_SIZE - 8)) {
+        const uint8_t *r = g_rom + at;
+        if (r[0] == 0xa9 && r[2] >= 0x80 && r[3] == 0x22 && r[4] == 0x96 &&
+            r[5] == 0x86 && r[6] == 0x80) {
+            *address = (uint16_t)(r[1] | r[2] << 8);
+            *bank = (uint8_t)(0x80 | at >> 15);
+            return true;
+        }
+    }
+    return false;
+}
+static void upload_state(void) {
+    start()->DB = chance(50) ? 0x7e : 0x00;
+    put(0x007d, chance(8) ? 0x8081 : 0x0081);
+    put(0x0026, chance(30) ? 0x1000 + below(0x500) : below(0x1000));
+    unsigned write = 8 * below(64);
+    put(0x0024, write);
+    put(0x0022, chance(10) ? (write + 8) & 0x1ff : 8 * below(64));
+    put(0x0028, 0xc000 + 2 * below(0x1000));
+    put(0x002a, chance(15) ? 0xc000 + below(0x1000) : 0xf000);
+}
+static void setup_upload_list(void) {
+    uint16_t address = 0; uint8_t bank = 0x80;
+    upload_state();
+    start()->D = chance(50) ? 0x1e00 : 0x1f13;
+    if (chance(50) && find_list_call(&address, &bank)) {
+        g_start.wram[(uint16_t)(start()->S + 3)] = bank;
+        start()->A = address;
+    } else {
+        unsigned n = below(5);
+        for (unsigned i = 0; i < n; ++i) g_start.wram[0x1000 + 8 * i] = (uint8_t)(3 * below(12));
+        g_start.wram[0x1000 + 8 * n] = 0xff;
+        start()->A = 0x1000;
+    }
+    start()->Y = 0;
+    if (chance(25)) { start()->P |= CPU_P_M; cpu_p_to_mirrors(start()); }
+}
+static void setup_upload_queue(void) {
+    upload_state();
+    start()->D = chance(50) ? 0x1e00 : 0x1f13;
+    start()->A = (uint16_t)(3 + below(0x20));
+}
+static void setup_reserve(void) { upload_state(); start()->A = (uint16_t)(2 * below(0x200)); }
+static void setup_hdma(void) {
+    upload_state();
+    start()->A = (uint16_t)((start()->A & 0xff00) | below(8));
+    start()->X = (uint16_t)(chance(50) ? 0x8000 + below(0x7000) : 0x0800 + below(0x700));
+    if (chance(30)) { start()->P |= CPU_P_M; cpu_p_to_mirrors(start()); }
+}
+static void setup_palette(void) {
+    start()->DB = chance(50) ? 0x7e : 0x00;
+    start()->A = (uint16_t)(1 + below(0x40));
+    start()->X = (uint16_t)(0x8000 + below(0x7000));
+    start()->Y = (uint16_t)below(256);
+}
+
+static void sprite_queue(void) {
+    start()->D = chance(50) ? 0x0000 : 0x1e00;
+    put(0x2882, 0xffff);         /* no immediate layout ahead of the queue */
+    prepare_with(0x808823);
+}
+static void setup_oam(void) {
+    sprite_queue();
+    unsigned used = chance(10) ? 128 : below(129);
+    put(0x2c, 0x0600 + 4 * used);
+    put(0x2e, 0x0800 + used / 4);
+    g_start.wram[0x30] = 0x7e;
+    g_start.wram[0x31] = (uint8_t)(0x80 >> 2 * (used & 3) | (used & 3 ? below(256) & 0xff << (8 - 2 * (used & 3)) : 0));
+}
+static void setup_balls(void) {
+    sprite_queue();
+    put(0xed07, chance(25));
+    put(0x17ff, chance(85)); put(0x1801, below(2)); put(0x1807, 2 * below(2));
+    put(0xd96a, chance(10) ? 1 : 0); put(0xd96c, chance(10) ? 1 : 2);
+    put(0xd956, chance(10)); put(0xd958, 0);
+    put(0x6a94, 1 + below(3)); put(0x6a96, 1 + below(3));
+    for (unsigned i = 0; i < 4; ++i) {
+        put(0x0b1e + 2 * i, below(9));
+        put(0x6a98 + 2 * i, below(3) - 1u);
+        put(0x6a9c + 2 * i, below(256)); put(0x6aa0 + 2 * i, below(224));
+        put(0xd85a + 2 * i, chance(20) ? 0x11 : 0);
+        for (unsigned base = 0xd8ae; base <= 0xd8be; base += 8) put(base + 2 * i, below(2));
+    }
+    if (chance(30)) { put(0xd8b6, get(0xd8b8)); put(0xd8ae, get(0xd8b0)); }
+}
+static void setup_overlay(void) {
+    setup_balls();
+    start()->X = (uint16_t)(2 * below(4));
+}
+static void occluders(void) {
+    unsigned n = below(5);
+    put(0xb6b8, n ? n : chance(50));
+    for (unsigned i = 0; i < 16; ++i) {
+        put(0xb6ba + 2 * i, i < n ? 2 * below(8) : 0xffff);
+        put(0xb4f8 + 2 * i, 2 * below(32));
+        put(0xb638 + 2 * i, 0x0200 + below(0x60));
+        put(0xb678 + 2 * i, 0x0200 + below(0x60));
+    }
+    for (unsigned i = 0; i < 32; ++i) {
+        put(0x589c + 2 * i, below(3)); put(0x599c + 2 * i, below(3));
+    }
+}
+static void setup_course_objects(void) {
+    sprite_queue();
+    occluders();
+    put(0xed07, chance(35));
+    put(0x8b9a, 0x0400); put(0x38ac, 0x0200); put(0x38ae, 0x0200);
+    put(0x6aca, 1 + below(3));
+    put(0x6aee, chance(10) ? 0 : below(24)); put(0x6af0, 1 + below(5)); put(0x6af2, below(4));
+    for (unsigned i = 0; i < 3; ++i) {
+        put(0x6afa + 2 * i, 0x0200 + below(0x80)); put(0x6b00 + 2 * i, 0x01a0 + below(0x80));
+        put(0x6b06 + 2 * i, below(8));
+        put(0x6b12 + 2 * i, below(3)); put(0x6b1e + 2 * i, below(3));
+    }
+    for (unsigned i = 0; i < 24; ++i) {
+        put(0x39da + 2 * i, 0x0200 + below(0x80)); put(0x3bda + 2 * i, 0x01a0 + below(0x80));
+        put(0x3fda + 2 * i, below(8));
+        put(0x45da + 2 * i, chance(50) ? 0 : 0x9000 + below(0x1000));
+        put(0xbb46 + 2 * i, below(3)); put(0xc346 + 2 * i, below(3));
+    }
+}
+static void setup_occluder(void) {
+    occluders();
+    uint16_t d = start()->D;
+    put(d + 0x48, 0x0200 + below(0x60)); put(d + 0x4a, 0x0200 + below(0x60));
+    put(d + 0x50, 0x01f0 + below(0x60)); put(d + 0x52, 0x0200 + below(0x60));
+    put(d + 0x54, 0x30); put(d + 0x56, 0x20);
+    put(d + 0x4e, 2 * below(32));
+    put(d + 0x42, below(3)); put(d + 0x46, below(3));
+}
+
+static void setup_camera(void) {
+    start()->D = 0x1e00;
+    upload_state();
+    start()->DB = 0x7e;
+    int column = range(-40, 80), row = range(-40, 70);
+    put(0x0086, (uint32_t)(column * 8 + range(0, 7)));
+    put(0x0088, (uint32_t)(row * 8 + range(0, 7)));
+    put(0x38b8, (uint32_t)column); put(0x38ba, (uint32_t)row);
+    put(0x38bc, (uint32_t)(column + range(-3, 3)));
+    put(0x38be, (uint32_t)(row + range(-3, 3)));
+    put(0x8b9a, 0x0400);
+    put(0x38ac, (uint32_t)(column * 8)); put(0x38ae, (uint32_t)(0x400 - row * 8));
+    for (unsigned i = 0; i < 0x400; ++i) {
+        unsigned first = below(64), last = chance(12) ? first : first + below(70);
+        put(0x93b0 + 2 * i, first); put(0x9bb0 + 2 * i, last);
+        put(0x8bb0 + 2 * i, below(0x1800));
+    }
+}
+static void setup_ease(void) {
+    int x = range(-64, 1024), y = range(-64, 1024);
+    int spread = chance(50) ? 12 : 300;
+    put(0x38ac, (uint32_t)(x - 0x80 + (chance(25) ? 0 : range(-spread, spread))));
+    put(0x38ae, (uint32_t)(y + 0x70 + (chance(25) ? 0 : range(-spread, spread))));
+    start()->A = (uint16_t)x; start()->X = (uint16_t)y;
+}
+
+#define ONE(a, b) { { a, b }, { 0, 0 } }
+const Unit kUnits[] = {
+    { "player load", 0x82efcf, 3, KdcHlePlayerStateLoad, setup_plain, ONE(0xefcf, 0xf15f), 40 },
+    { "player store", 0x82f15f, 3, KdcHlePlayerStateStore, setup_plain, ONE(0xf15f, 0xf2ef), 40 },
+    { "player motion clear", 0x82f2ef, 3, KdcHlePlayerMotionClear, setup_plain, ONE(0xf2ef, 0xf302), 40 },
+    { "ball snapshot", 0x818751, 3, KdcHleBallStateSnapshot, setup_plain, ONE(0x8751, 0x87b2), 40 },
+    { "ball restore", 0x8187b2, 3, KdcHleBallStateRestore, setup_plain, ONE(0x87b2, 0x87fb), 40 },
+    { "terrain restore", 0x8187ca, 3, KdcHleBallTerrainRestore, setup_plain, ONE(0x87ca, 0x87fb), 40 },
+
+    /* $E009 and $E084 are the dispatch tables. */
+    { "task create", 0x80dfba, 3, KdcHleTaskCreate, setup_task_create, { { 0xdfba, 0xe009 }, { 0xe013, 0xe05e } }, 300 },
+    { "task free", 0x80e060, 3, KdcHleTaskFree, setup_task_free, { { 0xe060, 0xe084 }, { 0xe08e, 0xe0c0 } }, 200 },
+    { "task frame", 0x80e0c0, 3, KdcHleTaskRunFrame, setup_task_frame, { { 0xe0c0, 0xe0f6 }, { 0xe100, 0xe434 } }, 1200 },
+    { "task suspend all", 0x80e46b, 3, KdcHleTaskSuspendAll, setup_task_suspend, ONE(0xe46b, 0xe487), 60 },
+    { "task resume one", 0x80e487, 3, KdcHleTaskResumeOne, setup_task_resume_one, ONE(0xe487, 0xe49a), 40 },
+    { "task resume all", 0x80e49a, 3, KdcHleTaskResumeAll, setup_task_resume_all, ONE(0xe49a, 0xe4b6), 60 },
+    { "task create world flipped", 0x80e4b6, 3, KdcHleTaskCreateWorldFlipped, setup_task_create, ONE(0xe4b6, 0xe4f2), 60 },
+    { "task create world", 0x80e4f2, 3, KdcHleTaskCreateWorld, setup_task_create, ONE(0xe4f2, 0xe526), 60 },
+    { "task create screen", 0x80e526, 3, KdcHleTaskCreateScreen, setup_task_create, ONE(0xe526, 0xe55a), 60 },
+    { "task find", 0x80e654, 3, KdcHleTaskFind, setup_task_find, ONE(0xe654, 0xe667), 60 },
+    { "task free type", 0x80e667, 3, KdcHleTaskFreeType, setup_task_find, ONE(0xe667, 0xe67f), 60 },
+
+    { "upload list", 0x808696, 3, KdcHleUploadListQueue, setup_upload_list, ONE(0x8696, 0x86e6), 300 },
+    { "upload queue", 0x8086e6, 3, KdcHleUploadQueue, setup_upload_queue, ONE(0x86e6, 0x8768), 500 },
+    { "buffer reserve long", 0x808768, 3, KdcHleUploadBufferReserveLong, setup_reserve, ONE(0x8768, 0x876c), 100 },
+    { "buffer reserve", 0x80876c, 2, KdcHleUploadBufferReserve, setup_reserve, ONE(0x876c, 0x8799), 300 },
+    { "hdma stage long", 0x808799, 3, KdcHleHdmaChannelStageLong, setup_hdma, ONE(0x8799, 0x879d), 100 },
+    { "hdma stage", 0x80879d, 2, KdcHleHdmaChannelStage, setup_hdma, ONE(0x879d, 0x87d5), 100 },
+    { "hdma window 1", 0x809091, 3, KdcHleHdmaStageWindow1, setup_hdma, ONE(0x9091, 0x90a9), 60 },
+    { "hdma windows", 0x8090a9, 3, KdcHleHdmaStageWindows, setup_hdma, ONE(0x90a9, 0x90c1), 60 },
+    { "hdma disable", 0x8090c1, 3, KdcHleHdmaDisableChannel4, setup_plain, ONE(0x90c1, 0x90c8), 40 },
+    { "palette copy", 0x8090c8, 3, KdcHlePaletteCopy, setup_palette, ONE(0x90c8, 0x90e7), 100 },
+
+    { "oam finish", 0x808866, 3, KdcHleOamFinish, setup_oam, ONE(0x8866, 0x8a1a), 200 },
+    { "balls submit", 0x819fc3, 3, KdcHleBallsSubmit, setup_balls, ONE(0x9fc3, 0xa08a), 800 },
+    { "overlay before", 0x81a08a, 2, KdcHleBallOverlayBefore, setup_overlay, ONE(0xa08a, 0xa095), 60 },
+    { "overlay after", 0x81a095, 2, KdcHleBallOverlayAfter, setup_overlay, ONE(0xa095, 0xa0a0), 60 },
+    { "overlay submit", 0x81a0a0, 2, KdcHleBallOverlaySubmit, setup_overlay, ONE(0xa0a0, 0xa0bb), 60 },
+    { "ball order", 0x81a0c7, 2, KdcHleBallDrawOrder, setup_balls, ONE(0xa0c7, 0xa121), 200 },
+    { "course markers", 0x81ae36, 3, KdcHleCourseMarkersSubmit, setup_course_objects, ONE(0xae36, 0xaeaf), 200 },
+    { "trail", 0x81aeaf, 3, KdcHleTrailSubmit, setup_course_objects, ONE(0xaeaf, 0xaf82), 200 },
+    { "occluder test", 0x82e608, 3, KdcHleOccluderTest, setup_occluder, ONE(0xe608, 0xe658), 400 },
+    { "occluder bucket", 0x82e658, 3, KdcHleOccluderBucket, setup_occluder, ONE(0xe658, 0xe6a0), 200 },
+
+    { "tilemap draw all", 0x80bb8b, 3, KdcHleTilemapDrawAll, setup_camera, ONE(0xbb8b, 0xbbaa), 24 },
+    { "camera column", 0x80bbae, 2, KdcHleTilemapCameraColumn, setup_camera, ONE(0xbbae, 0xbbbf), 40 },
+    { "camera row", 0x80bbc3, 2, KdcHleTilemapCameraRow, setup_camera, ONE(0xbbc3, 0xbbd4), 40 },
+    { "tilemap row", 0x80bbd8, 2, KdcHleTilemapDrawRow, setup_camera, ONE(0xbbd8, 0xbd87), 600 },
+    { "tilemap column", 0x80bd87, 2, KdcHleTilemapDrawColumn, setup_camera, ONE(0xbd87, 0xbef2), 200 },
+    { "tilemap scroll", 0x80bef2, 3, KdcHleTilemapScroll, setup_camera, ONE(0xbef2, 0xbf4d), 100 },
+    { "camera commit", 0x80bf4d, 3, KdcHleCameraCommit, setup_camera, ONE(0xbf4d, 0xbf90), 60 },
+    { "camera ease", 0x81ba8a, 3, KdcHleCameraEase, setup_ease, ONE(0xba8a, 0xbaf3), 300 },
+};
+const unsigned kUnitCount = sizeof(kUnits) / sizeof(kUnits[0]);
+
+/* ---- Comparison ------------------------------------------------------------------ */
+
+static void make_case(const Unit *unit, uint64_t seed) {
+    s_rng = seed * 0x9e3779b97f4a7c15ull | 1;
+    for (unsigned i = 0; i < 8; ++i) rnd();
+    memset(&g_start, 0, sizeof(CpuState) + WRAM_SIZE);
+    for (unsigned i = 0; i < WRAM_SIZE; i += 4) {
+        uint32_t v = rnd();
+        memcpy(g_start.wram + i, &v, 4);
+    }
+    CpuState *c = start();
+    memset(c, 0, sizeof(*c));
+    g_start.refresh_phase = g_start.refresh_upto = 0;
+    g_start.steps = g_start.log_count = 0;
+    g_start.capped = g_start.failed = false;
+    g_memsel = (uint8_t)chance(50);
+    c->A = (uint16_t)rnd(); c->X = (uint16_t)rnd(); c->Y = (uint16_t)rnd();
+    c->S = 0x1d80;
+    c->D = chance(50) ? 0x1e00 : chance(50) ? 0x0000 : 0x1e35;
+    c->DB = 0x7e;
+    c->PB = (uint8_t)(unit->pc >> 16);
+    c->P = (uint8_t)(rnd() & (CPU_P_N | CPU_P_V | CPU_P_Z | CPU_P_C | CPU_P_I));
+    if (chance(3)) c->P |= CPU_P_D;              /* delegated to the original */
+    cpu_p_to_mirrors(c);
+    /* A return address in ROM that no case executes. */
+    c->S = (uint16_t)(c->S - unit->frame);
+    put(c->S + 1u, 0xfff0 - 1);
+    if (unit->frame == 3) g_start.wram[c->S + 3u] = 0x80;
+    g_start.nmi_period = chance(25) ? 0 : 200u << below(9);
+    unit->setup();
+    c->master_cycles = 1000; c->cycles = 0;
+    g_start.refresh_upto = 1000;
+    g_start.refresh_phase = below(1364);
+    g_start.next_nmi = 1000 + below(g_start.nmi_period + 1);
+    if (chance(15)) c->PB &= 0x7f;               /* $00-$02 mirrors */
+    g_start.pc = (uint32_t)c->PB << 16 | (uint16_t)unit->pc;
+}
+
+static bool run_case(const Unit *unit, Machine *m, bool replaced, unsigned budget) {
+    *m = g_start;
+    g_m = m;
+    g_use_replacements = replaced;
+    g_step_budget = budget;
+    g_trace = replaced ? g_trace_replaced : g_trace_original;
+    g_trace_count = 0;
+    g_at_boundary = false;
+    (void)run_frame(unit->frame, true, false);
+    if (!replaced) g_trace_original_count = g_trace_count;
+    log_event(0x20000000u, true);
+    return !m->capped;
+}
+
+static void print_event(const char *label, const Event *e) {
+    fprintf(stderr, "  %s %08X A=%04X X=%04X Y=%04X S=%04X D=%04X DB=%02X P=%02X "
+            "PB=%02X cycles=%llu master=%llu wram=%016llX\n", label, e->kind_pc, e->a,
+            e->x, e->y, e->s, e->d, e->db, e->p, e->pb, (unsigned long long)e->cycles,
+            (unsigned long long)e->master, (unsigned long long)e->wram);
+}
+
+static bool same(const Unit *unit, uint64_t seed) {
+    unsigned n = g_original.log_count < g_replaced.log_count
+                     ? g_original.log_count : g_replaced.log_count;
+    for (unsigned i = 0; i < n; ++i)
+        if (memcmp(&g_original.log[i], &g_replaced.log[i], sizeof(Event)) != 0) {
+            fprintf(stderr, "%s seed %llu: first divergence at event %u\n", unit->name,
+                    (unsigned long long)seed, i);
+            if (i) print_event("after   ", &g_original.log[i - 1]);
+            print_event("original", &g_original.log[i]);
+            print_event("replaced", &g_replaced.log[i]);
+            for (unsigned j = 0, shown = 0; j < WRAM_SIZE && shown < 8; ++j)
+                if (g_original.wram[j] != g_replaced.wram[j] && ++shown)
+                    fprintf(stderr, "  final wram %05X: %02X / %02X\n", j,
+                            g_original.wram[j], g_replaced.wram[j]);
+            return false;
+        }
+    if (g_original.log_count != g_replaced.log_count) {
+        fprintf(stderr, "%s seed %llu: %u events, replaced %u\n", unit->name,
+                (unsigned long long)seed, g_original.log_count, g_replaced.log_count);
+        return false;
+    }
+    for (unsigned i = 0; i < g_trace_count || i < g_trace_original_count; ++i)
+        if (i >= g_trace_count || i >= g_trace_original_count ||
+            g_trace_original[i] != g_trace_replaced[i]) {
+            fprintf(stderr, "%s seed %llu: instruction %u is %06X, replaced %06X\n",
+                    unit->name, (unsigned long long)seed, i, g_trace_original[i],
+                    g_trace_replaced[i]);
+            return false;
+        }
+    return memcmp(g_original.wram, g_replaced.wram, WRAM_SIZE) == 0;
+}
+
+static unsigned report_uncovered(const Unit *unit) {
+    unsigned missing = 0;
+    for (unsigned r = 0; r < 2; ++r) {
+        uint32_t first = 0;
+        for (uint32_t pc = unit->range[r][0]; pc <= unit->range[r][1]; ++pc) {
+            uint32_t at = (unit->pc & 0x7f0000) | pc;
+            bool gap = pc < unit->range[r][1] && !(g_covered[at >> 3] >> (at & 7) & 1);
+            if (gap && !first) first = pc;
+            if (!gap && first) {
+                fprintf(stderr, "%s: original bytes %02X:%04X-%04X never executed\n",
+                        unit->name, (unsigned)(unit->pc >> 16), first, pc - 1);
+                first = 0;
+            }
+            missing += gap;
+        }
+    }
+    return missing;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    FILE *f = fopen(argv[1], "rb");
+    if (!f || fread(g_rom, 1, ROM_SIZE, f) != ROM_SIZE) return 2;
+    fclose(f);
+    /* Optional shard: unit index modulo N. */
+    unsigned shards = argc > 3 ? (unsigned)atoi(argv[3]) : 1;
+    unsigned shard = argc > 3 ? (unsigned)atoi(argv[2]) : 0;
+    index_task_types();
+    unsigned failures = 0, total = 0;
+    for (unsigned u = 0; u < kUnitCount; ++u) {
+        if (u % shards != shard) continue;
+        const Unit *unit = &kUnits[u];
+        unsigned done = 0, bad = 0, yields = g_c_yields;
+        memset(g_covered, 0, sizeof(g_covered));
+        for (unsigned i = 0; i < unit->cases && bad < 3; ++i) {
+            uint64_t seed = (uint64_t)(u + 1) << 32 | i;
+            make_case(unit, seed);
+            memset(g_pending, 0, sizeof(g_pending));
+            if (!run_case(unit, &g_original, false, 400000)) continue;
+            ++done;
+            for (unsigned j = 0; j < sizeof(g_covered); ++j) g_covered[j] |= g_pending[j];
+            if (!run_case(unit, &g_replaced, true, 1000000) || g_replaced.failed) {
+                fprintf(stderr, "%s seed %llu: replacement did not return\n", unit->name,
+                        (unsigned long long)seed);
+                ++bad;
+            } else if (!same(unit, seed)) ++bad;
+        }
+        unsigned missing = report_uncovered(unit);
+        printf("%-28s %4u/%u cases, %u yields\n", unit->name, done, unit->cases,
+               g_c_yields - yields);
+        if (done * 2 < unit->cases) {
+            fprintf(stderr, "%s: too many discarded cases\n", unit->name);
+            ++failures;
+        }
+        failures += bad + (missing != 0);
+        total += done;
+    }
+    printf("%u cases, %u replacement calls, %u yields, %u failures\n", total, g_c_calls,
+           g_c_yields, failures);
+    return failures != 0;
+}

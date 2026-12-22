@@ -121,7 +121,10 @@ static unsigned s_sprite_submit_yield_depth;
 static uint32_t s_sprite_submit_yield_pc;
 
 static void SpriteSubmitServiceCrossedHdma(CpuState *cpu) {
-    if (!g_snes)
+    snes_refresh_charge(); /* The interpreter settles after every opcode. */
+    /* A due deadline yields first: its HDMA slot belongs to the frame driver,
+     * which would otherwise rewind the guest clock. */
+    if (!g_snes || interp_bridge_lle_master_deadline_reached(cpu))
         return;
     for (unsigned depth = 0; depth < 8; ++depth) {
         bool init = false;

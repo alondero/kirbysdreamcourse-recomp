@@ -3,8 +3,9 @@
 Status: **Active direction**. The long-term target is complete, preservation-quality
 decompilation of Kirby's Dream Course (USA). The project has whole-ROM inventory and
 its first complete behavioral replacements across course collision, sprite queue and
-layout, projection/occlusion, and viewport-culling sprite submission; it is in early
-**Stage 1** while most of the ROM remains at
+layout, projection/occlusion, viewport-culling sprite submission, and the
+[engine services](engine-services.md) (tasks, uploads, sprite finish, camera and
+player state); it is in early **Stage 1** while most of the ROM remains at
 **Stage 0** (inventory and boundary discovery).
 
 This page adapts the shared approach from
@@ -182,12 +183,13 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `25` independent entries: five covering
+- **Complete behavioral replacements:** `70` independent entries: five covering
   the course collision loader/query pipeline, nine covering the sprite queue
   and layout expansion pipeline, two covering the core 3D projection and
-  terrain-occlusion classification path, and nine covering the viewport-culling
-  draw callbacks, position update and sprite producers, with 32 overlapping
-  dispatch or split fragments absorbed.
+  terrain-occlusion classification path, nine covering the viewport-culling
+  draw callbacks, position update and sprite producers, and 45 covering the
+  [engine services](engine-services.md), with 47 overlapping dispatch or split
+  fragments absorbed.
 - **Non-replacement hooks and enhancements:** `recomp/bank00.cfg`,
   `recomp/bank01.cfg`, `recomp/bank04.cfg`, and `recomp/bank05.cfg` install
   `entry_hook` presentation observers (`KdcObserveSprites`,

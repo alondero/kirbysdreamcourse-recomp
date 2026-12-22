@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "beam_frame_driver.h"
+#include "common_cpu_infra.h"
 #include "course_sprites.h"
 #include "decomp_sprite_queue.h"
 #include "snes/snes.h"

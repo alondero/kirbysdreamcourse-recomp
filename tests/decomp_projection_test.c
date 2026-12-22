@@ -45,6 +45,8 @@ uint32_t snes_master_clocks_until_irq(const Snes *snes) {
     return 0;
 }
 
+void snes_refresh_charge(void) {} /* modeled by decomp_guest_units_test.c */
+
 void snes_sync_master_clock(Snes *snes, uint64_t master_clock) {
     if (snes) snes->beamMasterLast = master_clock;
 }

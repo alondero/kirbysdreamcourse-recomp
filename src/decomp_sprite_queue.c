@@ -4,6 +4,7 @@
 #include <setjmp.h>
 
 #include "beam_frame_driver.h"
+#include "common_cpu_infra.h"
 #include "course_sprites.h"
 #include "snes/snes.h"
 #include "snes/snes_cycles.h"
@@ -110,7 +111,10 @@ static unsigned s_deadline_yield_depth;
 static uint32_t s_deadline_yield_pc;
 
 static void ServiceCrossedHdma(CpuState *cpu) {
-    if (!g_snes)
+    snes_refresh_charge(); /* The interpreter settles after every opcode. */
+    /* A due deadline yields first: its HDMA slot belongs to the frame driver,
+     * which would otherwise rewind the guest clock. */
+    if (!g_snes || interp_bridge_lle_master_deadline_reached(cpu))
         return;
     for (unsigned depth = 0; depth < 8; ++depth) {
         bool init = false;
