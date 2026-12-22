@@ -260,7 +260,8 @@ def build(args):
         *[f"-DKDC_EXPERIMENTAL_{name}=ON" for name in STATE_OPTIONS],
     ]
     if args.rom_free:
-        options.append("-DSNESRECOMP_SETUP_HOST=ON")
+        # No game source depends on ICE, and its archive download fails on restricted machines.
+        options += ["-DSNESRECOMP_SETUP_HOST=ON", "-DKDC_NETPLAY_ICE=OFF"]
     if args.apu_boundary_sync:
         options.append("-DKDC_EXPERIMENTAL_APU_BOUNDARY_STATE=ON")
     if args.sdl_source:
