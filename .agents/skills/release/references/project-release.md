@@ -1,7 +1,7 @@
 # Project release baseline
 
-Linux support was added on 2026-11-05. The current workflow builds Windows and
-Linux x64 ZIPs plus an Android arm64 APK. It requires both jobs before publication
+Linux support was added on 2026-11-05. The current workflow builds a Windows
+x64 ZIP, a Linux x64 tar.gz and an Android arm64 APK. It requires both jobs before publication
 and verifies all three assets. See [Android signing and packaging](../../../../docs/android.md).
 Use [Linux support](../../../../docs/linux.md) for commands and platform limits;
 the historical Windows baseline and evidence below remain useful provenance.

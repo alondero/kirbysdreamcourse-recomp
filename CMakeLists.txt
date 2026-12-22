@@ -19,7 +19,7 @@ option(KDC_EXPERIMENTAL_SPC_D4_STATE "Use experimental staged indexed SPC store 
 option(KDC_EXPERIMENTAL_APU_BOUNDARY_STATE "Use experimental APU queue boundary synchronization and snapshot identity" OFF)
 set(SNESRECOMP_ROOT "${CMAKE_SOURCE_DIR}/local/snesrecomp" CACHE PATH "Pinned SNESRecomp checkout")
 if(NOT EXISTS "${SNESRECOMP_ROOT}/runner/runner.cmake")
-    message(FATAL_ERROR "Pinned SNESRecomp checkout missing; see docs/framework-spike.md")
+    message(FATAL_ERROR "Pinned SNESRecomp checkout missing; run python tools/setup.py")
 endif()
 execute_process(COMMAND git -C "${SNESRECOMP_ROOT}" rev-parse HEAD
     OUTPUT_VARIABLE FRAMEWORK_REV OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE GIT_RESULT)

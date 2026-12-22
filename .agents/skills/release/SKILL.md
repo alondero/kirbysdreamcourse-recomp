@@ -5,7 +5,7 @@ description: Build, package, publish and verify Windows, Linux and Android binar
 
 # Kirby's Dream Course release
 
-Release `alondero/kirbysdreamcourse-recomp` as **Windows and Linux x64 ZIPs and an Android arm64 APK**
+Release `alondero/kirbysdreamcourse-recomp` as **a Windows x64 ZIP, a Linux x64 tar.gz and an Android arm64 APK**
 containing the native executable, its runtime dependencies, launcher
 resources and notices. The player supplies the ROM and launches the game
 without Python, CMake, Ninja, a compiler or a generation step. This is the
@@ -122,7 +122,7 @@ the package records required glibc and system-library dependencies.
 
 ```bash
 python3 tools/build_release.py --version <version> --rom <private-ROM-path>
-python3 .agents/skills/release/scripts/release.py smoke-linux --archive local/releases/<version>/kirbysdreamcourse-recomp-linux-x64.zip --rom <private-ROM-path>
+python3 .agents/skills/release/scripts/release.py smoke-linux --archive local/releases/<version>/kirbysdreamcourse-recomp-<version>-linux-x64.tar.gz --rom <private-ROM-path>
 ```
 
 `package-linux` inspects ELF dependencies and stages only the executable,
@@ -145,12 +145,12 @@ the packager's `build-info.json` contract.
 
 ```powershell
 python -m unittest discover -s tests -p 'test_*.py' -v
-python .agents/skills/release/scripts/release.py smoke-windows --archive local/releases/<version>/kirbysdreamcourse-recomp-windows-x64.zip --rom <private-ROM-path>
+python .agents/skills/release/scripts/release.py smoke-windows --archive local/releases/<version>/kirbysdreamcourse-recomp-<version>-windows-x64.zip --rom <private-ROM-path>
 ```
 
 The packager requires an x64 PE EXE, resources, notices and matching source
 commit/version metadata, rejects private files and creates
-`local/releases/<version>/kirbysdreamcourse-recomp-windows-x64.zip` with a
+`local/releases/<version>/kirbysdreamcourse-recomp-<version>-windows-x64.zip` with a
 SHA-256. The smoke test extracts the ZIP with a clean PATH, runs 400 no-input
 frames in native and fallback modes, compares direct defaults with explicit
 developer settings and checks wrong-ROM rejection. It keeps diagnostics
@@ -195,8 +195,8 @@ The workflow checks out the requested tag for publishing and the dispatched
 commit for dry runs. Confirm the workflow revision contains the tested build
 changes and origin names this repository. Capture the exact run ID and observe
 it in waits of at most 60 seconds so progress remains visible. The expected
-assets are `kirbysdreamcourse-recomp-android-arm64.apk`, `kirbysdreamcourse-recomp-windows-x64.zip` and
-`kirbysdreamcourse-recomp-linux-x64.zip`. Both platform jobs must pass and agree
+assets are `kirbysdreamcourse-recomp-<version>-android-arm64.apk`, `kirbysdreamcourse-recomp-<version>-windows-x64.zip` and
+`kirbysdreamcourse-recomp-<version>-linux-x64.tar.gz`. Both platform jobs must pass and agree
 on commit/version before publishing. Keep prerelease true for the current
 pre-release state unless the user requests otherwise.
 
