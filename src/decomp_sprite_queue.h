@@ -12,5 +12,7 @@ RecompReturn KdcSpriteQueueConsume(CpuState *cpu);
 RecompReturn KdcSpriteLayoutExpandQueued(CpuState *cpu);
 RecompReturn KdcSpriteLayoutExpandDirectOuter(CpuState *cpu);
 RecompReturn KdcSpriteLayoutExpandDirect(CpuState *cpu);
+RecompReturn KdcSpriteQueueConsumeBuckets(CpuState *cpu);
+RecompReturn KdcSpriteLayoutExpandDirectLoop(CpuState *cpu);
 
 #endif

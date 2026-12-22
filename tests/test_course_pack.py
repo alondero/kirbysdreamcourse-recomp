@@ -103,7 +103,7 @@ class CoursePackRuntimeTest(NativeTest):
                   (tap('down') + 'wait 12\n') * 2 + tap('a') +      # HARD
                   'wait 90\n' + tap('down') + tap('a') + 'wait 30\n' +  # MORE COURSES
                   tap('a') + tap('a') + tap('a') +                  # PACK 1P NORMAL, COURSE 1, PLAY
-                  'wait 300\n' + tap('a') + 'wait 90\n' + tap('a') + # Order Roll
+                  'wait 320\n' + tap('a') + 'wait 90\n' + tap('a') + # Order Roll; the dice tie at 300
                   'wait 350\n' + (tap('down') + 'wait 20\n') * 3 + tap('a') +  # Handicap EXIT
                   'wait 1200\ndump loaded\n')
 

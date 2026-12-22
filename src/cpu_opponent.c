@@ -12,6 +12,7 @@
 #include "common_rtl.h"
 #include "cpu_state.h"
 #include "snes_overlay_draw.h"
+#include "flow_points.h"
 #include "snes/interp_bridge.h"
 #include <math.h>
 #include <stdio.h>
@@ -813,7 +814,7 @@ void KdcCpuInitialize(void)
     static const uint32_t sites[] = {0x81a619, 0x81a680, 0x81aa0e, 0x81bfa9, 0x81bfb5, 0x81c005,
                                      0x81c04c, 0x80f48c, 0x83d495, 0x83dd22, 0x83dfc0};
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i)
-        if (!interp_bridge_add_pre_opcode_hook(sites[i], Observe)) {
+        if (!KdcFlowOn(sites[i], Observe)) {
             fputs("Unable to register CPU opponent\n", stderr);
             abort();
         }

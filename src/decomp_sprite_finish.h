@@ -13,5 +13,12 @@ RecompReturn KdcHleCourseMarkersSubmit(CpuState *cpu);
 RecompReturn KdcHleTrailSubmit(CpuState *cpu);
 RecompReturn KdcHleOccluderTest(CpuState *cpu);
 RecompReturn KdcHleOccluderBucket(CpuState *cpu);
+RecompReturn KdcHleOamUpload(CpuState *cpu);
+RecompReturn KdcHleOamUploadStart(CpuState *cpu);
+RecompReturn KdcHleMarkerTerrain(CpuState *cpu);
+RecompReturn KdcHleMarkerOccluder(CpuState *cpu);
+RecompReturn KdcHleTrailTerrain(CpuState *cpu);
+RecompReturn KdcHleTrailOccluder(CpuState *cpu);
+RecompReturn KdcHleTrailExtra(CpuState *cpu);
 
 #endif

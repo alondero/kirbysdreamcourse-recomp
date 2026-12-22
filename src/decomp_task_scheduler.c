@@ -29,6 +29,8 @@ enum {
     TASK_DRAW_PC = 0x519c,           /* zero: none */
     TASK_DRAW_BANK = 0x521c,
     TASK_DELAY = 0x529c,             /* frames until the task resumes */
+    TASK_CLONE_PARENT = 0x581c,
+    TASK_CLONE_NUMBER = 0x589c,
     TASK_ANIMATION = 0x5d9c,
     TASK_X = 0x5f1c,
     TASK_Y = 0x5f9c,
@@ -96,13 +98,21 @@ static int BlockIndex(uint16_t target, uint16_t first, unsigned stride) {
 
 /* ---- Creation and removal ---------------------------------------------- */
 
+static RecompReturn TaskCreateInSlot(CpuState *cpu);
+
 /* $80:DFBA. A = task type; returns Y = new slot. Outside the frame pass the
  * next pass discovers the task by itself; during a pass it joins its list. */
 static RecompReturn TaskCreate(CpuState *cpu) {
     IncAbs(cpu, 0xdfba, ACTIVE_COUNT);
     LdyAbs(cpu, 0xdfbd, NEXT_FREE_SLOT);
+    return TaskCreateInSlot(cpu);
+}
+
+/* $80:DFC0. A = task type, Y = the free slot it takes. */
+static RecompReturn TaskCreateInSlot(CpuState *cpu) {
     GuestBoundary(cpu, 0xdfc0);
     KdcObserveSprites(cpu, 0x80dfc0);
+    if (!GuestNative16(cpu)) return GuestDecline(cpu, 0xdfc0);
     StaAbsY(cpu, 0xdfc0, TASK_TYPE);
     AslA(cpu, 0xdfc3);
     AslA(cpu, 0xdfc4);
@@ -430,13 +440,18 @@ static RecompReturn TaskCreateWorldFlipped(CpuState *cpu) {
     return Rtl(cpu, 0xe4f1);
 }
 
+/* $80:E525. Y = the finished sprite task. */
+static RecompReturn TaskCreateWorldReturn(CpuState *cpu) {
+    GuestBoundary(cpu, 0xe525);
+    KdcObserveSprites(cpu, 0x80e525);
+    return Rtl(cpu, 0xe525);
+}
+
 /* $80:E4F2: world sprite. */
 static RecompReturn TaskCreateWorld(CpuState *cpu) {
     GUEST_CALL(BeginSpriteTask(cpu, 0xe4f2, DRAW_WORLD));
     FinishSpriteTask(cpu, 0xe505);
-    GuestBoundary(cpu, 0xe525);
-    KdcObserveSprites(cpu, 0x80e525);
-    return Rtl(cpu, 0xe525);
+    return TaskCreateWorldReturn(cpu);
 }
 
 /* $80:E526: screen-space sprite. */
@@ -503,6 +518,60 @@ RecompReturn KdcHleTaskResumeOne(CpuState *cpu) {
 
 RecompReturn KdcHleTaskResumeAll(CpuState *cpu) {
     return GuestEnter(cpu, 0xe49a, 3, GuestNative16(cpu), TaskResumeAll);
+}
+
+/* $80:E776. X = the current task, Y = its clone at the same position. */
+static RecompReturn TaskCloneStop(CpuState *cpu) {
+    static const uint16_t kCleared[] = {
+        TASK_VELOCITY_X, TASK_VELOCITY_Y, TASK_VELOCITY_X_FRACTION, TASK_VELOCITY_Y_FRACTION,
+    };
+    GuestBoundary(cpu, 0xe776);
+    KdcObserveSprites(cpu, 0x80e776);
+    if (!GuestNative16(cpu)) return GuestDecline(cpu, 0xe776);
+    LdaImm(cpu, 0xe776, 0);
+    for (unsigned i = 0; i < 4; ++i)
+        StaAbsY(cpu, (uint16_t)(0xe779 + 3 * i), kCleared[i]);
+    DecA(cpu, 0xe785);
+    StaAbsY(cpu, 0xe786, TASK_ANIMATION);
+    Tyx(cpu, 0xe789);
+    LdyDp(cpu, 0xe78a, DP_CURRENT_SLOT);
+    return Rtl(cpu, 0xe78c);
+}
+
+/* $80:E74A. Create another task of the current one's type at its position, with
+ * A as its clone number. Returns X = the clone, Y = the current task. */
+static RecompReturn TaskClone(CpuState *cpu) {
+    static const uint16_t kCopied[] = { TASK_X, TASK_Y, TASK_X_FRACTION, TASK_Y_FRACTION };
+    Pha(cpu, 0xe74a);
+    LdyDp(cpu, 0xe74b, DP_CURRENT_SLOT);
+    LdaAbsY(cpu, 0xe74d, TASK_TYPE);
+    GUEST_CALL(JslBody(cpu, 0xe750, 0x80, TaskCreate));
+    Pla(cpu, 0xe754);
+    StaAbsY(cpu, 0xe755, TASK_CLONE_NUMBER);
+    LdxDp(cpu, 0xe758, DP_CURRENT_SLOT);
+    for (unsigned i = 0; i < 4; ++i) {
+        LdaAbsX(cpu, (uint16_t)(0xe75a + 6 * i), kCopied[i]);
+        StaAbsY(cpu, (uint16_t)(0xe75d + 6 * i), kCopied[i]);
+    }
+    Txa(cpu, 0xe772);
+    StaAbsY(cpu, 0xe773, TASK_CLONE_PARENT);
+    return TaskCloneStop(cpu);
+}
+
+RecompReturn KdcHleTaskClone(CpuState *cpu) {
+    return GuestEnter(cpu, 0xe74a, 3, GuestNative16(cpu), TaskClone);
+}
+
+RecompReturn KdcHleTaskCloneStop(CpuState *cpu) {
+    return GuestContinue(cpu, 0xe776, TaskCloneStop);
+}
+
+RecompReturn KdcHleTaskCreateInSlot(CpuState *cpu) {
+    return GuestContinue(cpu, 0xdfc0, TaskCreateInSlot);
+}
+
+RecompReturn KdcHleTaskCreateWorldReturn(CpuState *cpu) {
+    return GuestContinue(cpu, 0xe525, TaskCreateWorldReturn);
 }
 
 RecompReturn KdcHleTaskCreateWorldFlipped(CpuState *cpu) {

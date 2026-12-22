@@ -58,6 +58,8 @@
 #include "replay.h"
 #include "cpu_opponent.h"
 #include "cpu_label.h"
+#include "flow_points.h"
+#include "recovered_entries.h"
 #include "regional_scenes.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,6 +79,7 @@ static void observe_bounce(uint32_t pc, int m, int x)
 
 static void InitializeUsaHooks(void)
 {
+    KdcRecoveredEntriesInstall();    /* before anything subscribes to a flow point */
     /* Kirby's Dream Course (USA) polls NMI-updated WRAM flags instead of
      * executing WAI: $004D (incremented in NMI $80:81B5) and $0026 (cleared
      * when NMI drains the VRAM DMA queue). Declaring these pure wait PCs lets
@@ -105,9 +108,16 @@ static void ConfigureRegionHooks(void)
     if (installed == KdcActiveRegion()) return;
     installed = KdcActiveRegion();
     interp_bridge_set_pre_opcode_hook(0, NULL);
+    KdcRecoveredEntriesClear();
+    KdcFlowClear();
     interp_bridge_clear_idle_polls();
     if (KdcUseUsEnhancements()) InitializeUsaHooks();
     KdcRegionalInstallHooks();
+    if (KdcUseUsEnhancements() && interp_bridge_recovered_code_enabled() &&
+        KdcFlowInterpreterHooks()) {
+        fprintf(stderr, "%u flow points lie outside recovered code\n", KdcFlowInterpreterHooks());
+        abort();
+    }
 }
 
 static void InitializeFrameLogs(void)

@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "cpu_state.h"
+#include "snes/interp_bridge.h"
 
 typedef RecompReturn (*GuestBody)(CpuState *);
 
@@ -31,6 +32,12 @@ bool GuestDeadlineDue(CpuState *cpu);
  * recovered body does not describe runs the original bytes instead. */
 RecompReturn GuestEnter(CpuState *cpu, uint16_t pc, uint8_t frame_size,
                         bool supported, GuestBody body);
+/* Entry point of a continuation registered mid-routine in recovered_entries.c.
+ * The return frame may lie below registers the routine has saved, so a body that
+ * cannot run in this CPU state must return GuestDecline(cpu, pc). */
+RecompReturn GuestContinue(CpuState *cpu, uint16_t pc, GuestBody body);
+/* Leave the instruction at pc, and what follows, to the interpreter. */
+RecompReturn GuestDecline(CpuState *cpu, uint16_t pc);
 RecompReturn GuestRunOriginal(CpuState *cpu, uint16_t pc, uint8_t frame_size);
 
 #endif

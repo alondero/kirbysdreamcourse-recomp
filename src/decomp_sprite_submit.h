@@ -12,5 +12,7 @@ RecompReturn KdcHleSpriteSubmitWorld(CpuState *cpu);
 RecompReturn KdcHleSpriteSubmitScreen(CpuState *cpu);
 RecompReturn KdcHleActorSpriteSubmit(CpuState *cpu);
 RecompReturn KdcHleCourseActorSubmit(CpuState *cpu);
+RecompReturn KdcHleActorSpriteCull(CpuState *cpu);
+RecompReturn KdcHleCourseActorCull(CpuState *cpu);
 
 #endif

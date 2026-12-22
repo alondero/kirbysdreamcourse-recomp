@@ -1,0 +1,136 @@
+#include "recovered_entries.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "decomp_course_flow.h"
+#include "decomp_enemy_effects.h"
+#include "decomp_projection.h"
+#include "decomp_sprite_finish.h"
+#include "decomp_sprite_queue.h"
+#include "decomp_sprite_submit.h"
+#include "decomp_task_scheduler.h"
+#include "snes/interp_bridge.h"
+
+/* {PC, bytes its routine's return pops, flags, body}, by PC. */
+static const struct {
+    uint32_t pc;
+    uint8_t frame_size;
+    unsigned flags;
+    InterpRecoveredBody body;
+} entries[] = {
+    /* Sprite submission: every PC the presentation observes. */
+    { 0x8082a8, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHleOamUpload },
+    { 0x8082ca, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHleOamUploadStart },
+    { 0x808823, 3, 0, KdcSpriteQueueReset },
+    { 0x808841, 3, 0, KdcSpriteQueueClearRtl },
+    { 0x808a3d, 2, 0, KdcSpriteLayoutExpandDirectLoop },
+    { 0x808ae1, 2, 0, KdcSpriteQueueClearNear },
+    { 0x808b09, 3, 0, KdcSpriteQueueEnqueue },
+    { 0x808c12, 2, 0, KdcSpriteQueueConsumeBuckets },
+    { 0x809e9e, 2, 0, KdcHleActorSpriteCull },
+    { 0x809eec, 3, 0, KdcHleCourseActorCull },
+    { 0x80dfc0, 3, 0, KdcHleTaskCreateInSlot },
+    { 0x80e525, 3, 0, KdcHleTaskCreateWorldReturn },
+    { 0x80e55e, 3, 0, KdcHleSpriteDrawWorldCull },
+    { 0x80e5a6, 3, 0, KdcHleSpriteDrawScreenCull },
+    { 0x80e60b, 3, 0, KdcHleSpriteSubmitWorld },
+    { 0x80e635, 3, 0, KdcHleSpriteSubmitScreen },
+    { 0x80e74a, 3, 0, KdcHleTaskClone },
+    { 0x80e776, 3, 0, KdcHleTaskCloneStop },
+    { 0x81a5cc, 3, 0, KdcHleProjectPositionReturn },
+    { 0x81ae70, 3, 0, KdcHleMarkerTerrain },
+    { 0x81aea1, 3, 0, KdcHleMarkerOccluder },
+    { 0x81aefc, 3, 0, KdcHleTrailTerrain },
+    { 0x81af2d, 3, 0, KdcHleTrailOccluder },
+    { 0x81af58, 3, 0, KdcHleTrailExtra },
+    { 0x84efc1, 3, 0, KdcHleRewardRise },
+    { 0x84f00c, 3, 0, KdcHleRewardSlow },
+    { 0x84f01f, 3, 0, KdcHleRewardSettle },
+    { 0x84f032, 3, 0, KdcHleRewardHold },
+    { 0x84f045, 3, 0, KdcHleRewardEnd },
+    { 0x859753, 3, 0, KdcHleEnemyShadow },
+    { 0x85977a, 3, 0, KdcHleEnemyShadowSubmit },
+
+    /* Game flow: every point an optional feature can act on. */
+    { 0x808f5b, 3, 0, KdcFlowFrameStep },
+    { 0x80c168, 3, 0, KdcFlowMapSelected },
+    { 0x80c967, 3, 0, KdcHleCourseMusic },
+    { 0x80c988, 3, 0, KdcFlowHoleMusic },
+    { 0x80d4dd, 3, 0, KdcHleBackdropRamp },
+    { 0x80d4fd, 3, 0, KdcFlowSceneryRamp },
+    { 0x80d6e2, 3, 0, KdcHleSceneryLoadA },
+    { 0x80d6e8, 3, 0, KdcFlowSceneryTilesA },
+    { 0x80d703, 3, 0, KdcFlowSceneryMapA },
+    { 0x80d712, 3, 0, KdcHleSceneryLoadB },
+    { 0x80d718, 3, 0, KdcFlowSceneryTilesB },
+    { 0x80d733, 3, 0, KdcFlowSceneryMapB },
+    { 0x80d839, 3, 0, KdcHleCoursePaletteMain },
+    { 0x80d843, 3, 0, KdcFlowPaletteMainSelect },
+    { 0x80d851, 3, 0, KdcHleCoursePaletteAlt },
+    { 0x80d85b, 3, 0, KdcFlowPaletteAltSelect },
+    { 0x80f0ff, 3, 0, KdcFlowBootReady },
+    { 0x80f120, 3, 0, KdcFlowEnterTitle },
+    { 0x80f141, 3, 0, KdcFlowRunTitle },
+    { 0x80f15d, 3, 0, KdcFlowEnterDemo },
+    { 0x80f1df, 3, 0, KdcFlowNewGameReady },
+    { 0x80f256, 3, 0, KdcFlowLoadHole },
+    { 0x80f266, 3, 0, KdcFlowHoleLoaded },
+    { 0x80f48c, 3, 0, KdcFlowHoleFinished },
+    { 0x81a619, 3, 0, KdcFlowTurnBegin },
+    { 0x81a680, 3, 0, KdcFlowAimFrame },
+    { 0x81aa0e, 3, 0, KdcFlowPredictionLength },
+    { 0x81bfa9, 3, 0, KdcFlowSpinFrame },
+    { 0x81bfb5, 3, 0, KdcFlowSpinButtons },
+    { 0x81c005, 3, 0, KdcFlowPowerFrame },
+    { 0x81c04c, 3, 0, KdcFlowShotCommitted },
+    { 0x82b14b, 3, 0, KdcFlowLoadMapGraphics },
+    { 0x82b1ca, 3, 0, KdcFlowLoadMapCollision },
+    { 0x83b647, 3, 0, KdcFlowTitleFrame },
+    { 0x83b64b, 3, 0, KdcFlowTitlePoll },
+    { 0x83b651, 3, 0, KdcFlowTitleInput },
+    { 0x83b675, 3, 0, KdcFlowTitleAccepted },
+    { 0x83b74e, 3, 0, KdcFlowRootMenuResult },
+    { 0x83b836, 3, 0, KdcFlowTwoPlayerMenuResult },
+    { 0x83b83e, 3, 0, KdcFlowTwoPlayerChosen },
+    { 0x83bbd8, 2, 0, KdcFlowMenuLaidOut },
+    { 0x83cf26, 3, 0, KdcFlowScorecardColumn },
+    { 0x83d495, 3, 0, KdcFlowScorecardWait },
+    { 0x83d4f6, 3, 0, KdcHleScoreStore },
+    { 0x83d50a, 3, 0, KdcFlowScoreStored },
+    { 0x83d518, 3, 0, KdcFlowCourseSelect },
+    { 0x83dd22, 2, 0, KdcFlowHandicapGrid },
+    { 0x83dfc0, 3, 0, KdcFlowHandicapApply },
+    { 0x8482b2, 3, 0, KdcFlowPaletteScripts },
+    { 0x84cd38, 3, 0, KdcFlowWeatherSelect },
+    { 0x86fc95, 3, 0, KdcFlowCourseIntro },
+};
+enum { ENTRY_COUNT = sizeof(entries) / sizeof(entries[0]) };
+static bool installed;
+
+void KdcRecoveredEntriesInstall(void)
+{
+    KdcRecoveredEntriesClear();
+    if (!interp_bridge_recovered_code_enabled()) return;
+    for (unsigned i = 0; i < ENTRY_COUNT; ++i) {
+        if (interp_bridge_add_recovered_entry(entries[i].pc, entries[i].frame_size,
+                                              entries[i].flags, entries[i].body))
+            continue;
+        fprintf(stderr, "Unable to register recovered entry $%06X\n", (unsigned)entries[i].pc);
+        abort();
+    }
+    installed = true;
+}
+
+void KdcRecoveredEntriesClear(void)
+{
+    interp_bridge_clear_recovered_entries();
+    installed = false;
+}
+
+bool KdcRecoveredEntryActive(uint32_t pc)
+{
+    for (unsigned i = 0; installed && i < ENTRY_COUNT; ++i)
+        if (((entries[i].pc ^ pc) & 0x7fffffu) == 0) return true;
+    return false;
+}

@@ -101,8 +101,9 @@ flushes the high table. The ball routines order two balls by course Y - X, and
 force a shared bucket when the balls are close enough to interact. The occluder
 lookup returns the bucket of the first box holding a point.
 
-The recovered C calls `KdcObserveSprites` where the interpreter's entry hook
-would have, so widescreen presentation sees the same sequence.
+The recovered C calls `KdcObserveSprites` at the original observation points, so
+widescreen presentation needs no hook. `$80:82A8` (OAM upload) is recovered too.
+It runs inside the NMI handler, where it never yields.
 
 ## Camera and tilemap
 
@@ -144,6 +145,24 @@ field table is `kPlayerFields` in the source. Fields whose meaning is unproven a
 left as addresses. Load writes `$DA2C`, but store reads `$D9DA` for the same
 saved word; the replacement keeps that asymmetry.
 
+## Course flow
+
+`src/decomp_course_flow.c`
+
+| Entry | Bytes | Replacement |
+| --- | ---: | --- |
+| `$80:C967` Course music selection | 54 | `KdcHleCourseMusic` |
+| `$80:D4DD` Backdrop color ramp | 58 | `KdcHleBackdropRamp` |
+| `$80:D839` Course palette | 24 | `KdcHleCoursePaletteMain` |
+| `$80:D851` Alternate course palette | 24 | `KdcHleCoursePaletteAlt` |
+| `$83:D4F6` Hole score store | 34 | `KdcHleScoreStore` |
+| `$83:DD22` Handicap grid layout | 44 | `KdcFlowHandicapGrid` |
+| `$83:DFC0` Handicap apply | 43 | `KdcFlowHandicapApply` |
+
+The other functions there, and in `src/decomp_enemy_effects.c`, recover single
+blocks of larger routines, so they are not counted as replacements. They contain
+the points where menus, practice, replays and the CPU opponent act.
+
 ## Shared instruction layer
 
 `src/decomp_65816.h` supplies one helper per 65816 instruction, named with its
@@ -163,8 +182,9 @@ driver derives the slot from the beam, so advancing the beam first skips it.
 Charging refresh only on return made long C bodies sample deadlines early.
 
 A boundary must also come before each presentation observer. Yielding after
-observing resumes at the same PC, where the interpreter's hook observes again.
-The older units did this until they were run through the oracle below.
+observing resumes at the same PC, whose [recovered
+entry](decompilation.md#recovered-entries) observes again. The older units did
+this until they were run through the oracle below.
 
 This style is a deliberate trade. Each C line stands for one original
 instruction and keeps its ROM address, which is what makes timing and resume
@@ -180,10 +200,11 @@ python -m unittest tests.test_decomp_guest_units -v
 ```
 
 The test runs the original ROM bytes in `interp816` and the C replacement from
-the same randomized state: 65 entries, 14,309 completed cases. That is the 45
-entries above plus the 20 older entries that share the boundary. It compares all of
-WRAM, registers and flags, CPU cycles, master clocks including refresh, observer
-order, I/O writes, the instruction trace, and the state at each simulated NMI.
+the same randomized state: 147 entries, 20,450 completed cases. They cover the
+routines above, the 20 older entries that share the boundary, and every recovered
+block. The test compares all of WRAM, registers and flags, CPU cycles, master clocks
+including refresh, the order of observers and flow points, I/O writes, the
+instruction trace, and the state at each simulated NMI.
 Every reachable original byte is executed; `$81:A582-$A590` is dead code behind a
 constant. Two directed checks cover the page-crossing cost of 8-bit indexing,
 which no recovered routine uses yet, and an HDMA event that crosses a deadline.

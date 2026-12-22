@@ -27,6 +27,9 @@
 #include "cpu_state.h"
 #include "decomp_65816.h"
 #include "decomp_camera_scroll.h"
+#include "decomp_course_flow.h"
+#include "decomp_enemy_effects.h"
+#include "flow_points.h"
 #include "decomp_player_state.h"
 #include "decomp_projection.h"
 #include "decomp_sprite_finish.h"
@@ -68,6 +71,7 @@ static Machine g_start, g_original, g_replaced;
 static Machine *g_m;
 static bool g_use_replacements;
 static uint32_t g_yield_pc;
+static bool g_yield_deadline;
 static unsigned g_step_budget;
 static uint8_t g_covered[0x800000 / 8], g_pending[0x800000 / 8];
 static uint64_t g_bus_master;
@@ -223,18 +227,30 @@ int interp_bridge_lle_master_deadline_reached(const CpuState *cpu) {
 RecompReturn interp_bridge_lle_yield_unwind(CpuState *cpu, uint32 pc24) {
     (void)cpu;
     g_yield_pc = pc24;
+    g_yield_deadline = nmi_due();
     g_at_boundary = false;
     ++g_c_yields;
     return YIELD;
 }
 
-/* The entry_hook addresses in recomp/bank0*.cfg that these units contain. The
- * port ignores observations anywhere else. */
+/* interp_tier_run_call_frame below never replaces its first instruction. */
+void interp_bridge_run_original_next(uint32_t pc24) { (void)pc24; }
+bool interp_bridge_in_interrupt_body(void) { return false; }
+bool interp_bridge_interrupt_boundary(CpuState *cpu, uint32_t pc24) {
+    (void)cpu; (void)pc24;
+    return false;
+}
+
+/* Every PC the sprite presentation observes. The original run logs them as it
+ * interprets. The replacement run logs only what the C reports, so a missing,
+ * repeated or displaced observation is a divergence. */
 static bool is_observed(uint32_t pc) {
     switch (pc & 0x7fffff) {
-    case 0x008a3d: case 0x008c12: case 0x009e9e: case 0x009eec:
-    case 0x00dfc0: case 0x00e525: case 0x01a5cc:
-    case 0x01aefc: case 0x01af2d: case 0x01af58: case 0x01ae70: case 0x01aea1:
+    case 0x0082ca: case 0x008823: case 0x008841: case 0x008a3d: case 0x008ae1:
+    case 0x008b09: case 0x008c12: case 0x009e9e: case 0x009eec: case 0x00dfc0:
+    case 0x00e525: case 0x00e55e: case 0x00e5a6: case 0x00e60b: case 0x00e635:
+    case 0x00e776: case 0x01a5cc: case 0x01ae70: case 0x01aea1: case 0x01aefc:
+    case 0x01af2d: case 0x01af58: case 0x04efc1: case 0x05977a:
         return true;
     default:
         return false;
@@ -248,6 +264,39 @@ void KdcObserveProjection(const CpuState *cpu, uint32_t pc) {
     KdcObserveSprites(cpu, pc);
 }
 
+/* Points where optional features act. The stub handler treats both runs alike:
+ * it reports the point, may edit A, and may skip ahead as the features do. */
+static bool is_flow_point(uint32_t pc) {
+    switch (pc & 0x7fffff) {
+    case 0x00f0ff: case 0x00f120: case 0x00f141: case 0x00f15d: case 0x00f1df:
+    case 0x00f256: case 0x00f266: case 0x00f48c: case 0x008f5b: case 0x00c168:
+    case 0x00c988: case 0x00d4fd: case 0x00d6e8: case 0x00d703: case 0x00d718:
+    case 0x00d733: case 0x00d843: case 0x00d85b: case 0x01a619: case 0x01a680:
+    case 0x01aa0e: case 0x01bfa9: case 0x01bfb5: case 0x01c005: case 0x01c04c:
+    case 0x02b14b: case 0x02b1ca: case 0x03b647: case 0x03b64b: case 0x03b651:
+    case 0x03b675: case 0x03b74e: case 0x03b836: case 0x03b83e: case 0x03bbd8:
+    case 0x03cf26: case 0x03d495: case 0x03d50a: case 0x03d518: case 0x03dd22:
+    case 0x03dfc0: case 0x0482b2: case 0x04cd38: case 0x06fc95:
+        return true;
+    default:
+        return false;
+    }
+}
+static bool g_flow_edits, g_flow_redirects;
+uint32_t KdcFlowReach(CpuState *cpu, uint32_t pc) {
+    static const uint32_t kRedirects[][2] = {
+        { 0x80c988, 0x80c999 }, { 0x80d843, 0x80d84c }, { 0x80d85b, 0x80d864 },
+        { 0x80f0ff, 0x80f1db }, { 0x80f1df, 0x80f256 }, { 0x82b14b, 0x82b1c9 },
+        { 0x82b1ca, 0x82b270 }, { 0x83b836, 0x83b824 }, { 0x8482b2, 0x8482c3 },
+        { 0x86fc95, 0x86fcff },
+    };
+    log_event(0x800000u | pc, true);
+    if (g_flow_edits) cpu->A &= 3;
+    for (unsigned i = 0; g_flow_redirects && i < sizeof(kRedirects) / sizeof(kRedirects[0]); ++i)
+        if (((kRedirects[i][0] ^ pc) & 0x7fffff) == 0) return kRedirects[i][1];
+    return 0;
+}
+
 /* ---- Units ------------------------------------------------------------------- */
 
 typedef struct Unit {
@@ -258,6 +307,7 @@ typedef struct Unit {
     void (*setup)(void);
     uint16_t range[2][2];        /* original code bytes, end exclusive */
     unsigned cases;
+    bool block;                  /* ends when the PC leaves `range` */
 } Unit;
 extern const Unit kUnits[];
 extern const unsigned kUnitCount;
@@ -274,8 +324,13 @@ static Interp816 *s_ip;
 
 static void step_original(void) {
     CpuState *c = &g_m->cpu;
+    if (!g_use_replacements && is_flow_point(g_m->pc)) {
+        uint32_t next = KdcFlowReach(c, g_m->pc);
+        if (next) { g_m->pc = next; return; }
+    }
     trace(g_m->pc);
-    if (is_observed(g_m->pc)) log_event(0x800000u | g_m->pc, true);
+    if (!g_use_replacements && is_observed(g_m->pc))
+        log_event(0x800000u | g_m->pc, true);
     if (!s_ip) s_ip = interp816_init(NULL, interp_read, interp_write);
     Interp816 *ip = s_ip;
     ip->a = c->A; ip->x = c->X; ip->y = c->Y; ip->sp = c->S; ip->dp = c->D;
@@ -326,8 +381,9 @@ static void deliver_nmi(void) {
     g_m->next_nmi = g_m->cpu.master_cycles + g_m->nmi_period;
 }
 
-static uint32_t return_address(uint8_t frame) {
-    uint16_t s = g_m->cpu.S;
+/* Where an RTS or RTL popping `frame` bytes that end at `end` goes. */
+static uint32_t return_address(uint16_t end, uint8_t frame) {
+    uint16_t s = (uint16_t)(end - frame);
     uint16_t pc = (uint16_t)(g_m->wram[(uint16_t)(s + 1)] |
                              g_m->wram[(uint16_t)(s + 2)] << 8);
     uint8_t bank = frame == 3 ? g_m->wram[(uint16_t)(s + 3)]
@@ -335,34 +391,59 @@ static uint32_t return_address(uint8_t frame) {
     return (uint32_t)bank << 16 | (uint16_t)(pc + 1);
 }
 
+static const Unit *g_block;      /* the unit under test, if it is a block */
+static bool in_block(const Unit *u, uint32_t pc) {
+    if (((pc ^ u->pc) & 0x7f0000) != 0) return false;
+    for (unsigned r = 0; r < 2; ++r)
+        if ((uint16_t)pc >= u->range[r][0] && (uint16_t)pc < u->range[r][1]) return true;
+    return false;
+}
+
+/* Bytes a continuation's routine saved above its return frame. */
+static unsigned g_saved;
+
 /* Run from g_m->pc until the frame on the stack has been consumed. Below the
  * outermost level an interrupt or a C yield unwinds to that level. */
+/* Below a compiled caller the port decodes a whole stream in one step and runs
+ * past the frame's deadline. C hands such calls to the interpreter instead. */
+enum { STREAM_DECODER = 0x809f18 };
+static unsigned g_dispatched;    /* calls C has made and is waiting for */
 static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
-    const uint32_t ret = return_address(frame);
-    const uint16_t end_s = (uint16_t)(g_m->cpu.S + frame);
+    const uint16_t end_s = (uint16_t)(g_m->cpu.S + frame + (outermost ? g_saved : 0));
+    const uint32_t ret = return_address(end_s, frame);
     for (;;) {
         if (g_m->cpu.S == end_s && g_m->pc == ret) return RECOMP_RETURN_NORMAL;
+        if (outermost && g_block && !in_block(g_block, g_m->pc)) return RECOMP_RETURN_NORMAL;
         if (g_m->capped || g_m->failed || ++g_m->steps > g_step_budget) {
             g_m->capped = true;
             return YIELD;
         }
         if (nmi_due()) {
-            if (!outermost) { g_yield_pc = g_m->pc; return YIELD; }
+            if (!outermost) {
+                g_yield_pc = g_m->pc;
+                g_yield_deadline = true;
+                return YIELD;
+            }
             deliver_nmi();
+        }
+        if (g_dispatched && ((g_m->pc ^ STREAM_DECODER) & 0x7fffff) == 0) {
+            if (!g_m->failed) fprintf(stderr, "C called the stream decoder; it cannot pause there\n");
+            g_m->failed = true;
         }
         const Unit *unit = g_use_replacements && !suppress ? find_unit(g_m->pc) : NULL;
         suppress = false;
         if (!unit) { step_original(); continue; }
 
-        const uint32_t unit_ret = return_address(unit->frame);
-        const uint16_t unit_s = (uint16_t)(g_m->cpu.S + unit->frame);
+        const uint16_t entry_s = g_m->cpu.S;
         const uint8_t entry_pb = g_m->cpu.PB = (uint8_t)(g_m->pc >> 16);
         ++g_c_calls;
         RecompReturn r = unit->fn(&g_m->cpu);
         if (r == RECOMP_RETURN_NORMAL) {
+            /* Continue where the unit's own RTS or RTL went, like the port. */
+            const uint32_t unit_ret = return_address(g_m->cpu.S, unit->frame);
             /* The older units leave PB to the caller, which pops the frame. */
             if (g_m->cpu.PB == entry_pb) g_m->cpu.PB = (uint8_t)(unit_ret >> 16);
-            if (g_m->cpu.S != unit_s || g_m->cpu.PB != unit_ret >> 16) {
+            if (g_m->cpu.S < entry_s + unit->frame || g_m->cpu.PB != unit_ret >> 16) {
                 fprintf(stderr, "%s: bad return S=%04X PB=%02X\n", unit->name,
                         g_m->cpu.S, g_m->cpu.PB);
                 g_m->failed = true;
@@ -371,6 +452,10 @@ static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
         } else if (!outermost) {
             return YIELD;
         } else {
+            /* A body that yields to its own PC with no deadline due declines:
+             * the interpreter executes that instruction. */
+            snes_refresh_charge();   /* as the port does before the next opcode */
+            suppress = !g_yield_deadline && ((g_yield_pc ^ g_m->pc) & 0x7fffff) == 0;
             g_m->pc = g_yield_pc;
         }
     }
@@ -380,7 +465,10 @@ RecompReturn cpu_dispatch_call_pc_pushed(CpuState *cpu, uint32 pc24, uint32 site
                                          uint8 frame, uint32 *ret) {
     (void)cpu; (void)site; (void)ret;
     g_m->pc = pc24;
-    return run_frame(frame, false, false);
+    ++g_dispatched;
+    RecompReturn r = run_frame(frame, false, false);
+    --g_dispatched;
+    return r;
 }
 RecompReturn interp_tier_run_call_frame(CpuState *cpu, uint32 pc24, uint32 site,
                                         uint8 frame, uint32 *ret) {
@@ -475,6 +563,10 @@ static void setup_task_create(void) {
     task_arrays(chance(20) ? 98 : 40);
     start()->A = (uint16_t)random_type();
 }
+static void setup_task_create_in_slot(void) {
+    setup_task_create();
+    start()->Y = 10;
+}
 static void setup_task_free(void) {
     task_arrays(60);
     unsigned slot = below(SLOTS);
@@ -482,6 +574,16 @@ static void setup_task_free(void) {
     start()->Y = (uint16_t)(2 * slot);
 }
 static void setup_task_suspend(void) { task_arrays(1 + below(90)); }
+static void setup_task_clone(void) {
+    setup_task_create();
+    put((uint16_t)(start()->D + 0xd2), 2 * below(SLOTS));
+    put(get((uint16_t)(start()->D + 0xd2)) + 0x4e1c, random_type());
+}
+static void setup_task_clone_stop(void) {
+    setup_task_clone();
+    start()->X = get((uint16_t)(start()->D + 0xd2));
+    start()->Y = (uint16_t)(2 * below(SLOTS));
+}
 static void setup_task_resume_all(void) {
     task_arrays(1 + below(90));
     unsigned suspended = 0;
@@ -664,6 +766,17 @@ static void setup_course_objects(void) {
         put(0xbb46 + 2 * i, below(3)); put(0xc346 + 2 * i, below(3));
     }
 }
+/* Interrupted at a submission: a loop index in range and a staged bucket. */
+static void setup_marker_submit(void) {
+    setup_course_objects();
+    put(start()->D, below(get(0x6aca)));
+    start()->A = (uint16_t)below(10);
+}
+static void setup_trail_submit(void) {
+    setup_course_objects();
+    put(start()->D + 2u, below(get(0x6aee) + 1u));
+    start()->A = (uint16_t)below(10);
+}
 static void setup_occluder(void) {
     occluders();
     uint16_t d = start()->D;
@@ -705,6 +818,16 @@ static uint16_t near_edge(int low, int high) {
     int at = chance(40) ? range(low, high) : (chance(50) ? low : high) + range(-2, 2);
     return (uint16_t)at;
 }
+static void setup_oam_upload(void) {
+    start()->DB = 0x00;
+    if (chance(80)) { start()->P |= CPU_P_M; cpu_p_to_mirrors(start()); }
+}
+static void setup_oam_upload_start(void) {
+    setup_oam_upload();
+    start()->P = (uint8_t)((start()->P & ~CPU_P_M) | CPU_P_X);
+    start()->X = 1; start()->Y &= 0xff;
+    cpu_p_to_mirrors(start());
+}
 static void setup_enqueue(void) {
     sprite_queue();
     for (unsigned i = 0; i < 10; ++i) put(0x2884 + i * 0x182 + 0x180, 2 * below(0x40));
@@ -720,6 +843,7 @@ static void setup_expand(void) {
     setup_oam();
     random_layouts(0x9000, 0x400);
     start()->Y = (uint16_t)(0x9000 + below(0x300));
+    if (chance(40)) g_start.wram[start()->Y] = 0x7e;   /* indirect attributes */
     start()->A = (uint16_t)(0x9000 + below(0x300));
     put(0x36, near_edge(-16, 256)); put(0x38, near_edge(-16, 224));
     put(0x40, 0x7e00 | below(256));
@@ -727,6 +851,19 @@ static void setup_expand(void) {
 static void setup_expand_direct(void) {
     setup_expand();
     start()->X = near_edge(-16, 256); start()->Y = near_edge(-16, 224);
+}
+/* $80:8A3D runs with P, D and DB saved below its return address. */
+static void setup_expand_loop(void) {
+    setup_expand();
+    CpuState *c = start();
+    c->X = get(0x2c);
+    put(0x32, 0x0800);
+    c->D = 0; c->DB = 0x7e;
+    c->S -= 4;
+    g_saved = 4;
+    g_start.wram[c->S + 1] = 0x7e;
+    put(c->S + 2u, 0x1e00);
+    g_start.wram[c->S + 4] = (uint8_t)(rnd() & 0xc3);
 }
 static void setup_consume(void) {
     sprite_queue();
@@ -770,6 +907,26 @@ static void setup_actor(void) {
     put(0x08de + at, chance(50) ? near_edge(-48, 296) : near_edge(-24, 296));
     put(0x08fe + at, chance(50) ? near_edge(-32, 280) : near_edge(-24, 280));
 }
+static void setup_cull(void) {
+    setup_actor();
+    start()->A = start()->Y = get(0x08fe + start()->X);
+}
+/* The scheduler resumes the task with Y = its slot. */
+static void setup_reward(void) {
+    setup_task_free();
+    put((uint16_t)(start()->D + 0xd2), start()->Y);
+    put(0x531c + start()->Y, 2 * below(SLOTS));
+}
+static void setup_shadow(void) {
+    setup_task_draw();
+    unsigned slot = get((uint16_t)(start()->D + 0xd2));
+    put(0x599c + slot, below(3)); put(0x591c + slot, below(8));
+    put(0x5b9c + slot, near_edge(-48, 290) + get(0x88));
+}
+static void setup_shadow_submit(void) {
+    setup_submit();
+    start()->A = 8;
+}
 static void setup_occlusion(void) {
     put(0x180b, 2 * below(2));
     put(0xd9fa, chance(10) ? 0xffff : below(4)); put(0xd9fe, chance(10) ? 2 : 0);
@@ -788,6 +945,52 @@ static void setup_occlusion(void) {
     for (unsigned i = 0; i < 0x400; ++i) g_start.wram[0x7390 + i] = (uint8_t)below(12);
 }
 
+static void setup_flow(void) {
+    static const uint16_t kFlags[] = {
+        0x00c2, 0x17ff, 0x6a2e, 0xd87e, 0xea7e, 0xeaa9, 0xed07, 0xed5b,
+    };
+    g_flow_edits = chance(30); g_flow_redirects = chance(20);
+    for (unsigned i = 0; i < sizeof(kFlags) / sizeof(kFlags[0]); ++i)
+        put(kFlags[i], chance(50));
+    unsigned course = below(24), hole = below(8), player = 2 * below(2);
+    put(0x6a5a, course); put(0x6a5c, 2 * course);
+    put(0x6a5e, hole); put(0x6a60, 2 * hole);
+    put(0x1803, player);
+    put(0xd82a, chance(30) ? 99 : below(20));
+    put(0xea82, below(3));
+    for (unsigned i = 0xecfb; i <= 0xed05; i += 2) put(i, below(3));
+    put(0x6b3a, below(0x40)); put(0x6b3c, 0x3f);
+    put(0x6b3e, chance(50) ? 1 + below(8) : 0u - 1u - below(8));
+    if (chance(40)) put(0x006b, below(2) ? 0 : 0x0080);
+    put((uint16_t)(start()->D + 0x4a), below(8));
+    start()->A = (uint16_t)(chance(10) ? 0 : below(6));
+    if (((g_start.pc ^ 0x83b836) & 0x7fffff) == 0 && chance(40)) start()->A = 0xffff;
+    start()->X = player; start()->Y = (uint16_t)(2 * below(SLOTS));
+    start()->P = (uint8_t)((start()->P & ~(CPU_P_Z | CPU_P_N)) | (chance(60) ? CPU_P_Z : 0));
+    cpu_p_to_mirrors(start());
+}
+static void setup_frame_step(void) {
+    setup_flow();
+    if (chance(50)) start()->P |= CPU_P_M;
+    if (chance(50)) { start()->P |= CPU_P_X; start()->X &= 0xff; start()->Y &= 0xff; }
+    cpu_p_to_mirrors(start());
+}
+/* In decimal mode this delegates to the original, which would not stop at the
+ * end of the block. */
+static void setup_course_music(void) {
+    setup_flow();
+    start()->P &= (uint8_t)~CPU_P_D;
+    cpu_p_to_mirrors(start());
+}
+static void setup_map(void) {
+    setup_flow();
+    put(0xabb6, 3 * below(100));
+}
+static void setup_scorecard(void) {
+    setup_flow();
+    start()->S -= 4;                 /* the pulled words */
+}
+
 #define ONE(a, b) { { a, b }, { 0, 0 } }
 const Unit kUnits[] = {
     { "player load", 0x82efcf, 3, KdcHlePlayerStateLoad, setup_plain, ONE(0xefcf, 0xf15f), 40 },
@@ -799,6 +1002,7 @@ const Unit kUnits[] = {
 
     /* $E009 and $E084 are the dispatch tables. */
     { "task create", 0x80dfba, 3, KdcHleTaskCreate, setup_task_create, { { 0xdfba, 0xe009 }, { 0xe013, 0xe05e } }, 300 },
+    { "task create in slot", 0x80dfc0, 3, KdcHleTaskCreateInSlot, setup_task_create_in_slot, { { 0xdfc0, 0xe009 }, { 0xe013, 0xe05e } }, 300 },
     { "task free", 0x80e060, 3, KdcHleTaskFree, setup_task_free, { { 0xe060, 0xe084 }, { 0xe08e, 0xe0c0 } }, 200 },
     { "task frame", 0x80e0c0, 3, KdcHleTaskRunFrame, setup_task_frame, { { 0xe0c0, 0xe0f6 }, { 0xe100, 0xe434 } }, 1200 },
     { "task suspend all", 0x80e46b, 3, KdcHleTaskSuspendAll, setup_task_suspend, ONE(0xe46b, 0xe487), 60 },
@@ -806,6 +1010,9 @@ const Unit kUnits[] = {
     { "task resume all", 0x80e49a, 3, KdcHleTaskResumeAll, setup_task_resume_all, ONE(0xe49a, 0xe4b6), 60 },
     { "task create world flipped", 0x80e4b6, 3, KdcHleTaskCreateWorldFlipped, setup_task_create, ONE(0xe4b6, 0xe4f2), 60 },
     { "task create world", 0x80e4f2, 3, KdcHleTaskCreateWorld, setup_task_create, ONE(0xe4f2, 0xe526), 60 },
+    { "task create world return", 0x80e525, 3, KdcHleTaskCreateWorldReturn, setup_plain, ONE(0xe525, 0xe526), 60 },
+    { "task clone", 0x80e74a, 3, KdcHleTaskClone, setup_task_clone, ONE(0xe74a, 0xe78d), 100 },
+    { "task clone stop", 0x80e776, 3, KdcHleTaskCloneStop, setup_task_clone_stop, ONE(0xe776, 0xe78d), 60 },
     { "task create screen", 0x80e526, 3, KdcHleTaskCreateScreen, setup_task_create, ONE(0xe526, 0xe55a), 60 },
     { "task find", 0x80e654, 3, KdcHleTaskFind, setup_task_find, ONE(0xe654, 0xe667), 60 },
     { "task free type", 0x80e667, 3, KdcHleTaskFreeType, setup_task_find, ONE(0xe667, 0xe67f), 60 },
@@ -822,6 +1029,8 @@ const Unit kUnits[] = {
     { "palette copy", 0x8090c8, 3, KdcHlePaletteCopy, setup_palette, ONE(0x90c8, 0x90e7), 100 },
 
     { "oam finish", 0x808866, 3, KdcHleOamFinish, setup_oam, ONE(0x8866, 0x8a1a), 200 },
+    { "oam upload", 0x8082a8, 2, KdcHleOamUpload, setup_oam_upload, ONE(0x82a8, 0x82ce), 60 },
+    { "oam upload start", 0x8082ca, 2, KdcHleOamUploadStart, setup_oam_upload_start, ONE(0x82ca, 0x82ce), 60 },
     { "balls submit", 0x819fc3, 3, KdcHleBallsSubmit, setup_balls, ONE(0x9fc3, 0xa08a), 800 },
     { "overlay before", 0x81a08a, 2, KdcHleBallOverlayBefore, setup_overlay, ONE(0xa08a, 0xa095), 60 },
     { "overlay after", 0x81a095, 2, KdcHleBallOverlayAfter, setup_overlay, ONE(0xa095, 0xa0a0), 60 },
@@ -829,6 +1038,11 @@ const Unit kUnits[] = {
     { "ball order", 0x81a0c7, 2, KdcHleBallDrawOrder, setup_balls, ONE(0xa0c7, 0xa121), 200 },
     { "course markers", 0x81ae36, 3, KdcHleCourseMarkersSubmit, setup_course_objects, ONE(0xae36, 0xaeaf), 200 },
     { "trail", 0x81aeaf, 3, KdcHleTrailSubmit, setup_course_objects, ONE(0xaeaf, 0xaf82), 200 },
+    { "marker terrain", 0x81ae70, 3, KdcHleMarkerTerrain, setup_marker_submit, ONE(0xae70, 0xae76), 200 },
+    { "marker occluder", 0x81aea1, 3, KdcHleMarkerOccluder, setup_marker_submit, ONE(0xaea1, 0xaeaf), 200 },
+    { "trail terrain", 0x81aefc, 3, KdcHleTrailTerrain, setup_trail_submit, ONE(0xaefc, 0xaf02), 200 },
+    { "trail occluder", 0x81af2d, 3, KdcHleTrailOccluder, setup_trail_submit, ONE(0xaf2d, 0xaf58), 200 },
+    { "trail extra", 0x81af58, 3, KdcHleTrailExtra, setup_trail_submit, ONE(0xaf58, 0xaf82), 200 },
     { "occluder test", 0x82e608, 3, KdcHleOccluderTest, setup_occluder, ONE(0xe608, 0xe658), 400 },
     { "occluder bucket", 0x82e658, 3, KdcHleOccluderBucket, setup_occluder, ONE(0xe658, 0xe6a0), 200 },
 
@@ -847,9 +1061,11 @@ const Unit kUnits[] = {
     { "enqueue staged", 0x808b02, 3, KdcSpriteQueueEnqueueStaged, setup_enqueue, { { 0x8b02, 0x8b0e }, { 0x8b22, 0x8c08 } }, 200 },
     { "enqueue", 0x808b09, 3, KdcSpriteQueueEnqueue, setup_enqueue, { { 0x8b09, 0x8b0e }, { 0x8b22, 0x8c08 } }, 200 },
     { "queue consume", 0x808c08, 2, KdcSpriteQueueConsume, setup_consume, ONE(0x8c12, 0x8d89), 200 },
+    { "consume buckets", 0x808c12, 2, KdcSpriteQueueConsumeBuckets, setup_consume, ONE(0x8c12, 0x8d89), 200 },
     { "expand queued", 0x808d89, 2, KdcSpriteLayoutExpandQueued, setup_expand, ONE(0x8d89, 0x8eac), 1200 },
     { "expand direct long", 0x808a1a, 3, KdcSpriteLayoutExpandDirectOuter, setup_expand_direct, ONE(0x8a1a, 0x8ae1), 600 },
     { "expand direct", 0x808a1e, 2, KdcSpriteLayoutExpandDirect, setup_expand_direct, ONE(0x8a1e, 0x8ae1), 600 },
+    { "expand direct loop", 0x808a3d, 2, KdcSpriteLayoutExpandDirectLoop, setup_expand_loop, ONE(0x8a3d, 0x8ae1), 600 },
     { "draw world", 0x80e55a, 3, KdcHleSpriteDrawWorld, setup_task_draw, ONE(0xe55a, 0xe5a2), 400 },
     { "draw world cull", 0x80e55e, 3, KdcHleSpriteDrawWorldCull, setup_task_draw, ONE(0xe55e, 0xe5a2), 400 },
     { "draw screen", 0x80e5a2, 3, KdcHleSpriteDrawScreen, setup_task_draw, ONE(0xe5a2, 0xe5e2), 400 },
@@ -858,10 +1074,76 @@ const Unit kUnits[] = {
     { "submit world", 0x80e60b, 3, KdcHleSpriteSubmitWorld, setup_submit, ONE(0xe60b, 0xe635), 200 },
     { "submit screen", 0x80e635, 3, KdcHleSpriteSubmitScreen, setup_submit, ONE(0xe635, 0xe654), 200 },
     { "actor submit", 0x809e8e, 2, KdcHleActorSpriteSubmit, setup_actor, ONE(0x9e8e, 0x9ebd), 300 },
+    { "actor cull", 0x809e9e, 2, KdcHleActorSpriteCull, setup_cull, ONE(0x9e9e, 0x9ebd), 300 },
+    { "course actor cull", 0x809eec, 3, KdcHleCourseActorCull, setup_cull, ONE(0x9eec, 0x9f0b), 300 },
     { "course actor submit", 0x809ebd, 3, KdcHleCourseActorSubmit, setup_actor, ONE(0x9ebd, 0x9f0b), 400 },
     /* $A582-$A590 needs bit 7 of the constant $2D42: unreachable. */
     { "project position", 0x81a4c6, 3, KdcHleProjectPosition, setup_plain, { { 0xa4c6, 0xa582 }, { 0xa591, 0xa5cd } }, 300 },
+    { "projection return", 0x81a5cc, 3, KdcHleProjectPositionReturn, setup_plain, ONE(0xa5cc, 0xa5cd), 60 },
     { "terrain occlusion", 0x82f4fd, 3, KdcHleTerrainOcclusionClassify, setup_occlusion, ONE(0xf4fd, 0xf5ba), 600 },
+
+    /* Each reward step ends in the wait at $80:E445, which returns to the
+     * scheduler. */
+    { "reward rise", 0x84efc1, 3, KdcHleRewardRise, setup_reward, ONE(0xefc1, 0xf00c), 60 },
+    { "reward slow", 0x84f00c, 3, KdcHleRewardSlow, setup_reward, ONE(0xf00c, 0xf01f), 60 },
+    { "reward settle", 0x84f01f, 3, KdcHleRewardSettle, setup_reward, ONE(0xf01f, 0xf032), 60 },
+    { "reward hold", 0x84f032, 3, KdcHleRewardHold, setup_reward, ONE(0xf032, 0xf045), 60 },
+    { "reward end", 0x84f045, 3, KdcHleRewardEnd, setup_reward, ONE(0xf045, 0xf04b), 60 },
+    { "enemy shadow", 0x859753, 3, KdcHleEnemyShadow, setup_shadow, ONE(0x9753, 0x977e), 200 },
+    { "enemy shadow submit", 0x85977a, 3, KdcHleEnemyShadowSubmit, setup_shadow_submit, ONE(0x977a, 0x977e), 100 },
+
+    /* Game flow. Blocks run up to the call or wait they hand over at. */
+    { "boot ready", 0x80f0ff, 3, KdcFlowBootReady, setup_flow, ONE(0xf0ff, 0xf102), 20, true },
+    { "enter title", 0x80f120, 3, KdcFlowEnterTitle, setup_flow, ONE(0xf120, 0xf124), 20, true },
+    { "run title", 0x80f141, 3, KdcFlowRunTitle, setup_flow, ONE(0xf141, 0xf145), 20, true },
+    { "enter demo", 0x80f15d, 3, KdcFlowEnterDemo, setup_flow, ONE(0xf15d, 0xf16b), 40, true },
+    { "new game ready", 0x80f1df, 3, KdcFlowNewGameReady, setup_flow, ONE(0xf1df, 0xf1e3), 20, true },
+    { "load hole", 0x80f256, 3, KdcFlowLoadHole, setup_flow, ONE(0xf256, 0xf25a), 20, true },
+    { "hole loaded", 0x80f266, 3, KdcFlowHoleLoaded, setup_flow, ONE(0xf266, 0xf26a), 20, true },
+    { "hole finished", 0x80f48c, 3, KdcFlowHoleFinished, setup_flow, ONE(0xf48c, 0xf495), 40, true },
+    { "frame step", 0x808f5b, 3, KdcFlowFrameStep, setup_frame_step, ONE(0x8f5b, 0x8f5e), 40, true },
+    { "map selected", 0x80c168, 3, KdcFlowMapSelected, setup_flow, ONE(0xc168, 0xc16e), 40, true },
+    { "course music", 0x80c967, 3, KdcHleCourseMusic, setup_course_music, ONE(0xc967, 0xc99d), 100, true },
+    { "hole music", 0x80c988, 3, KdcFlowHoleMusic, setup_flow, ONE(0xc988, 0xc99d), 60, true },
+    { "backdrop ramp", 0x80d4dd, 3, KdcHleBackdropRamp, setup_flow, ONE(0xd4dd, 0xd517), 100 },
+    { "scenery ramp", 0x80d4fd, 3, KdcFlowSceneryRamp, setup_flow, ONE(0xd4fd, 0xd517), 60 },
+    { "scenery load a", 0x80d6e2, 3, KdcHleSceneryLoadA, setup_flow, ONE(0xd6e2, 0xd6fd), 40, true },
+    { "scenery tiles a", 0x80d6e8, 3, KdcFlowSceneryTilesA, setup_flow, ONE(0xd6e8, 0xd6fd), 40, true },
+    { "scenery map a", 0x80d703, 3, KdcFlowSceneryMapA, setup_flow, ONE(0xd703, 0xd712), 40 },
+    { "scenery load b", 0x80d712, 3, KdcHleSceneryLoadB, setup_flow, ONE(0xd712, 0xd72d), 40, true },
+    { "scenery tiles b", 0x80d718, 3, KdcFlowSceneryTilesB, setup_flow, ONE(0xd718, 0xd72d), 40, true },
+    { "scenery map b", 0x80d733, 3, KdcFlowSceneryMapB, setup_flow, ONE(0xd733, 0xd748), 40 },
+    { "course palette", 0x80d839, 3, KdcHleCoursePaletteMain, setup_flow, ONE(0xd839, 0xd851), 60 },
+    { "course palette select", 0x80d843, 3, KdcFlowPaletteMainSelect, setup_flow, ONE(0xd843, 0xd851), 40 },
+    { "alternate palette", 0x80d851, 3, KdcHleCoursePaletteAlt, setup_flow, ONE(0xd851, 0xd869), 60 },
+    { "alternate palette select", 0x80d85b, 3, KdcFlowPaletteAltSelect, setup_flow, ONE(0xd85b, 0xd869), 40 },
+    { "turn begin", 0x81a619, 3, KdcFlowTurnBegin, setup_flow, ONE(0xa619, 0xa61c), 20, true },
+    { "aim frame", 0x81a680, 3, KdcFlowAimFrame, setup_flow, ONE(0xa680, 0xa683), 20, true },
+    { "prediction length", 0x81aa0e, 3, KdcFlowPredictionLength, setup_flow, ONE(0xaa0e, 0xaa17), 40, true },
+    { "spin frame", 0x81bfa9, 3, KdcFlowSpinFrame, setup_flow, ONE(0xbfa9, 0xbfac), 20, true },
+    { "spin buttons", 0x81bfb5, 3, KdcFlowSpinButtons, setup_flow, ONE(0xbfb5, 0xbfe1), 200, true },
+    { "power frame", 0x81c005, 3, KdcFlowPowerFrame, setup_flow, { { 0xc005, 0xc038 }, { 0xbffe, 0xc001 } }, 300, true },
+    { "shot committed", 0x81c04c, 3, KdcFlowShotCommitted, setup_flow, ONE(0xc04c, 0xc050), 20, true },
+    { "load map graphics", 0x82b14b, 3, KdcFlowLoadMapGraphics, setup_map, ONE(0xb14b, 0xb16f), 10, true },
+    { "load map collision", 0x82b1ca, 3, KdcFlowLoadMapCollision, setup_map, ONE(0xb1ca, 0xb220), 10, true },
+    { "title frame", 0x83b647, 3, KdcFlowTitleFrame, setup_flow, ONE(0xb647, 0xb64b), 20, true },
+    { "title poll", 0x83b64b, 3, KdcFlowTitlePoll, setup_flow, ONE(0xb64b, 0xb661), 100, true },
+    { "title input", 0x83b651, 3, KdcFlowTitleInput, setup_flow, ONE(0xb651, 0xb661), 100, true },
+    { "title accepted", 0x83b675, 3, KdcFlowTitleAccepted, setup_flow, ONE(0xb675, 0xb679), 20, true },
+    { "root menu result", 0x83b74e, 3, KdcFlowRootMenuResult, setup_flow, ONE(0xb74e, 0xb764), 60, true },
+    { "two player result", 0x83b836, 3, KdcFlowTwoPlayerMenuResult, setup_flow, ONE(0xb836, 0xb84a), 60, true },
+    { "two player chosen", 0x83b83e, 3, KdcFlowTwoPlayerChosen, setup_flow, ONE(0xb83e, 0xb847), 20, true },
+    { "menu laid out", 0x83bbd8, 2, KdcFlowMenuLaidOut, setup_flow, ONE(0xbbd8, 0xbbec), 60 },
+    { "scorecard column", 0x83cf26, 3, KdcFlowScorecardColumn, setup_scorecard, ONE(0xcf26, 0xcf2e), 40, true },
+    { "scorecard wait", 0x83d495, 3, KdcFlowScorecardWait, setup_flow, ONE(0xd495, 0xd49d), 60, true },
+    { "score store", 0x83d4f6, 3, KdcHleScoreStore, setup_flow, ONE(0xd4f6, 0xd518), 60 },
+    { "score stored", 0x83d50a, 3, KdcFlowScoreStored, setup_flow, ONE(0xd50a, 0xd50b), 20 },
+    { "course select", 0x83d518, 3, KdcFlowCourseSelect, setup_flow, ONE(0xd518, 0xd535), 40, true },
+    { "handicap grid", 0x83dd22, 2, KdcFlowHandicapGrid, setup_flow, ONE(0xdd22, 0xdd4e), 40 },
+    { "handicap apply", 0x83dfc0, 3, KdcFlowHandicapApply, setup_flow, ONE(0xdfc0, 0xdfeb), 60 },
+    { "palette scripts", 0x8482b2, 3, KdcFlowPaletteScripts, setup_flow, ONE(0x82b2, 0x82c3), 40, true },
+    { "weather select", 0x84cd38, 3, KdcFlowWeatherSelect, setup_flow, ONE(0xcd38, 0xcd42), 40, true },
+    { "course intro", 0x86fc95, 3, KdcFlowCourseIntro, setup_flow, ONE(0xfc95, 0xfc98), 20, true },
 };
 const unsigned kUnitCount = sizeof(kUnits) / sizeof(kUnits[0]);
 
@@ -893,7 +1175,10 @@ static void make_case(const Unit *unit, uint64_t seed) {
     c->S = (uint16_t)(c->S - unit->frame);
     put(c->S + 1u, 0xfff0 - 1);
     if (unit->frame == 3) g_start.wram[c->S + 3u] = 0x80;
+    g_saved = 0;
+    g_flow_edits = g_flow_redirects = false;
     g_start.nmi_period = chance(25) ? 0 : 200u << below(9);
+    g_start.pc = unit->pc;
     unit->setup();
     c->master_cycles = 1000; c->cycles = 0;
     g_start.refresh_upto = 1000;
@@ -911,7 +1196,9 @@ static bool run_case(const Unit *unit, Machine *m, bool replaced, unsigned budge
     g_trace = replaced ? g_trace_replaced : g_trace_original;
     g_trace_count = 0;
     g_at_boundary = false;
+    g_block = unit->block ? unit : NULL;
     (void)run_frame(unit->frame, true, false);
+    g_block = NULL;
     if (!replaced) g_trace_original_count = g_trace_count;
     log_event(0x20000000u, true);
     return !m->capped;
@@ -1061,7 +1348,7 @@ int main(int argc, char **argv) {
         unsigned done = 0, bad = 0, yields = g_c_yields;
         memset(g_covered, 0, sizeof(g_covered));
         for (unsigned i = 0; i < unit->cases && bad < 3; ++i) {
-            uint64_t seed = (uint64_t)(u + 1) << 32 | i;
+            uint64_t seed = (uint64_t)unit->pc << 32 | i;
             make_case(unit, seed);
             memset(g_pending, 0, sizeof(g_pending));
             if (!run_case(unit, &g_original, false, 400000)) continue;

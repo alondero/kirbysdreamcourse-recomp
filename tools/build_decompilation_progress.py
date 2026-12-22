@@ -38,6 +38,8 @@ REQUIRED_REPLACEMENT_FIELDS = (
 )
 OPTIONAL_REPLACEMENT_FIELDS = ("absorbs", "notes")
 ENTRY_HOOK_RE = re.compile(r"^\s*entry_hook\s+([0-9a-fA-F]+)\s+(\S+)")
+RECOVERED_ENTRIES = "src/recovered_entries.c"
+RECOVERED_ENTRY_RE = re.compile(r"^\s*\{ 0x([0-9a-f]{6}), \d, \w+, (\w+) \},$", re.M)
 
 
 @dataclass(frozen=True)
@@ -101,6 +103,7 @@ class Metrics:
     unclassified_bytes: int | None
     section_total_bytes: int | None
     observer_hooks: list[EntryHook] = field(default_factory=list)
+    recovered_entries: int = 0
 
 
 @dataclass
@@ -512,6 +515,13 @@ def load_project(root: Path, registry_path: Path | None = None) -> LoadedProject
             if all_sections_sized and sec.size is not None and unclassified_bytes is not None:
                 unclassified_bytes += max(0, sec.size - sec_declared)
 
+    recovered = root / RECOVERED_ENTRIES
+    recovered_entries = (
+        len(RECOVERED_ENTRY_RE.findall(recovered.read_text(encoding="utf-8")))
+        if recovered.is_file()
+        else 0
+    )
+
     metrics = Metrics(
         total_declared_entries=len(symbols),
         absorbed_entries=len(absorbed_all),
@@ -530,6 +540,7 @@ def load_project(root: Path, registry_path: Path | None = None) -> LoadedProject
         unclassified_bytes=unclassified_bytes,
         section_total_bytes=section_total_bytes,
         observer_hooks=hooks,
+        recovered_entries=recovered_entries,
     )
 
     return LoadedProject(
@@ -816,6 +827,11 @@ def render_html(proj: LoadedProject) -> str:
       <div class="k">Observer hooks</div>
       <div class="v">{_fmt_int(len(m.observer_hooks))}</div>
       <div class="d">non-replacement entry_hook entries</div>
+    </div>
+    <div class="card">
+      <div class="k">Recovered entries</div>
+      <div class="v">{_fmt_int(m.recovered_entries)}</div>
+      <div class="d">PCs where the interpreter runs recovered C, in whole routines and single blocks; not a replacement count</div>
     </div>
   </div>
 

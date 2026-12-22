@@ -1,0 +1,452 @@
+diff --git a/docs/HLE_FUNC.md b/docs/HLE_FUNC.md
+index 2451171e..da8b8af3 100644
+--- a/docs/HLE_FUNC.md
++++ b/docs/HLE_FUNC.md
+@@ -81,13 +81,14 @@ available if the helper delegates to them.
+ | RTS/RTL trampoline or other dispatch-table lookup (`cpu_dispatch_pc_from`) | yes | 0 |
+ | Interpreter `JSR`/`JSL`/`JSR (abs,X)` (bounce to the dispatch row) | yes | 2 or 3 |
+ | Interpreter with bouncing off for the target (`SNESRECOMP_LLE_BOUNCE=0` under the LLE scheduler, `SNESRECOMP_LLE_INTERP_TARGET` or its target file, `interp_bridge_set_lle_bounce_exclusions`) | **no**, the ROM bytes run | n/a |
+-| Interpreter `JMP`/`JML`/branch/fall-through onto the PC | **no**, the ROM bytes run | n/a |
++| Interpreter `JMP`/`JML`/branch/fall-through/return/resume onto the PC | only if the host registered it with `interp_bridge_add_recovered_entry`; otherwise the ROM bytes run | the registered frame size |
+ | Host glue calling the `void` alias (`TextStep(cpu)`) | yes | whatever the glue set |
+ 
+-The two interpreter limitations follow from the interpreter only intercepting
+-call instructions. Code that the analyzer leaves in LLE and that jumps into
+-the routine runs the original. If that matters, make the jumping code
+-AOT-eligible, or move the replacement to the routine the interpreter calls.
++By itself `hle_func` makes the interpreter intercept call instructions only.
++Code that the analyzer leaves in LLE and that jumps into the routine runs the
++original, and so does the rest of a helper that yielded at a deadline. If that
++matters, also register the PC, and each PC the helper can continue from, with
++`interp_bridge_add_recovered_entry` (`runner/src/snes/interp_bridge.h`).
+ 
+ `tests/v2/test_hle_func_seam.py` pins every compiled arrival shape in the
+ table, with and without a `func` line.
+diff --git a/lib/recomp-net b/lib/recomp-net
+--- a/lib/recomp-net
++++ b/lib/recomp-net
+@@ -1 +1 @@
+-Subproject commit 8c76fb643339144a3a84d5ba8f5defe6250dcd26
++Subproject commit 8c76fb643339144a3a84d5ba8f5defe6250dcd26-dirty
+diff --git a/runner/src/snes/interp_bridge.c b/runner/src/snes/interp_bridge.c
+index f9728c7b..99500e9c 100644
+--- a/runner/src/snes/interp_bridge.c
++++ b/runner/src/snes/interp_bridge.c
+@@ -583,6 +583,51 @@ void interp_bridge_pre_opcode_redirect(uint32_t pc24) {
+     s_pre_opcode_redirect_valid = 1;
+ }
+ 
++/* Recovered entries, open-addressed by masked PC; an empty slot has no body. */
++typedef struct RecoveredEntry {
++    uint32_t pc24;
++    uint8_t frame_size;
++    bool in_interrupt;
++    InterpRecoveredBody body;
++} RecoveredEntry;
++enum { kInterpRecoveredSlots = 1024 };   /* power of two; at most half used */
++static RecoveredEntry s_recovered[kInterpRecoveredSlots];
++static int s_recovered_count;
++static uint32_t s_recovered_original_next = UINT32_MAX;
++static bool s_recovered_in_interrupt;    /* the running body serves a handler */
++
++static RecoveredEntry *recovered_slot(uint32_t pc24) {
++    const uint32_t key = pc24 & 0x7FFFFFu;
++    uint32_t slot = (key ^ (key >> 13)) & (kInterpRecoveredSlots - 1u);
++    while (s_recovered[slot].body && s_recovered[slot].pc24 != key)
++        slot = (slot + 1u) & (kInterpRecoveredSlots - 1u);
++    return &s_recovered[slot];
++}
++
++bool interp_bridge_add_recovered_entry(uint32_t pc24, uint8_t frame_size,
++                                       unsigned flags, InterpRecoveredBody body) {
++    if (!body || (frame_size != 2 && frame_size != 3) ||
++        s_recovered_count >= kInterpRecoveredSlots / 2) return false;
++    RecoveredEntry *e = recovered_slot(pc24);
++    if (e->body) return false;
++    e->pc24 = pc24 & 0x7FFFFFu;
++    e->frame_size = frame_size;
++    e->in_interrupt = (flags & INTERP_RECOVERED_IN_INTERRUPT) != 0;
++    e->body = body;
++    ++s_recovered_count;
++    return true;
++}
++
++void interp_bridge_run_original_next(uint32_t pc24) {
++    s_recovered_original_next = pc24 & 0x7FFFFFu;
++}
++
++void interp_bridge_clear_recovered_entries(void) {
++    s_recovered_original_next = UINT32_MAX;
++    memset(s_recovered, 0, sizeof s_recovered);
++    s_recovered_count = 0;
++}
++
+ /* BRK bridge seam. The bounce is via explicit JSR/JSL interception below, not
+  * via planted BRKs, so an interpreted BRK is treated as a no-op continue.
+  * (Production hardening may route an unexpected BRK to a contained stop.) */
+@@ -1618,6 +1663,70 @@ static int bridge_wlog_state_sync(void) {
+     return enabled;
+ }
+ 
++static const char *interp_scope_name(uint32_t pc24);
++extern const char *g_last_recomp_func; /* common_cpu_infra.c */
++
++/* Run a recovered body as the paired bounce below runs a compiled one: its own
++ * recomp-stack root, this run as bounce owner, and its APU time handed over. */
++static RecompReturn recovered_run(CpuState *cpu, const RecoveredEntry *e,
++                                  bool in_interrupt) {
++    int handoff = bridge_apu_handoff_enabled();
++#ifdef SNES_COSIM
++    if (cosim_apu_shared_clock()) handoff = 0;
++#endif
++    if (handoff || s_apu_pending_master >= bridge_bounce_flush_thresh())
++        bridge_apu_flush(cpu);
++    const uint64_t start = cpu->master_cycles;
++    const uint64_t sync = g_apu_last_sync_master;
++    const uint64_t touches = g_apu_pace_cycles_estimate;
++    const int saved_driving = g_interp_apu_driving;
++    const int saved_base = s_interp_bounce_recomp_base;
++    const int saved_owner = s_interp_bounce_owner_depth;
++    const bool saved_interrupt = s_recovered_in_interrupt;
++    const char *saved_func = g_last_recomp_func;
++    const char *name = interp_scope_name(e->pc24);
++    g_interp_apu_driving = 0;
++    s_interp_bounce_recomp_base = g_recomp_stack_top;
++    s_interp_bounce_owner_depth = s_interp_bridge_depth;
++    s_recovered_in_interrupt = in_interrupt;
++    s_lle_next_unwind_is_deadline = 0;
++    g_interp_wlog_pc24 = 0;
++    cpu->host_return_valid = e->frame_size;
++    g_last_recomp_func = name;
++    RecompStackPush(name);
++    const RecompReturn result = e->body(cpu);
++    RecompStackPop();
++    g_last_recomp_func = saved_func;
++    if (handoff && sync == start && g_apu_last_sync_master == sync &&
++        g_apu_pace_cycles_estimate == touches && cpu->master_cycles >= start &&
++        cpu->master_cycles - start >= s_apu_pending_master)
++        s_apu_pending_master = cpu->master_cycles - start;
++    s_recovered_in_interrupt = saved_interrupt;
++    s_interp_bounce_owner_depth = saved_owner;
++    s_interp_bounce_recomp_base = saved_base;
++    g_interp_apu_driving = saved_driving;
++    return result;
++}
++
++bool interp_bridge_recovered_code_enabled(void) {
++    return lle_yield_bounce_enabled() != 0;
++}
++bool interp_bridge_in_interrupt_body(void) { return s_recovered_in_interrupt; }
++
++bool interp_bridge_interrupt_boundary(CpuState *cpu, uint32_t pc24) {
++    if (!s_recovered_in_interrupt) return false;
++    snes_refresh_charge();
++    if (g_snes) snes_sync_master_clock(g_snes, cpu->master_cycles);
++    if (s_interrupt_boundary_hook) s_interrupt_boundary_hook();
++    if (s_interrupt_event_hook && g_snes && g_snes->lateNmiQueued &&
++        cpu->master_cycles >= g_snes->lateNmiDue) {
++        cpu_mirrors_to_p(cpu);
++        bridge_apu_flush(cpu);
++        s_interrupt_event_hook(cpu, pc24);
++    }
++    return true;
++}
++
+ static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,
+                                  uint16_t s_exit, uint32_t *out_landing,
+                                  uint32_t *out_return_pc,
+@@ -2308,6 +2417,72 @@ static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,
+              * another, and could miss a terminal RTS. */
+             if (redirected) continue;
+         }
++        /* Recovered C owns this PC, unless it has just delegated to it. */
++        if (s_recovered_original_next == (pc_before & 0x7FFFFFu)) {
++            s_recovered_original_next = UINT32_MAX;
++        } else if (s_recovered_count > 0) {
++            const RecoveredEntry *entry = recovered_slot(pc_before);
++            if (entry->body && (!stop_on_rti || entry->in_interrupt) &&
++                lle_yield_bounce_enabled() && !lle_bounce_target_excluded(pc_before)) {
++                interp_edge_note(edge_from, pc_before, INTERP_EDGE_AOT_CALL, 0, in.sp);
++                sync_interp_to_cpu(&in, cpu);
++                const RecompReturn result = recovered_run(cpu, entry, stop_on_rti != 0);
++                sync_cpu_to_interp(cpu, &in);
++                if (s_lle_unwind_active) {
++                    /* As for a compiled body: a yield primitive resumes in the
++                     * run that owns it; a deadline leaves every run. */
++                    if (!s_lle_unwind_is_deadline &&
++                        s_lle_unwind_owner_depth == s_interp_bridge_depth) {
++                        s_lle_unwind_active = 0;
++                        s_lle_unwind_owner_depth = 0;
++                        if (((s_lle_unwind_pc24 ^ pc_before) & 0x7FFFFFu) == 0)
++                            goto recovered_declined;
++                        in.k = (uint8_t)(s_lle_unwind_pc24 >> 16);
++                        in.pc = (uint16_t)s_lle_unwind_pc24;
++                        edge_expect = s_lle_unwind_pc24 & 0xFFFFFFu;
++                        continue;
++                    }
++                    if (s_lle_unwind_is_deadline && yield_pc) {
++                        lle_resume_set(s_lle_unwind_pc24,
++                                       INTERP_RESUME_SITE_DEADLINE_UNWIND, in.sp);
++                        s_lle_unwind_active = 0;
++                        s_lle_unwind_owner_depth = 0;
++                        s_lle_unwind_is_deadline = 0;
++                    }
++                    sync_interp_to_cpu(&in, cpu);
++                    bridge_apu_flush(cpu);
++                    return 1;
++                }
++                if (result != RECOMP_RETURN_NORMAL &&
++                    (result != RECOMP_RETURN_SKIP_1 || interp_owner_crossed(in.sp))) {
++                    /* The return belongs to an ancestor of this run. */
++                    sync_interp_to_cpu(&in, cpu);
++                    bridge_apu_flush(cpu);
++                    if (yield_pc) return 0;
++                    return s_interp_bridge_depth > 1 ? (int)result + 2 : 1;
++                }
++                /* Continue where the body's RTS/RTL went: the frame it popped
++                 * now ends at S. */
++                const uint16_t frame = (uint16_t)(in.sp - entry->frame_size);
++                const uint16_t popped = (uint16_t)(
++                    bridge_peek8(cpu, (uint16_t)(frame + 1)) |
++                    bridge_peek8(cpu, (uint16_t)(frame + 2)) << 8);
++                in.k = entry->frame_size == 3 ? bridge_peek8(cpu, in.sp)
++                                              : (uint8_t)(pc_before >> 16);
++                in.pc = (uint16_t)(popped + 1);
++                const uint32_t ret = ((uint32_t)in.k << 16) | in.pc;
++                edge_expect = ret;
++                if (!yield_pc && !stop_on_rti && (uint16_t)in.sp > s_enter) {
++                    if (out_return_pc) *out_return_pc = ret;
++                    sync_interp_to_cpu(&in, cpu);
++                    bridge_apu_flush(cpu);
++                    return 1;
++                }
++                if (reset_cap_on_bounce) steps = 0;
++                continue;
++            }
++        }
++recovered_declined: ;
+         /* Opt-in control-flow tripwire: game code normally executes from the
+          * LoROM $8000-$FFFF half of a bank.  If a return/jump crosses from ROM
+          * into the low I/O/RAM half, capture the transition and a substantial
+diff --git a/runner/src/snes/interp_bridge.h b/runner/src/snes/interp_bridge.h
+index 58497b87..4a0c6d21 100644
+--- a/runner/src/snes/interp_bridge.h
++++ b/runner/src/snes/interp_bridge.h
+@@ -149,6 +149,43 @@ void interp_bridge_set_pre_opcode_hook(uint32_t pc24,
+ bool interp_bridge_add_pre_opcode_hook(uint32_t pc24, InterpPreOpcodeHook hook);
+ void interp_bridge_pre_opcode_redirect(uint32_t pc24);
+ 
++/* Recovered C that owns pc24 for every interpreted arrival: a jump, branch,
++ * fall-through, return or resume onto it as well as a call. `hle_func` covers
++ * compiled arrivals and interpreted calls only, so a body that yields at a
++ * deadline would otherwise finish as ROM bytes; registering its continuation
++ * points hands it back to C.
++ *
++ * The body follows the hle_func helper contract (docs/HLE_FUNC.md): it runs
++ * from pc24 to the routine's return, whose frame_size (2 for RTS, 3 for RTL)
++ * bytes are the last thing it pops. Interpretation continues there. It may
++ * delegate to the ROM: interp_bridge_run_original_next(pc24), then
++ * interp_tier_run_call_frame(pc24). Or it may decline, before
++ * changing anything, by yielding to pc24 itself: that instruction is then
++ * interpreted. A yield to any other PC resumes interpretation there, so a body
++ * can also own just a block of a routine.
++ *
++ * Entries follow the scheduler's bounce policy, so SNESRECOMP_LLE_BOUNCE=0
++ * still interprets everything; interp_bridge_recovered_code_enabled() reports it. Inside a host-delivered interrupt handler only
++ * entries with INTERP_RECOVERED_IN_INTERRUPT apply; their bodies must call
++ * interp_bridge_interrupt_boundary() between instructions and never yield.
++ *
++ * One owner per PC (LoROM FastROM bit 7 masked). Returns false for a bad
++ * argument, a second owner or a full table. Host configuration, like
++ * interp_bridge_set_idle_poll(): it is not saved. */
++typedef RecompReturn (*InterpRecoveredBody)(CpuState *cpu);
++enum { INTERP_RECOVERED_IN_INTERRUPT = 1 };
++bool interp_bridge_add_recovered_entry(uint32_t pc24, uint8_t frame_size,
++                                       unsigned flags, InterpRecoveredBody body);
++void interp_bridge_clear_recovered_entries(void);
++/* The next interpreted arrival at pc24 runs the ROM instruction, not the body. */
++void interp_bridge_run_original_next(uint32_t pc24);
++/* Do what the interpreter does before an instruction of an interrupt handler:
++ * settle refresh, service crossed HDMA and deliver a due nested NMI. Returns
++ * false, doing nothing, unless a recovered body is running inside a handler. */
++bool interp_bridge_interrupt_boundary(CpuState *cpu, uint32_t pc24);
++bool interp_bridge_in_interrupt_body(void);
++bool interp_bridge_recovered_code_enabled(void);
++
+ /* Declare the instruction at pc24 the poll of a pure interrupt wait: what it
+  * reads changes only when an interrupt handler runs. Under a master deadline,
+  * a stable cycle that contains it is then replayed to the deadline instead of
+diff --git a/tests/interp816/bridge_test.c b/tests/interp816/bridge_test.c
+index c9e13e5e..93f1bb68 100644
+--- a/tests/interp816/bridge_test.c
++++ b/tests/interp816/bridge_test.c
+@@ -553,6 +553,52 @@ static S19Run s19_run(const uint8_t *code, int len, int x16) {
+     return r;
+ }
+ 
++/* S21: recovered C that owns a PC for every interpreted arrival. The body
++ * stands for `INC A / RTS` at $8606. */
++static unsigned g_rec_calls, g_rec_steps_in_c, g_rec_in_interrupt;
++static int g_rec_mode;
++static void rec_expect_no_step(uint32_t pc24, int m, int x) {
++    (void)m; (void)x;
++    if ((pc24 & 0x7FFFFFu) == 0x008606u) ++g_rec_steps_in_c;
++}
++static RecompReturn recovered_inc_rts(CpuState *cpu) {
++    ++g_rec_calls;
++    if (g_rec_mode == 1 && interp_bridge_lle_master_deadline_reached(cpu))
++        return interp_bridge_lle_yield_unwind(cpu, 0x008606);
++    if (g_rec_mode == 2) {                     /* delegate to the ROM bytes */
++        interp_bridge_run_original_next(0x008606);
++        return interp_tier_run_call_frame(cpu, 0x008606, 0x008606, 2, NULL);
++    }
++    if (g_rec_mode == 3)                       /* a yield primitive */
++        return interp_bridge_lle_yield_unwind(cpu, 0x008610);
++    if (g_rec_mode == 4)                       /* decline: not my CPU state */
++        return interp_bridge_lle_yield_unwind(cpu, 0x808606);
++    if (interp_bridge_in_interrupt_body()) ++g_rec_in_interrupt;
++    CHECK(interp_bridge_interrupt_boundary(cpu, 0x008606) ==
++          interp_bridge_in_interrupt_body(), "boundary only inside a handler");
++    cpu->A = (uint16)((cpu->A & 0xFF00) | ((cpu->A + 1) & 0xFF));
++    cpu->master_cycles += 60;
++    cpu->S = (uint16)(cpu->S + 2);
++    return RECOMP_RETURN_NORMAL;
++}
++/* A continuation below saved registers: `PLA / PLB / RTL` at $8642. */
++static RecompReturn recovered_epilogue(CpuState *cpu) {
++    ++g_rec_calls;
++    cpu->A = (uint16)((cpu->A & 0xFF00) | cpu_read8(cpu, 0, (uint16)(cpu->S + 1)));
++    cpu->DB = cpu_read8(cpu, 0, (uint16)(cpu->S + 2));
++    cpu->S = (uint16)(cpu->S + 5);
++    return RECOMP_RETURN_NORMAL;
++}
++/* $8600 LDA #$10 / BRA $8606; $8604 NOP NOP (falls through); $8606 INC A / RTS;
++ * $8610 LDA #$77 / RTS. */
++static void rec_load(void) {
++    static const uint8_t callee[] = {0xA9,0x10,0x80,0x02,0xEA,0xEA,0x1A,0x60};
++    static const uint8_t other[] = {0xA9,0x77,0x60};
++    memset(RAM, 0, MEMSZ); init_cpu();
++    g_rec_calls = g_rec_steps_in_c = g_rec_in_interrupt = 0; g_rec_mode = 0;
++    load(0x8600, callee, sizeof callee); load(0x8610, other, sizeof other);
++}
++
+ int main(void) {
+     const char *journal = "tier2_bridge_test.jsonl";
+     remove(journal);
+@@ -1785,6 +1831,116 @@ int main(void) {
+         CHECK(g_c.master_cycles >= 1000 + cases[k].owed, "%s: tax not settled", cases[k].what);
+       }
+     }
++
++    printf("[S21] recovered entries own a PC for every interpreted arrival\n");
++    { const uint8_t sched[] = {0x20,0x00,0x86,0x85,0x40,0xAD,0x20,0x00,0xD0,0xFB};
++      CHECK(interp_bridge_add_recovered_entry(0x808606, 2, 0, recovered_inc_rts),
++            "register");
++      CHECK(!interp_bridge_add_recovered_entry(0x008606, 2, 0, recovered_inc_rts),
++            "one owner per PC, mirrors included");
++      CHECK(!interp_bridge_add_recovered_entry(0x008620, 4, 0, recovered_inc_rts) &&
++            !interp_bridge_add_recovered_entry(0x008620, 2, 0, NULL), "bad arguments");
++      g_interp_bridge_pc_hook = rec_expect_no_step;
++
++      const struct { const char *what; uint8_t lo; uint8_t a; } arrivals[] = {
++        {"branch", 0x00, 0x11}, {"fall-through", 0x04, 0x01}, {"call", 0x06, 0x01}};
++      for (unsigned i = 0; i < 3; i++) {
++        rec_load(); load(0x8000, sched, sizeof sched); RAM[0x8001] = arrivals[i].lo;
++        CHECK(interp_bridge_run_loop(&g_c, 0x008000, 0x008005, 0x0020, 0) == 1,
++              "%s: scheduler run", arrivals[i].what);
++        CHECK(g_rec_calls == 1 && g_rec_steps_in_c == 0,
++              "%s: calls=%u interpreted=%u", arrivals[i].what, g_rec_calls, g_rec_steps_in_c);
++        CHECK(RAM[0x40] == arrivals[i].a && g_c.S == 0x01FF,
++              "%s: result=%02X S=%04X", arrivals[i].what, RAM[0x40], g_c.S);
++      }
++
++      /* Resume on the PC itself, then a deadline yield from the body. */
++      rec_load(); load(0x8000, sched, sizeof sched);
++      cpu_write8(&g_c, 0, 0x01FF, 0x80); cpu_write8(&g_c, 0, 0x01FE, 0x02); g_c.S = 0x01FD;
++      CHECK(interp_bridge_run_loop(&g_c, 0x008606, 0x008005, 0x0020, 0) == 1, "resume run");
++      CHECK(g_rec_calls == 1 && RAM[0x40] == 1 && g_c.S == 0x01FF,
++            "resume: calls=%u result=%02X S=%04X", g_rec_calls, RAM[0x40], g_c.S);
++      rec_load(); load(0x8000, sched, sizeof sched);
++      g_rec_mode = 1; interp_bridge_set_master_deadline(1);
++      g_c.master_cycles = 1;
++      CHECK(interp_bridge_run_loop(&g_c, 0x008000, 0x008005, 0x0020, 0) == 1 &&
++            interp_bridge_lle_resume_pc() == 0x008606u && g_c.S == 0x01FD,
++            "deadline: resume=$%06X S=%04X", (unsigned)interp_bridge_lle_resume_pc(), g_c.S);
++      interp_bridge_set_master_deadline(0); g_rec_mode = 0;
++      CHECK(interp_bridge_run_loop(&g_c, interp_bridge_lle_resume_pc(), 0x008005, 0x0020, 0) == 1 &&
++            RAM[0x40] == 0x11 && g_c.S == 0x01FF, "deadline: result=%02X S=%04X", RAM[0x40], g_c.S);
++
++      /* A yield primitive resumes interpreting at the PC it names. */
++      rec_load(); load(0x8000, sched, sizeof sched); g_rec_mode = 3;
++      CHECK(interp_bridge_run_loop(&g_c, 0x008000, 0x008005, 0x0020, 0) == 1 &&
++            RAM[0x40] == 0x77 && g_c.S == 0x01FF, "yield: result=%02X S=%04X", RAM[0x40], g_c.S);
++
++      /* A nested run ends when the body returns past its entry depth. */
++      rec_load(); cpu_push_jsr_return_frame(&g_c);
++      CHECK(interp_bridge_run(&g_c, 0x008600) == 1 && g_rec_calls == 1 &&
++            (g_c.A & 0xFF) == 0x11 && g_c.S == 0x01FF, "nested: A=%04X S=%04X", g_c.A, g_c.S);
++
++      /* A body that yields to its own PC leaves the instruction to the ROM. */
++      rec_load(); load(0x8000, sched, sizeof sched); g_rec_mode = 4;
++      CHECK(interp_bridge_run_loop(&g_c, 0x008000, 0x008005, 0x0020, 0) == 1 &&
++            g_rec_calls == 1 && g_rec_steps_in_c == 1 && RAM[0x40] == 0x11 && g_c.S == 0x01FF,
++            "decline: calls=%u interpreted=%u result=%02X", g_rec_calls, g_rec_steps_in_c, RAM[0x40]);
++
++      /* The return address may lie below registers the routine saved. */
++      { const uint8_t callee[] = {0x8B,0x48,0x68,0xAB,0x6B};       /* PHB PHA PLA PLB RTL */
++        const uint8_t caller[] = {0xA9,0x33,0x22,0x40,0x86,0x00,0x85,0x40,0xAD,0x20,0x00,0xD0,0xFB};
++        CHECK(interp_bridge_add_recovered_entry(0x008642, 3, 0, recovered_epilogue), "register");
++        rec_load(); load(0x8640, callee, sizeof callee); load(0x8000, caller, sizeof caller);
++        CHECK(interp_bridge_run_loop(&g_c, 0x008000, 0x008008, 0x0020, 0) == 1 &&
++              g_rec_calls == 1 && RAM[0x40] == 0x33 && g_c.S == 0x01FF,
++              "saved registers: calls=%u result=%02X S=%04X", g_rec_calls, RAM[0x40], g_c.S); }
++
++      /* So does one that starts on the PC itself. */
++      rec_load(); cpu_push_jsr_return_frame(&g_c);
++      CHECK(interp_bridge_run(&g_c, 0x008606) == 1 && g_rec_calls == 1 &&
++            g_rec_steps_in_c == 0 && (g_c.A & 0xFF) == 1 && g_c.S == 0x01FF,
++            "nested start: calls=%u A=%04X S=%04X", g_rec_calls, g_c.A, g_c.S);
++
++      /* Delegating to the original bytes must not re-enter the body. */
++      rec_load(); load(0x8000, sched, sizeof sched); g_rec_mode = 2;
++      CHECK(interp_bridge_run_loop(&g_c, 0x008000, 0x008005, 0x0020, 0) == 1 &&
++            g_rec_calls == 1 && g_rec_steps_in_c == 1 && RAM[0x40] == 0x11,
++            "delegate: calls=%u interpreted=%u result=%02X", g_rec_calls, g_rec_steps_in_c, RAM[0x40]);
++
++      /* Interrupt handlers keep the ROM bytes unless the entry opts in. */
++      const uint8_t handler[] = {0x20,0x06,0x86,0x85,0x40,0x40};
++      for (unsigned opt = 0; opt < 2; opt++) {
++        interp_bridge_clear_recovered_entries();
++        interp_bridge_add_recovered_entry(0x008606, 2,
++            opt ? INTERP_RECOVERED_IN_INTERRUPT : 0, recovered_inc_rts);
++        rec_load(); load(0x8000, handler, sizeof handler);
++        g_irq_boundary_calls = 0; g_irq_event_fired = 1;
++        cpu_push_interrupt_frame_at(&g_c, 0x008500);
++        interp_bridge_set_interrupt_boundary_hook(test_irq_boundary);
++        CHECK(interp_bridge_run_interrupt(&g_c, 0x008000) == 1, "handler returns");
++        interp_bridge_set_interrupt_boundary_hook(NULL);
++        CHECK(g_rec_calls == opt && g_rec_in_interrupt == opt && RAM[0x40] == 1,
++              "handler opt=%u: calls=%u boundary=%u result=%02X", opt, g_rec_calls,
++              g_rec_in_interrupt, RAM[0x40]);
++        CHECK(g_irq_boundary_calls >= 5, "handler opt=%u: sampled %u boundaries",
++              opt, g_irq_boundary_calls);
++      }
++      CHECK(!interp_bridge_interrupt_boundary(&g_c, 0x008606), "outside a handler");
++
++      /* The interpret-everything reference runs no recovered code. */
++      rec_load(); load(0x8000, sched, sizeof sched);
++      CHECK(interp_bridge_recovered_code_enabled(), "enabled by default");
++      interp_bridge_set_scheduler_aot_policy(0);
++      CHECK(!interp_bridge_recovered_code_enabled(), "off in the reference");
++      CHECK(interp_bridge_run_loop(&g_c, 0x008000, 0x008005, 0x0020, 0) == 1 &&
++            g_rec_calls == 0 && RAM[0x40] == 0x11, "reference: calls=%u", g_rec_calls);
++      interp_bridge_set_scheduler_aot_policy(-1);
++      interp_bridge_clear_recovered_entries();
++      rec_load(); load(0x8000, sched, sizeof sched);
++      CHECK(interp_bridge_run_loop(&g_c, 0x008000, 0x008005, 0x0020, 0) == 1 &&
++            g_rec_calls == 0 && RAM[0x40] == 0x11, "cleared: calls=%u", g_rec_calls);
++      g_interp_bridge_pc_hook = NULL;
++    }
+     printf("\n==== interp_bridge Phase-1: %d/%d checks passed ====\n", g_check - g_fail, g_check);
+     if (g_fail) { printf("RESULT: FAIL (%d)\n", g_fail); return 1; }
+     tier2_capture_close();

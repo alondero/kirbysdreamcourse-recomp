@@ -14,8 +14,8 @@ title = "Kirby's Dream Course decompilation progress"
 
 # Add [[replacement]] entries here only for complete behavioral or matching
 # replacements of original 65816 functions backed by an independent oracle.
-# Presentation observers (entry_hook) and optional port enhancements do not
-# count as decompilation replacements.
+# Recovered blocks (src/recovered_entries.c), presentation observers and optional
+# port enhancements do not count as decompilation replacements.
 #
 # Required fields for each [[replacement]]:
 #   symbol        - matching symbol name in recomp/symbols.toml
@@ -757,3 +757,83 @@ source = "src/decomp_player_state.c"
 documentation = "docs/engine-services.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
 notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8082A8"
+label = "OAM upload"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Runs inside the NMI handler, where it never yields. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80C967"
+label = "Course music selection"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Announces the hole-music flow point. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80D4DD"
+label = "Backdrop color ramp"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Announces the scenery-ramp flow point. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80D839"
+label = "Course palette"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Announces the palette-select flow point. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80D851"
+label = "Alternate course palette"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Announces the palette-select flow point. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83D4F6"
+label = "Hole score store"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Announces the score-stored flow point. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83DD22"
+label = "Handicap grid layout"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Announces the handicap-grid flow point. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83DFC0"
+label = "Handicap apply"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Announces the handicap-apply flow point. Unsupported processor states delegate to the original interpreter."

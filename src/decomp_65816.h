@@ -31,6 +31,7 @@ extern Snes *g_snes;
 /* ---- Instruction boundaries -------------------------------------------- */
 
 static inline void GuestBoundary(CpuState *cpu, uint16_t pc) {
+    if (interp_bridge_interrupt_boundary(cpu, ((uint32_t)cpu->PB << 16) | pc)) return;
     bool due = GuestDeadlineDue(cpu);
     if (g_snes && g_snes->inIrq && !cpu->_flag_I) due = true;
     if (due && g_guest_yield_depth) {
@@ -335,6 +336,9 @@ static inline void IncAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
 static inline void DecAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
     GUEST_OP(0xce, ModifyAdd(cpu, EaAbs(cpu, a), false, -1));
 }
+static inline void IncAbsX(CpuState *cpu, uint16_t pc, uint16_t a) {
+    GUEST_OP(0xfe, ModifyAdd(cpu, EaAbsX(cpu, a), false, 1));
+}
 static inline void DecAbsX(CpuState *cpu, uint16_t pc, uint16_t a) {
     GUEST_OP(0xde, ModifyAdd(cpu, EaAbsX(cpu, a), false, -1));
 }
@@ -441,6 +445,11 @@ GUEST_BRANCH(Beq, 0xf0, cpu->_flag_Z)
 static inline void Bra(CpuState *cpu, uint16_t pc) { GUEST_OP(0x80, (void)0); }
 static inline void JmpAbs(CpuState *cpu, uint16_t pc) { GUEST_OP(0x4c, (void)0); }
 
+static inline void JmpLong(CpuState *cpu, uint16_t pc, uint8_t bank) {
+    GUEST_OP(0x5c, (void)0);
+    cpu->PB = bank;
+}
+
 /* JMP (table,X): returns the 16-bit target read from the program bank. */
 static inline uint16_t JmpTableX(CpuState *cpu, uint16_t pc, uint16_t table) {
     uint16_t target = 0;
@@ -479,8 +488,11 @@ static inline RecompReturn Rtl(CpuState *cpu, uint16_t pc) {
     } while (0)
 
 /* JSR to a recovered routine in the same unit. */
-static inline RecompReturn JsrBody(CpuState *cpu, uint16_t pc, GuestBody body) {
+static inline void PushNearFrame(CpuState *cpu, uint16_t pc) {
     GUEST_OP(0x20, PushWord(cpu, (uint16_t)(pc + 2)));
+}
+static inline RecompReturn JsrBody(CpuState *cpu, uint16_t pc, GuestBody body) {
+    PushNearFrame(cpu, pc);
     return body(cpu);
 }
 static inline void PushLongFrame(CpuState *cpu, uint16_t pc, uint8_t bank) {
@@ -508,7 +520,7 @@ static inline RecompReturn JslGuest(CpuState *cpu, uint16_t pc, uint32_t target)
 }
 static inline RecompReturn JsrGuest(CpuState *cpu, uint16_t pc, uint16_t target) {
     uint32_t bank = (uint32_t)cpu->PB << 16;
-    GUEST_OP(0x20, PushWord(cpu, (uint16_t)(pc + 2)));
+    PushNearFrame(cpu, pc);
     snes_refresh_charge();        /* before the callee samples a deadline */
     return cpu_dispatch_call_pc_pushed(cpu, bank | target, bank | pc, 2, NULL);
 }

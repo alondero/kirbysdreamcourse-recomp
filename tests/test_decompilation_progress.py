@@ -19,16 +19,18 @@ class TestRepositoryRegistry(unittest.TestCase):
         self.assertEqual(proj.metrics.total_declared_entries, 1178)
         self.assertEqual(proj.metrics.absorbed_entries, 47)
         self.assertEqual(proj.metrics.independent_entries, 1131)
-        self.assertEqual(proj.metrics.replacement_entries, 70)
-        self.assertEqual(proj.metrics.behavioral_entries, 70)
+        self.assertEqual(proj.metrics.replacement_entries, 78)
+        self.assertEqual(proj.metrics.behavioral_entries, 78)
         self.assertEqual(proj.metrics.matching_entries, 0)
         self.assertTrue(proj.metrics.bytes_bounded)
         self.assertEqual(proj.metrics.declared_bytes, 60554)
-        self.assertEqual(proj.metrics.covered_bytes, 8408)
+        self.assertEqual(proj.metrics.covered_bytes, 8727)
         self.assertEqual(proj.metrics.section_total_bytes, 1048576)
         self.assertEqual(proj.metrics.unclassified_bytes, 988022)
-        # Presentation observer hooks from recomp/bank*.cfg are tracked separately.
-        self.assertGreater(len(proj.metrics.observer_hooks), 0)
+        # Recovered C reports to the presentation; nothing needs an entry_hook.
+        self.assertEqual(proj.metrics.observer_hooks, [])
+        source = (ROOT / "src/recovered_entries.c").read_text(encoding="utf-8")
+        self.assertEqual(proj.metrics.recovered_entries, source.count("    { 0x"))
 
         out = ROOT / proj.report_output
         self.assertTrue(out.is_file())

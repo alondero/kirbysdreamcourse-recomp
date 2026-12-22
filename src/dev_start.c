@@ -1,7 +1,7 @@
 #include "dev_start.h"
 #include "course_pack.h"
 #include "cpu_state.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -177,7 +177,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
             (void)KdcCoursePackSelect(target.pack, target.pack_course);
         Word(cpu, 0x17ff, target.multiplayer);
         Word(cpu, 0xeab9, target.extra);
-        interp_bridge_pre_opcode_redirect(0x80f1db);
+        KdcFlowRedirect(0x80f1db);
         break;
     case 0x00f1df:
         /* C036 has initialized player health, lives and scores. Skip file,
@@ -186,7 +186,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
         Word(cpu, 0x6a5c, target.course * 2);
         Word(cpu, 0x6a5e, target.hole);
         Word(cpu, 0x6a60, target.hole * 2);
-        interp_bridge_pre_opcode_redirect(0x80f256);
+        KdcFlowRedirect(0x80f256);
         break;
     case 0x00c168:
         /* B0A4 has computed the map-table indices. Raw slots keep a valid
@@ -216,7 +216,7 @@ void KdcDevInitialize(void)
 {
     static const uint32_t sites[] = {0x80f0ff, 0x80f1df, 0x80c168};
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
-        if (!interp_bridge_add_pre_opcode_hook(sites[i], Observe)) {
+        if (!KdcFlowOn(sites[i], Observe)) {
             fputs("Unable to register developer hole start\n", stderr);
             abort();
         }

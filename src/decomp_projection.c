@@ -18,11 +18,6 @@ extern Snes *g_snes;
 #define LDA_ABS(pc, addr) do { CH(pc, 0xad, 0); ProjectionLda(cpu, ProjectionReadAbs(cpu, addr)); } while (0)
 #define STA_ABS(pc, addr) do { CH(pc, 0x8d, 0); ProjectionWriteAbs(cpu, addr, cpu->A); } while (0)
 
-static RecompReturn RunOriginal(CpuState *cpu, uint16 pc, uint8 frame_size) {
-    uint32_t target = ((uint32_t)cpu->PB << 16) | pc;
-    return interp_tier_run_call_frame(cpu, target, target, frame_size, NULL);
-}
-
 static bool SupportedNativeBinary16(CpuState *cpu) {
     return !cpu->emulation && !cpu->_flag_D && !cpu->m_flag && !cpu->x_flag;
 }
@@ -34,6 +29,13 @@ static RecompReturn FinishLongCall(CpuState *cpu, uint16 pc) {
     (void)ProjectionPop8(cpu);
     (void)GuestDeadlineDue(cpu); /* the caller's next boundary yields */
     return RECOMP_RETURN_NORMAL;
+}
+
+/* $81:A5CC. The projected point is complete. */
+static RecompReturn ProjectPositionReturn(CpuState *cpu) {
+    ProjectionBeamBoundary(cpu, 0xa5cc);
+    KdcObserveProjection(cpu, 0x810000u | 0xa5cc);
+    return FinishLongCall(cpu, 0xa5cc);
 }
 
 static RecompReturn KdcProjectPositionImpl(CpuState *cpu) {
@@ -189,9 +191,7 @@ static RecompReturn KdcProjectPositionImpl(CpuState *cpu) {
     CH(0xa5c5, 0x6d, 0); ProjectionAdc(cpu, ProjectionReadAbs(cpu, 0x8b9a));
     CH(0xa5c8, 0xbb, 0); ProjectionTyx(cpu);
     CH(0xa5c9, 0x8d, 0); ProjectionWriteAbs(cpu, 0x6a86, cpu->A);
-    ProjectionBeamBoundary(cpu, 0xa5cc);
-    KdcObserveProjection(cpu, 0x810000u | 0xa5cc);
-    return FinishLongCall(cpu, 0xa5cc);
+    return ProjectPositionReturn(cpu);
 }
 
 static void ScanOcclusionRecords(CpuState *cpu) {
@@ -332,12 +332,16 @@ finish:
 
 RecompReturn KdcHleProjectPosition(CpuState *cpu) {
     if (!SupportedNativeBinary16(cpu))
-        return RunOriginal(cpu, 0xa4c6, 3);
+        return GuestRunOriginal(cpu, 0xa4c6, 3);
     return ProjectionRunProtected(cpu, KdcProjectPositionImpl);
 }
 
 RecompReturn KdcHleTerrainOcclusionClassify(CpuState *cpu) {
     if (!SupportedNativeBinary16(cpu))
-        return RunOriginal(cpu, 0xf4fd, 3);
+        return GuestRunOriginal(cpu, 0xf4fd, 3);
     return ProjectionRunProtected(cpu, KdcTerrainOcclusionClassifyImpl);
+}
+
+RecompReturn KdcHleProjectPositionReturn(CpuState *cpu) {
+    return ProjectionRunProtected(cpu, ProjectPositionReturn);
 }

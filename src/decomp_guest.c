@@ -20,6 +20,8 @@ int g_guest_op_internal_cycles;
  * frame driver; servicing it here would make the driver rewind the guest clock.
  * HDMA takes bus time, so the deadline is sampled again after each event. */
 bool GuestDeadlineDue(CpuState *cpu) {
+    /* An interrupt handler runs to its RTI; GuestBoundary services it. */
+    if (interp_bridge_in_interrupt_body()) return false;
     for (unsigned serviced = 0; ; ++serviced) {
         bool init = false;
         snes_refresh_charge();
@@ -37,6 +39,7 @@ bool GuestDeadlineDue(CpuState *cpu) {
 
 RecompReturn GuestRunOriginal(CpuState *cpu, uint16_t pc, uint8_t frame_size) {
     uint32_t target = ((uint32_t)cpu->PB << 16) | pc;
+    interp_bridge_run_original_next(target);
     return interp_tier_run_call_frame(cpu, target, target, frame_size, NULL);
 }
 
@@ -53,4 +56,13 @@ RecompReturn GuestEnter(CpuState *cpu, uint16_t pc, uint8_t frame_size,
     RecompReturn result = body(cpu);
     g_guest_yield_depth = slot;
     return result;
+}
+
+RecompReturn GuestDecline(CpuState *cpu, uint16_t pc) {
+    return interp_bridge_lle_yield_unwind(cpu, ((uint32_t)cpu->PB << 16) | pc);
+}
+
+RecompReturn GuestContinue(CpuState *cpu, uint16_t pc, GuestBody body) {
+    if (g_guest_yield_depth >= GUEST_YIELD_DEPTH) return GuestDecline(cpu, pc);
+    return GuestEnter(cpu, pc, 0, true, body);
 }

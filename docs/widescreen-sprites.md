@@ -246,10 +246,10 @@ and support both execution modes; do not edit generated C or patch the input ROM
 ## Implemented horizontal-margin path
 
 `src/course_sprites.c` now records presentation requests without changing guest
-registers, RAM, clocks, ROM, or native OAM. The `entry_hook` directives in
-`recomp/bank00.cfg` apply to both ROM mirrors; matching interpreter pre-opcode
-observers cover fallback execution. Regenerate through setup after changing
-the configuration; never add hooks by editing generated C.
+registers, RAM, clocks, ROM, or native OAM. The recovered C that contains each
+site reports it; see [Recovered entries](decompilation.md#recovered-entries).
+Only `--fallback`, which runs no recovered code, observes the sites through
+interpreter hooks. Never add hooks by editing generated C.
 
 | Observation | Purpose |
 | --- | --- |

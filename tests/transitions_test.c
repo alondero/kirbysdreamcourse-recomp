@@ -1,14 +1,14 @@
 #include "transitions.h"
 #include "practice.h"
 #include "cpu_state.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "CHECK %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 static uint32_t sites[4];
-static InterpPreOpcodeHook hooks[4];
+static KdcFlowHandler hooks[4];
 static unsigned count;
 static bool enabled, dev;
 static KdcPracticeView view;
@@ -18,7 +18,7 @@ static CpuState cpu;
 bool KdcFasterTransitionsEnabled(void) { return enabled; }
 int KdcDevEnabled(void) { return dev; }
 const KdcPracticeView *KdcPracticeCurrentView(void) { return &view; }
-bool interp_bridge_add_pre_opcode_hook(uint32_t pc, InterpPreOpcodeHook hook)
+bool KdcFlowOn(uint32_t pc, KdcFlowHandler hook)
 {
     CHECK(count < 4);
     sites[count] = pc; hooks[count++] = hook;

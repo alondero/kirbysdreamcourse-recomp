@@ -5,7 +5,7 @@
 #include "editor_map.h"
 #include "hole_editor.h"
 #include "cpu_state.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +37,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
         bool visual = pc == 0x82b14b;
         KdcEditorLoadMap(cpu->ram, visual);
         if (!visual) KdcCoursePackBumpGeneration();
-        interp_bridge_pre_opcode_redirect(visual ? 0x82b1c9 : 0x82b270);
+        KdcFlowRedirect(visual ? 0x82b1c9 : 0x82b270);
         return;
     }
     if (!KdcCoursePackHasActive()) return;
@@ -77,7 +77,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
         (void)LoadExternalStream(pack, hole, 4u, ram + 0x7b90u, 0x800u);
         (void)LoadExternalStream(pack, hole, 10u, ram + 0xa3b2u, 0x800u);
         KdcCoursePackBumpGeneration();
-        interp_bridge_pre_opcode_redirect(0x82b270u);
+        KdcFlowRedirect(0x82b270u);
         break;
     case 0x02b14bu:
         /* Visual tilemap loader ($82:B14B -> RTL at $82:B1C9). */
@@ -88,26 +88,26 @@ static void Observe(CpuState *cpu, uint32_t pc)
         (void)LoadExternalStream(pack, hole, 7u, ram + 0x8bb0u, 0x800u);
         (void)LoadExternalStream(pack, hole, 8u, ram + 0x13000u, 0x6800u);
         (void)LoadExternalStream(pack, hole, 9u, ram + 0x19800u, 0x6800u);
-        interp_bridge_pre_opcode_redirect(0x82b1c9u);
+        KdcFlowRedirect(0x82b1c9u);
         break;
     case 0x00c988u: {
         /* Per-hole music loader ($80:C988 -> JML $80B4AC at $80:C999). */
         uint8_t music_id = 0u;
         if (KdcCoursePackResolveMusic(hole, &music_id)) {
             cpu->A = music_id;
-            interp_bridge_pre_opcode_redirect(0x80c999u);
+            KdcFlowRedirect(0x80c999u);
         }
         break;
     }
     case 0x00d843u:
         /* Course palette 0..9 ($80:D8ED + pal * 0x20 -> JSL $8090E7). */
         cpu->A = (uint16_t)(0xd8edu + (unsigned)course->palette * 0x20u);
-        interp_bridge_pre_opcode_redirect(0x80d84cu);
+        KdcFlowRedirect(0x80d84cu);
         break;
     case 0x00d85bu:
         /* Course alt/night palette 0..9 ($80:DA2D + pal * 0x20 -> JSL $8090E7). */
         cpu->A = (uint16_t)(0xda2du + (unsigned)course->palette * 0x20u);
-        interp_bridge_pre_opcode_redirect(0x80d864u);
+        KdcFlowRedirect(0x80d864u);
         break;
     case 0x0482b2u:
         /* Course animated palette scripts ($84:E030 / $84:E05A + anim * 0x120). */
@@ -115,7 +115,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
             WriteWord(ram, 0x541cu + cpu->Y, 0xe030u + (unsigned)course->anim_palette * 0x120u);
             WriteWord(ram, 0x549cu + cpu->Y, 0xe05au + (unsigned)course->anim_palette * 0x120u);
         }
-        interp_bridge_pre_opcode_redirect(0x8482c3u);
+        KdcFlowRedirect(0x8482c3u);
         break;
     case 0x00d6e8u:
     case 0x00d703u:
@@ -133,7 +133,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
             WriteWord(ram, 0xecebu, 3u);
             WriteWord(ram, 0xecedu, 0u);
             WriteWord(ram, 0xece9u, 0u);
-            interp_bridge_pre_opcode_redirect(0x86fcffu);
+            KdcFlowRedirect(0x86fcffu);
         }
         break;
     }
@@ -149,7 +149,7 @@ void KdcCoursePackInitialize(void)
     };
     KdcCoursePacksEnsureLoaded();
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
-        if (!interp_bridge_add_pre_opcode_hook(sites[i], Observe)) {
+        if (!KdcFlowOn(sites[i], Observe)) {
             fputs("Unable to register course pack hooks\n", stderr);
             abort();
         }

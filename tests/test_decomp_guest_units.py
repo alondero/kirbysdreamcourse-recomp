@@ -6,7 +6,8 @@ import unittest
 from tests.native import NativeTest
 
 UNITS = ('guest', 'sprite_queue', 'sprite_submit', 'projection', 'player_state',
-         'task_scheduler', 'upload_queue', 'sprite_finish', 'camera_scroll')
+         'task_scheduler', 'upload_queue', 'sprite_finish', 'camera_scroll', 'enemy_effects',
+         'course_flow')
 SHARDS = 4
 
 

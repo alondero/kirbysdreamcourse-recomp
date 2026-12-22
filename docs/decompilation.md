@@ -154,9 +154,12 @@ It reports:
 - **unclassified bytes:** bytes inside a bounded code section but outside every
   declared function range;
 - **observer hooks (`entry_hook`):** presentation observers declared in
-  `recomp/bank*.cfg` (such as `KdcObserveSprites` and `KdcObserveProjection`).
-  These are tracked separately for visibility and **never** counted as
-  decompilation replacements.
+  `recomp/bank*.cfg`. There are none; recovered C reports to the presentation
+  itself. Any that return are listed and **never** counted as decompilation
+  replacements;
+- **recovered entries:** PCs in `src/recovered_entries.c` where the interpreter
+  runs recovered C. Many are single blocks, so this is not a replacement count
+  either. See [Recovered entries](#recovered-entries).
 
 A percentage is evidence about declared code only. It is not a claim that data,
 assets, regional builds, or native runtime integration are complete.
@@ -183,20 +186,51 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `70` independent entries: five covering
+- **Complete behavioral replacements:** `78` independent entries: five covering
   the course collision loader/query pipeline, nine covering the sprite queue
   and layout expansion pipeline, two covering the core 3D projection and
   terrain-occlusion classification path, nine covering the viewport-culling
-  draw callbacks, position update and sprite producers, and 45 covering the
+  draw callbacks, position update and sprite producers, and 53 covering the
   [engine services](engine-services.md), with 47 overlapping dispatch or split
   fragments absorbed.
-- **Non-replacement hooks and enhancements:** `recomp/bank00.cfg`,
-  `recomp/bank01.cfg`, `recomp/bank04.cfg`, and `recomp/bank05.cfg` install
-  `entry_hook` presentation observers (`KdcObserveSprites`,
-  `KdcObserveProjection`). Optional features in `src/` (widescreen, HD textures,
-  orbit camera, practice, replays, CPU opponent, extra courses, regional scenes,
+- **Hooks:** the USA game runs with no instruction hooks. The recompiler
+  configuration has no `entry_hook` lines, and the host stops at startup if a
+  feature subscribes to a PC outside recovered code. Two cases still use
+  interpreter hooks: the interpret-everything reference (`--fallback`), which
+  runs no recovered code, and the *Kirby Bowl* ROM, which has none.
+- **Enhancements:** optional features in `src/` (widescreen, HD textures, orbit
+  camera, practice, replays, CPU opponent, extra courses, regional scenes,
   faster transitions) are port enhancements and host integrations, not retail
   65816 function replacements.
+
+### Recovered entries
+
+`hle_func` in `recomp/bank*.cfg` replaces a routine for callers. Most of this game
+runs in the interpreter, which also reaches code by jumps, fall-through and
+resuming after a frame deadline, and those arrivals ran the ROM's bytes. That is
+why instruction hooks were needed. `src/recovered_entries.c` lists PCs that
+recovered C owns however the interpreter arrives:
+
+- the body runs from that PC to the routine's return, or to a call or wait where
+  it hands back to the interpreter;
+- a body can decline, for example in an unsupported processor state. The
+  interpreter then runs the original instruction;
+- one owner per PC. Registration failure stops the host.
+
+The seam is `patches/snesrecomp-recovered-entry.patch`; the framework's HLE
+function guide, which it extends, specifies it.
+
+Optional features act at **flow points**: places in the game's own flow, named by
+original PC, such as "a hole is loaded" or "the root menu returned a choice".
+A feature subscribes with `KdcFlowOn()`. Recovered C announces the point with
+`KdcFlowReach()`, and a handler can edit guest state or call `KdcFlowRedirect()`
+to continue elsewhere. To add a point, recover its block in
+`src/decomp_course_flow.c`, list it in `src/recovered_entries.c`, and add an
+oracle unit.
+
+A block must hand a call to the stream decoder at `$80:9F18` to the interpreter.
+Below a compiled caller the decoder runs as one step and passes the frame
+deadline. The oracle rejects a body that calls it directly.
 
 ## Adding a replacement in this repository
 

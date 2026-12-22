@@ -7,7 +7,7 @@
 #include "cpu_opponent.h"
 #include "common_rtl.h"
 #include "cpu_state.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 #include "snes/ppu.h"
 #include "snes/snes.h"
 #include "snes_overlay_draw.h"
@@ -40,7 +40,7 @@ static char root[96] = "saves";
 static bool write_ok = true;
 static int resets;
 static uint32_t redirect, sites[32];
-static InterpPreOpcodeHook hooks[32];
+static KdcFlowHandler hooks[32];
 static unsigned count;
 static unsigned cpu_selected, cpu_selections, cpu_frames;
 static bool planning, rollback_load;
@@ -59,11 +59,11 @@ const char *KdcCpuName(unsigned d) { return d == 1 ? "EASY" : d == 2 ? "MEDIUM" 
 bool RtlIsRollbackLoad(void) { return rollback_load; }
 
 
-bool interp_bridge_add_pre_opcode_hook(uint32_t pc, InterpPreOpcodeHook hook)
+bool KdcFlowOn(uint32_t pc, KdcFlowHandler hook)
 {
     CHECK(count < 32); sites[count] = pc; hooks[count++] = hook; return true;
 }
-void interp_bridge_pre_opcode_redirect(uint32_t pc) { redirect = pc; }
+void KdcFlowRedirect(uint32_t pc) { redirect = pc; }
 const char *RtlSaveRoot(void) { return root; }
 void RtlSetSaveRoot(const char *value) { snprintf(root, sizeof(root), "%s", value); }
 void RtlSetQuickSaveRoot(const char *value) { CHECK(!value); }

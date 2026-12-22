@@ -13,7 +13,7 @@
 #include "netplay.h"
 #include "common_rtl.h"
 #include "cpu_state.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 #include "snes/snes.h"
 #include "snes/cart.h"
 #include "snes_overlay_draw.h"
@@ -474,7 +474,7 @@ static void EditorMusic(CpuState *cpu)
     WriteWord(cpu->ram, (uint16_t)(cpu->S + 1), 0x8f5a);
     cpu->ram[(uint16_t)(cpu->S + 3)] = 0x80;
     cpu->A = music;
-    interp_bridge_pre_opcode_redirect(0x80b4ac);
+    KdcFlowRedirect(0x80b4ac);
 }
 
 static void Observe(CpuState *cpu, uint32_t pc)
@@ -489,7 +489,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
         custom_2p_boot = false;
         WriteWord(ram, 0x17ff, 1u);
         WriteWord(ram, 0xeab9, 0u);
-        interp_bridge_pre_opcode_redirect(0x80f1db);
+        KdcFlowRedirect(0x80f1db);
         break;
     case 0x00f266:
         in_hole = true;
@@ -514,13 +514,13 @@ static void Observe(CpuState *cpu, uint32_t pc)
         view.error = NULL;
         swallowed |= previous;
         KdcDevSelect(NULL);
-        interp_bridge_pre_opcode_redirect(0x80f120);
+        KdcFlowRedirect(0x80f120);
         fputs(kdc_editor_playing ? "Practice: hole finished, returned to editor\n" :
               "Practice: hole finished, returned to picker\n", stderr);
         break;
     case 0x03b64b:
         /* Returning from a hole needs no second press of title-screen Start. */
-        if (view.title_background) interp_bridge_pre_opcode_redirect(0x83b675);
+        if (view.title_background) KdcFlowRedirect(0x83b675);
         break;
     case 0x03bbd8:
         /* BB4A's caller is BB44, whose caller identifies the specific menu:
@@ -545,7 +545,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
                 fprintf(stderr, "CPU match: %s\n", KdcCpuName((unsigned)view.cpu));
             } else {
                 /* B: rebuild the ordinary title menu. */
-                interp_bridge_pre_opcode_redirect(0x83b720);
+                KdcFlowRedirect(0x83b720);
             }
             return;
         }
@@ -554,7 +554,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
              * CPU difficulty, with the cursor on the first entry. */
             choosing = true;
             ram[0xea86] = ram[0xea87] = 0;
-            interp_bridge_pre_opcode_redirect(0x83b720);
+            KdcFlowRedirect(0x83b720);
             return;
         }
         if (cpu->A != RESULT_PRACTICE && cpu->A != RESULT_EDITOR) return;
@@ -569,7 +569,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
         view.error = NULL;
         /* Rebuild the root menu on its original stack. Run it without guest
          * input underneath the picker, preserving animation and music. */
-        interp_bridge_pre_opcode_redirect(0x83b720);
+        KdcFlowRedirect(0x83b720);
         break;
     case 0x03b836:
         if (cpu->A == RESULT_MORE_COURSES) {
@@ -578,7 +578,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
             view.row = 0;
             view.title_background = true;
             view.error = NULL;
-            interp_bridge_pre_opcode_redirect(0x83b824);
+            KdcFlowRedirect(0x83b824);
             return;
         }
         /* Regular PLAY COURSE (0), EXTRA COURSE (1), or B (< 0). */
@@ -605,7 +605,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
             WriteWord(ram, 0x6a5a, 16u);
             WriteWord(ram, 0x6a5c, 32u);
             WriteWord(ram, 0xd7a2, 0u);
-            interp_bridge_pre_opcode_redirect(0x83d6d6);
+            KdcFlowRedirect(0x83d6d6);
             return;
         }
         /* Returned here after Hole 8 finale or pressing B on Handicap Grid:
@@ -617,7 +617,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
         view.title_background = true;
         view.error = NULL;
         swallowed |= previous;
-        interp_bridge_pre_opcode_redirect(0x80f120);
+        KdcFlowRedirect(0x80f120);
         fputs("Custom 2P: returned to course picker\n", stderr);
         break;
     }
@@ -630,7 +630,7 @@ void KdcPracticeInitialize(void)
         0x80f266, 0x80f48c, 0x83b64b, 0x808f5b,
     };
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i)
-        if (!interp_bridge_add_pre_opcode_hook(sites[i], Observe)) {
+        if (!KdcFlowOn(sites[i], Observe)) {
             fputs("Unable to register practice menu\n", stderr);
             abort();
         }

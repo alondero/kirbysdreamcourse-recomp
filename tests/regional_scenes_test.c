@@ -8,7 +8,7 @@
 #include "course_view.h"
 #include "common_rtl.h"
 #include "cpu_state.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 #include "snes/ppu.h"
 #include "snes/snes.h"
 
@@ -36,11 +36,11 @@ void KdcSetActiveRegion(KdcRomRegion region) { active = region; }
 KdcRomRegion KdcIdentifyRom(const uint8_t *rom, size_t size) { (void)size; return (KdcRomRegion)rom[0]; }
 KdcRegionSettings KdcReadRegionSettings(void) { return (KdcRegionSettings){0}; }
 
-bool interp_bridge_add_pre_opcode_hook(uint32_t pc, InterpPreOpcodeHook hook)
+bool KdcFlowOn(uint32_t pc, KdcFlowHandler hook)
 {
     (void)pc; (void)hook; return true;
 }
-void interp_bridge_pre_opcode_redirect(uint32_t pc) { redirect = pc; }
+void KdcFlowRedirect(uint32_t pc) { redirect = pc; }
 
 bool RtlSpeculativeFrame(void) { return speculative; }
 bool RtlReloadRom(const uint8_t *rom, int size)

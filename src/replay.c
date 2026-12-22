@@ -40,7 +40,7 @@
 #include "cpu_state.h"
 #include "sha256.h"
 #include "snes/cart.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 #include "snes/snes.h"
 #include "snes_osd.h"
 #include "snes_overlay_draw.h"
@@ -408,7 +408,7 @@ void KdcReplayInitialize(void)
         0x80f1df, 0x80f266, 0x80f48c, 0x83d50a, 0x83cf26, 0x80f120,
     };
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i)
-        if (!interp_bridge_add_pre_opcode_hook(sites[i], Observe)) {
+        if (!KdcFlowOn(sites[i], Observe)) {
             fputs("Unable to register replay hooks\n", stderr);
             abort();
         }

@@ -406,7 +406,7 @@ The pinned desktop host activates compiled-in mod plugins before its first
 frame. The current `ConfigureRegionHooks` clears the pre-opcode registry on
 initial region setup and on region changes through
 `interp_bridge_set_pre_opcode_hook(0, NULL)`, then installs the active game's
-hooks. This is a callback lifetime constraint in addition to bridge
+[recovered entries and flow points](decompilation.md#recovered-entries). This is a callback lifetime constraint in addition to bridge
 registration order and redirect semantics. The live routes used the empty
 catalog. The bridge fixture exercises live registrations synthetically
 after initialization. [Region hook setup](../src/game_rtl.c)
