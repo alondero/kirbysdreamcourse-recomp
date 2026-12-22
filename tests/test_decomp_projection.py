@@ -36,6 +36,7 @@ class DecompProjectionReplacementTest(unittest.TestCase):
                 "-I", str(ROOT / "local/guarded-framework/runner/src"),
                 str(ROOT / "tests/decomp_projection_test.c"),
                 str(ROOT / "src/decomp_projection.c"),
+                str(ROOT / "src/decomp_guest.c"),
                 str(ROOT / "local/guarded-framework/runner/src/snes/interp816.c"),
                 "-o", str(exe),
             ]

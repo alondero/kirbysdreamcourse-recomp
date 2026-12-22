@@ -101,27 +101,8 @@ static jmp_buf s_projection_yield_env[PROJECTION_DEADLINE_YIELD_DEPTH];
 static unsigned s_projection_yield_depth;
 static uint32_t s_projection_yield_pc;
 
-static void ProjectionServiceCrossedHdma(CpuState *cpu) {
-    snes_refresh_charge(); /* The interpreter settles after every opcode. */
-    /* A due deadline yields first: its HDMA slot belongs to the frame driver,
-     * which would otherwise rewind the guest clock. */
-    if (!g_snes || interp_bridge_lle_master_deadline_reached(cpu))
-        return;
-    for (unsigned depth = 0; depth < 8; ++depth) {
-        bool init = false;
-        uint64_t event = snes_beam_frame_driver_next_hdma_event(&init);
-        if (cpu->master_cycles < event)
-            break;
-        snes_sync_master_clock(g_snes, cpu->master_cycles);
-        if (g_snes->beamMasterLast < event)
-            break;
-        snes_beam_frame_driver_service_hdma_event(init, event);
-    }
-}
-
 static void ProjectionBeamBoundary(CpuState *cpu, uint16 pc) {
-    ProjectionServiceCrossedHdma(cpu);
-    if (s_projection_yield_depth && interp_bridge_lle_master_deadline_reached(cpu)) {
+    if (GuestDeadlineDue(cpu) && s_projection_yield_depth) {
         s_projection_yield_pc = ((uint32_t)cpu->PB << 16) | pc;
         longjmp(s_projection_yield_env[s_projection_yield_depth - 1], 1);
     }

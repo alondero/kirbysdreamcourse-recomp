@@ -2,8 +2,7 @@
 
 #include <stdint.h>
 
-#include "beam_frame_driver.h"
-#include "common_cpu_infra.h"
+#include "decomp_guest.h"
 #include "course_sprites.h"
 #include "decomp_sprite_queue.h"
 #include "snes/snes.h"
@@ -30,7 +29,10 @@ static RecompReturn RunOriginal(CpuState *cpu, uint16 pc, uint8 frame_size) {
     return interp_tier_run_call_frame(cpu, target, target, frame_size, NULL);
 }
 
+/* Yield first: a yield after observing would resume at this PC, where the
+ * interpreter's own hook observes again. */
 static void Observe(CpuState *cpu, uint16 pc) {
+    SpriteSubmitInstructionBoundary(cpu, pc);
     KdcObserveSprites(cpu, 0x800000u | pc);
 }
 

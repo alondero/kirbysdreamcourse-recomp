@@ -20,57 +20,22 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "beam_frame_driver.h"
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
+#include "decomp_guest.h"
 #include "snes/snes.h"
 #include "snes/snes_cycles.h"
 
 extern Snes *g_snes;
 
-typedef RecompReturn (*GuestBody)(CpuState *);
-
-enum { GUEST_YIELD_DEPTH = 16 };
-static jmp_buf s_guest_yield_env[GUEST_YIELD_DEPTH];
-static unsigned s_guest_yield_depth;
-static uint32_t s_guest_yield_pc;
-static int s_op_internal_cycles;
-
 /* ---- Instruction boundaries -------------------------------------------- */
 
-static inline void GuestServiceCrossedHdma(CpuState *cpu) {
-    if (!g_snes) return;
-    for (unsigned i = 0; i < 8; ++i) {
-        bool init = false;
-        uint64_t event = snes_beam_frame_driver_next_hdma_event(&init);
-        if (cpu->master_cycles < event) break;
-        snes_sync_master_clock(g_snes, cpu->master_cycles);
-        if (g_snes->beamMasterLast < event) break;
-        snes_beam_frame_driver_service_hdma_event(init, event);
-    }
-}
-
-/* The refresh stall is 40 clocks per scanline. Settling it late would sample a
- * deadline early by that much for every line the body has crossed. */
-static inline void GuestSettleClock(CpuState *cpu) {
-    snes_refresh_charge();
-    if (g_snes) snes_sync_master_clock(g_snes, cpu->master_cycles);
-}
-
-/* Settle, then service HDMA only while no deadline is due. A due slot belongs
- * to the frame driver: servicing it here and yielding afterwards makes the
- * driver rewind the guest clock to the slot it was waiting for. */
-static inline bool GuestDeadlineDue(CpuState *cpu) {
-    GuestSettleClock(cpu);
-    if (interp_bridge_lle_master_deadline_reached(cpu)) return true;
-    GuestServiceCrossedHdma(cpu);
-    return g_snes && g_snes->inIrq && !cpu->_flag_I;
-}
-
 static inline void GuestBoundary(CpuState *cpu, uint16_t pc) {
-    if (GuestDeadlineDue(cpu) && s_guest_yield_depth) {
-        s_guest_yield_pc = ((uint32_t)cpu->PB << 16) | pc;
-        longjmp(s_guest_yield_env[s_guest_yield_depth - 1], 1);
+    bool due = GuestDeadlineDue(cpu);
+    if (g_snes && g_snes->inIrq && !cpu->_flag_I) due = true;
+    if (due && g_guest_yield_depth) {
+        g_guest_yield_pc = ((uint32_t)cpu->PB << 16) | pc;
+        longjmp(g_guest_yield_env[g_guest_yield_depth - 1], 1);
     }
 }
 
@@ -85,31 +50,6 @@ static inline bool GuestNative(const CpuState *cpu) {
 }
 static inline bool GuestNative16(const CpuState *cpu) {
     return GuestNative(cpu) && !cpu->m_flag && !cpu->x_flag;
-}
-
-static inline RecompReturn GuestRunOriginal(CpuState *cpu, uint16_t pc,
-                                            uint8_t frame_size) {
-    uint32_t target = ((uint32_t)cpu->PB << 16) | pc;
-    return interp_tier_run_call_frame(cpu, target, target, frame_size, NULL);
-}
-
-/* Entry point of a recovered routine. The caller's return frame is already on
- * the guest stack; frame_size is 2 for JSR and 3 for JSL. An entry state the
- * recovered body does not describe runs the original bytes instead. */
-static inline RecompReturn GuestEnter(CpuState *cpu, uint16_t pc,
-                                      uint8_t frame_size, bool supported,
-                                      GuestBody body) {
-    if (!supported || s_guest_yield_depth >= GUEST_YIELD_DEPTH)
-        return GuestRunOriginal(cpu, pc, frame_size);
-    cpu_mirrors_to_p(cpu);
-    unsigned slot = s_guest_yield_depth++;
-    if (setjmp(s_guest_yield_env[slot]) != 0) {
-        s_guest_yield_depth = slot;
-        return interp_bridge_lle_yield_unwind(cpu, s_guest_yield_pc);
-    }
-    RecompReturn result = body(cpu);
-    s_guest_yield_depth = slot;
-    return result;
 }
 
 /* ---- Charging ----------------------------------------------------------- */
@@ -138,28 +78,28 @@ static inline void OpBegin(CpuState *cpu, uint16_t pc, uint8_t op, bool taken) {
     GuestBoundary(cpu, pc);
     int cycles = snes_instr_cpu_cycles(op, cpu->m_flag, cpu->x_flag,
                                        cpu->emulation, (cpu->D & 0xff) != 0,
-                                       0, taken, 0);
+                                       0, taken, 0); /* see EaIndexedRead */
     unsigned length = OpLength(cpu, op);
     cpu->cycles += (uint64_t)cycles;
     cpu->master_cycles += (uint64_t)length *
         cpu_region_speed(((uint32_t)cpu->PB << 16) | pc);
-    s_op_internal_cycles = cycles - (int)length;
+    g_guest_op_internal_cycles = cycles - (int)length;
 }
 
 static inline void OpEnd(CpuState *cpu) {
-    if (s_op_internal_cycles > 0)
-        cpu->master_cycles += (uint64_t)s_op_internal_cycles * SNES_CYC_INTERNAL;
+    if (g_guest_op_internal_cycles > 0)
+        cpu->master_cycles += (uint64_t)g_guest_op_internal_cycles * SNES_CYC_INTERNAL;
 }
 
 /* ---- Bus ---------------------------------------------------------------- */
 
 static inline uint8_t BusRead(CpuState *cpu, uint32_t ea) {
-    --s_op_internal_cycles;
+    --g_guest_op_internal_cycles;
     return cpu_read8_paced(cpu, (uint8_t)(ea >> 16), (uint16_t)ea);
 }
 
 static inline void BusWrite(CpuState *cpu, uint32_t ea, uint8_t value) {
-    --s_op_internal_cycles;
+    --g_guest_op_internal_cycles;
     cpu_write8_paced(cpu, (uint8_t)(ea >> 16), (uint16_t)ea, value);
 }
 
@@ -197,6 +137,16 @@ static inline uint32_t EaAbsX(CpuState *cpu, uint16_t a) {
 }
 static inline uint32_t EaAbsY(CpuState *cpu, uint16_t a) {
     return (EaAbs(cpu, a) + cpu->Y) & 0xffffffu;
+}
+/* With an 8-bit index, a read pays one more cycle when indexing leaves the
+ * operand's page. A 16-bit index always pays, which OpBegin has charged; so do
+ * stores and read-modify-writes, which use EaAbsX/EaAbsY directly. */
+static inline uint32_t EaIndexedRead(CpuState *cpu, uint16_t a, uint16_t index) {
+    if (cpu->x_flag && (a & 0xff) + index > 0xff) {
+        ++cpu->cycles;
+        ++g_guest_op_internal_cycles;
+    }
+    return (EaAbs(cpu, a) + index) & 0xffffffu;
 }
 static inline uint32_t EaLongX(CpuState *cpu, uint32_t a) {
     return (a + cpu->X) & 0xffffffu;
@@ -296,9 +246,9 @@ static inline uint16_t PopSized(CpuState *cpu, bool byte) {
     static inline void Name##Abs(CpuState *cpu, uint16_t pc, uint16_t a) { \
         GUEST_OP(abs_, apply(cpu, BusLoad(cpu, EaAbs(cpu, a), false, cpu->m_flag))); } \
     static inline void Name##AbsX(CpuState *cpu, uint16_t pc, uint16_t a) { \
-        GUEST_OP(absx, apply(cpu, BusLoad(cpu, EaAbsX(cpu, a), false, cpu->m_flag))); } \
+        GUEST_OP(absx, apply(cpu, BusLoad(cpu, EaIndexedRead(cpu, a, cpu->X), false, cpu->m_flag))); } \
     static inline void Name##AbsY(CpuState *cpu, uint16_t pc, uint16_t a) { \
-        GUEST_OP(absy, apply(cpu, BusLoad(cpu, EaAbsY(cpu, a), false, cpu->m_flag))); } \
+        GUEST_OP(absy, apply(cpu, BusLoad(cpu, EaIndexedRead(cpu, a, cpu->Y), false, cpu->m_flag))); } \
     static inline void Name##LongX(CpuState *cpu, uint16_t pc, uint32_t a) { \
         GUEST_OP(longx, apply(cpu, BusLoad(cpu, EaLongX(cpu, a), false, cpu->m_flag))); }
 
@@ -335,10 +285,10 @@ GUEST_INDEX_OPS(Cpx, AluCmpX, 0xe0, 0xe4, 0xec)
 GUEST_INDEX_OPS(Cpy, AluCmpY, 0xc0, 0xc4, 0xcc)
 
 static inline void LdxAbsY(CpuState *cpu, uint16_t pc, uint16_t a) {
-    GUEST_OP(0xbe, SetX(cpu, BusLoad(cpu, EaAbsY(cpu, a), false, cpu->x_flag)));
+    GUEST_OP(0xbe, SetX(cpu, BusLoad(cpu, EaIndexedRead(cpu, a, cpu->Y), false, cpu->x_flag)));
 }
 static inline void LdyAbsX(CpuState *cpu, uint16_t pc, uint16_t a) {
-    GUEST_OP(0xbc, SetY(cpu, BusLoad(cpu, EaAbsX(cpu, a), false, cpu->x_flag)));
+    GUEST_OP(0xbc, SetY(cpu, BusLoad(cpu, EaIndexedRead(cpu, a, cpu->X), false, cpu->x_flag)));
 }
 
 #define GUEST_STORE_OP(Name, op, type, ea, bank0, width, value) \
@@ -551,7 +501,7 @@ static inline RecompReturn JslGuest(CpuState *cpu, uint16_t pc, uint32_t target)
     uint32_t site = ((uint32_t)cpu->PB << 16) | pc;
     uint8_t caller_bank = cpu->PB;
     PushLongFrame(cpu, pc, (uint8_t)(target >> 16));
-    GuestSettleClock(cpu);
+    snes_refresh_charge();        /* before the callee samples a deadline */
     RecompReturn result = cpu_dispatch_call_pc_pushed(cpu, target, site, 3, NULL);
     if (result == RECOMP_RETURN_NORMAL) cpu->PB = caller_bank;
     return result;
@@ -559,7 +509,7 @@ static inline RecompReturn JslGuest(CpuState *cpu, uint16_t pc, uint32_t target)
 static inline RecompReturn JsrGuest(CpuState *cpu, uint16_t pc, uint16_t target) {
     uint32_t bank = (uint32_t)cpu->PB << 16;
     GUEST_OP(0x20, PushWord(cpu, (uint16_t)(pc + 2)));
-    GuestSettleClock(cpu);
+    snes_refresh_charge();        /* before the callee samples a deadline */
     return cpu_dispatch_call_pc_pushed(cpu, bank | target, bank | pc, 2, NULL);
 }
 

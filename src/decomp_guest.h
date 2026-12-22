@@ -1,0 +1,35 @@
+#ifndef KDC_DECOMP_GUEST_H
+#define KDC_DECOMP_GUEST_H
+
+/* Timing and yielding shared by every recovered unit. The state lives in
+ * decomp_guest.c: one yield stack and one instruction in progress, however many
+ * units are linked. */
+
+#include <setjmp.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "cpu_state.h"
+
+typedef RecompReturn (*GuestBody)(CpuState *);
+
+enum { GUEST_YIELD_DEPTH = 16 };
+extern jmp_buf g_guest_yield_env[GUEST_YIELD_DEPTH];
+extern unsigned g_guest_yield_depth;
+extern uint32_t g_guest_yield_pc;
+extern int g_guest_op_internal_cycles;
+
+/* Do what the interpreter does between two instructions: settle DRAM refresh,
+ * advance the beam and service crossed HDMA events. Returns true when a frame
+ * deadline is due, in which case the caller must yield before executing or
+ * observing the next instruction. */
+bool GuestDeadlineDue(CpuState *cpu);
+
+/* Entry point of a recovered routine. The caller's return frame is already on
+ * the guest stack; frame_size is 2 for JSR and 3 for JSL. An entry state the
+ * recovered body does not describe runs the original bytes instead. */
+RecompReturn GuestEnter(CpuState *cpu, uint16_t pc, uint8_t frame_size,
+                        bool supported, GuestBody body);
+RecompReturn GuestRunOriginal(CpuState *cpu, uint16_t pc, uint8_t frame_size);
+
+#endif

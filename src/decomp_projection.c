@@ -3,8 +3,7 @@
 #include <stdbool.h>
 #include <setjmp.h>
 
-#include "beam_frame_driver.h"
-#include "common_cpu_infra.h"
+#include "decomp_guest.h"
 #include "course_sprites.h"
 #include "snes/snes.h"
 #include "snes/snes_cycles.h"
@@ -33,7 +32,7 @@ static RecompReturn FinishLongCall(CpuState *cpu, uint16 pc) {
     ProjectionChargeNoBoundary(cpu, pc, 0x6b, 0);
     (void)ProjectionPop16(cpu);
     (void)ProjectionPop8(cpu);
-    ProjectionServiceCrossedHdma(cpu);
+    (void)GuestDeadlineDue(cpu); /* the caller's next boundary yields */
     return RECOMP_RETURN_NORMAL;
 }
 

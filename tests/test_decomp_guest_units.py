@@ -1,4 +1,4 @@
-"""Original bytes versus C for the units built on src/decomp_65816.h."""
+"""Original bytes versus C, with DRAM refresh and NMI deadlines modeled."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
@@ -12,7 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 ROM = ROOT / "Kirby's Dream Course (USA).sfc"
 EXPECTED_SHA256 = "0f984dc5fe8293f75e3b8fad98b0cb564706d9b1e3902b56415aa399c2d4df2b"
-UNITS = ("player_state", "task_scheduler", "upload_queue", "sprite_finish",
+UNITS = ("guest", "sprite_queue", "sprite_submit", "projection", "player_state", "task_scheduler", "upload_queue", "sprite_finish",
          "camera_scroll")
 SHARDS = 4
 

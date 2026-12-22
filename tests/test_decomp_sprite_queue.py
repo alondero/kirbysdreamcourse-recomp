@@ -33,6 +33,7 @@ class DecompSpriteQueueTest(unittest.TestCase):
                 '-I', str(framework / 'runner/src/snes'),
                 str(root / 'tests/decomp_sprite_queue_test.c'),
                 str(root / 'src/decomp_sprite_queue.c'),
+                str(root / 'src/decomp_guest.c'),
                 str(framework / 'runner/src/snes/interp816.c'),
                 '-o', str(executable),
             ], capture_output=True, text=True)

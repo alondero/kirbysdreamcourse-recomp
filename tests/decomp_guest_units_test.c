@@ -1,4 +1,6 @@
-/* Differential oracle for the recovered units built on src/decomp_65816.h.
+/* Differential oracle for every recovered unit that shares src/decomp_guest.c:
+ * the units on src/decomp_65816.h and the older sprite queue, submission and
+ * projection units.
  *
  * Each case runs twice from one randomized machine: once with only the
  * original bytes on interp816, once with the C replacements installed at their
@@ -23,9 +25,13 @@
 
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
+#include "decomp_65816.h"
 #include "decomp_camera_scroll.h"
 #include "decomp_player_state.h"
+#include "decomp_projection.h"
 #include "decomp_sprite_finish.h"
+#include "decomp_sprite_queue.h"
+#include "decomp_sprite_submit.h"
 #include "decomp_task_scheduler.h"
 #include "decomp_upload_queue.h"
 #include "interp816.h"
@@ -68,7 +74,7 @@ static uint64_t g_bus_master;
 static unsigned g_bus_count;
 static unsigned g_c_calls, g_c_yields;
 
-Snes *g_snes;                    /* NULL: no HDMA events in this oracle */
+Snes *g_snes;                    /* set only by hdma_boundary() */
 uint8_t g_memsel;
 
 /* ---- Bus -------------------------------------------------------------------- */
@@ -167,11 +173,31 @@ void cpu_write8_paced(CpuState *cpu, uint8 bank, uint16 addr, uint8 value) {
     bus_write(adr, value);
 }
 
+uint16 cpu_read16_paced(CpuState *cpu, uint8 bank, uint16 addr) {
+    uint8_t low = cpu_read8_paced(cpu, bank, addr);
+    return (uint16)(low | cpu_read8_paced(cpu, bank, (uint16)(addr + 1)) << 8);
+}
+void cpu_write16_paced(CpuState *cpu, uint8 bank, uint16 addr, uint16 value) {
+    cpu_write8_paced(cpu, bank, addr, (uint8)value);
+    cpu_write8_paced(cpu, bank, (uint16)(addr + 1), (uint8)(value >> 8));
+}
+
 /* ---- Framework services the replacements use ---------------------------------- */
 
-void snes_sync_master_clock(Snes *snes, uint64_t clock) { (void)snes; (void)clock; }
-uint64_t snes_beam_frame_driver_next_hdma_event(bool *init) { *init = false; return UINT64_MAX; }
-void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) { (void)init; (void)event; }
+static uint64_t g_hdma_event = UINT64_MAX;
+static unsigned g_hdma_clocks, g_hdma_served;
+void snes_sync_master_clock(Snes *snes, uint64_t clock) { snes->beamMasterLast = clock; }
+/* Derived from the beam, like the driver's: a passed slot is not reported. */
+uint64_t snes_beam_frame_driver_next_hdma_event(bool *init) {
+    *init = false;
+    return g_snes->beamMasterLast <= g_hdma_event ? g_hdma_event : UINT64_MAX;
+}
+void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
+    (void)init; (void)event;
+    g_m->cpu.master_cycles += g_hdma_clocks;
+    g_hdma_event = UINT64_MAX;
+    ++g_hdma_served;
+}
 int interp816_opcode_hook(uint32_t addr) { (void)addr; return 0; }
 
 /* DRAM refresh: 40 clocks per scanline, the stall itself included. The original
@@ -202,22 +228,24 @@ RecompReturn interp_bridge_lle_yield_unwind(CpuState *cpu, uint32 pc24) {
     return YIELD;
 }
 
-void KdcObserveSprites(const CpuState *cpu, uint32_t pc) {
-    (void)cpu;
-    log_event(0x800000u | pc, true);
-}
-void KdcObserveProjection(const CpuState *cpu, uint32_t pc) {
-    (void)cpu;
-    log_event(0x800000u | pc, true);
-}
+/* The entry_hook addresses in recomp/bank0*.cfg that these units contain. The
+ * port ignores observations anywhere else. */
 static bool is_observed(uint32_t pc) {
     switch (pc & 0x7fffff) {
-    case 0x00dfc0: case 0x00e525:
+    case 0x008a3d: case 0x008c12: case 0x009e9e: case 0x009eec:
+    case 0x00dfc0: case 0x00e525: case 0x01a5cc:
     case 0x01aefc: case 0x01af2d: case 0x01af58: case 0x01ae70: case 0x01aea1:
         return true;
     default:
         return false;
     }
+}
+void KdcObserveSprites(const CpuState *cpu, uint32_t pc) {
+    (void)cpu;
+    if (is_observed(pc)) log_event(0x800000u | pc, true);
+}
+void KdcObserveProjection(const CpuState *cpu, uint32_t pc) {
+    KdcObserveSprites(cpu, pc);
 }
 
 /* ---- Units ------------------------------------------------------------------- */
@@ -328,10 +356,12 @@ static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
 
         const uint32_t unit_ret = return_address(unit->frame);
         const uint16_t unit_s = (uint16_t)(g_m->cpu.S + unit->frame);
-        g_m->cpu.PB = (uint8_t)(g_m->pc >> 16);
+        const uint8_t entry_pb = g_m->cpu.PB = (uint8_t)(g_m->pc >> 16);
         ++g_c_calls;
         RecompReturn r = unit->fn(&g_m->cpu);
         if (r == RECOMP_RETURN_NORMAL) {
+            /* The older units leave PB to the caller, which pops the frame. */
+            if (g_m->cpu.PB == entry_pb) g_m->cpu.PB = (uint8_t)(unit_ret >> 16);
             if (g_m->cpu.S != unit_s || g_m->cpu.PB != unit_ret >> 16) {
                 fprintf(stderr, "%s: bad return S=%04X PB=%02X\n", unit->name,
                         g_m->cpu.S, g_m->cpu.PB);
@@ -670,6 +700,94 @@ static void setup_ease(void) {
     start()->A = (uint16_t)x; start()->X = (uint16_t)y;
 }
 
+/* A coordinate that is often on or beside a viewport edge. */
+static uint16_t near_edge(int low, int high) {
+    int at = chance(40) ? range(low, high) : (chance(50) ? low : high) + range(-2, 2);
+    return (uint16_t)at;
+}
+static void setup_enqueue(void) {
+    sprite_queue();
+    for (unsigned i = 0; i < 10; ++i) put(0x2884 + i * 0x182 + 0x180, 2 * below(0x40));
+    start()->A = (uint16_t)below(10);
+    put(0x2880, below(10));
+}
+/* Random layout bytes, weighted toward values that end a layout. */
+static void random_layouts(uint32_t at, unsigned bytes) {
+    for (unsigned i = 0; i < bytes; ++i)
+        g_start.wram[at + i] = (uint8_t)(chance(25) ? 0x80 : chance(30) ? below(4) : rnd());
+}
+static void setup_expand(void) {
+    setup_oam();
+    random_layouts(0x9000, 0x400);
+    start()->Y = (uint16_t)(0x9000 + below(0x300));
+    start()->A = (uint16_t)(0x9000 + below(0x300));
+    put(0x36, near_edge(-16, 256)); put(0x38, near_edge(-16, 224));
+    put(0x40, 0x7e00 | below(256));
+}
+static void setup_expand_direct(void) {
+    setup_expand();
+    start()->X = near_edge(-16, 256); start()->Y = near_edge(-16, 224);
+}
+static void setup_consume(void) {
+    sprite_queue();
+    for (unsigned b = 0; b < 10; ++b) {
+        unsigned n = below(4);
+        put(0x2884 + b * 0x182 + 0x180, 2 * n);
+        for (unsigned i = 0; i < n; ++i) {
+            put(0x2884 + b * 0x182 + 2 * i, 0x8000 + below(0x7000));
+            put(0x2884 + b * 0x182 + 0x80 + 2 * i, near_edge(-16, 256));
+            put(0x2884 + b * 0x182 + 0x100 + 2 * i, near_edge(-16, 224));
+        }
+    }
+}
+static void setup_task_draw(void) {
+    setup_enqueue();
+    unsigned slot = 2 * below(SLOTS);
+    put((uint16_t)(start()->D + 0xd2), slot);
+    start()->X = (uint16_t)slot;
+    put(0x0086, below(0x200)); put(0x0088, below(0x200)); put(0x009e, 0x7e);
+    bool world = chance(50);
+    put(0x5f1c + slot, near_edge(-48, 296) + (world ? get(0x86) : 0u));
+    put(0x5f9c + slot, near_edge(-32, 280) + (world ? get(0x88) : 0u));
+    put(0x611c + slot, below(3) - 1u); put(0x619c + slot, below(3) - 1u);
+    put(0x5d9c + slot, chance(10) ? 0xffff : below(16));
+    put(0x5e9c + slot, below(10));
+}
+static void setup_submit(void) {
+    setup_enqueue();
+    put(0x0086, chance(50) ? 0 : below(0x200)); put(0x0088, chance(50) ? 0 : below(0x200));
+    start()->X = (uint16_t)(near_edge(-48, 296) + get(0x86));
+    start()->Y = (uint16_t)(near_edge(-32, 280) + get(0x88));
+}
+static void setup_actor(void) {
+    setup_enqueue();
+    unsigned at = 2 * below(16);
+    start()->X = (uint16_t)at;
+    put((uint16_t)(start()->D + 0xdc), 0x9000); put((uint16_t)(start()->D + 0xde), 0x7e);
+    put(0x087e + at, chance(10) ? 0xffff : 0); put(0x6a3e + at, chance(10));
+    put(0x0b1e + at, below(10)); put(0x0b7e + at, chance(10) ? 0xffff : below(16));
+    put(0x0b9e + at, 0x9000); put(0x0bbe + at, 0x7e);
+    put(0x08de + at, chance(50) ? near_edge(-48, 296) : near_edge(-24, 296));
+    put(0x08fe + at, chance(50) ? near_edge(-32, 280) : near_edge(-24, 280));
+}
+static void setup_occlusion(void) {
+    put(0x180b, 2 * below(2));
+    put(0xd9fa, chance(10) ? 0xffff : below(4)); put(0xd9fe, chance(10) ? 2 : 0);
+    unsigned x = below(32), y = below(34);
+    put(0xd9f2, chance(10) ? 0xffff : x); put(0xd9f6, chance(10) ? 0xffff : y);
+    put(0x8b94, 32);
+    unsigned records = 1 + below(4);
+    for (unsigned i = 0; i < 0x90; ++i) put(0xa3b2 + 2 * i, chance(20) ? 0xffff : 0x200);
+    g_start.wram[0xa3b2 + 0x200] = (uint8_t)records;
+    for (unsigned i = 0; i < records; ++i) {
+        uint32_t at = 0xa3b2 + 0x201 + 6 * i;
+        unsigned first = below(34);
+        g_start.wram[at] = (uint8_t)first; g_start.wram[at + 1] = (uint8_t)(first + below(12));
+        g_start.wram[at + 2] = (uint8_t)below(10); put(at + 3, below(0x400));
+    }
+    for (unsigned i = 0; i < 0x400; ++i) g_start.wram[0x7390 + i] = (uint8_t)below(12);
+}
+
 #define ONE(a, b) { { a, b }, { 0, 0 } }
 const Unit kUnits[] = {
     { "player load", 0x82efcf, 3, KdcHlePlayerStateLoad, setup_plain, ONE(0xefcf, 0xf15f), 40 },
@@ -722,6 +840,28 @@ const Unit kUnits[] = {
     { "tilemap scroll", 0x80bef2, 3, KdcHleTilemapScroll, setup_camera, ONE(0xbef2, 0xbf4d), 100 },
     { "camera commit", 0x80bf4d, 3, KdcHleCameraCommit, setup_camera, ONE(0xbf4d, 0xbf90), 60 },
     { "camera ease", 0x81ba8a, 3, KdcHleCameraEase, setup_ease, ONE(0xba8a, 0xbaf3), 300 },
+
+    { "queue reset", 0x808823, 3, KdcSpriteQueueReset, setup_plain, ONE(0x8823, 0x8860), 60 },
+    { "queue clear long", 0x808841, 3, KdcSpriteQueueClearRtl, setup_plain, ONE(0x8841, 0x8860), 60 },
+    { "queue clear", 0x808ae1, 2, KdcSpriteQueueClearNear, setup_plain, ONE(0x8ae1, 0x8b02), 60 },
+    { "enqueue staged", 0x808b02, 3, KdcSpriteQueueEnqueueStaged, setup_enqueue, { { 0x8b02, 0x8b0e }, { 0x8b22, 0x8c08 } }, 200 },
+    { "enqueue", 0x808b09, 3, KdcSpriteQueueEnqueue, setup_enqueue, { { 0x8b09, 0x8b0e }, { 0x8b22, 0x8c08 } }, 200 },
+    { "queue consume", 0x808c08, 2, KdcSpriteQueueConsume, setup_consume, ONE(0x8c12, 0x8d89), 200 },
+    { "expand queued", 0x808d89, 2, KdcSpriteLayoutExpandQueued, setup_expand, ONE(0x8d89, 0x8eac), 1200 },
+    { "expand direct long", 0x808a1a, 3, KdcSpriteLayoutExpandDirectOuter, setup_expand_direct, ONE(0x8a1a, 0x8ae1), 600 },
+    { "expand direct", 0x808a1e, 2, KdcSpriteLayoutExpandDirect, setup_expand_direct, ONE(0x8a1e, 0x8ae1), 600 },
+    { "draw world", 0x80e55a, 3, KdcHleSpriteDrawWorld, setup_task_draw, ONE(0xe55a, 0xe5a2), 400 },
+    { "draw world cull", 0x80e55e, 3, KdcHleSpriteDrawWorldCull, setup_task_draw, ONE(0xe55e, 0xe5a2), 400 },
+    { "draw screen", 0x80e5a2, 3, KdcHleSpriteDrawScreen, setup_task_draw, ONE(0xe5a2, 0xe5e2), 400 },
+    { "draw screen cull", 0x80e5a6, 3, KdcHleSpriteDrawScreenCull, setup_task_draw, ONE(0xe5a6, 0xe5e2), 400 },
+    { "position update", 0x80e5e2, 3, KdcHleSpritePositionUpdate, setup_task_draw, ONE(0xe5e2, 0xe60b), 60 },
+    { "submit world", 0x80e60b, 3, KdcHleSpriteSubmitWorld, setup_submit, ONE(0xe60b, 0xe635), 200 },
+    { "submit screen", 0x80e635, 3, KdcHleSpriteSubmitScreen, setup_submit, ONE(0xe635, 0xe654), 200 },
+    { "actor submit", 0x809e8e, 2, KdcHleActorSpriteSubmit, setup_actor, ONE(0x9e8e, 0x9ebd), 300 },
+    { "course actor submit", 0x809ebd, 3, KdcHleCourseActorSubmit, setup_actor, ONE(0x9ebd, 0x9f0b), 400 },
+    /* $A582-$A590 needs bit 7 of the constant $2D42: unreachable. */
+    { "project position", 0x81a4c6, 3, KdcHleProjectPosition, setup_plain, { { 0xa4c6, 0xa582 }, { 0xa591, 0xa5cd } }, 300 },
+    { "terrain occlusion", 0x82f4fd, 3, KdcHleTerrainOcclusionClassify, setup_occlusion, ONE(0xf4fd, 0xf5ba), 600 },
 };
 const unsigned kUnitCount = sizeof(kUnits) / sizeof(kUnits[0]);
 
@@ -835,6 +975,76 @@ static unsigned report_uncovered(const Unit *unit) {
     return missing;
 }
 
+/* No recovered routine indexes with X=1 yet, so check the layer's page-cross
+ * cost directly: each instruction runs from WRAM on interp816 and as C. */
+static unsigned indexed_timing(void) {
+    typedef void (*Op)(CpuState *, uint16_t, uint16_t);
+    static const struct { uint8_t op; Op fn; } ops[] = {
+        { 0xbd, LdaAbsX }, { 0xb9, LdaAbsY }, { 0x7d, AdcAbsX }, { 0x79, AdcAbsY },
+        { 0xfd, SbcAbsX }, { 0xf9, SbcAbsY }, { 0xdd, CmpAbsX }, { 0xd9, CmpAbsY },
+        { 0x3d, AndAbsX }, { 0x39, AndAbsY }, { 0x1d, OraAbsX }, { 0x19, OraAbsY },
+        { 0x5d, EorAbsX }, { 0x59, EorAbsY }, { 0xbe, LdxAbsY }, { 0xbc, LdyAbsX },
+        { 0x9d, StaAbsX }, { 0x99, StaAbsY }, { 0x9e, StzAbsX }, { 0xde, DecAbsX },
+    };
+    static Machine other;
+    unsigned failures = 0;
+    g_use_replacements = false;
+    g_trace = NULL;
+    for (unsigned i = 0; i < 16 * sizeof(ops) / sizeof(ops[0]); ++i) {
+        unsigned at = i / 16, operand = 0x5000 + (i & 1 ? 0xf8 : 0x10);
+        make_case(&kUnits[0], i);
+        g_start.nmi_period = 0;
+        CpuState *c = start();
+        c->PB = 0x7e; c->DB = 0x7e;
+        c->P = (uint8_t)((i & 2 ? CPU_P_X : 0) | (i & 4 ? CPU_P_M : 0) | (i & 8 ? CPU_P_C : 0));
+        cpu_p_to_mirrors(c);
+        if (c->x_flag) { c->X = 0x20; c->Y = 0x08; }
+        g_start.pc = 0x7e4000;
+        g_start.wram[0x4000] = ops[at].op;
+        put(0x4001, operand);
+        other = g_start;
+        g_m = &g_start; step_original();
+        g_m = &other; ops[at].fn(&other.cpu, 0x4000, (uint16_t)operand);
+        snes_refresh_charge();
+        const CpuState *a = &g_start.cpu, *b = &other.cpu;
+        if (a->cycles != b->cycles || a->master_cycles != b->master_cycles ||
+            a->A != b->A || a->X != b->X || a->Y != b->Y || a->P != b->P ||
+            memcmp(g_start.wram, other.wram, WRAM_SIZE) != 0) {
+            fprintf(stderr, "opcode %02X operand %04X P=%02X: cycles %llu/%llu\n",
+                    ops[at].op, operand, c->P, (unsigned long long)a->cycles,
+                    (unsigned long long)b->cycles);
+            ++failures;
+        }
+    }
+    return failures;
+}
+
+/* HDMA takes bus time. When that crosses a deadline the boundary must yield
+ * before the observer runs, or resuming at the same PC observes twice. */
+static unsigned hdma_boundary(void) {
+    static Snes snes;
+    make_case(&kUnits[0], 1);
+    g_start.pc = 0x80dfba;
+    start()->PB = 0x80; start()->P = 0; cpu_p_to_mirrors(start());
+    g_start.nmi_period = 1000000;
+    g_start.next_nmi = 1000 + 400;
+    g_start.refresh_phase = 0;
+    g_m = &g_start;
+    g_trace = NULL;
+    snes.beamMasterLast = 0;
+    g_snes = &snes;
+    g_hdma_event = 1000 + 70;            /* during the second instruction */
+    g_hdma_clocks = 400; g_hdma_served = 0;
+    RecompReturn r = KdcHleTaskCreate(start());
+    g_snes = NULL;
+    g_hdma_event = UINT64_MAX;
+    if (r == YIELD && g_yield_pc == 0x80dfc0 && g_hdma_served == 1 && g_start.log_count == 0)
+        return 0;
+    fprintf(stderr, "hdma boundary: result %d resume %06X served %u observations %u\n",
+            (int)r, g_yield_pc, g_hdma_served, g_start.log_count);
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     FILE *f = fopen(argv[1], "rb");
@@ -844,7 +1054,7 @@ int main(int argc, char **argv) {
     unsigned shards = argc > 3 ? (unsigned)atoi(argv[3]) : 1;
     unsigned shard = argc > 3 ? (unsigned)atoi(argv[2]) : 0;
     index_task_types();
-    unsigned failures = 0, total = 0;
+    unsigned failures = shard == 0 ? indexed_timing() + hdma_boundary() : 0, total = 0;
     for (unsigned u = 0; u < kUnitCount; ++u) {
         if (u % shards != shard) continue;
         const Unit *unit = &kUnits[u];

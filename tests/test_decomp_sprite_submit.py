@@ -65,6 +65,7 @@ class DecompSpriteSubmitTest(unittest.TestCase):
                 str(ROOT / "tests/decomp_sprite_submit_test.c"),
                 str(ROOT / "src/decomp_sprite_submit.c"),
                 str(ROOT / "src/decomp_sprite_queue.c"),
+                str(ROOT / "src/decomp_guest.c"),
                 str(source / "snes/interp816.c"),
                 "-o",
                 str(exe),

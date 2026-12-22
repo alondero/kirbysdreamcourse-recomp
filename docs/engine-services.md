@@ -147,17 +147,30 @@ saved word; the replacement keeps that asymmetry.
 ## Shared instruction layer
 
 `src/decomp_65816.h` supplies one helper per 65816 instruction, named with its
-original PC. Between instructions a helper does what the interpreter does:
+original PC. `src/decomp_guest.c` holds the single yield stack and the boundary
+that every recovered unit uses, including the older sprite queue, submission and
+projection units. Between instructions it does what the interpreter does:
 
-1. charge DRAM refresh (40 clocks per scanline) and advance the beam;
-2. if a frame deadline is due, yield with the exact original PC;
-3. otherwise service any crossed HDMA event.
+1. charge DRAM refresh (40 clocks per scanline);
+2. read the next HDMA slot, then advance the beam;
+3. if a frame deadline is due, yield with the exact original PC;
+4. otherwise service the slot if it was crossed, and sample again.
 
 The order matters. A due HDMA slot belongs to the frame driver. Servicing it
-first and then yielding made the driver move the guest clock backwards. Charging
-refresh only on return made long C bodies sample deadlines early. The older
-sprite queue, projection and submission units had both faults, and now follow the
-same order.
+first and then yielding made the driver move the guest clock backwards. The
+driver derives the slot from the beam, so advancing the beam first skips it.
+Charging refresh only on return made long C bodies sample deadlines early.
+
+A boundary must also come before each presentation observer. Yielding after
+observing resumes at the same PC, where the interpreter's hook observes again.
+The older units did this until they were run through the oracle below.
+
+This style is a deliberate trade. Each C line stands for one original
+instruction and keeps its ROM address, which is what makes timing and resume
+points exact. It is not yet the address-free source that
+[decompilation.md](decompilation.md) aims for. Data layouts and control flow are
+named; registers, direct-page scratch and bank assumptions remain. Removing them
+needs timing that no longer depends on individual instructions.
 
 ## Verification
 
@@ -166,11 +179,13 @@ python -m unittest tests.test_decomp_guest_units -v
 ```
 
 The test runs the original ROM bytes in `interp816` and the C replacement from
-the same randomized state: 45 entries, 7,469 completed cases. It compares all of
+the same randomized state: 65 entries, 14,309 completed cases. That is the 45
+entries above plus the 20 older entries that share the boundary. It compares all of
 WRAM, registers and flags, CPU cycles, master clocks including refresh, observer
 order, I/O writes, the instruction trace, and the state at each simulated NMI.
-Every original byte of each entry is executed. Nine deliberately planted faults
-were all caught.
+Every reachable original byte is executed; `$81:A582-$A590` is dead code behind a
+constant. Two directed checks cover the page-crossing cost of 8-bit indexing,
+which no recovered routine uses yet, and an HDMA event that crosses a deadline.
 
 In the running game, `--fallback` (everything interpreted, no replacements) was
 the reference. WRAM was compared twice per frame:
@@ -200,7 +215,8 @@ change. Two tests fail on both builds: `test_solo_course_in_1p_vs_cpu` and
 ## Limits
 
 - The reference is this port's own interpreter, not an external emulator.
-- The unit test does not model HDMA; only the gameplay runs cover it.
+- The unit test models HDMA in one directed case; otherwise only the gameplay
+  runs cover it.
 - Emulation mode, decimal mode and unexpected register widths go to the
   interpreter.
 - Menus, demos, the ending, and holes other than those above were not compared.
