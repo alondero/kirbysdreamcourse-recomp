@@ -79,6 +79,12 @@ int interp_bridge_has_direct_paired_bounce(void) {
     return 0;
 }
 
+bool interp_bridge_in_interrupt_body(void) { return false; }
+bool interp_bridge_interrupt_boundary(CpuState *cpu, uint32_t pc24) {
+    (void)cpu; (void)pc24;
+    return false;
+}
+void interp_bridge_run_original_next(uint32_t pc24) { (void)pc24; }
 int interp_bridge_lle_master_deadline_reached(const CpuState *cpu) {
     return g_test_master_deadline != 0 && cpu->master_cycles >= g_test_master_deadline;
 }

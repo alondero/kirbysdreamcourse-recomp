@@ -871,43 +871,34 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
     Capture(cpu, bank, layout, x, y, bucket, false, recovered);
 }
 
+/* Recovered C reports every observed PC itself. Only the interpret-everything
+ * reference (SNESRECOMP_LLE_BOUNCE=0) runs none of it and needs hooks. */
 static void InterpretedObserver(CpuState *cpu, uint32_t pc)
 {
-    KdcObserveSprites(cpu, pc);
+    switch (pc >> 16 & 0x7f) {
+    case 0x00: case 0x04: KdcObserveSprites(cpu, pc); break;
+    default: KdcObserveProjection(cpu, pc); break;
+    }
 }
 
-static void ProjectionObserver(CpuState *cpu, uint32_t pc)
+static void HookInterpreter(void)
 {
-    KdcObserveProjection(cpu, pc);
+    static const uint32_t sites[] = {
+        0x808823, 0x808841, 0x808ae1, 0x8082ca, 0x808c12, 0x80e55e, 0x80e5a6, 0x80e60b,
+        0x80e635, 0x809e9e, 0x809eec, 0x808b09, 0x808a3d, 0x80dfc0, 0x80e776, 0x80e525,
+        0x84efc1,
+        0x81a5cc, 0x81aefc, 0x81af2d, 0x81af58, 0x81ae70, 0x81aea1, 0x85977a,
+    };
+    for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i)
+        if (!interp_bridge_add_pre_opcode_hook(sites[i], InterpretedObserver)) {
+            fprintf(stderr, "Unable to register course sprite observer\n");
+            abort();
+        }
 }
 
 void KdcInitializeSprites(void)
 {
-    static const uint16_t sites[] = {
-        0x8823, 0x8841, 0x8ae1, 0x82ca, 0x8c12, 0xe55e, 0xe5a6, 0xe60b, 0xe635,
-        0x9e9e, 0x9eec, 0x8b09, 0x8a3d, 0xdfc0, 0xe776, 0xe525
-    };
-    for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
-        if (!interp_bridge_add_pre_opcode_hook(0x800000 | sites[i], InterpretedObserver)) {
-            fprintf(stderr, "Unable to register course sprite observer\n");
-            abort();
-        }
-    }
-    if (!interp_bridge_add_pre_opcode_hook(0x84efc1, InterpretedObserver)) {
-        fprintf(stderr, "Unable to register course reward observer\n");
-        abort();
-    }
-    static const uint16_t projection_sites[] = {0xa5cc, 0xaefc, 0xaf2d, 0xaf58, 0xae70, 0xaea1};
-    for (unsigned i = 0; i < sizeof(projection_sites) / sizeof(projection_sites[0]); ++i) {
-        if (!interp_bridge_add_pre_opcode_hook(0x810000 | projection_sites[i], ProjectionObserver)) {
-            fprintf(stderr, "Unable to register course projection observer\n");
-            abort();
-        }
-    }
-    if (!interp_bridge_add_pre_opcode_hook(0x85977a, ProjectionObserver)) {
-        fprintf(stderr, "Unable to register course shadow observer\n");
-        abort();
-    }
+    if (!interp_bridge_recovered_code_enabled()) HookInterpreter();
     const char *path = getenv("KDC_SPRITE_LOG");
     if (!diagnostic && path && *path) {
         diagnostic = fopen(path, "w");

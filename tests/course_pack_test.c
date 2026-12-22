@@ -1,7 +1,7 @@
 #include "course_pack.h"
 #include "synthetic_ips.h"
 #include "cpu_state.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,10 +19,10 @@
 
 static uint32_t redirect;
 static uint32_t hook_pcs[32];
-static InterpPreOpcodeHook hook_fns[32];
+static KdcFlowHandler hook_fns[32];
 static unsigned hook_count;
 
-bool interp_bridge_add_pre_opcode_hook(uint32_t pc, InterpPreOpcodeHook hook)
+bool KdcFlowOn(uint32_t pc, KdcFlowHandler hook)
 {
     if (hook_count >= 32) return false;
     hook_pcs[hook_count] = pc;
@@ -30,7 +30,7 @@ bool interp_bridge_add_pre_opcode_hook(uint32_t pc, InterpPreOpcodeHook hook)
     return true;
 }
 
-void interp_bridge_pre_opcode_redirect(uint32_t pc) { redirect = pc; }
+void KdcFlowRedirect(uint32_t pc) { redirect = pc; }
 
 static void Fire(CpuState *cpu, uint32_t pc)
 {

@@ -136,6 +136,12 @@ void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
     snes_beam_frame_driver_set_hdma_event(event);
 }
 
+bool interp_bridge_in_interrupt_body(void) { return false; }
+bool interp_bridge_interrupt_boundary(CpuState *cpu, uint32_t pc24) {
+    (void)cpu; (void)pc24;
+    return false;
+}
+void interp_bridge_run_original_next(uint32_t pc24) { (void)pc24; }
 int interp_bridge_lle_master_deadline_reached(const CpuState *cpu) {
     return g_test_master_deadline != 0 &&
            cpu->master_cycles >= g_test_master_deadline;
@@ -312,6 +318,8 @@ static const Replacement g_replacements[] = {
     { 0xe635, KdcHleSpriteSubmitScreen, 3 },
     { 0x9e8e, KdcHleActorSpriteSubmit, 2 },
     { 0x9ebd, KdcHleCourseActorSubmit, 3 },
+    { 0x9e9e, KdcHleActorSpriteCull, 2 },
+    { 0x9eec, KdcHleCourseActorCull, 3 },
     { 0x8823, KdcSpriteQueueReset, 3 },
     { 0x8841, KdcSpriteQueueClearRtl, 3 },
     { 0x8ae1, KdcSpriteQueueClearNear, 2 },
@@ -416,6 +424,7 @@ static RecompReturn run_nested_execution(CpuState *cpu, uint32 target_pc24,
     uint64_t master_cycles = 0;
     unsigned steps = 0;
     int failed = 0;
+    uint32_t declined = UINT32_MAX;
 
     for (;;) {
         if (ip->sp == (uint16_t)(entry_s + frame_size) &&
@@ -428,14 +437,17 @@ static RecompReturn run_nested_execution(CpuState *cpu, uint32 target_pc24,
             break;
         }
         uint32_t pc24 = ((uint32_t)ip->k << 16) | ip->pc;
-        int suppress = suppress_first_target && pc24 == target_pc24;
+        int suppress = (suppress_first_target && pc24 == target_pc24) || pc24 == declined;
+        declined = UINT32_MAX;
         const Replacement *replacement = suppress ? NULL : find_replacement(pc24);
         if (g_use_replacement && replacement) {
-            ReturnFrame replacement_frame = capture_return_frame(
-                machine, ip, replacement->frame_size);
             CpuState child;
             interp_to_cpu(ip, machine, &child);
             RecompReturn r = replacement->fn(&child);
+            if (r != RECOMP_RETURN_NORMAL && g_test_yield_pc == pc24 && !child.cycles) {
+                declined = pc24;     /* the original runs this instruction */
+                continue;
+            }
             if (r != RECOMP_RETURN_NORMAL) {
                 fprintf(stderr, "nested replacement at $%06X returned %d\n",
                         pc24, (int)r);
@@ -447,10 +459,14 @@ static RecompReturn run_nested_execution(CpuState *cpu, uint32 target_pc24,
             cycles += child.cycles;
             master_cycles += child.master_cycles;
             cpu_to_interp(&child, ip);
+            ip->sp = (uint16_t)(ip->sp - replacement->frame_size);
+            ReturnFrame replacement_frame = capture_return_frame(
+                machine, ip, replacement->frame_size);
+            ip->sp = child.S;
             ip->pc = replacement_frame.pc;
             ip->k = replacement_frame.bank;
         } else {
-            if (is_observer_hook(pc24)) observe(outcome, pc24);
+            if (!g_use_replacement && is_observer_hook(pc24)) observe(outcome, pc24);
             reset_bus_accesses();
             unsigned opcode_cycles = (unsigned)interp816_runOpcode(ip);
             if (getenv("KDC_ORACLE_TRACE"))
@@ -535,7 +551,7 @@ static Outcome run_image(const Image *image, int use_replacement) {
                 continue;
             }
         }
-        if (is_observer_hook(pc24)) observe(&out, pc24);
+        if (!g_use_replacement && is_observer_hook(pc24)) observe(&out, pc24);
         reset_bus_accesses();
         unsigned opcode_cycles = (unsigned)interp816_runOpcode(ip);
         if (getenv("KDC_ORACLE_TRACE"))

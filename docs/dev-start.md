@@ -51,7 +51,7 @@ The verified USA ROM is required (identity in `rom_identity.txt`). These are gam
 - `$80F1DF`: set `$6A5A/$6A5C` (course and twice course), and `$6A5E/$6A60` (hole and twice hole). Continue at `$80F256`, which runs the original player and hole initialization calls.
 - `$82B0A4` computes `course * 8 + hole`. After it returns, `$80C168` starts the shared hole loader. A raw selection replaces `$ABB2/$ABB4/$ABB6` with map ID, twice ID and three times ID before the loader reads the ROM's 256-entry tables (including `$88A770`). HUD/scoring retain a valid course context.
 
-Three interpreter hooks are registered only when requested. They compose with the sprite observers and disarm after the first load. The pinned generated configuration currently interprets these sites in both native-dispatch and fallback modes. Future translation of the containing routines must preserve these hooks or provide an equivalent entry mechanism; an interpreter hook alone cannot intercept a compiled block. No generated code is edited, and the interpreter fallback remains available.
+The three points are subscribed only when requested, through [flow points](decompilation.md#recovered-entries), and disarm after the first load. No generated code is edited, and the interpreter fallback remains available.
 
 ## Validation and limits
 

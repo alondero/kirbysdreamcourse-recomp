@@ -14,5 +14,9 @@ RecompReturn KdcHleTaskCreateWorld(CpuState *cpu);
 RecompReturn KdcHleTaskCreateScreen(CpuState *cpu);
 RecompReturn KdcHleTaskFind(CpuState *cpu);
 RecompReturn KdcHleTaskFreeType(CpuState *cpu);
+RecompReturn KdcHleTaskClone(CpuState *cpu);
+RecompReturn KdcHleTaskCloneStop(CpuState *cpu);
+RecompReturn KdcHleTaskCreateInSlot(CpuState *cpu);
+RecompReturn KdcHleTaskCreateWorldReturn(CpuState *cpu);
 
 #endif

@@ -9,7 +9,7 @@
 #include "host_main.h"
 #include "host_paths.h"
 #include "practice.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 #include "snes/ppu.h"
 #include "snes/snes.h"
 #include "snes_overlay_draw.h"
@@ -307,22 +307,21 @@ static void SkipJapanTitleMusicRestart(CpuState *cpu, uint32_t pc)
     (void)cpu;
     pc |= 0x800000;
     if (pc == JAPAN_TITLE_MENU_MUSIC_CALL)
-        interp_bridge_pre_opcode_redirect(JAPAN_TITLE_MENU_AFTER_MUSIC);
+        KdcFlowRedirect(JAPAN_TITLE_MENU_AFTER_MUSIC);
 }
 
 void KdcRegionalInstallHooks(void)
 {
     bool ok = true;
     if (KdcActiveRegion() == KDC_ROM_JAPAN)
-        ok = interp_bridge_add_pre_opcode_hook(JAPAN_TITLE_MENU_MUSIC_CALL,
-                                               SkipJapanTitleMusicRestart);
+        ok = KdcFlowOn(JAPAN_TITLE_MENU_MUSIC_CALL, SkipJapanTitleMusicRestart);
     if (mixed) {
         const SceneSites *s = &sites[KdcActiveRegion()];
-        ok = interp_bridge_add_pre_opcode_hook(s->enter_title, Observe) &&
-             interp_bridge_add_pre_opcode_hook(s->title_loop, Observe) &&
-             interp_bridge_add_pre_opcode_hook(s->title_input, Observe) &&
-             interp_bridge_add_pre_opcode_hook(s->start_game, Observe) &&
-             interp_bridge_add_pre_opcode_hook(s->enter_attract, Observe) && ok;
+        ok = KdcFlowOn(s->enter_title, Observe) &&
+             KdcFlowOn(s->title_loop, Observe) &&
+             KdcFlowOn(s->title_input, Observe) &&
+             KdcFlowOn(s->start_game, Observe) &&
+             KdcFlowOn(s->enter_attract, Observe) && ok;
     }
     if (!ok) {
         fputs("Unable to register regional scene hooks.\n", stderr);

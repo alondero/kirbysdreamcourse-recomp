@@ -974,11 +974,7 @@ entry_x = 1
             self.assertIn("force_lle 00ff06", bank00)
             self.assertIn("symbol 808860 KdcFn_808860", bank00)
             self.assertNotIn("force_lle 808860", bank00)
-            self.assertNotIn("entry_hook 8823 KdcObserveSprites", bank00)
-            self.assertNotIn("entry_hook e55e KdcObserveSprites", bank00)
-            self.assertNotIn("entry_hook e5a6 KdcObserveSprites", bank00)
-            self.assertNotIn("entry_hook e60b KdcObserveSprites", bank00)
-            self.assertNotIn("entry_hook e635 KdcObserveSprites", bank00)
+            self.assertNotIn("\nentry_hook ", bank00)
             for pc, helper in (
                 ("8823", "KdcSpriteQueueReset"),
                 ("8841", "KdcSpriteQueueClearRtl"),

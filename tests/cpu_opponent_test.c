@@ -5,6 +5,7 @@
 #include "common_rtl.h"
 #include "cpu_state.h"
 #include "snes_overlay_draw.h"
+#include "flow_points.h"
 #include "snes/interp_bridge.h"
 #include <math.h>
 #include <stdio.h>
@@ -15,12 +16,12 @@
 #define DECEL 0.0016
 static uint8_t ram[0x20000], before[0x20000], saved[0x20000];
 static uint32_t sites[16];
-static InterpPreOpcodeHook hooks[16];
+static KdcFlowHandler hooks[16];
 static unsigned count, previews, max_loft, horizon_seen;
 static bool saved_valid, stone_course;
 CpuState g_cpu;
 
-bool interp_bridge_add_pre_opcode_hook(uint32_t pc, InterpPreOpcodeHook hook)
+bool KdcFlowOn(uint32_t pc, KdcFlowHandler hook)
 { CHECK(count < 16); sites[count] = pc; hooks[count++] = hook; return true; }
 static unsigned Word(unsigned a) { return ram[a] | (unsigned)ram[a + 1] << 8; }
 static void Put(unsigned a, unsigned v) { ram[a] = (uint8_t)v; ram[a + 1] = (uint8_t)(v >> 8); }

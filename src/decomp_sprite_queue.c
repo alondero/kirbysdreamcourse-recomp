@@ -184,8 +184,8 @@ static void WriteAbsX16(CpuState *cpu, uint16 addr, uint16 value) {
 #include "decomp_sprite_queue_ops.h"
 #include "decomp_sprite_queue_expander.h"
 
-/* Yield first: a yield after observing would resume at this PC, where the
- * interpreter's own hook observes again. */
+/* Yield first: a yield after observing would resume at this PC, whose recovered
+ * entry observes again. Observe before choosing between C and the original. */
 static void Observe(CpuState *cpu, uint16 pc) {
     BeamInstructionBoundary(cpu, pc);
     KdcObserveSprites(cpu, 0x800000u | pc);
@@ -193,11 +193,6 @@ static void Observe(CpuState *cpu, uint16 pc) {
 
 static int NativeBinary16(CpuState *cpu) {
     return !cpu->emulation && !cpu->_flag_D && !cpu->m_flag && !cpu->x_flag;
-}
-
-static RecompReturn RunOriginal(CpuState *cpu, uint16 pc, uint8 frame_size) {
-    uint32_t target = ((uint32_t)cpu->PB << 16) | pc;
-    return interp_tier_run_call_frame(cpu, target, target, frame_size, NULL);
 }
 
 static void ClearQueueWords(CpuState *cpu, uint16 first_pc) {
@@ -210,9 +205,9 @@ static void ClearQueueWords(CpuState *cpu, uint16 first_pc) {
 }
 
 static RecompReturn KdcSpriteQueueClearRtlImpl(CpuState *cpu) {
-    if (cpu->emulation || cpu->m_flag)
-        return RunOriginal(cpu, 0x8841, 3);
     Observe(cpu, 0x8841);
+    if (cpu->emulation || cpu->m_flag)
+        return GuestRunOriginal(cpu, 0x8841, 3);
     ClearQueueWords(cpu, 0x8841);
     Charge(cpu, 0x885f, 0x6b, 0);       /* RTL */
     (void)Pop16(cpu);
@@ -222,9 +217,9 @@ static RecompReturn KdcSpriteQueueClearRtlImpl(CpuState *cpu) {
 }
 
 static RecompReturn KdcSpriteQueueClearNearImpl(CpuState *cpu) {
-    if (cpu->emulation || cpu->_flag_D)
-        return RunOriginal(cpu, 0x8ae1, 2);
     Observe(cpu, 0x8ae1);
+    if (cpu->emulation || cpu->_flag_D)
+        return GuestRunOriginal(cpu, 0x8ae1, 2);
     Charge(cpu, 0x8ae1, 0xc2, 0);       /* REP #$20 */
     Rep(cpu, CPU_P_M);
     ClearQueueWords(cpu, 0x8ae3);
@@ -235,9 +230,9 @@ static RecompReturn KdcSpriteQueueClearNearImpl(CpuState *cpu) {
 }
 
 static RecompReturn KdcSpriteQueueResetImpl(CpuState *cpu) {
-    if (!NativeBinary16(cpu))
-        return RunOriginal(cpu, 0x8823, 3);
     Observe(cpu, 0x8823);
+    if (!NativeBinary16(cpu))
+        return GuestRunOriginal(cpu, 0x8823, 3);
 
     static const struct { uint16 value, address, pc; } init[] = {
         { 0x0600, 0x002c, 0x8823 },
@@ -263,13 +258,10 @@ static RecompReturn KdcSpriteQueueResetImpl(CpuState *cpu) {
     return RECOMP_RETURN_NORMAL;
 }
 
-static RecompReturn EnqueueCommon(CpuState *cpu, uint16 entry_pc) {
-    if (cpu->A > 9) {
-        uint16 fallback_pc = entry_pc == 0x8b02 ? 0x8b09 : entry_pc;
-        return RunOriginal(cpu, fallback_pc, 3);
-    }
-
+static RecompReturn EnqueueCommon(CpuState *cpu) {
     Observe(cpu, 0x8b09);
+    if (!NativeBinary16(cpu) || cpu->A > 9)
+        return GuestRunOriginal(cpu, 0x8b09, 3);
 
     Charge(cpu, 0x8b09, 0x0a, 0);       /* ASL A */
     uint8 carry = (uint8)(cpu->A >> 15);
@@ -332,7 +324,7 @@ static RecompReturn EnqueueCommon(CpuState *cpu, uint16 entry_pc) {
 
 static RecompReturn KdcSpriteQueueEnqueueStagedImpl(CpuState *cpu) {
     if (!NativeBinary16(cpu))
-        return RunOriginal(cpu, 0x8b02, 3);
+        return GuestRunOriginal(cpu, 0x8b02, 3);
 
     Charge(cpu, 0x8b02, 0x85, 0);       /* STA $c0 */
     cpu_write16_paced(cpu, 0, (uint16)(cpu->D + 0xc0), cpu->A);
@@ -344,13 +336,7 @@ static RecompReturn KdcSpriteQueueEnqueueStagedImpl(CpuState *cpu) {
     cpu->A = ReadAbs16(cpu, 0x2880);
     SetNZ16(cpu, cpu->A);
 
-    return EnqueueCommon(cpu, 0x8b02);
-}
-
-static RecompReturn KdcSpriteQueueEnqueueImpl(CpuState *cpu) {
-    if (!NativeBinary16(cpu))
-        return RunOriginal(cpu, 0x8b09, 3);
-    return EnqueueCommon(cpu, 0x8b09);
+    return EnqueueCommon(cpu);
 }
 
 static uint16 ReadLongX16(CpuState *cpu, uint32_t base) {
@@ -411,29 +397,15 @@ static RecompReturn ExpandQueuedBody(CpuState *cpu) {
 
 static RecompReturn KdcSpriteLayoutExpandQueuedImpl(CpuState *cpu) {
     if (cpu->emulation || cpu->_flag_D || cpu->m_flag || cpu->x_flag)
-        return RunOriginal(cpu, 0x8d89, 2);
+        return GuestRunOriginal(cpu, 0x8d89, 2);
     return ExpandQueuedBody(cpu);
 }
 
-static RecompReturn KdcSpriteQueueConsumeImpl(CpuState *cpu) {
-    if (cpu->emulation || cpu->_flag_D)
-        return RunOriginal(cpu, 0x8c08, 2);
-
-    OpRep(cpu, 0x8c08, CPU_P_M | CPU_P_X);
-    OpLdaAbs(cpu, 0x8c0a, 0x2882);
-    int skip_updater = cpu->_flag_N;
-    OpBranch(cpu, 0x8c0d, 0x30, skip_updater);
-    if (!skip_updater) {
-        Charge(cpu, 0x8c0f, 0x20, 0);   /* JSR $8ed8 */
-        PushReturn16(cpu, 0x8c11);
-        uint32_t target = ((uint32_t)cpu->PB << 16) | 0x8ed8;
-        uint32_t source = ((uint32_t)cpu->PB << 16) | 0x8c0f;
-        RecompReturn r = cpu_dispatch_call_pc_pushed(cpu, target, source, 2, NULL);
-        if (r != RECOMP_RETURN_NORMAL)
-            return (RecompReturn)(r - 1);
-    }
-
+/* $80:8C12, after the optional immediate-layout updater. */
+static RecompReturn ConsumeBuckets(CpuState *cpu) {
     Observe(cpu, 0x8c12);
+    if (!NativeBinary16(cpu))
+        return GuestDecline(cpu, 0x8c12);
     OpPhd(cpu, 0x8c12);
     OpPea(cpu, 0x8c13, 0);
     OpPld(cpu, 0x8c16);
@@ -485,6 +457,45 @@ static RecompReturn KdcSpriteQueueConsumeImpl(CpuState *cpu) {
     return RECOMP_RETURN_NORMAL;
 }
 
+static RecompReturn KdcSpriteQueueConsumeImpl(CpuState *cpu) {
+    if (cpu->emulation || cpu->_flag_D)
+        return GuestRunOriginal(cpu, 0x8c08, 2);
+
+    OpRep(cpu, 0x8c08, CPU_P_M | CPU_P_X);
+    OpLdaAbs(cpu, 0x8c0a, 0x2882);
+    int skip_updater = cpu->_flag_N;
+    OpBranch(cpu, 0x8c0d, 0x30, skip_updater);
+    if (!skip_updater) {
+        Charge(cpu, 0x8c0f, 0x20, 0);   /* JSR $8ed8 */
+        PushReturn16(cpu, 0x8c11);
+        uint32_t target = ((uint32_t)cpu->PB << 16) | 0x8ed8;
+        uint32_t source = ((uint32_t)cpu->PB << 16) | 0x8c0f;
+        RecompReturn r = cpu_dispatch_call_pc_pushed(cpu, target, source, 2, NULL);
+        if (r != RECOMP_RETURN_NORMAL)
+            return (RecompReturn)(r - 1);
+    }
+
+    return ConsumeBuckets(cpu);
+}
+
+/* $80:8A3D, with P, D and DB saved and DB set to the layout's bank. */
+static RecompReturn ExpandDirectLoop(CpuState *cpu) {
+    Observe(cpu, 0x8a3d);
+    if (!NativeBinary16(cpu))
+        return GuestDecline(cpu, 0x8a3d);
+    OpBranch(cpu, 0x8a3d, 0x80, 1);
+
+    ExpansionLoop(cpu, 1);
+
+    Charge(cpu, 0x8adb, 0x86, 0);       /* STX $2c */
+    WriteDpIndexWidth(cpu, 0x2c, cpu->X);
+    OpPlb(cpu, 0x8add);
+    OpPld(cpu, 0x8ade);
+    OpPlp(cpu, 0x8adf);
+    OpRts(cpu, 0x8ae0);
+    return RECOMP_RETURN_NORMAL;
+}
+
 static RecompReturn ExpandDirectBody(CpuState *cpu) {
     OpPhp(cpu, 0x8a1e);
     OpPhd(cpu, 0x8a1f);
@@ -516,29 +527,18 @@ static RecompReturn ExpandDirectBody(CpuState *cpu) {
     Push8(cpu, (uint8)(cpu->A & 0xff));
     OpPlb(cpu, 0x8a3a);
     OpRep(cpu, 0x8a3b, CPU_P_M);
-    Observe(cpu, 0x8a3d);
-    OpBranch(cpu, 0x8a3d, 0x80, 1);
-
-    ExpansionLoop(cpu, 1);
-
-    Charge(cpu, 0x8adb, 0x86, 0);       /* STX $2c */
-    WriteDpIndexWidth(cpu, 0x2c, cpu->X);
-    OpPlb(cpu, 0x8add);
-    OpPld(cpu, 0x8ade);
-    OpPlp(cpu, 0x8adf);
-    OpRts(cpu, 0x8ae0);
-    return RECOMP_RETURN_NORMAL;
+    return ExpandDirectLoop(cpu);
 }
 
 static RecompReturn KdcSpriteLayoutExpandDirectImpl(CpuState *cpu) {
     if (cpu->emulation || cpu->_flag_D)
-        return RunOriginal(cpu, 0x8a1e, 2);
+        return GuestRunOriginal(cpu, 0x8a1e, 2);
     return ExpandDirectBody(cpu);
 }
 
 static RecompReturn KdcSpriteLayoutExpandDirectOuterImpl(CpuState *cpu) {
     if (cpu->emulation || cpu->_flag_D)
-        return RunOriginal(cpu, 0x8a1a, 3);
+        return GuestRunOriginal(cpu, 0x8a1a, 3);
 
     Charge(cpu, 0x8a1a, 0x20, 0);       /* JSR $8a1e */
     PushReturn16(cpu, 0x8a1c);
@@ -567,7 +567,7 @@ RecompReturn KdcSpriteQueueEnqueueStaged(CpuState *cpu) {
 }
 
 RecompReturn KdcSpriteQueueEnqueue(CpuState *cpu) {
-    return RunProtected(cpu, KdcSpriteQueueEnqueueImpl);
+    return RunProtected(cpu, EnqueueCommon);
 }
 
 RecompReturn KdcSpriteLayoutExpandQueued(CpuState *cpu) {
@@ -584,4 +584,12 @@ RecompReturn KdcSpriteLayoutExpandDirect(CpuState *cpu) {
 
 RecompReturn KdcSpriteLayoutExpandDirectOuter(CpuState *cpu) {
     return RunProtected(cpu, KdcSpriteLayoutExpandDirectOuterImpl);
+}
+
+RecompReturn KdcSpriteQueueConsumeBuckets(CpuState *cpu) {
+    return RunProtected(cpu, ConsumeBuckets);
+}
+
+RecompReturn KdcSpriteLayoutExpandDirectLoop(CpuState *cpu) {
+    return RunProtected(cpu, ExpandDirectLoop);
 }

@@ -1,0 +1,27 @@
+#ifndef KDC_FLOW_POINTS_H
+#define KDC_FLOW_POINTS_H
+
+/* Points in the game's own flow where optional features act: a menu is laid out,
+ * a hole starts, a palette is chosen. A point is named by its original PC.
+ *
+ * Recovered C that contains a point calls KdcFlowReach() there, before the
+ * instruction at that PC. A point no recovered code contains (the Japanese ROM,
+ * or the interpret-everything reference) is reported by an interpreter hook. */
+
+#include <stdbool.h>
+#include <stdint.h>
+
+struct CpuState;
+typedef void (*KdcFlowHandler)(struct CpuState *cpu, uint32_t pc);
+
+/* Handlers of one point run in registration order. */
+bool KdcFlowOn(uint32_t pc, KdcFlowHandler handler);
+/* From a handler: continue at another PC. Later handlers do not run. */
+void KdcFlowRedirect(uint32_t pc);
+/* Run the handlers for pc. Returns the PC to continue at, or zero. */
+uint32_t KdcFlowReach(struct CpuState *cpu, uint32_t pc);
+/* How many points depend on an interpreter hook. */
+unsigned KdcFlowInterpreterHooks(void);
+void KdcFlowClear(void);
+
+#endif

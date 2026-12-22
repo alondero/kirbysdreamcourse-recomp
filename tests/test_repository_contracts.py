@@ -31,6 +31,20 @@ class RepositoryContractTest(unittest.TestCase):
         missing = [name for name in names if not re.search(rf'^[\w *]*\b{name}\([^;]*?\)\s*\{{', source, re.M)]
         self.assertEqual(missing, [], 'recomp/*.cfg names functions that src/ does not define')
 
+    def test_recovered_code_contains_every_sprite_observation(self):
+        sprites = (ROOT / 'src/course_sprites.c').read_text(encoding='utf-8')
+        sites = re.search(r'static void HookInterpreter.*?sites\[\] = \{(.*?)\};', sprites, re.S)[1]
+        entries = (ROOT / 'src/recovered_entries.c').read_text(encoding='utf-8')
+        observed = set(re.findall(r'0x([0-9a-f]{6})', sites))
+        self.assertEqual(len(observed), 24)
+        missing = observed - set(re.findall(r'^    \{ 0x([0-9a-f]{6}),', entries, re.M))
+        self.assertEqual(missing, set(), 'observed only when everything is interpreted')
+
+    def test_framework_patches_leave_submodules_alone(self):
+        changed = [name for name in tracked('patches/*.patch')
+                   if 'Subproject commit' in (ROOT / name).read_text(encoding='utf-8')]
+        self.assertEqual(changed, [], 'exported from a dirty framework checkout')
+
     def test_instructions_name_files_that_exist(self):
         # THIRD_PARTY_ATTRIBUTION.md quotes upstream paths.
         files = [name for name in tracked('*.md', '.agents', 'tools', 'CMakeLists.txt')

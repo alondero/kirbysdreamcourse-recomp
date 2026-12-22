@@ -383,14 +383,15 @@ static RecompReturn OccluderBucket(CpuState *cpu) {
 /* ---- Course objects ----------------------------------------------------------- */
 
 /* One screen-placed layout. Both loops below unroll to these two shapes; X is
- * the object's word offset. */
+ * the object's word offset. Each shape stages a layout, position and bucket, then
+ * calls the queue from an observed PC where the loop can also be resumed. */
 typedef struct ObjectArrays {
     uint16_t layout, x, y, bucket;
 } ObjectArrays;
 
 /* Bucket from the terrain classifier. */
-static RecompReturn SubmitTerrainBucketed(CpuState *cpu, uint16_t pc,
-                                          const ObjectArrays *o) {
+static RecompReturn StageTerrainBucketed(CpuState *cpu, uint16_t pc,
+                                         const ObjectArrays *o) {
     LdaAbsX(cpu, pc, o->layout);
     StaDp(cpu, (uint16_t)(pc + 0x3), DP_LAYOUT);
     LdaAbsX(cpu, (uint16_t)(pc + 0x5), o->x);
@@ -403,15 +404,12 @@ static RecompReturn SubmitTerrainBucketed(CpuState *cpu, uint16_t pc,
     Pha(cpu, (uint16_t)(pc + 0x15));
     GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x16), TERRAIN_OCCLUSION));
     Ply(cpu, (uint16_t)(pc + 0x1a));
-    ObserveSubmit(cpu, (uint16_t)(pc + 0x1b));
-    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x1b), SPRITE_ENQUEUE));
-    Bra(cpu, (uint16_t)(pc + 0x1f));
     return RECOMP_RETURN_NORMAL;
 }
 
 /* Bucket from the object, raised behind an occluder. */
-static RecompReturn SubmitOccluderBucketed(CpuState *cpu, uint16_t pc,
-                                           const ObjectArrays *o) {
+static RecompReturn StageOccluderBucketed(CpuState *cpu, uint16_t pc,
+                                          const ObjectArrays *o) {
     LdaAbsX(cpu, pc, o->layout);
     StaDp(cpu, (uint16_t)(pc + 0x3), DP_LAYOUT);
     LdaAbsX(cpu, (uint16_t)(pc + 0x5), o->x);
@@ -431,8 +429,7 @@ static RecompReturn SubmitOccluderBucketed(CpuState *cpu, uint16_t pc,
     StaDp(cpu, (uint16_t)(pc + 0x24), DP_BUCKET);
     GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x26), 0x82e658));
     IncA(cpu, (uint16_t)(pc + 0x2a));
-    ObserveSubmit(cpu, (uint16_t)(pc + 0x2b));
-    return JslGuest(cpu, (uint16_t)(pc + 0x2b), SPRITE_ENQUEUE);
+    return RECOMP_RETURN_NORMAL;
 }
 
 /* Copy an object's course position to the classifier's direct page. */
@@ -444,22 +441,44 @@ static void StageCoursePosition(CpuState *cpu, uint16_t pc,
     }
 }
 
+/* Queue the staged layout at pc. */
+static RecompReturn Submit(CpuState *cpu, uint16_t pc) {
+    ObserveSubmit(cpu, pc);
+    if (!GuestNative16(cpu)) return GuestDecline(cpu, pc);
+    return JslGuest(cpu, pc, SPRITE_ENQUEUE);
+}
+
+/* Where a loop below starts: its top, or a submission it was interrupted at. */
+enum {
+    LOOP_TOP = 0,
+    MARKER_TERRAIN = 0xae70, MARKER_OCCLUDER = 0xaea1,
+    TRAIL_TERRAIN = 0xaefc, TRAIL_OCCLUDER = 0xaf2d, TRAIL_EXTRA = 0xaf58,
+};
+
 /* $81:AE36: the $6ACA objects of the $6AF4 arrays. */
-static RecompReturn CourseMarkersSubmit(CpuState *cpu) {
+static RecompReturn CourseMarkersFrom(CpuState *cpu, uint16_t at) {
     static const uint16_t kPosition[4] = { 0x6b0c, 0x6b12, 0x6b18, 0x6b1e };
     static const ObjectArrays kObjects = { 0x6af4, 0x6afa, 0x6b00, 0x6b06 };
     enum { DP_INDEX = 0x00, OBJECT_COUNT = 0x6aca };
-    StzDp(cpu, 0xae36, DP_INDEX);
+    if (at == LOOP_TOP) StzDp(cpu, 0xae36, DP_INDEX);
     do {
-        LdaDp(cpu, 0xae38, DP_INDEX);
-        AslA(cpu, 0xae3a);
-        Tax(cpu, 0xae3b);
-        StageCoursePosition(cpu, 0xae3c, kPosition);
-        LdaAbs(cpu, 0xae50, TERRAIN_BUCKETS_ENABLED);
-        if (!Beq(cpu, 0xae53))
-            GUEST_CALL(SubmitTerrainBucketed(cpu, 0xae55, &kObjects));
-        else
-            GUEST_CALL(SubmitOccluderBucketed(cpu, 0xae76, &kObjects));
+        if (at == LOOP_TOP) {
+            LdaDp(cpu, 0xae38, DP_INDEX);
+            AslA(cpu, 0xae3a);
+            Tax(cpu, 0xae3b);
+            StageCoursePosition(cpu, 0xae3c, kPosition);
+            LdaAbs(cpu, 0xae50, TERRAIN_BUCKETS_ENABLED);
+            if (!Beq(cpu, 0xae53)) {
+                GUEST_CALL(StageTerrainBucketed(cpu, 0xae55, &kObjects));
+                at = MARKER_TERRAIN;
+            } else {
+                GUEST_CALL(StageOccluderBucketed(cpu, 0xae76, &kObjects));
+                at = MARKER_OCCLUDER;
+            }
+        }
+        GUEST_CALL(Submit(cpu, at));
+        if (at == MARKER_TERRAIN) Bra(cpu, 0xae74);
+        at = LOOP_TOP;
         IncDp(cpu, 0xaea5, DP_INDEX);
         LdaDp(cpu, 0xaea7, DP_INDEX);
         CmpAbs(cpu, 0xaea9, OBJECT_COUNT);
@@ -469,7 +488,7 @@ static RecompReturn CourseMarkersSubmit(CpuState *cpu) {
 
 /* $81:AEAF: every fourth $6AEE point, starting at a phase that advances every
  * five calls, each with an optional second layout. */
-static RecompReturn TrailSubmit(CpuState *cpu) {
+static RecompReturn TrailFrom(CpuState *cpu, uint16_t at) {
     static const uint16_t kPosition[4] = { 0xb746, 0xbb46, 0xbf46, 0xc346 };
     static const ObjectArrays kPoints = { 0x3dda, 0x39da, 0x3bda, 0x3fda };
     enum {
@@ -477,47 +496,58 @@ static RecompReturn TrailSubmit(CpuState *cpu) {
         POINT_COUNT = 0x6aee, PHASE_TIMER = 0x6af0, PHASE = 0x6af2,
         EXTRA_LAYOUT = 0x45da, EXTRA_X = 0x41da, EXTRA_Y = 0x43da,
     };
-    StzDp(cpu, 0xaeaf, DP_UNUSED);
-    LdxAbs(cpu, 0xaeb1, PHASE);
-    StxDp(cpu, 0xaeb4, DP_INDEX);
-    LdaAbs(cpu, 0xaeb6, POINT_COUNT);
-    if (!Bne(cpu, 0xaeb9)) return Rtl(cpu, 0xaebb);
+    if (at == LOOP_TOP) {
+        StzDp(cpu, 0xaeaf, DP_UNUSED);
+        LdxAbs(cpu, 0xaeb1, PHASE);
+        StxDp(cpu, 0xaeb4, DP_INDEX);
+        LdaAbs(cpu, 0xaeb6, POINT_COUNT);
+        if (!Bne(cpu, 0xaeb9)) return Rtl(cpu, 0xaebb);
+    }
     for (;;) {
-        LdaDp(cpu, 0xaebc, DP_INDEX);
-        CmpAbs(cpu, 0xaebe, POINT_COUNT);
-        if (!Bcc(cpu, 0xaec1)) {
-            JmpAbs(cpu, 0xaec3);
-            break;
+        if (at == LOOP_TOP) {
+            LdaDp(cpu, 0xaebc, DP_INDEX);
+            CmpAbs(cpu, 0xaebe, POINT_COUNT);
+            if (!Bcc(cpu, 0xaec1)) {
+                JmpAbs(cpu, 0xaec3);
+                break;
+            }
+            AslA(cpu, 0xaec6);
+            Tax(cpu, 0xaec7);
+            StageCoursePosition(cpu, 0xaec8, kPosition);
+            LdaAbs(cpu, 0xaedc, TERRAIN_BUCKETS_ENABLED);
+            if (!Beq(cpu, 0xaedf)) {
+                GUEST_CALL(StageTerrainBucketed(cpu, 0xaee1, &kPoints));
+                at = TRAIL_TERRAIN;
+            } else {
+                GUEST_CALL(StageOccluderBucketed(cpu, 0xaf02, &kPoints));
+                at = TRAIL_OCCLUDER;
+            }
         }
-        AslA(cpu, 0xaec6);
-        Tax(cpu, 0xaec7);
-        StageCoursePosition(cpu, 0xaec8, kPosition);
-        LdaAbs(cpu, 0xaedc, TERRAIN_BUCKETS_ENABLED);
-        if (!Beq(cpu, 0xaedf))
-            GUEST_CALL(SubmitTerrainBucketed(cpu, 0xaee1, &kPoints));
-        else
-            GUEST_CALL(SubmitOccluderBucketed(cpu, 0xaf02, &kPoints));
-
-        LdaDp(cpu, 0xaf31, DP_INDEX);
-        AslA(cpu, 0xaf33);
-        Tax(cpu, 0xaf34);
-        LdaAbsX(cpu, 0xaf35, EXTRA_LAYOUT);
-        if (!Beq(cpu, 0xaf38)) {
-            StaDp(cpu, 0xaf3a, DP_LAYOUT);
-            LdaAbsX(cpu, 0xaf3c, EXTRA_X);
-            Sec(cpu, 0xaf3f);
-            SbcAbs(cpu, 0xaf40, CAMERA_X);
-            StaDp(cpu, 0xaf43, DP_SCREEN_X);
-            LdaAbs(cpu, 0xaf45, CAMERA_Y);
-            Sec(cpu, 0xaf48);
-            SbcAbsX(cpu, 0xaf49, EXTRA_Y);
-            Tay(cpu, 0xaf4c);
-            LdaImm(cpu, 0xaf4d, 6);
-            LdxAbs(cpu, 0xaf50, TERRAIN_BUCKETS_ENABLED);
-            if (!Beq(cpu, 0xaf53)) LdaImm(cpu, 0xaf55, 8);
-            ObserveSubmit(cpu, 0xaf58);
-            GUEST_CALL(JslGuest(cpu, 0xaf58, SPRITE_ENQUEUE));
+        if (at != TRAIL_EXTRA) {
+            GUEST_CALL(Submit(cpu, at));
+            if (at == TRAIL_TERRAIN) Bra(cpu, 0xaf00);
+            LdaDp(cpu, 0xaf31, DP_INDEX);
+            AslA(cpu, 0xaf33);
+            Tax(cpu, 0xaf34);
+            LdaAbsX(cpu, 0xaf35, EXTRA_LAYOUT);
+            if (!Beq(cpu, 0xaf38)) {
+                StaDp(cpu, 0xaf3a, DP_LAYOUT);
+                LdaAbsX(cpu, 0xaf3c, EXTRA_X);
+                Sec(cpu, 0xaf3f);
+                SbcAbs(cpu, 0xaf40, CAMERA_X);
+                StaDp(cpu, 0xaf43, DP_SCREEN_X);
+                LdaAbs(cpu, 0xaf45, CAMERA_Y);
+                Sec(cpu, 0xaf48);
+                SbcAbsX(cpu, 0xaf49, EXTRA_Y);
+                Tay(cpu, 0xaf4c);
+                LdaImm(cpu, 0xaf4d, 6);
+                LdxAbs(cpu, 0xaf50, TERRAIN_BUCKETS_ENABLED);
+                if (!Beq(cpu, 0xaf53)) LdaImm(cpu, 0xaf55, 8);
+                at = TRAIL_EXTRA;
+            }
         }
+        if (at == TRAIL_EXTRA) GUEST_CALL(Submit(cpu, TRAIL_EXTRA));
+        at = LOOP_TOP;
         LdaDp(cpu, 0xaf5c, DP_INDEX);
         Clc(cpu, 0xaf5e);
         AdcImm(cpu, 0xaf5f, 4);
@@ -536,6 +566,66 @@ static RecompReturn TrailSubmit(CpuState *cpu) {
         StaAbs(cpu, 0xaf7e, PHASE);
     }
     return Rtl(cpu, 0xaf81);
+}
+
+static RecompReturn CourseMarkersSubmit(CpuState *cpu) { return CourseMarkersFrom(cpu, LOOP_TOP); }
+static RecompReturn MarkerTerrain(CpuState *cpu) { return CourseMarkersFrom(cpu, MARKER_TERRAIN); }
+static RecompReturn MarkerOccluder(CpuState *cpu) { return CourseMarkersFrom(cpu, MARKER_OCCLUDER); }
+static RecompReturn TrailSubmit(CpuState *cpu) { return TrailFrom(cpu, LOOP_TOP); }
+static RecompReturn TrailTerrain(CpuState *cpu) { return TrailFrom(cpu, TRAIL_TERRAIN); }
+static RecompReturn TrailOccluder(CpuState *cpu) { return TrailFrom(cpu, TRAIL_OCCLUDER); }
+static RecompReturn TrailExtra(CpuState *cpu) { return TrailFrom(cpu, TRAIL_EXTRA); }
+
+/* ---- OAM upload ---------------------------------------------------------- */
+
+/* $80:82CA. The transfer is set up on channel 0; this store runs it. */
+static RecompReturn OamUploadStart(CpuState *cpu) {
+    GuestBoundary(cpu, 0x82ca);
+    KdcObserveSprites(cpu, 0x8082ca);
+    if (!GuestNative(cpu) || cpu->m_flag || !cpu->x_flag) return GuestDecline(cpu, 0x82ca);
+    StxAbs(cpu, 0x82ca, 0x420b);
+    return Rts(cpu, 0x82cd);
+}
+
+/* $80:82A8, from the NMI handler: DMA the $0220-byte OAM shadow at $00:0600.
+ * Returns with 16-bit A and 8-bit X and Y. */
+static RecompReturn OamUpload(CpuState *cpu) {
+    Rep(cpu, 0x82a8, 0x20);
+    Sep(cpu, 0x82aa, 0x10);
+    StzAbs(cpu, 0x82ac, 0x2102);
+    LdxImm(cpu, 0x82af, 0);
+    StxAbs(cpu, 0x82b1, 0x4300);
+    StxAbs(cpu, 0x82b4, 0x4304);
+    LdxImm(cpu, 0x82b7, 4);
+    StxAbs(cpu, 0x82b9, 0x4301);
+    LdaImm(cpu, 0x82bc, 0x0600);
+    StaAbs(cpu, 0x82bf, 0x4302);
+    LdaImm(cpu, 0x82c2, 0x0220);
+    StaAbs(cpu, 0x82c5, 0x4305);
+    LdxImm(cpu, 0x82c8, 1);
+    return OamUploadStart(cpu);
+}
+
+RecompReturn KdcHleOamUpload(CpuState *cpu) {
+    return GuestEnter(cpu, 0x82a8, 2, GuestNative(cpu), OamUpload);
+}
+RecompReturn KdcHleOamUploadStart(CpuState *cpu) {
+    return GuestContinue(cpu, 0x82ca, OamUploadStart);
+}
+RecompReturn KdcHleMarkerTerrain(CpuState *cpu) {
+    return GuestContinue(cpu, MARKER_TERRAIN, MarkerTerrain);
+}
+RecompReturn KdcHleMarkerOccluder(CpuState *cpu) {
+    return GuestContinue(cpu, MARKER_OCCLUDER, MarkerOccluder);
+}
+RecompReturn KdcHleTrailTerrain(CpuState *cpu) {
+    return GuestContinue(cpu, TRAIL_TERRAIN, TrailTerrain);
+}
+RecompReturn KdcHleTrailOccluder(CpuState *cpu) {
+    return GuestContinue(cpu, TRAIL_OCCLUDER, TrailOccluder);
+}
+RecompReturn KdcHleTrailExtra(CpuState *cpu) {
+    return GuestContinue(cpu, TRAIL_EXTRA, TrailExtra);
 }
 
 RecompReturn KdcHleOamFinish(CpuState *cpu) {

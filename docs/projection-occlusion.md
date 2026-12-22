@@ -64,7 +64,7 @@ multiplier product with opposite signs according to the preserved Z-sign
 status, then performs the original `SBC $8B9E`/`ADC $8B9A` origin adjustment.
 It writes low and high output words to `$6A84` and `$6A86`. The final `TYX` is
 architecturally visible, so X returns as a copy of Y. The presentation
-observer normally hooked at `$81:A5CC` is invoked at the equivalent point
+observer of `$81:A5CC` is invoked at the equivalent point
 before the long return.
 
 ## Terrain occlusion classifier, `$82:F4FD`

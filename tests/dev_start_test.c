@@ -1,23 +1,23 @@
 #include "dev_start.h"
 #include "cpu_state.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "CHECK failed: %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 static uint32_t redirect;
-static InterpPreOpcodeHook hooks[3];
+static KdcFlowHandler hooks[3];
 static unsigned sites;
 
-bool interp_bridge_add_pre_opcode_hook(uint32_t pc, InterpPreOpcodeHook hook)
+bool KdcFlowOn(uint32_t pc, KdcFlowHandler hook)
 {
     CHECK(sites < 3);
     CHECK(pc == (sites == 0 ? 0x80f0ffu : sites == 1 ? 0x80f1dfu : 0x80c168u));
     hooks[sites++] = hook;
     return true;
 }
-void interp_bridge_pre_opcode_redirect(uint32_t pc) { redirect = pc; }
+void KdcFlowRedirect(uint32_t pc) { redirect = pc; }
 static unsigned Word(const uint8_t *ram, unsigned address)
 {
     return ram[address] | ((unsigned)ram[address + 1] << 8);

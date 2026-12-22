@@ -9,6 +9,7 @@ unsigned char g_snesrecomp_last_hdmaen;
 static uint8_t ram[0x20000], rom[0x100000];
 static InterpPreOpcodeHook hooks[65536];
 
+bool interp_bridge_recovered_code_enabled(void) { return false; }
 bool interp_bridge_add_pre_opcode_hook(uint32_t pc, InterpPreOpcodeHook hook)
 {
     hooks[pc & 0xffff] = hook;

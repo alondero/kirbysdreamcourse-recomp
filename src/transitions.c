@@ -3,7 +3,7 @@
 #include "practice.h"
 #include "dev_start.h"
 #include "cpu_state.h"
-#include "snes/interp_bridge.h"
+#include "flow_points.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -66,7 +66,7 @@ void KdcTransitionsInitialize(void)
     }
     static const uint32_t sites[] = {0x80f120, 0x80f1df, 0x80f256, 0x80f48c};
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
-        if (!interp_bridge_add_pre_opcode_hook(sites[i], Observe)) {
+        if (!KdcFlowOn(sites[i], Observe)) {
             fputs("Unable to register transition pacing\n", stderr);
             abort();
         }

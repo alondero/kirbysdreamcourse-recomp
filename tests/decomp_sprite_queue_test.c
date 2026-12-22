@@ -139,6 +139,12 @@ void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
 static uint64_t g_test_master_deadline;
 static uint32_t g_test_yield_pc;
 
+bool interp_bridge_in_interrupt_body(void) { return false; }
+bool interp_bridge_interrupt_boundary(CpuState *cpu, uint32_t pc24) {
+    (void)cpu; (void)pc24;
+    return false;
+}
+void interp_bridge_run_original_next(uint32_t pc24) { (void)pc24; }
 int interp_bridge_lle_master_deadline_reached(const CpuState *cpu) {
     return g_test_master_deadline != 0 && cpu->master_cycles >= g_test_master_deadline;
 }
@@ -442,7 +448,7 @@ static RecompReturn run_nested_execution(CpuState *cpu, uint32_t target_pc24,
             ip->pc = replacement_frame.pc;
             ip->k = replacement_frame.bank;
         } else {
-            if (is_observer_hook(pc24)) observe(outcome, pc24);
+            if (!g_use_replacement && is_observer_hook(pc24)) observe(outcome, pc24);
             reset_bus_accesses();
             unsigned opcode_cycles = (unsigned)interp816_runOpcode(ip);
             if (getenv("KDC_ORACLE_TRACE"))
@@ -525,7 +531,7 @@ static Outcome run_image(const Image *image, int use_replacement) {
                 continue;
             }
         }
-        if (is_observer_hook(pc24)) observe(&out, pc24);
+        if (!g_use_replacement && is_observer_hook(pc24)) observe(&out, pc24);
         reset_bus_accesses();
         unsigned opcode_cycles = (unsigned)interp816_runOpcode(ip);
         if (getenv("KDC_ORACLE_TRACE"))

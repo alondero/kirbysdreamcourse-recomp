@@ -7,6 +7,7 @@ Snes *g_snes;
 int snes_frame_counter;
 unsigned char g_snesrecomp_last_hdmaen;
 static uint8_t ram[0x20000], rom[0x100000];
+bool interp_bridge_recovered_code_enabled(void) { return false; }
 bool interp_bridge_add_pre_opcode_hook(uint32_t pc, InterpPreOpcodeHook hook)
 { (void)pc; (void)hook; return true; }
 static void Word(unsigned a, uint16_t v) { ram[a] = v; ram[a + 1] = v >> 8; }

@@ -70,8 +70,8 @@ original bank-qualified resume PC.
 Each replacement calls `KdcObserveSprites` at the same observation points
 (`$E55E`, `$E5A6`, `$E60B`, `$E635`, `$9E9E`, `$9EEC`, and `$8B09` through the
 queue replacement) with the same register, flag, stack and memory state as the
-original pre-opcode hooks. Interpreter fallback paths still reach the
-registered pre-opcode observers.
+original instruction. An unsupported processor state reports first, then
+delegates to the original bytes.
 
 ## Independent oracle evidence
 
