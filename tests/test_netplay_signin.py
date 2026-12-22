@@ -1,9 +1,7 @@
 """Discord sign-in survives the lobby going briefly unreachable while the player approves it."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import os
 from pathlib import Path
-import shutil
 import socket
 import subprocess
 import sys
@@ -11,29 +9,19 @@ import tempfile
 import threading
 import unittest
 
+from tests.native import NativeTest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class NetplaySignInTest(unittest.TestCase):
+class NetplaySignInTest(NativeTest):
     def build_probe(self, directory):
-        framework = Path(os.environ.get('SNESRECOMP_ROOT', ROOT / 'local/guarded-framework'))
-        net = framework / 'lib/recomp-net'
-        compiler = shutil.which('gcc')
-        if not compiler or not (net / 'src/auth/rnet_auth.c').exists():
-            self.skipTest('Requires GCC and the patched pinned framework')
-        executable = Path(directory) / 'signin-probe.exe'
-        command = [compiler, '-std=c11', '-O1', f'-I{net / "include"}', f'-I{net / "src"}',
-                   str(ROOT / 'tests/netplay_signin_probe.c'), str(net / 'src/auth/rnet_auth.c'),
-                   str(net / 'src/auth/rnet_sha256.c'), str(net / 'src/platform/rnet_platform.c'),
-                   '-o', str(executable)]
-        if sys.platform == 'win32':
-            command += ['-lws2_32', '-lbcrypt', '-liphlpapi']
-        else:
-            # recomp-net's own Unix build defines these; strict C11 hides getaddrinfo and timeval.
-            command += ['-D_POSIX_C_SOURCE=200809L', '-D_DEFAULT_SOURCE', '-pthread']
-        compiled = subprocess.run(command, capture_output=True, text=True, timeout=120)
-        self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
-        return executable
+        net = self.framework() / 'lib/recomp-net'
+        libraries = ['-lws2_32', '-lbcrypt', '-liphlpapi'] if sys.platform == 'win32' else []
+        return self.build(directory, 'netplay_signin_probe', net / 'src/auth/rnet_auth.c',
+                          net / 'src/auth/rnet_sha256.c', net / 'src/platform/rnet_platform.c',
+                          libraries=libraries, strict=False, flags=['-O1'],
+                          includes=[net / 'include', net / 'src'])
 
     def test_poll_keeps_waiting_when_the_lobby_is_briefly_unreachable(self):
         # Android blocks a backgrounded app's network while the player is in the

@@ -1,29 +1,14 @@
 import os
 import hashlib
 from pathlib import Path
-import shutil
-import subprocess
-import tempfile
 import unittest
 
+from tests.native import NativeTest
 
-class CpuOpponentTest(unittest.TestCase):
+
+class CpuOpponentTest(NativeTest):
     def test_controller_ownership_search_and_shot_lifecycle(self):
-        root = Path(__file__).resolve().parents[1]
-        framework = Path(os.environ.get('SNESRECOMP_ROOT', root / 'local/guarded-framework'))
-        compiler = shutil.which('gcc')
-        if not compiler or not (framework / 'runner/src/cpu_state.h').is_file():
-            self.skipTest('Requires GCC and the pinned framework')
-        with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / 'cpu_opponent_test.exe'
-            build = subprocess.run([
-                compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
-                str(root / 'tests/cpu_opponent_test.c'), str(root / 'src/cpu_opponent.c'),
-                '-lm', '-o', str(exe)], capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
-            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.run_fixture('cpu_opponent_test', 'src/cpu_opponent.c')
 
     def test_runner_takes_snapshot_identity_through_planner_policy(self):
         root = Path(__file__).resolve().parents[1]
@@ -32,43 +17,10 @@ class CpuOpponentTest(unittest.TestCase):
         self.assertIn('return KdcCpuSnapshotIdentity(GameSnapshotIdentity());', source)
 
     def test_player_two_name_box(self):
-        root = Path(__file__).resolve().parents[1]
-        compiler = shutil.which('gcc')
-        if not compiler:
-            self.skipTest('Requires GCC')
-        with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / 'cpu_label_test.exe'
-            build = subprocess.run([
-                compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(root / 'src'),
-                str(root / 'tests/cpu_label_test.c'), str(root / 'src/cpu_label.c'),
-                '-o', str(exe)], capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
-            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.run_fixture('cpu_label_test', 'src/cpu_label.c', framework=False)
 
     def test_preview_bus_lorom_mirror_boundaries(self):
-        root = Path(__file__).resolve().parents[1]
-        candidates = [
-            os.environ.get('SNESRECOMP_ROOT', ''),
-            str(root / 'local/guarded-framework'),
-            str(root.parent.parent / 'local/guarded-framework'),
-            str(root / 'build/_deps/snesrecomp-src'),
-        ]
-        framework = next((Path(p) for p in candidates if p and (Path(p) / 'runner/src/snes/interp816.c').is_file()), None)
-        compiler = shutil.which('gcc')
-        if not compiler or not framework:
-            self.skipTest('Requires GCC and the pinned framework')
-        with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / 'cpu_preview_test.exe'
-            build = subprocess.run([
-                compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
-                '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
-                str(root / 'tests/cpu_preview_test.c'), str(root / 'src/cpu_preview.c'),
-                str(framework / 'runner/src/snes/interp816.c'),
-                '-o', str(exe)], capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
-            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.run_fixture('cpu_preview_test', 'src/cpu_preview.c', 'runner/snes/interp816.c')
 
 
 @unittest.skipUnless(os.environ.get('KDC_TEST_CPU') == '1', 'set KDC_TEST_CPU=1 for real-ROM CPU checks')

@@ -8,28 +8,17 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.native import NativeTest
 
-class ReplayFormatTest(unittest.TestCase):
+
+class ReplayFormatTest(NativeTest):
     """ROM-free container unit tests: round trips, tamper and truncation
     detection, compatibility refusal, atomic saves and the PNG writer."""
 
     def test_replay_format_unit(self):
-        root = Path(__file__).resolve().parents[1]
-        framework = Path(os.environ.get('SNESRECOMP_ROOT', root / 'local/guarded-framework'))
-        compiler = shutil.which('gcc')
-        if not compiler or not (framework / 'runner/src/sha256.h').is_file():
-            self.skipTest('Requires GCC and pinned framework (SNESRECOMP_ROOT)')
         with tempfile.TemporaryDirectory() as directory:
-            exe = Path(directory) / 'replay_test.exe'
-            build = subprocess.run([
-                compiler, '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
-                '-I', str(root / 'src'), '-I', str(framework / 'runner/src'),
-                str(root / 'tests/replay_test.c'),
-                str(root / 'src/replay_format.c'),
-                str(framework / 'runner/src/sha256.c'),
-                str(framework / 'runner/src/crc32.c'),
-                '-o', str(exe)], capture_output=True, text=True)
-            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            exe = self.build(directory, 'replay_test', 'src/replay_format.c',
+                             'runner/sha256.c', 'runner/crc32.c')
             result = subprocess.run([str(exe)], cwd=directory, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('replay_test: OK', result.stdout)
@@ -380,7 +369,6 @@ class ReplayRuntimeTest(unittest.TestCase):
             self.assertIn('[best]', listed.stdout)
             strokes = original[OFF_STROKES_P1]
             self.assertIn(str(strokes), listed.stdout)
-            import re
             self.assertRegex(listed.stdout, r'\d\d-\d\d-\d\d')
 
             # A tampered file fails validation and is not copied.
