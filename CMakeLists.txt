@@ -147,6 +147,13 @@ snesrecomp_rom_identity(KirbyDreamCourseRecomp ${CMAKE_SOURCE_DIR}/rom_identity.
 set(KDC_GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated" CACHE PATH "Local generated game code")
 set(KDC_FUNCTIONS_DIR "${CMAKE_SOURCE_DIR}/recomp" CACHE PATH "Local generated function declarations")
 snesrecomp_target_generated_code(KirbyDreamCourseRecomp "${KDC_GENERATED_DIR}")
+# Written by tools/scene_lifter from the ROM; without them the interpreter runs that code.
+file(GLOB KDC_SCENE_SOURCES CONFIGURE_DEPENDS "${KDC_GENERATED_DIR}/scenes/*.c")
+if(KDC_SCENE_SOURCES)
+    target_sources(KirbyDreamCourseRecomp PRIVATE src/scene_entries.c ${KDC_SCENE_SOURCES})
+    target_include_directories(KirbyDreamCourseRecomp PRIVATE "${KDC_GENERATED_DIR}/scenes")
+    target_compile_definitions(KirbyDreamCourseRecomp PRIVATE KDC_SCENES=1)
+endif()
 snesrecomp_target_mod_catalog(KirbyDreamCourseRecomp ${CMAKE_SOURCE_DIR}/mods/preloaded)
 target_include_directories(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_INCLUDE_DIRS}
     ${SNESRECOMP_ROOT}/runner/src/desktop ${CMAKE_SOURCE_DIR}/src ${KDC_FUNCTIONS_DIR})

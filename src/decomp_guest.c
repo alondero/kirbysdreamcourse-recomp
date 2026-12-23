@@ -9,6 +9,7 @@ extern Snes *g_snes;
 jmp_buf g_guest_yield_env[GUEST_YIELD_DEPTH];
 unsigned g_guest_yield_depth;
 uint32_t g_guest_yield_pc;
+uint16_t g_guest_resume_pc;
 int g_guest_op_internal_cycles;
 uint64_t g_guest_op_start_master;
 

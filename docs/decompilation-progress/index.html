@@ -138,6 +138,24 @@
     </div>
   </div>
 
+
+  <section>
+    <h2>All game code: 179,262 bytes</h2>
+    <p class="muted">Every instruction that <code>tools/scene_lifter</code> reaches from the
+    game's entry points, tasks, callbacks and scripts. <strong>Maintained</strong> code is
+    hand-written C in this repository. <strong>Lifted</strong> code is structured C that a tool
+    writes from the ROM during a private build: it runs natively and passes the same
+    instruction-by-instruction comparison, but it is not published and mostly not named, so it is
+    not finished decompilation. The entries and bytes above count only maintained code, and
+    only against the symbol inventory, which does not list all code.</p>
+    <table>
+      <thead><tr><th>Bank</th><th>Bytes</th><th>Maintained</th><th>Lifted</th><th>Interpreted only</th></tr></thead>
+      <tbody>
+        <tr><td>$80</td><td>19,956</td><td>7,313 (36.6%)</td><td>12,618 (63.2%)</td><td>25 (0.1%)</td></tr><tr><td>$81</td><td>22,137</td><td>11,106 (50.2%)</td><td>11,031 (49.8%)</td><td>0 (0.0%)</td></tr><tr><td>$82</td><td>28,662</td><td>15,635 (54.5%)</td><td>13,027 (45.5%)</td><td>0 (0.0%)</td></tr><tr><td>$83</td><td>23,692</td><td>940 (4.0%)</td><td>22,752 (96.0%)</td><td>0 (0.0%)</td></tr><tr><td>$84</td><td>25,406</td><td>165 (0.6%)</td><td>25,241 (99.4%)</td><td>0 (0.0%)</td></tr><tr><td>$85</td><td>23,368</td><td>43 (0.2%)</td><td>23,325 (99.8%)</td><td>0 (0.0%)</td></tr><tr><td>$86</td><td>27,018</td><td>3 (0.0%)</td><td>27,015 (100.0%)</td><td>0 (0.0%)</td></tr><tr><td>$87</td><td>9,023</td><td>1,503 (16.7%)</td><td>7,520 (83.3%)</td><td>0 (0.0%)</td></tr><tr><td>All</td><td>179,262</td><td>36,708 (20.5%)</td><td>142,529 (79.5%)</td><td>25 (0.0%)</td></tr>
+      </tbody>
+    </table>
+  </section>
+
   <section>
     <h2>Complete replacements</h2>
     <table>

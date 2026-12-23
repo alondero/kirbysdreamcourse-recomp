@@ -19,6 +19,8 @@ enum { GUEST_YIELD_DEPTH = 16 };
 extern jmp_buf g_guest_yield_env[GUEST_YIELD_DEPTH];
 extern unsigned g_guest_yield_depth;
 extern uint32_t g_guest_yield_pc;
+/* Where in its routine the next resumable body starts; 0: at the top. */
+extern uint16_t g_guest_resume_pc;
 extern int g_guest_op_internal_cycles;
 extern uint64_t g_guest_op_start_master;
 

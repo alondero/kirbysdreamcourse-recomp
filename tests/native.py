@@ -11,6 +11,7 @@ A missing compiler or framework skips; with KDC_REQUIRE_NATIVE=1 (CI) it fails.
 KDC_USA_ROM names the verified ROM and KDC_HOST_BUILD a game build directory.
 Both are optional, but naming one that is missing or wrong fails.
 """
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -68,9 +69,10 @@ class NativeTest(unittest.TestCase):
         return rom
 
     def build(self, directory, test, *sources, framework=True, strict=True,
-              flags=(), includes=(), libraries=()):
+              flags=(), includes=(), libraries=(), jobs=1):
         """Compile tests/<test>.c, or a Path, with the sources. `strict=False` is only for
-        framework C and oracles, which are not warning-clean everywhere."""
+        framework C and oracles, which are not warning-clean everywhere. With `jobs`, that
+        many files compile at once."""
         compiler = shutil.which(os.environ.get('CC') or 'gcc')
         if not compiler:
             self.unavailable('Requires GCC')
@@ -93,9 +95,21 @@ class NativeTest(unittest.TestCase):
         command += flags
         for path in [*map(locate, includes), *paths]:
             command += ['-I', str(path)]
-        command += [str(locate(name)) for name in (main, *sources)]
-        command += [*libraries, '-lm', '-lpthread', '-o', str(executable)]
-        result = subprocess.run(command, capture_output=True, text=True, errors='replace', timeout=300)
+        inputs = [str(locate(name)) for name in (main, *sources)]
+
+        def run(*arguments):
+            return subprocess.run([*command, *arguments], capture_output=True, text=True,
+                                  errors='replace', timeout=300)
+
+        if jobs > 1:
+            objects = [f'{executable}.{number}.o' for number in range(len(inputs))]
+            with ThreadPoolExecutor(jobs) as pool:
+                compiled = list(pool.map(lambda pair: run('-c', pair[0], '-o', pair[1]),
+                                         zip(inputs, objects)))
+            for result in compiled:
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            inputs = objects
+        result = run(*inputs, *libraries, '-lm', '-lpthread', '-o', str(executable))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return executable
 

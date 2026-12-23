@@ -221,6 +221,8 @@ def generate(args, project, framework, config):
         "--project-root", project, "--cfg-dir", "recomp", "--out-dir", "generated",
         "--funcs-h", "recomp/funcs.h", "--expected-crc32", "df8153d9",
         "--expected-sha256", ROM_SHA256, env=env)
+    run(sys.executable, "-m", "tools.scene_lifter", "--rom", rom, "--out",
+        project / "generated/scenes", cwd=ROOT)
 
 
 def build(args):

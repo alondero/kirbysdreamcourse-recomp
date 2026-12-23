@@ -26,7 +26,7 @@ diff --git a/runner/src/snes/interp_bridge.c b/runner/src/snes/interp_bridge.c
 index f9728c7b..99500e9c 100644
 --- a/runner/src/snes/interp_bridge.c
 +++ b/runner/src/snes/interp_bridge.c
-@@ -583,6 +583,51 @@ void interp_bridge_pre_opcode_redirect(uint32_t pc24) {
+@@ -583,6 +583,52 @@ void interp_bridge_pre_opcode_redirect(uint32_t pc24) {
      s_pre_opcode_redirect_valid = 1;
  }
  
@@ -37,11 +37,12 @@ index f9728c7b..99500e9c 100644
 +    bool in_interrupt;
 +    InterpRecoveredBody body;
 +} RecoveredEntry;
-+enum { kInterpRecoveredSlots = 1024 };   /* power of two; at most half used */
++enum { kInterpRecoveredSlots = 32768 };  /* power of two; at most half used */
 +static RecoveredEntry s_recovered[kInterpRecoveredSlots];
 +static int s_recovered_count;
 +static uint32_t s_recovered_original_next = UINT32_MAX;
 +static bool s_recovered_in_interrupt;    /* the running body serves a handler */
++static uint32_t s_recovered_pc24;        /* where the last body was entered */
 +
 +static RecoveredEntry *recovered_slot(uint32_t pc24) {
 +    const uint32_t key = pc24 & 0x7FFFFFu;
@@ -78,7 +79,7 @@ index f9728c7b..99500e9c 100644
  /* BRK bridge seam. The bounce is via explicit JSR/JSL interception below, not
   * via planted BRKs, so an interpreted BRK is treated as a no-op continue.
   * (Production hardening may route an unexpected BRK to a contained stop.) */
-@@ -1618,6 +1663,70 @@ static int bridge_wlog_state_sync(void) {
+@@ -1618,6 +1664,71 @@ static int bridge_wlog_state_sync(void) {
      return enabled;
  }
  
@@ -131,6 +132,7 @@ index f9728c7b..99500e9c 100644
 +    return lle_yield_bounce_enabled() != 0;
 +}
 +bool interp_bridge_in_interrupt_body(void) { return s_recovered_in_interrupt; }
++uint32_t interp_bridge_recovered_pc(void) { return s_recovered_pc24; }
 +
 +bool interp_bridge_interrupt_boundary(CpuState *cpu, uint32_t pc24) {
 +    if (!s_recovered_in_interrupt) return false;
@@ -149,7 +151,7 @@ index f9728c7b..99500e9c 100644
  static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,
                                   uint16_t s_exit, uint32_t *out_landing,
                                   uint32_t *out_return_pc,
-@@ -2308,6 +2417,72 @@ static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,
+@@ -2308,6 +2419,73 @@ static int _interp_run_core(CpuState *cpu, uint32_t entry_pc24,
               * another, and could miss a terminal RTS. */
              if (redirected) continue;
          }
@@ -162,6 +164,7 @@ index f9728c7b..99500e9c 100644
 +                lle_yield_bounce_enabled() && !lle_bounce_target_excluded(pc_before)) {
 +                interp_edge_note(edge_from, pc_before, INTERP_EDGE_AOT_CALL, 0, in.sp);
 +                sync_interp_to_cpu(&in, cpu);
++                s_recovered_pc24 = pc_before;
 +                const RecompReturn result = recovered_run(cpu, entry, stop_on_rti != 0);
 +                sync_cpu_to_interp(cpu, &in);
 +                if (s_lle_unwind_active) {
@@ -226,7 +229,7 @@ diff --git a/runner/src/snes/interp_bridge.h b/runner/src/snes/interp_bridge.h
 index 58497b87..4a0c6d21 100644
 --- a/runner/src/snes/interp_bridge.h
 +++ b/runner/src/snes/interp_bridge.h
-@@ -149,6 +149,43 @@ void interp_bridge_set_pre_opcode_hook(uint32_t pc24,
+@@ -149,6 +149,46 @@ void interp_bridge_set_pre_opcode_hook(uint32_t pc24,
  bool interp_bridge_add_pre_opcode_hook(uint32_t pc24, InterpPreOpcodeHook hook);
  void interp_bridge_pre_opcode_redirect(uint32_t pc24);
  
@@ -258,6 +261,9 @@ index 58497b87..4a0c6d21 100644
 +bool interp_bridge_add_recovered_entry(uint32_t pc24, uint8_t frame_size,
 +                                       unsigned flags, InterpRecoveredBody body);
 +void interp_bridge_clear_recovered_entries(void);
++/* The PC a body was entered at, for one body that owns several. Read it before
++ * the body calls anything. */
++uint32_t interp_bridge_recovered_pc(void);
 +/* The next interpreted arrival at pc24 runs the ROM instruction, not the body. */
 +void interp_bridge_run_original_next(uint32_t pc24);
 +/* Do what the interpreter does before an instruction of an interrupt handler:
