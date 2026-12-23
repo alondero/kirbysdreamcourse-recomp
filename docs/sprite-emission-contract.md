@@ -92,6 +92,7 @@ above $7FFF maps to offset `PC & $7FFF`. Low addresses follow the bus map.
   comparisons. The caller ABI's liveness outside the bounded sequence
   remains unqualified, so the whole outgoing state should be compared.
 - `$81:9FC3` uses DB:`$ED07` to choose between two paths. The first
+  is used only in the final battle. It
   reads player position, calls `$87:98C9` (which can call `$99DE`
   three times to compare DP coordinate pairs), then sets fields in
   `$0B1E/$0B22/$D962/$D99A/$DA6C/$DA70` and queues actor indices

@@ -1,0 +1,23 @@
+{
+  "frames": 3601,
+  "events": [
+    {"frame": 320, "count": 2, "button": "start"},
+    {"frame": 500, "count": 2, "button": "start"},
+    {"frame": 700, "count": 2, "button": "start"},
+    {"frame": 900, "count": 2, "button": "a"},
+    {"frame": 1100, "count": 2, "button": "a"},
+    {"frame": 1120, "count": 45, "button": "down"},
+    {"frame": 1180, "count": 30, "button": "right"},
+    {"frame": 1300, "count": 2, "button": "a"},
+    {"frame": 1600, "count": 2, "button": "a"},
+    {"frame": 1900, "count": 2, "button": "a"},
+    {"frame": 2700, "count": 2, "button": "a"},
+    {"frame": 3150, "count": 2, "button": "start"},
+    {"frame": 3200, "count": 2, "button": "down"},
+    {"frame": 3230, "count": 2, "button": "a"}
+  ],
+  "checks": [
+    {"label": "Aiming on Course 1 Hole 1", "frame": 3100, "offset": "0xabb2", "equals": 0},
+    {"label": "Second menu choice", "frame": 3220, "offset": "0x6ac4", "equals": 1}
+  ]
+}

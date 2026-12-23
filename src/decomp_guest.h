@@ -20,6 +20,14 @@ extern jmp_buf g_guest_yield_env[GUEST_YIELD_DEPTH];
 extern unsigned g_guest_yield_depth;
 extern uint32_t g_guest_yield_pc;
 extern int g_guest_op_internal_cycles;
+extern uint64_t g_guest_op_start_master;
+
+/* Access $2000-$5FFF at the clock the interpreter would: reads before the access
+ * is charged, and the audio ports as of the start of the instruction, a word in
+ * one go. A loop that polls the audio processor takes longer or shorter if
+ * either is off by a few clocks. */
+uint16_t GuestRegisterRead(CpuState *cpu, uint32_t ea, bool byte);
+void GuestRegisterWrite(CpuState *cpu, uint32_t ea, bool byte, uint16_t value);
 
 /* Do what the interpreter does between two instructions: settle DRAM refresh,
  * advance the beam and service crossed HDMA events. Returns true when a frame

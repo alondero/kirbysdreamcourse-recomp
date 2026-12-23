@@ -5,6 +5,7 @@
 
 RecompReturn KdcHleOamFinish(CpuState *cpu);
 RecompReturn KdcHleBallsSubmit(CpuState *cpu);
+RecompReturn KdcHleBallsSubmitNear(CpuState *cpu);
 RecompReturn KdcHleBallOverlayBefore(CpuState *cpu);
 RecompReturn KdcHleBallOverlayAfter(CpuState *cpu);
 RecompReturn KdcHleBallOverlaySubmit(CpuState *cpu);
@@ -20,5 +21,6 @@ RecompReturn KdcHleMarkerOccluder(CpuState *cpu);
 RecompReturn KdcHleTrailTerrain(CpuState *cpu);
 RecompReturn KdcHleTrailOccluder(CpuState *cpu);
 RecompReturn KdcHleTrailExtra(CpuState *cpu);
+RecompReturn KdcHleTerrainOcclusion(CpuState *cpu);
 
 #endif

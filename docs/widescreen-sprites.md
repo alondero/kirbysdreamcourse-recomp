@@ -83,8 +83,9 @@ These are game-specific findings, not generic SNES behavior.
 | `$80:8D89` | Expands layouts into OAM. `$8D8B` checks the allocation limit with `CPX $32`; `$8DD1-$8DD9` accepts only final piece Y (origin plus piece offset) in `[-32,224)`. The routine packs X into hardware coordinates. |
 
 Do not globally remove comparisons against viewport-like constants. For example,
-`$82:E26B` also performs viewport tests in a separate routine whose gameplay role
-has not been qualified for modification.
+`$82:E26B` also performs viewport tests. It picks the sprite order of a dot of the
+[aiming preview](aim-preview.md) among course objects, and has not been qualified for
+modification.
 
 ## Local evidence
 

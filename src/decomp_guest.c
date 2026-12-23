@@ -10,6 +10,7 @@ jmp_buf g_guest_yield_env[GUEST_YIELD_DEPTH];
 unsigned g_guest_yield_depth;
 uint32_t g_guest_yield_pc;
 int g_guest_op_internal_cycles;
+uint64_t g_guest_op_start_master;
 
 /* Refresh is 40 clocks per scanline. Charging it late would sample a deadline
  * early by that much for every line the body has crossed.
@@ -35,6 +36,34 @@ bool GuestDeadlineDue(CpuState *cpu) {
             return false;
         snes_beam_frame_driver_service_hdma_event(init, event);
     }
+}
+
+static uint64_t RegisterClockLead(const CpuState *cpu, uint32_t ea, bool byte,
+                                  bool write) {
+    const uint64_t speed = cpu_region_speed(ea);
+    /* A word at $213F has its high byte in the first audio port. */
+    if ((uint16_t)ea >= (byte ? 0x2140 : 0x213f) && (uint16_t)ea < 0x2180)
+        return cpu->master_cycles - g_guest_op_start_master + (byte ? 1 : 2) * speed;
+    return write ? 0 : speed;
+}
+
+uint16_t GuestRegisterRead(CpuState *cpu, uint32_t ea, bool byte) {
+    const uint64_t lead = RegisterClockLead(cpu, ea, byte, false);
+    const uint8_t bank = (uint8_t)(ea >> 16);
+    cpu->master_cycles -= lead;
+    uint16_t value = byte ? cpu_read8_paced(cpu, bank, (uint16_t)ea)
+                          : cpu_read16_paced(cpu, bank, (uint16_t)ea);
+    cpu->master_cycles += lead;
+    return value;
+}
+
+void GuestRegisterWrite(CpuState *cpu, uint32_t ea, bool byte, uint16_t value) {
+    const uint64_t lead = RegisterClockLead(cpu, ea, byte, true);
+    const uint8_t bank = (uint8_t)(ea >> 16);
+    cpu->master_cycles -= lead;
+    if (byte) cpu_write8_paced(cpu, bank, (uint16_t)ea, (uint8_t)value);
+    else cpu_write16_paced(cpu, bank, (uint16_t)ea, value);
+    cpu->master_cycles += lead;
 }
 
 RecompReturn GuestRunOriginal(CpuState *cpu, uint16_t pc, uint8_t frame_size) {

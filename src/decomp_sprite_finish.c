@@ -8,6 +8,7 @@
 #include "decomp_65816.h"
 
 #define SPRITE_ENQUEUE 0x808b09u
+#define SPRITE_QUEUE_CONSUME 0x808c08u
 #define COURSE_ACTOR_SUBMIT 0x809ebdu
 #define TERRAIN_OCCLUSION 0x8798c9u      /* returns A = queue bucket */
 
@@ -29,6 +30,102 @@ static void ObserveSubmit(CpuState *cpu, uint16_t pc) {
     KdcObserveProjection(cpu, 0x810000u | pc);
 }
 
+/* ---- Terrain occlusion ----------------------------------------------------- */
+
+/* $87:99DE. A = 1 if the course point at $40 has X below $48 and Y at or above $4C. */
+static RecompReturn IsBeforeCorner(CpuState *cpu) {
+    enum { CORNER_X = 0x48, CORNER_X_HIGH = 0x4a, CORNER_Y = 0x4c, CORNER_Y_HIGH = 0x4e };
+    LdaDp(cpu, 0x99de, DP_COURSE_X_HIGH);
+    CmpDp(cpu, 0x99e0, CORNER_X_HIGH);
+    if (!Bne(cpu, 0x99e2)) {
+        LdaDp(cpu, 0x99e4, DP_COURSE_X);
+        CmpDp(cpu, 0x99e6, CORNER_X);
+    }
+    if (!Bcs(cpu, 0x99e8)) {
+        LdaDp(cpu, 0x99ea, DP_COURSE_Y_HIGH);
+        CmpDp(cpu, 0x99ec, CORNER_Y_HIGH);
+        if (!Bne(cpu, 0x99ee)) {
+            LdaDp(cpu, 0x99f0, DP_COURSE_Y);
+            CmpDp(cpu, 0x99f2, CORNER_Y);
+        }
+        if (!Bcc(cpu, 0x99f4)) {
+            LdaImm(cpu, 0x99f6, 1);
+            return Rts(cpu, 0x99f9);
+        }
+    }
+    LdaImm(cpu, 0x99fa, 0);
+    return Rts(cpu, 0x99fd);
+}
+
+/* The corner of the object whose task offset is at `task`: 0.15625 cells to the side
+ * of its center; 37 bytes. */
+static RecompReturn IsBeforeObject(CpuState *cpu, uint16_t pc, uint16_t task) {
+    LdyAbs(cpu, pc, task);
+    LdaAbsY(cpu, (uint16_t)(pc + 0x03), 0x581c);
+    Clc(cpu, (uint16_t)(pc + 0x06));
+    AdcImm(cpu, (uint16_t)(pc + 0x07), 0x2800);
+    StaDp(cpu, (uint16_t)(pc + 0x0a), 0x48);
+    LdaAbsY(cpu, (uint16_t)(pc + 0x0c), 0x589c);
+    AdcImm(cpu, (uint16_t)(pc + 0x0f), 0);
+    StaDp(cpu, (uint16_t)(pc + 0x12), 0x4a);
+    LdaAbsY(cpu, (uint16_t)(pc + 0x14), 0x591c);
+    Sec(cpu, (uint16_t)(pc + 0x17));
+    SbcImm(cpu, (uint16_t)(pc + 0x18), 0x2800);
+    StaDp(cpu, (uint16_t)(pc + 0x1b), 0x4c);
+    LdaAbsY(cpu, (uint16_t)(pc + 0x1d), 0x599c);
+    SbcImm(cpu, (uint16_t)(pc + 0x20), 0);
+    StaDp(cpu, (uint16_t)(pc + 0x23), 0x4e);
+    GUEST_CALL(JsrBody(cpu, (uint16_t)(pc + 0x25), IsBeforeCorner));
+    return RECOMP_RETURN_NORMAL;
+}
+
+/* $87:98C9. A = the bucket for the course point at $40 on a map with terrain buckets, by
+ * its side of three corners: a base point and two moving objects. */
+static RecompReturn TerrainOcclusion(CpuState *cpu) {
+    enum { DP_SIDES = 0xb8, BASE = 0xed2f, FIRST_TASK = 0xed51, SECOND_TASK = 0xed53 };
+    LdaDp(cpu, 0x98c9, DP_COURSE_X_HIGH);
+    bool outside = Bmi(cpu, 0x98cb);
+    if (!outside) {
+        LdaDp(cpu, 0x98cd, DP_COURSE_Y_HIGH);
+        outside = !Bpl(cpu, 0x98cf);
+    }
+    if (outside) {
+        LdaImm(cpu, 0x98d1, 7);
+        return Rtl(cpu, 0x98d4);
+    }
+    LdaAbs(cpu, 0x98d5, BASE);
+    Clc(cpu, 0x98d8);
+    AdcLong(cpu, 0x98d9, 0x87eee8);
+    StaDp(cpu, 0x98dd, 0x48);
+    LdaAbs(cpu, 0x98df, BASE + 2);
+    AdcImm(cpu, 0x98e2, 0);
+    StaDp(cpu, 0x98e5, 0x4a);
+    LdaAbs(cpu, 0x98e7, BASE + 4);
+    Sec(cpu, 0x98ea);
+    SbcLong(cpu, 0x98eb, 0x87eee4);
+    StaDp(cpu, 0x98ef, 0x4c);
+    LdaAbs(cpu, 0x98f1, BASE + 6);
+    SbcImm(cpu, 0x98f4, 0);
+    StaDp(cpu, 0x98f7, 0x4e);
+    GUEST_CALL(JsrBody(cpu, 0x98f9, IsBeforeCorner));
+    StaDp(cpu, 0x98fc, DP_SIDES);                /* three for the base point */
+    AslA(cpu, 0x98fe);
+    Clc(cpu, 0x98ff);
+    AdcDp(cpu, 0x9900, DP_SIDES);
+    StaDp(cpu, 0x9902, DP_SIDES);
+    GUEST_STEP(IsBeforeObject(cpu, 0x9904, FIRST_TASK));
+    Clc(cpu, 0x992c);
+    AdcDp(cpu, 0x992d, DP_SIDES);
+    StaDp(cpu, 0x992f, DP_SIDES);
+    GUEST_STEP(IsBeforeObject(cpu, 0x9931, SECOND_TASK));
+    Clc(cpu, 0x9959);
+    AdcDp(cpu, 0x995a, DP_SIDES);
+    Tax(cpu, 0x995c);
+    LdaLongX(cpu, 0x995d, 0x879965);
+    AndImm(cpu, 0x9961, 0x00ff);
+    return Rtl(cpu, 0x9964);
+}
+
 /* ---- OAM finish ---------------------------------------------------------- */
 
 /* $80:8866. Drain the queue, park every unused OAM entry at Y=$E0, and flush
@@ -41,7 +138,7 @@ static RecompReturn OamFinish(CpuState *cpu) {
         STORES = 0x8887, STORES_END = 0x8a07,
     };
     Php(cpu, 0x8866);
-    GUEST_CALL(JsrGuest(cpu, 0x8867, 0x8c08));
+    GUEST_CALL(JsrGuest(cpu, 0x8867, SPRITE_QUEUE_CONSUME));
     Phd(cpu, 0x886a);
     Pea(cpu, 0x886b, 0);
     Pld(cpu, 0x886e);
@@ -636,6 +733,15 @@ RecompReturn KdcHleBallsSubmit(CpuState *cpu) {
     return GuestEnter(cpu, 0x9fc3, 3, GuestNative16(cpu), BallsSubmit);
 }
 
+/* $80:8ED8, called at the start of the queue's consumer. */
+static RecompReturn BallsSubmitNear(CpuState *cpu) {
+    GUEST_CALL(JslBody(cpu, 0x8ed8, 0x81, BallsSubmit));
+    return Rts(cpu, 0x8edc);
+}
+RecompReturn KdcHleBallsSubmitNear(CpuState *cpu) {
+    return GuestEnter(cpu, 0x8ed8, 2, GuestNative16(cpu), BallsSubmitNear);
+}
+
 RecompReturn KdcHleBallOverlayBefore(CpuState *cpu) {
     return GuestEnter(cpu, 0xa08a, 2, GuestNative16(cpu), BallOverlayBefore);
 }
@@ -666,4 +772,7 @@ RecompReturn KdcHleOccluderTest(CpuState *cpu) {
 
 RecompReturn KdcHleOccluderBucket(CpuState *cpu) {
     return GuestEnter(cpu, 0xe658, 3, GuestNative16(cpu), OccluderBucket);
+}
+RecompReturn KdcHleTerrainOcclusion(CpuState *cpu) {
+    return GuestEnter(cpu, 0x98c9, 3, GuestNative16(cpu), TerrainOcclusion);
 }

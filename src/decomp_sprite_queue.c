@@ -10,6 +10,8 @@
 
 extern Snes *g_snes;
 
+#define BALLS_SUBMIT_NEAR 0x808ed8u
+
 static unsigned ChargeBusCycles(CpuState *cpu, uint8 op) {
     unsigned memory_width = cpu->m_flag ? 1u : 2u;
     unsigned index_width = cpu->x_flag ? 1u : 2u;
@@ -468,9 +470,9 @@ static RecompReturn KdcSpriteQueueConsumeImpl(CpuState *cpu) {
     if (!skip_updater) {
         Charge(cpu, 0x8c0f, 0x20, 0);   /* JSR $8ed8 */
         PushReturn16(cpu, 0x8c11);
-        uint32_t target = ((uint32_t)cpu->PB << 16) | 0x8ed8;
-        uint32_t source = ((uint32_t)cpu->PB << 16) | 0x8c0f;
-        RecompReturn r = cpu_dispatch_call_pc_pushed(cpu, target, source, 2, NULL);
+        uint32_t bank = (uint32_t)cpu->PB << 16;
+        RecompReturn r = cpu_dispatch_call_pc_pushed(
+            cpu, bank | (uint16_t)BALLS_SUBMIT_NEAR, bank | 0x8c0f, 2, NULL);
         if (r != RECOMP_RETURN_NORMAL)
             return (RecompReturn)(r - 1);
     }
