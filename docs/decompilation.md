@@ -5,7 +5,8 @@ decompilation of Kirby's Dream Course (USA). The project has whole-ROM inventory
 its first complete behavioral replacements across course collision, sprite queue and
 layout, projection/occlusion, viewport-culling sprite submission, and the
 [engine services](engine-services.md) (tasks, uploads, sprite finish, camera and
-player state); it is in early **Stage 1** while most of the ROM remains at
+player state) and the [game core](game-core.md) (frame timing, math, sound, scripts
+and ball physics); it is in early **Stage 1** while most of the ROM remains at
 **Stage 0** (inventory and boundary discovery).
 
 This page adapts the shared approach from
@@ -186,13 +187,14 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `78` independent entries: five covering
+- **Complete behavioral replacements:** `148` independent entries: five covering
   the course collision loader/query pipeline, nine covering the sprite queue
   and layout expansion pipeline, two covering the core 3D projection and
   terrain-occlusion classification path, nine covering the viewport-culling
-  draw callbacks, position update and sprite producers, and 53 covering the
-  [engine services](engine-services.md), with 47 overlapping dispatch or split
-  fragments absorbed.
+  draw callbacks, position update and sprite producers, 53 covering the
+  [engine services](engine-services.md), and 70 covering the
+  [frame core, math, sound, scripts and ball physics](game-core.md), with 106
+  overlapping dispatch or split fragments absorbed.
 - **Hooks:** the USA game runs with no instruction hooks. The recompiler
   configuration has no `entry_hook` lines, and the host stops at startup if a
   feature subscribes to a PC outside recovered code. Two cases still use
@@ -230,7 +232,8 @@ oracle unit.
 
 A block must hand a call to the stream decoder at `$80:9F18` to the interpreter.
 Below a compiled caller the decoder runs as one step and passes the frame
-deadline. The oracle rejects a body that calls it directly.
+deadline. The oracle rejects a body that calls it directly. The same holds for any
+routine that may wait for a frame.
 
 ## Adding a replacement in this repository
 

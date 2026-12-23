@@ -142,12 +142,12 @@ notes = "Uses the shared decoder replacement internally. In a direct paired inte
 
 [[replacement]]
 symbol = "KdcFn_819479"
-label = "Course surface-height query"
-unit = "course-collision-query"
+label = "Course cell and floor height"
+unit = "ball-physics"
 status = "behavioral"
-source = "src/course_collision.c"
-documentation = "docs/course-planes.md"
-verification = "python -m unittest tests.test_course_collision_replacement — interpreter oracle covers shapes 1-27, simple and diagonal orientations, subcell fractions, bounds rejection, shape zero, multiplier pollution, every simple/diagonal direct entry, architectural state, WRAM, and exact final instruction-cycle and master-clock totals"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
 absorbs = [
   "KdcFn_819534",
   "KdcFn_819539",
@@ -160,7 +160,7 @@ absorbs = [
   "KdcFn_8195AF",
   "KdcFn_8195BB",
 ]
-notes = "Overlapping jump-table fragments share the same implementation. Exact final timing is oracle-checked; ordered per-instruction bus interleaving is not modeled."
+notes = "Replaced the earlier port in src/course_collision.c, which charged its whole cost at once. That version remains for its own oracle and src/decomp_aiming.c."
 
 [[replacement]]
 symbol = "KdcFn_819661"
@@ -186,13 +186,13 @@ notes = "The $819748 invalid-selector tight loop remains inventory rather than a
 
 [[replacement]]
 symbol = "KdcFn_8192AC"
-label = "Course edge query"
-unit = "course-collision-query"
+label = "Course fence test"
+unit = "ball-physics"
 status = "behavioral"
-source = "src/course_collision.c"
-documentation = "docs/course-planes.md"
-verification = "python -m unittest tests.test_course_collision_replacement — interpreter oracle sweeps mask indices, source cells, edge-byte combinations, response directions, slopes, hit and miss paths, registers, flags, WRAM, and exact final instruction-cycle and master-clock totals"
-notes = "Exact final timing is oracle-checked; ordered per-instruction bus interleaving is not modeled."
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Replaced the earlier port in src/course_collision.c, which charged its whole cost at once. That version remains for its own oracle and src/decomp_aiming.c."
 
 [[replacement]]
 symbol = "KdcFn_81A4C6"
@@ -837,3 +837,774 @@ source = "src/decomp_course_flow.c"
 documentation = "docs/engine-services.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
 notes = "Announces the handicap-apply flow point. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_808216"
+label = "Brightness fade"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_808250"
+label = "Palette upload"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8082CE"
+label = "Joypad read"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_808347"
+label = "Scroll upload"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_808386"
+label = "VRAM requests upload"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8083D2"
+label = "HDMA commit"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8083E7"
+label = "HDMA channel commit"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8083FC"
+label = "HDMA channel commit (RTL)"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80840C"
+label = "Vblank callback"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80841A"
+label = "Context save"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80845F"
+label = "Frame wait (RTL)"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_808463"
+label = "Frame wait"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8084BA"
+label = "Blank wait (RTL)"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8084BE"
+label = "Blank wait"
+unit = "frame-core"
+status = "behavioral"
+source = "src/decomp_frame_core.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The NMI handler shell $80:819E and the idle polls stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80A342"
+label = "Multiply signed by byte"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The multiplier and divider are modeled in the oracle. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80A367"
+label = "Multiply mixed"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The multiplier and divider are modeled in the oracle. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80A378"
+label = "Multiply signed"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The multiplier and divider are modeled in the oracle. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80A3E2"
+label = "Multiply bytes"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The multiplier and divider are modeled in the oracle. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80A3F5"
+label = "Multiply unsigned"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The multiplier and divider are modeled in the oracle. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80A4B3"
+label = "Cosine"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The multiplier and divider are modeled in the oracle. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80A4BA"
+label = "Sine"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The multiplier and divider are modeled in the oracle. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80A4C1"
+label = "Direction"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+absorbs = [
+  "KdcFn_80A546",
+]
+notes = "The multiplier and divider are modeled in the oracle. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80A594"
+label = "Round to byte"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The multiplier and divider are modeled in the oracle. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B4AC"
+label = "Music play"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B4F1"
+label = "Music start"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B521"
+label = "Music load"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B542"
+label = "Sound effect play"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B5A4"
+label = "Sound effect claim"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B5B1"
+label = "Sound effect reserve"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B5D6"
+label = "Sound silence"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B5F1"
+label = "Volume full"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B600"
+label = "Volume adjust"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B620"
+label = "Volume fade"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B651"
+label = "Sound bank load"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B69B"
+label = "Song load"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B6B4"
+label = "APU transfer send"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B6F1"
+label = "APU transfer end"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_80B70A"
+label = "APU transfer begin"
+unit = "sound"
+status = "behavioral"
+source = "src/decomp_sound.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "The audio processor is modeled in the oracle by scripted port replies; timing against the real SPC program is covered only by the gameplay runs. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81801C"
+label = "Ball physics step"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+absorbs = [
+  "KdcFn_81808F",
+]
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81811B"
+label = "Ball airborne floor"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818436"
+label = "Ball ground floor"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+absorbs = [
+  "KdcFn_818A56",
+  "KdcFn_818D17",
+]
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8187FB"
+label = "Ball object contact maintain"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818805"
+label = "Ball air move"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8188AF"
+label = "Ball air collide"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81899F"
+label = "Ball gravity"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8189AA"
+label = "Ball fall out"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8189C2"
+label = "Ball ground move"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818A03"
+label = "Ball ground collide"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818C48"
+label = "Ball wall hit stop"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818CE2"
+label = "Ball spin release"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818D21"
+label = "Ball spin curve turn"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818D52"
+label = "Ball ground step end"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818DAF"
+label = "Ball velocity transform"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_818E60"
+label = "Ball heading update"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_819001"
+label = "Ball cell crossing"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81925E"
+label = "Ball edge height difference"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_819286"
+label = "Ball corner compare"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_819390"
+label = "Ball edge bounce"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8193D1"
+label = "Ball wall bounce"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+absorbs = [
+  "KdcFn_8193EA",
+  "KdcFn_8193F2",
+  "KdcFn_8193FA",
+  "KdcFn_819402",
+]
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_819444"
+label = "Ball surface reflect"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_819793"
+label = "Ball fixed multiply rounded"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8197A9"
+label = "Ball fixed multiply"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81980B"
+label = "Ball seam test"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+absorbs = [
+  "KdcFn_81984B",
+  "KdcFn_81987D",
+  "KdcFn_8198AF",
+  "KdcFn_8198E1",
+  "KdcFn_819913",
+  "KdcFn_819920",
+  "KdcFn_819930",
+  "KdcFn_819940",
+]
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_819B61"
+label = "Ball spin marks spawn"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_819BD5"
+label = "Ball spin trail kind"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_819BE5"
+label = "Ball contact sound"
+unit = "ball-physics"
+status = "behavioral"
+source = "src/decomp_ball_physics.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_87803B"
+label = "Script clear all"
+unit = "script-vm"
+status = "behavioral"
+source = "src/decomp_script_vm.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "An out-of-range opcode is handed to the interpreter. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_87804C"
+label = "Script start"
+unit = "script-vm"
+status = "behavioral"
+source = "src/decomp_script_vm.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "An out-of-range opcode is handed to the interpreter. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_878087"
+label = "Script stop"
+unit = "script-vm"
+status = "behavioral"
+source = "src/decomp_script_vm.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+notes = "An out-of-range opcode is handed to the interpreter. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_87808E"
+label = "Script run"
+unit = "script-vm"
+status = "behavioral"
+source = "src/decomp_script_vm.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
+absorbs = [
+  "KdcFn_87814E",
+  "KdcFn_878179",
+  "KdcFn_878185",
+  "KdcFn_8781A0",
+  "KdcFn_8781B3",
+  "KdcFn_8781C6",
+  "KdcFn_8781D3",
+  "KdcFn_8781E5",
+  "KdcFn_8781F9",
+  "KdcFn_878215",
+  "KdcFn_878221",
+  "KdcFn_878232",
+  "KdcFn_878259",
+  "KdcFn_878296",
+  "KdcFn_8782E4",
+  "KdcFn_878304",
+  "KdcFn_878310",
+  "KdcFn_878330",
+  "KdcFn_87833E",
+  "KdcFn_878346",
+  "KdcFn_878371",
+  "KdcFn_8783AB",
+  "KdcFn_8783DA",
+  "KdcFn_87840A",
+  "KdcFn_87841D",
+  "KdcFn_878447",
+  "KdcFn_878451",
+  "KdcFn_878461",
+  "KdcFn_878471",
+  "KdcFn_878492",
+  "KdcFn_8784B3",
+  "KdcFn_8784C8",
+  "KdcFn_8784DD",
+  "KdcFn_8784F2",
+  "KdcFn_878508",
+  "KdcFn_878522",
+  "KdcFn_87853C",
+  "KdcFn_87856B",
+  "KdcFn_878579",
+  "KdcFn_878587",
+  "KdcFn_878592",
+  "KdcFn_8785A6",
+  "KdcFn_8785B5",
+]
+notes = "An out-of-range opcode is handed to the interpreter. Unsupported processor states delegate to the original interpreter."

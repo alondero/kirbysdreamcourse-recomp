@@ -81,6 +81,7 @@ static inline void OpBegin(CpuState *cpu, uint16_t pc, uint8_t op, bool taken) {
                                        cpu->emulation, (cpu->D & 0xff) != 0,
                                        0, taken, 0); /* see EaIndexedRead */
     unsigned length = OpLength(cpu, op);
+    g_guest_op_start_master = cpu->master_cycles;
     cpu->cycles += (uint64_t)cycles;
     cpu->master_cycles += (uint64_t)length *
         cpu_region_speed(((uint32_t)cpu->PB << 16) | pc);
@@ -94,14 +95,19 @@ static inline void OpEnd(CpuState *cpu) {
 
 /* ---- Bus ---------------------------------------------------------------- */
 
+static inline bool IsRegister(uint32_t ea) {
+    return (ea & 0x400000) == 0 && (uint16_t)ea >= 0x2000 && (uint16_t)ea < 0x6000;
+}
 static inline uint8_t BusRead(CpuState *cpu, uint32_t ea) {
     --g_guest_op_internal_cycles;
+    if (IsRegister(ea)) return (uint8_t)GuestRegisterRead(cpu, ea, true);
     return cpu_read8_paced(cpu, (uint8_t)(ea >> 16), (uint16_t)ea);
 }
 
 static inline void BusWrite(CpuState *cpu, uint32_t ea, uint8_t value) {
     --g_guest_op_internal_cycles;
-    cpu_write8_paced(cpu, (uint8_t)(ea >> 16), (uint16_t)ea, value);
+    if (IsRegister(ea)) GuestRegisterWrite(cpu, ea, true, value);
+    else cpu_write8_paced(cpu, (uint8_t)(ea >> 16), (uint16_t)ea, value);
 }
 
 /* Direct-page and stack words wrap inside bank zero; others carry onward. */
@@ -109,7 +115,16 @@ static inline uint32_t NextByte(uint32_t ea, bool bank0) {
     return bank0 ? (uint16_t)(ea + 1) : (ea + 1) & 0xffffffu;
 }
 
+/* The runtime makes a word access to registers in one go. */
+static inline bool IsRegisterWord(uint32_t ea) {
+    return IsRegister(ea) && (uint16_t)ea < 0x5fff;
+}
+
 static inline uint16_t BusLoad(CpuState *cpu, uint32_t ea, bool bank0, bool byte) {
+    if (!byte && IsRegisterWord(ea)) {
+        g_guest_op_internal_cycles -= 2;
+        return GuestRegisterRead(cpu, ea, false);
+    }
     uint16_t value = BusRead(cpu, ea);
     if (!byte) value |= (uint16_t)(BusRead(cpu, NextByte(ea, bank0)) << 8);
     return value;
@@ -117,6 +132,11 @@ static inline uint16_t BusLoad(CpuState *cpu, uint32_t ea, bool bank0, bool byte
 
 static inline void BusStore(CpuState *cpu, uint32_t ea, bool bank0, bool byte,
                             uint16_t value) {
+    if (!byte && IsRegisterWord(ea)) {
+        g_guest_op_internal_cycles -= 2;
+        GuestRegisterWrite(cpu, ea, false, value);
+        return;
+    }
     BusWrite(cpu, ea, (uint8_t)value);
     if (!byte) BusWrite(cpu, NextByte(ea, bank0), (uint8_t)(value >> 8));
 }
@@ -155,6 +175,9 @@ static inline uint32_t EaLongX(CpuState *cpu, uint32_t a) {
 static inline uint32_t EaDpLongPointer(CpuState *cpu, uint8_t d) {
     uint32_t low = BusLoad(cpu, EaDp(cpu, d), true, false);
     return low | ((uint32_t)BusRead(cpu, EaDp(cpu, (uint8_t)(d + 2))) << 16);
+}
+static inline uint32_t EaDpPointer(CpuState *cpu, uint8_t d) {
+    return EaAbs(cpu, BusLoad(cpu, EaDp(cpu, d), true, false));
 }
 static inline uint32_t EaDpLongPointerY(CpuState *cpu, uint8_t d) {
     return (EaDpLongPointer(cpu, d) + cpu->Y) & 0xffffffu;
@@ -204,6 +227,13 @@ static inline void AluCompare(CpuState *cpu, uint16_t reg, uint16_t value, bool 
 static inline void AluAnd(CpuState *cpu, uint16_t v) { SetA(cpu, cpu->A & v); }
 static inline void AluOr(CpuState *cpu, uint16_t v) { SetA(cpu, cpu->A | v); }
 static inline void AluXor(CpuState *cpu, uint16_t v) { SetA(cpu, cpu->A ^ v); }
+/* BIT on memory: N and V are the operand's top bits, Z tests it against A. */
+static inline void AluBit(CpuState *cpu, uint16_t v) {
+    SetFlag(cpu, CPU_P_N, &cpu->_flag_N, v & (cpu->m_flag ? 0x80 : 0x8000));
+    SetFlag(cpu, CPU_P_V, &cpu->_flag_V, v & (cpu->m_flag ? 0x40 : 0x4000));
+    SetFlag(cpu, CPU_P_Z, &cpu->_flag_Z,
+            (v & cpu->A & (cpu->m_flag ? 0xff : 0xffff)) == 0);
+}
 static inline void AluCmpA(CpuState *cpu, uint16_t v) { AluCompare(cpu, cpu->A, v, cpu->m_flag); }
 static inline void AluCmpX(CpuState *cpu, uint16_t v) { AluCompare(cpu, cpu->X, v, cpu->x_flag); }
 static inline void AluCmpY(CpuState *cpu, uint16_t v) { AluCompare(cpu, cpu->Y, v, cpu->x_flag); }
@@ -272,6 +302,40 @@ static inline void LdaDpLongY(CpuState *cpu, uint16_t pc, uint8_t d) {
              SetA(cpu, BusLoad(cpu, ea, false, cpu->m_flag)));
 }
 
+/* The same reads through 24-bit addresses and direct-page pointers. */
+#define GUEST_READ_LONG(Name, apply, op) \
+    static inline void Name##Long(CpuState *cpu, uint16_t pc, uint32_t a) { \
+        GUEST_OP(op, apply(cpu, BusLoad(cpu, a, false, cpu->m_flag))); }
+#define GUEST_READ_POINTER(Name, apply, op) \
+    static inline void Name##DpInd(CpuState *cpu, uint16_t pc, uint8_t d) { \
+        GUEST_OP(op, uint32_t ea = EaDpPointer(cpu, d); \
+                 apply(cpu, BusLoad(cpu, ea, false, cpu->m_flag))); }
+
+GUEST_READ_LONG(Lda, SetA, 0xaf)
+GUEST_READ_LONG(Adc, AluAdd, 0x6f)
+GUEST_READ_LONG(Sbc, AluSub, 0xef)
+GUEST_READ_LONG(Cmp, AluCmpA, 0xcf)
+GUEST_READ_POINTER(Lda, SetA, 0xb2)
+GUEST_READ_POINTER(Adc, AluAdd, 0x72)
+GUEST_READ_POINTER(And, AluAnd, 0x32)
+GUEST_READ_POINTER(Ora, AluOr, 0x12)
+GUEST_READ_POINTER(Eor, AluXor, 0x52)
+
+static inline void LdaDpLong(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0xa7, uint32_t ea = EaDpLongPointer(cpu, d);
+             SetA(cpu, BusLoad(cpu, ea, false, cpu->m_flag)));
+}
+static inline void CmpDpLong(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0xc7, uint32_t ea = EaDpLongPointer(cpu, d);
+             AluCmpA(cpu, BusLoad(cpu, ea, false, cpu->m_flag)));
+}
+static inline void CmpDpX(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0xd5, AluCmpA(cpu, BusLoad(cpu, EaDpX(cpu, d), true, cpu->m_flag)));
+}
+static inline void BitAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
+    GUEST_OP(0x2c, AluBit(cpu, BusLoad(cpu, EaAbs(cpu, a), false, cpu->m_flag)));
+}
+
 #define GUEST_INDEX_OPS(Name, apply, imm, dp, abs_) \
     static inline void Name##Imm(CpuState *cpu, uint16_t pc, uint16_t v) { \
         GUEST_OP(imm, apply(cpu, v)); } \
@@ -288,6 +352,12 @@ GUEST_INDEX_OPS(Cpy, AluCmpY, 0xc0, 0xc4, 0xcc)
 static inline void LdxAbsY(CpuState *cpu, uint16_t pc, uint16_t a) {
     GUEST_OP(0xbe, SetX(cpu, BusLoad(cpu, EaIndexedRead(cpu, a, cpu->Y), false, cpu->x_flag)));
 }
+static inline void LdxDpY(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0xb6, SetX(cpu, BusLoad(cpu, (uint16_t)(cpu->D + d + cpu->Y), true, cpu->x_flag)));
+}
+static inline void LdyDpX(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0xb4, SetY(cpu, BusLoad(cpu, EaDpX(cpu, d), true, cpu->x_flag)));
+}
 static inline void LdyAbsX(CpuState *cpu, uint16_t pc, uint16_t a) {
     GUEST_OP(0xbc, SetY(cpu, BusLoad(cpu, EaIndexedRead(cpu, a, cpu->X), false, cpu->x_flag)));
 }
@@ -302,6 +372,11 @@ GUEST_STORE_OP(StaAbsX, 0x9d, uint16_t, EaAbsX, false, m_flag, cpu->A)
 GUEST_STORE_OP(StaAbsY, 0x99, uint16_t, EaAbsY, false, m_flag, cpu->A)
 GUEST_STORE_OP(StaLongX, 0x9f, uint32_t, EaLongX, false, m_flag, cpu->A)
 GUEST_STORE_OP(StaDpLong, 0x87, uint8_t, EaDpLongPointer, false, m_flag, cpu->A)
+GUEST_STORE_OP(StaDpX, 0x95, uint8_t, EaDpX, true, m_flag, cpu->A)
+GUEST_STORE_OP(StaDpInd, 0x92, uint8_t, EaDpPointer, false, m_flag, cpu->A)
+GUEST_STORE_OP(StaStack, 0x83, uint8_t, EaStack, true, m_flag, cpu->A)
+GUEST_STORE_OP(StyDpX, 0x94, uint8_t, EaDpX, true, x_flag, cpu->Y)
+GUEST_STORE_OP(StzDpX, 0x74, uint8_t, EaDpX, true, m_flag, 0)
 GUEST_STORE_OP(StxDp, 0x86, uint8_t, EaDp, true, x_flag, cpu->X)
 GUEST_STORE_OP(StxAbs, 0x8e, uint16_t, EaAbs, false, x_flag, cpu->X)
 GUEST_STORE_OP(StyDp, 0x84, uint8_t, EaDp, true, x_flag, cpu->Y)
@@ -330,6 +405,9 @@ static inline void IncDp(CpuState *cpu, uint16_t pc, uint8_t d) {
 static inline void DecDp(CpuState *cpu, uint16_t pc, uint8_t d) {
     GUEST_OP(0xc6, ModifyAdd(cpu, EaDp(cpu, d), true, -1));
 }
+static inline void DecDpX(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0xd6, ModifyAdd(cpu, EaDpX(cpu, d), true, -1));
+}
 static inline void IncAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
     GUEST_OP(0xee, ModifyAdd(cpu, EaAbs(cpu, a), false, 1));
 }
@@ -348,18 +426,33 @@ static inline void LsrAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
              ModifyStore(cpu, ea, false, (uint16_t)(v >> 1));
              SetC(cpu, v & 1); SetNZ(cpu, (uint16_t)(v >> 1), cpu->m_flag));
 }
+static inline void ModifyShiftLeft(CpuState *cpu, uint32_t ea, bool bank0) {
+    uint16_t v = BusLoad(cpu, ea, bank0, cpu->m_flag);
+    ModifyStore(cpu, ea, bank0, (uint16_t)(v << 1));
+    SetC(cpu, v & (cpu->m_flag ? 0x80 : 0x8000));
+    SetNZ(cpu, (uint16_t)(v << 1), cpu->m_flag);
+}
+static inline void AslDp(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0x06, ModifyShiftLeft(cpu, EaDp(cpu, d), true));
+}
+static inline void AslAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
+    GUEST_OP(0x0e, ModifyShiftLeft(cpu, EaAbs(cpu, a), false));
+}
 /* TSB/TRB: Z reports A AND memory; memory gains or loses the bits in A. */
-static inline void TestAndModify(CpuState *cpu, uint32_t ea, bool set) {
-    uint16_t v = BusLoad(cpu, ea, false, cpu->m_flag);
+static inline void TestAndModify(CpuState *cpu, uint32_t ea, bool bank0, bool set) {
+    uint16_t v = BusLoad(cpu, ea, bank0, cpu->m_flag);
     uint16_t hit = (uint16_t)(v & cpu->A & (cpu->m_flag ? 0xff : 0xffff));
-    ModifyStore(cpu, ea, false, (uint16_t)(set ? v | cpu->A : v & ~cpu->A));
+    ModifyStore(cpu, ea, bank0, (uint16_t)(set ? v | cpu->A : v & ~cpu->A));
     SetFlag(cpu, CPU_P_Z, &cpu->_flag_Z, hit == 0);
 }
 static inline void TsbAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
-    GUEST_OP(0x0c, TestAndModify(cpu, EaAbs(cpu, a), true));
+    GUEST_OP(0x0c, TestAndModify(cpu, EaAbs(cpu, a), false, true));
 }
 static inline void TrbAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
-    GUEST_OP(0x1c, TestAndModify(cpu, EaAbs(cpu, a), false));
+    GUEST_OP(0x1c, TestAndModify(cpu, EaAbs(cpu, a), false, false));
+}
+static inline void TsbDp(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0x04, TestAndModify(cpu, EaDp(cpu, d), true, true));
 }
 
 #define GUEST_IMPLIED(Name, op, ...) \
@@ -372,6 +465,8 @@ GUEST_IMPLIED(DecA, 0x3a, SetA(cpu, (uint16_t)(cpu->A - 1)))
 GUEST_IMPLIED(Inx, 0xe8, SetX(cpu, (uint16_t)(cpu->X + 1)))
 GUEST_IMPLIED(Dex, 0xca, SetX(cpu, (uint16_t)(cpu->X - 1)))
 GUEST_IMPLIED(Iny, 0xc8, SetY(cpu, (uint16_t)(cpu->Y + 1)))
+GUEST_IMPLIED(Dey, 0x88, SetY(cpu, (uint16_t)(cpu->Y - 1)))
+GUEST_IMPLIED(Nop, 0xea, (void)0)
 GUEST_IMPLIED(Tax, 0xaa, SetX(cpu, cpu->A))
 GUEST_IMPLIED(Tay, 0xa8, SetY(cpu, cpu->A))
 GUEST_IMPLIED(Txa, 0x8a, SetA(cpu, cpu->X))
@@ -380,12 +475,19 @@ GUEST_IMPLIED(Txy, 0x9b, SetY(cpu, cpu->X))
 GUEST_IMPLIED(Tyx, 0xbb, SetX(cpu, cpu->Y))
 GUEST_IMPLIED(Tdc, 0x7b, cpu->A = cpu->D; SetNZ(cpu, cpu->A, false))
 GUEST_IMPLIED(Tcd, 0x5b, cpu->D = cpu->A; SetNZ(cpu, cpu->D, false))
+GUEST_IMPLIED(Tsc, 0x3b, cpu->A = cpu->S; SetNZ(cpu, cpu->A, false))
+GUEST_IMPLIED(Tcs, 0x1b, cpu->S = cpu->A)
 GUEST_IMPLIED(Xba, 0xeb, cpu->A = (uint16_t)(cpu->A >> 8 | cpu->A << 8);
               SetNZ(cpu, cpu->A, true))
 GUEST_IMPLIED(AslA, 0x0a, SetC(cpu, cpu->A & (cpu->m_flag ? 0x80 : 0x8000));
               SetA(cpu, (uint16_t)(cpu->A << 1)))
 GUEST_IMPLIED(LsrA, 0x4a, uint16_t v = cpu->m_flag ? cpu->A & 0xff : cpu->A;
               SetC(cpu, v & 1); SetA(cpu, (uint16_t)(v >> 1)))
+GUEST_IMPLIED(RolA, 0x2a, uint16_t v = (uint16_t)(cpu->A << 1 | cpu->_flag_C);
+              SetC(cpu, cpu->A & (cpu->m_flag ? 0x80 : 0x8000)); SetA(cpu, v))
+GUEST_IMPLIED(RorA, 0x6a, uint16_t v = cpu->m_flag ? cpu->A & 0xff : cpu->A;
+              uint16_t in = cpu->_flag_C ? (cpu->m_flag ? 0x80 : 0x8000) : 0;
+              SetC(cpu, v & 1); SetA(cpu, (uint16_t)(v >> 1 | in)))
 GUEST_IMPLIED(Pha, 0x48, PushSized(cpu, cpu->A, cpu->m_flag))
 GUEST_IMPLIED(Phx, 0xda, PushSized(cpu, cpu->X, cpu->x_flag))
 GUEST_IMPLIED(Phy, 0x5a, PushSized(cpu, cpu->Y, cpu->x_flag))
@@ -460,6 +562,19 @@ static inline uint16_t JmpTableX(CpuState *cpu, uint16_t pc, uint16_t table) {
     return target;
 }
 
+/* JMP (pointer) and JML [pointer]: the pointer itself lies in bank zero. */
+static inline uint16_t JmpInd(CpuState *cpu, uint16_t pc, uint16_t pointer) {
+    uint16_t target = 0;
+    GUEST_OP(0x6c, target = BusLoad(cpu, pointer, true, false));
+    return target;
+}
+static inline uint32_t JmlInd(CpuState *cpu, uint16_t pc, uint16_t pointer) {
+    uint32_t target = 0;
+    GUEST_OP(0xdc, target = BusLoad(cpu, pointer, true, false);
+             target |= (uint32_t)BusRead(cpu, (uint16_t)(pointer + 2)) << 16);
+    return target;
+}
+
 static inline RecompReturn Rts(CpuState *cpu, uint16_t pc) {
     GUEST_OP(0x60, (void)PopWord(cpu));
     (void)GuestDeadlineDue(cpu);     /* the caller's next boundary yields */
@@ -513,7 +628,8 @@ static inline RecompReturn JslGuest(CpuState *cpu, uint16_t pc, uint32_t target)
     uint32_t site = ((uint32_t)cpu->PB << 16) | pc;
     uint8_t caller_bank = cpu->PB;
     PushLongFrame(cpu, pc, (uint8_t)(target >> 16));
-    snes_refresh_charge();        /* before the callee samples a deadline */
+    cpu->PB = (uint8_t)(target >> 16);
+    GuestBoundary(cpu, (uint16_t)target);   /* an older callee does not sample one */
     RecompReturn result = cpu_dispatch_call_pc_pushed(cpu, target, site, 3, NULL);
     if (result == RECOMP_RETURN_NORMAL) cpu->PB = caller_bank;
     return result;
@@ -521,8 +637,21 @@ static inline RecompReturn JslGuest(CpuState *cpu, uint16_t pc, uint32_t target)
 static inline RecompReturn JsrGuest(CpuState *cpu, uint16_t pc, uint16_t target) {
     uint32_t bank = (uint32_t)cpu->PB << 16;
     PushNearFrame(cpu, pc);
-    snes_refresh_charge();        /* before the callee samples a deadline */
+    GuestBoundary(cpu, target);
     return cpu_dispatch_call_pc_pushed(cpu, bank | target, bank | pc, 2, NULL);
+}
+/* A routine entered by a jump, with the return frame it will pop already on the
+ * stack: a tail call (frame_size of the running routine) or a pushed address.
+ * PB stays the running routine's, as after any other call. */
+static inline RecompReturn JumpGuest(CpuState *cpu, uint16_t pc, uint32_t target,
+                                     uint8_t frame_size) {
+    uint8_t bank = cpu->PB;
+    cpu->PB = (uint8_t)(target >> 16);
+    GuestBoundary(cpu, (uint16_t)target);   /* the callee may not sample one */
+    RecompReturn result = cpu_dispatch_call_pc_pushed(
+        cpu, target, ((uint32_t)bank << 16) | pc, frame_size, NULL);
+    if (result == RECOMP_RETURN_NORMAL) cpu->PB = bank;
+    return result;
 }
 
 #endif

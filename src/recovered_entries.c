@@ -3,9 +3,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "decomp_ball_physics.h"
 #include "decomp_course_flow.h"
 #include "decomp_enemy_effects.h"
+#include "decomp_frame_core.h"
 #include "decomp_projection.h"
+#include "decomp_script_vm.h"
+#include "decomp_sound.h"
 #include "decomp_sprite_finish.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_sprite_submit.h"
@@ -51,6 +55,36 @@ static const struct {
     { 0x84f045, 3, 0, KdcHleRewardEnd },
     { 0x859753, 3, 0, KdcHleEnemyShadow },
     { 0x85977a, 3, 0, KdcHleEnemyShadowSubmit },
+
+    /* Routines the interrupt handler calls, and points that jumps, fall-through
+     * and resumed waits enter. */
+    { 0x808216, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHleBrightnessFade },
+    { 0x808250, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHlePaletteUpload },
+    { 0x8082ce, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHleJoypadRead },
+    { 0x808347, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHleScrollUpload },
+    { 0x808386, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHleVramRequestsUpload },
+    { 0x8083d2, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHleHdmaCommit },
+    { 0x8083e7, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHleHdmaChannelCommit },
+    { 0x80840c, 2, INTERP_RECOVERED_IN_INTERRUPT, KdcHleVblankCallback },
+    { 0x80843e, 3, 0, KdcHleContextRestore },
+    { 0x808484, 2, 0, KdcHleFrameWaitDone },
+    { 0x8084d1, 2, 0, KdcHleBlankWaitDone },
+    { 0x80b620, 3, INTERP_RECOVERED_IN_INTERRUPT, KdcHleVolumeFade },
+    { 0x80b6b8, 2, 0, KdcHleApuTransferNextBlock },
+    { 0x80b6d0, 2, 0, KdcHleApuTransferNextWord },
+    { 0x80b6d2, 2, 0, KdcHleApuTransferPollWord },
+    { 0x80b702, 2, 0, KdcHleApuTransferPollIdle },
+    { 0x80b718, 2, 0, KdcHleApuTransferPollReady },
+    { 0x8188f9, 3, 0, KdcHleBallLandingPlain },
+    { 0x818905, 3, 0, KdcHleBallLanding },
+    { 0x818a47, 3, 0, KdcHleBallRollPlain },
+    { 0x818a56, 3, 0, KdcHleBallRoll },
+    { 0x818cb0, 2, 0, KdcHleBallHitStopFrameDone },
+    { 0x818d17, 3, 0, KdcHleBallSpinCurve },
+    { 0x878096, 3, 0, KdcHleScriptChannel },
+    { 0x87809d, 3, 0, KdcHleScriptNextChannel },
+    { 0x8780a7, 3, 0, KdcHleScriptCallbacks },
+    { 0x8780e9, 3, 0, KdcHleScriptFetch },
 
     /* Game flow: every point an optional feature can act on. */
     { 0x808f5b, 3, 0, KdcFlowFrameStep },

@@ -26,12 +26,17 @@
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
 #include "decomp_65816.h"
+#include "decomp_ball_physics.h"
 #include "decomp_camera_scroll.h"
 #include "decomp_course_flow.h"
 #include "decomp_enemy_effects.h"
 #include "flow_points.h"
+#include "decomp_frame_core.h"
+#include "decomp_math.h"
 #include "decomp_player_state.h"
 #include "decomp_projection.h"
+#include "decomp_script_vm.h"
+#include "decomp_sound.h"
 #include "decomp_sprite_finish.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_sprite_submit.h"
@@ -53,7 +58,23 @@ typedef struct Event {
     uint8_t db, p, pb;
 } Event;
 
+/* The multipliers and divider, without latency, and the sound driver's side of
+ * the port protocol: idle until command $FF, then blocks of words until a block
+ * of size zero. It answers after a few polls. */
+typedef struct Hardware {
+    uint8_t m7_latch, multiplicand, dividend[2];
+    uint16_t m7a, quotient, product;
+    uint16_t pads[2];
+    uint8_t apu_out[2], apu_in[2], apu_next[2];
+    uint8_t apu_polls;           /* reads until apu_next appears */
+    bool apu_pending, apu_transfer, apu_next_transfer;
+    uint16_t apu_left;           /* bytes left in the block */
+    uint32_t product24;
+    uint64_t apu_writes;         /* hash of every port write */
+} Hardware;
+
 typedef struct Machine {
+    Hardware hw;
     uint8_t wram[WRAM_SIZE];
     CpuState cpu;
     uint32_t pc;                 /* 24-bit; meaningful while interpreting */
@@ -136,7 +157,79 @@ static void log_event(uint32_t kind_pc, bool full) {
         h = (h ^ w) * 1099511628211ull;
         h ^= h >> 29;
     }
-    e->wram = h;
+    e->wram = h ^ g_m->hw.apu_writes;
+}
+
+static void apu_command(Hardware *h, uint8_t value) {
+    const uint16_t word = (uint16_t)(h->apu_in[0] | h->apu_in[1] << 8);
+    h->apu_next_transfer = h->apu_transfer;
+    if (!h->apu_transfer) {
+        if (value == 0) h->apu_next[0] = h->apu_next[1] = 0;
+        else if (value == 0xff) {
+            h->apu_next[0] = 0xdd; h->apu_next[1] = 0xee;
+            h->apu_next_transfer = true;
+        } else return;
+    } else if (h->apu_left == 0 && word == 0) {
+        h->apu_next[0] = h->apu_next[1] = 0;
+        h->apu_next_transfer = false;
+    } else {
+        h->apu_left = h->apu_left ? (uint16_t)(h->apu_left > 2 ? h->apu_left - 2 : 0)
+                                  : (uint16_t)(word + 2);
+        h->apu_next[0] = (uint8_t)(value + 1); h->apu_next[1] = 0xee;
+    }
+    if (!h->apu_pending) h->apu_polls = value % 3;
+    h->apu_pending = true;
+}
+static bool hardware_read(uint16_t addr, uint8_t *value) {
+    Hardware *h = &g_m->hw;
+    switch (addr) {
+    case 0x2134: case 0x2135: case 0x2136:
+        *value = (uint8_t)(h->product24 >> 8 * (addr - 0x2134)); return true;
+    case 0x2140:
+        if (h->apu_pending && h->apu_polls-- == 0) {
+            h->apu_pending = false;
+            h->apu_transfer = h->apu_next_transfer;
+            memcpy(h->apu_out, h->apu_next, 2);
+        }
+        *value = h->apu_out[0]; return true;
+    case 0x2141: *value = h->apu_out[1]; return true;
+    case 0x4212:                                     /* only ever interpreted */
+        *value = g_m->cpu.master_cycles / 1364 % 262 >= 225 ? 0x80 : 0; return true;
+    case 0x4218: case 0x4219: case 0x421a: case 0x421b:
+        *value = (uint8_t)(h->pads[(addr >> 1) & 1] >> 8 * (addr & 1)); return true;
+    case 0x4214: case 0x4215:
+        *value = (uint8_t)(h->quotient >> 8 * (addr & 1)); return true;
+    case 0x4216: case 0x4217:
+        *value = (uint8_t)(h->product >> 8 * (addr & 1)); return true;
+    default: return false;
+    }
+}
+static bool hardware_write(uint16_t addr, uint8_t value) {
+    Hardware *h = &g_m->hw;
+    switch (addr) {
+    case 0x2140: case 0x2141: case 0x2142: case 0x2143:
+        h->apu_writes = (h->apu_writes ^ ((uint32_t)addr << 8 | value)) * 1099511628211ull;
+        if (addr >= 0x2142) h->apu_in[addr & 1] = value;
+        if (addr == 0x2140) apu_command(h, value);
+        return true;                                 /* hashed, not logged */
+    case 0x211b:
+        h->m7a = (uint16_t)(value << 8 | h->m7_latch); h->m7_latch = value; break;
+    case 0x211c:
+        h->m7_latch = value;
+        h->product24 = (uint32_t)((int32_t)(int16_t)h->m7a * (int8_t)value);
+        break;
+    case 0x4202: h->multiplicand = value; break;
+    case 0x4203: h->product = (uint16_t)(h->multiplicand * value); break;
+    case 0x4204: case 0x4205: h->dividend[addr & 1] = value; break;
+    case 0x4206: {
+        const unsigned n = h->dividend[0] | h->dividend[1] << 8;
+        h->quotient = (uint16_t)(value ? n / value : 0xffff);
+        h->product = (uint16_t)(value ? n % value : n);
+        break;
+    }
+    default: break;
+    }
+    return false;
 }
 
 static uint8_t bus_read(uint32_t adr) {
@@ -145,13 +238,15 @@ static uint8_t bus_read(uint32_t adr) {
     uint16_t addr = (uint16_t)adr;
     if (addr >= 0x8000)
         return g_rom[((((adr >> 16) & 0x7f) << 15) | (addr & 0x7fff)) % ROM_SIZE];
+    uint8_t value;
+    if (hardware_read(addr, &value)) return value;
     return (uint8_t)(addr * 37u >> 3);
 }
 
 static void bus_write(uint32_t adr, uint8_t value) {
     int off = wram_offset(adr);
     if (off >= 0) g_m->wram[off] = value;
-    else if ((uint16_t)adr < 0x8000)
+    else if ((uint16_t)adr < 0x8000 && !hardware_write((uint16_t)adr, value))
         log_event(0x40000000u | (uint32_t)(uint16_t)adr << 8 | value, false);
 }
 
@@ -299,13 +394,14 @@ uint32_t KdcFlowReach(CpuState *cpu, uint32_t pc) {
 
 /* ---- Units ------------------------------------------------------------------- */
 
+enum { RANGES = 6 };
 typedef struct Unit {
     const char *name;
     uint32_t pc;
     uint8_t frame;
     RecompReturn (*fn)(CpuState *);
     void (*setup)(void);
-    uint16_t range[2][2];        /* original code bytes, end exclusive */
+    uint16_t range[RANGES][2];   /* original code bytes, end exclusive */
     unsigned cases;
     bool block;                  /* ends when the PC leaves `range` */
 } Unit;
@@ -328,6 +424,9 @@ static void step_original(void) {
         uint32_t next = KdcFlowReach(c, g_m->pc);
         if (next) { g_m->pc = next; return; }
     }
+    /* A hit stop runs whole game frames here, with tasks and waits. No C calls
+     * it, so both runs take an RTL instead. */
+    if ((g_m->pc & 0x7fffff) == 0x008f78) g_m->pc = (g_m->pc & 0x800000) | 0x008462;
     trace(g_m->pc);
     if (!g_use_replacements && is_observed(g_m->pc))
         log_event(0x800000u | g_m->pc, true);
@@ -394,7 +493,7 @@ static uint32_t return_address(uint16_t end, uint8_t frame) {
 static const Unit *g_block;      /* the unit under test, if it is a block */
 static bool in_block(const Unit *u, uint32_t pc) {
     if (((pc ^ u->pc) & 0x7f0000) != 0) return false;
-    for (unsigned r = 0; r < 2; ++r)
+    for (unsigned r = 0; r < RANGES; ++r)
         if ((uint16_t)pc >= u->range[r][0] && (uint16_t)pc < u->range[r][1]) return true;
     return false;
 }
@@ -454,7 +553,8 @@ static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
             const uint32_t unit_ret = return_address(g_m->cpu.S, unit->frame);
             /* The older units leave PB to the caller, which pops the frame. */
             if (g_m->cpu.PB == entry_pb) g_m->cpu.PB = (uint8_t)(unit_ret >> 16);
-            if (g_m->cpu.S < entry_s + unit->frame || g_m->cpu.PB != unit_ret >> 16) {
+            const bool switches_stack = unit->fn == KdcHleContextRestore;
+            if ((g_m->cpu.S < entry_s + unit->frame && !switches_stack) || g_m->cpu.PB != unit_ret >> 16) {
                 fprintf(stderr, "%s: bad return S=%04X PB=%02X\n", unit->name,
                         g_m->cpu.S, g_m->cpu.PB);
                 g_m->failed = true;
@@ -523,11 +623,15 @@ static void prepare_with(uint32_t pc) {
     g_trace = NULL;
     g_use_replacements = false;
     g_start.nmi_period = 0;
+    g_step_budget = 400000;
     g_start.cpu.S -= 3;
     put(g_start.cpu.S + 1u, 0x8fff);
     g_start.wram[(uint16_t)(g_start.cpu.S + 3)] = 0x80;
     g_start.pc = pc;
     (void)run_frame(3, true, false);
+    /* Time goes on: the refresh and interrupt clocks are not rewound. */
+    saved.cycles = g_start.cpu.cycles;
+    saved.master_cycles = g_start.cpu.master_cycles;
     g_start.cpu = saved;
     g_start.nmi_period = period;
     g_start.steps = 0;
@@ -1006,6 +1110,413 @@ static void setup_scorecard(void) {
     start()->S -= 4;                 /* the pulled words */
 }
 
+/* ---- Arithmetic ---- */
+static uint16_t number(void) {
+    static const uint16_t kEdges[] = { 0, 1, 2, 0xff, 0x100, 0x101, 0x7fff, 0x8000, 0x8001, 0xffff };
+    if (chance(20)) return kEdges[below(10)];
+    return (uint16_t)(chance(40) ? range(-400, 400) : (int32_t)rnd());
+}
+static void setup_numbers(void) { start()->A = number(); start()->X = number(); }
+static void setup_direction(void) {
+    setup_numbers();
+    start()->DB = 0x00;
+    if (chance(15)) start()->X = chance(50) ? start()->A : (uint16_t)-start()->A;
+}
+static void setup_angle(void) { start()->A = (uint16_t)below(360); }
+/* A stream of every command, decoded into $7E:8000 and up. */
+static void setup_paced_stream(void) {
+    enum { SOURCE = 0x18000 };
+    unsigned at = SOURCE, out = 0x40;
+    uint8_t *w = g_start.wram;
+    for (unsigned n = 1 + below(12); n; --n) {
+        unsigned kind = below(7), run = chance(15) ? below(200) : below(32);
+        if (chance(20) || run >= 32) {
+            w[at++] = (uint8_t)(0xe0 | kind << 2 | run >> 8);
+            w[at++] = (uint8_t)run;
+        } else w[at++] = (uint8_t)(kind << 5 | run);
+        if (kind == 0) at += run + 1;                    /* the random WRAM */
+        else if (kind == 1 || kind == 3) ++at;
+        else if (kind == 2) at += 2;
+        else {
+            unsigned from = below(out);
+            w[at++] = (uint8_t)(from >> 8); w[at++] = (uint8_t)from;
+        }
+        out += run + 1;
+    }
+    w[at] = 0xff;
+    start()->A = 0x7f; start()->X = (uint16_t)SOURCE; start()->Y = 0x8000;
+    put(0xb1, chance(30) ? 0x4000 : 1 + below(300));
+    bool resumed = chance(30);
+    put(0xab, resumed);
+    if (resumed) {
+        put(0xa2, SOURCE & 0xffff); w[0xa4] = 0x7f; put(0xa5, 0x8000);
+        put(0xad, 0x8100); put(0xaf, 0);
+    }
+}
+
+/* ---- Sound ---- */
+/* Transfers are long; an interrupt every few instructions would fill the log. */
+static void setup_sound(void) {
+    if (g_start.nmi_period && g_start.nmi_period < 20000) g_start.nmi_period *= 100;
+    g_start.hw.apu_out[0] = (uint8_t)below(2);
+    start()->DB = chance(50) ? 0x7e : 0x00;
+    put(0x1014, chance(20));
+    for (unsigned i = 0; i < 3; ++i) put(0x1008 + 2 * i, chance(50) ? 0 : below(256));
+}
+static void setup_music(void) {
+    setup_sound();
+    start()->A = (uint16_t)(chance(12) ? 0 : chance(12) ? below(0x7e) : 0x7e + below(33));
+    if (chance(30)) put(0x1004, start()->A);
+}
+static void setup_song_number(void) { setup_sound(); start()->DB = 0; start()->A = (uint16_t)below(33); }
+static void setup_bank_number(void) { setup_sound(); start()->A = (uint16_t)(below(8) != 0); }  /* two banks */
+static void setup_effect(void) { setup_sound(); start()->A = (uint16_t)(chance(5) ? 0 : below(0x7e)); }
+static void setup_effect_channel(void) {
+    setup_effect();
+    start()->X = start()->A; start()->Y = (uint16_t)(2 * below(3));
+}
+static void setup_volume(void) {
+    setup_sound();
+    if (chance(30)) g_start.wram[0x1017] = 0;
+}
+static void set_transfer(uint8_t handshake) {
+    setup_sound();
+    start()->DB = 0;
+    g_start.hw.apu_transfer = true;
+    g_start.hw.apu_out[0] = handshake; g_start.hw.apu_out[1] = 0xee;
+    put((uint16_t)(start()->D + 0xa4), handshake | 0xee00);
+}
+static void put_blocks(unsigned at, unsigned blocks) {
+    for (; blocks; --blocks) {
+        unsigned size = 2 * (1 + below(40)) - chance(25);
+        put(at, size);
+        at += 4 + size;
+    }
+    put(at, 0);
+}
+static void setup_send(void) {
+    set_transfer((uint8_t)rnd());
+    put((uint16_t)(start()->D + 0xa0), 0x9000);
+    put((uint16_t)(start()->D + 0xa2), 0x007e);
+    put_blocks(0x9000, below(4));
+}
+static void byte_index(void) { start()->P |= CPU_P_X; cpu_p_to_mirrors(start()); start()->X &= 0xff; start()->Y &= 0xff; }
+static void setup_next_block(void) {
+    setup_send();
+    start()->X = get((uint16_t)(start()->D + 0xa4));
+    byte_index();
+}
+static void setup_next_word(void) {
+    setup_next_block();
+    unsigned left = 2 * (1 + below(20)) - chance(25);
+    put((uint16_t)(start()->D + 0xa6), left);
+    g_start.hw.apu_left = (uint16_t)left;
+    put_blocks(0x9000 + left, below(3));
+}
+static void setup_end(void) { set_transfer((uint8_t)rnd()); start()->A = 0; }
+static void setup_poll_ports(void) { setup_sound(); start()->DB = 0; }
+static void setup_poll_idle(void) {
+    set_transfer((uint8_t)rnd());
+    g_start.hw.apu_pending = true;
+    g_start.hw.apu_polls = (uint8_t)below(20);
+}
+
+/* ---- Frame core ---- */
+/* A saved context whose restoration returns from the unit under test. */
+static void put_context(unsigned at) {
+    const uint16_t end = 0x1d80;
+    put(at, 0x7e | 0xef << 8); put(at + 2, 0xff | 0x80 << 8);
+    g_start.wram[at + 4] = (uint8_t)(rnd() & 0xc3);
+    put(at + 5, 0x1e00); put(at + 7, end - 4);
+}
+static void setup_vblank(void) {
+    uint8_t *w = g_start.wram;
+    start()->D = 0; start()->DB = 0;
+    if (chance(50)) { start()->P |= CPU_P_M; cpu_p_to_mirrors(start()); }
+    w[0x80] = chance(20) ? 0 : (uint8_t)range(-5, 5);
+    w[0x81] = (uint8_t)(1 + below(3)); w[0x7e] = (uint8_t)(chance(20) ? 0x80 | below(16) : below(16));
+    put(0x96, chance(50) ? 0 : 0x2100 + below(0x30));
+    put(0xa0, chance(25) ? 0 : below(4));
+    put(0x22, 8 * below(64)); put(0x24, chance(20) ? get(0x22) : (get(0x22) + 8 * below(6)) & 0x1ff);
+    for (unsigned i = 0; i < 64; ++i) w[0x200 + 8 * i] = (uint8_t)(3 * below(12));
+    w[0x1f] = chance(50) ? 0 : (uint8_t)(1u << below(8));
+    put(0x1d, 0x4300 + 16 * below(8));
+    put(0x20, chance(50) ? 0 : 0x1000);
+    w[0x1000] = 0xee; w[0x1001] = 0x02; w[0x1002] = 0x10; w[0x1003] = 0x60;  /* INC $1002; RTS */
+}
+static void setup_joypad(void) {
+    setup_vblank();
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint16_t pad = (uint16_t)(chance(20) ? 0x3030 : chance(90) ? rnd() & 0xfff0 : rnd());
+        g_start.hw.pads[i] = pad;
+        put(0x4f + 2 * i, chance(50) ? pad : rnd());
+        put(0x6d + 2 * i, chance(50) ? 0 : 1 + below(20));
+    }
+    put(0x1803, 2 * below(2));
+    put(0x16cd, chance(50));
+    if (get(0x16cd)) { start()->P &= (uint8_t)~CPU_P_D; cpu_p_to_mirrors(start()); }  /* as in setup_wait */
+    put_context(0x16d9);
+}
+static void setup_hdma_commit(void) {
+    setup_vblank();
+    start()->P |= CPU_P_M; cpu_p_to_mirrors(start());
+}
+static void setup_context_save(void) { start()->A = 0x16cf; }
+static void setup_context_restore(void) { start()->A = 0x16d9; put_context(0x16d9); }
+static void setup_wait(void) {
+    start()->DB = chance(50) ? 0x7e : 0x00;
+    if (!g_start.nmi_period || g_start.nmi_period > 20000) g_start.nmi_period = 6400;
+    g_start.wram[0x4d] = chance(10);
+    g_start.wram[0x7d] = chance(80) ? 0x81 : 0x01;
+    put(0xc2, chance(60) ? 0 : rnd());
+    /* Restoring a context skips frames that run_frame would wait for if the
+     * original ran nested, as it does in decimal mode. */
+    if (get(0xc2)) { start()->P &= (uint8_t)~CPU_P_D; cpu_p_to_mirrors(start()); }
+    put_context(0x16cf);
+}
+static void setup_wait_done(void) {
+    /* The saved A and P lie above the return frame's neighbours. */
+    setup_wait();
+    start()->S -= 3; g_saved = 3;
+    g_start.wram[start()->S + 3u] = (uint8_t)(rnd() & 0xc3);
+    start()->P |= CPU_P_M; cpu_p_to_mirrors(start());
+}
+static void setup_blank_done(void) {
+    setup_wait();
+    start()->S -= 1; g_saved = 1;
+    g_start.wram[start()->S + 1u] = (uint8_t)(rnd() & 0xc3);
+    start()->P |= CPU_P_M; cpu_p_to_mirrors(start());
+}
+
+/* ---- Animation scripts ---- */
+enum { SCRIPT_NATIVE = 0x0f80, SCRIPT_LIST = 0x0f90, SCRIPT_CODE = 0x1000,
+       SCRIPT_SUB = 0x0fa0, SCRIPT_VARS = 0x9000 };
+static unsigned s_script_at;
+static void script8(unsigned v) { g_start.wram[s_script_at++] = (uint8_t)v; }
+static void script16(unsigned v) { script8(v); script8(v >> 8); }
+static unsigned script_var(void) { return SCRIPT_VARS + 2 * below(16); }
+/* {variable, count}; the variable is one no script changes. */
+static unsigned script_selector(void) {
+    unsigned count = 1 + below(4), var = SCRIPT_VARS + 0x40 + 2 * count;
+    put(var, below(count));
+    script16(var); script16(count);
+    return count;
+}
+static void script_entries(unsigned count, unsigned width, unsigned value, bool vary) {
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned v = vary ? rnd() : value;
+        if (width == 1) script8(v); else script16(v);
+    }
+}
+static void script_palette_entries(unsigned count) {
+    for (unsigned i = 0; i < count; ++i) { script16(0x8000 + below(0x7000)); script8(below(256)); script8(2 + below(16)); }
+}
+/* One opcode. Returns true if it suspends the channel. */
+static bool script_opcode(unsigned op) {
+    script8(op);
+    unsigned n;
+    switch (op) {
+    case 0x00: script16(SCRIPT_LIST); script8(rnd()); script8(below(4)); return true;
+    case 0x02: n = s_script_at; script16(n + 3); script8(rnd()); return false;
+    case 0x04: n = script_selector(); script_entries(n, 2, s_script_at + 2 * n, false); return false;
+    case 0x06: script16(SCRIPT_NATIVE); return false;
+    case 0x08: script16(script_var()); script16(rnd()); return false;
+    case 0x0a: script16(SCRIPT_LIST); return false;
+    case 0x0c: script8(rnd()); return false;
+    case 0x0e: script8(below(4)); return true;
+    case 0x10: script16(SCRIPT_LIST); script8(rnd()); return false;
+    case 0x12: script16(SCRIPT_LIST); script8(below(4)); return true;
+    case 0x14: script8(rnd()); script8(below(4)); return true;
+    case 0x16: case 0x18: case 0x1a: return true;
+    case 0x1c: script16(0x8000 + below(0x7000)); script8(rnd()); script8(2 + below(16)); return false;
+    case 0x1e: script16(SCRIPT_LIST); script16(0x8000 + below(0x7000)); script8(rnd()); script8(2 + below(16)); return false;
+    case 0x20: script16(0x8000 + below(0x7000)); script8(rnd()); script8(2 + below(16)); script8(below(4)); return true;
+    case 0x22: script16(SCRIPT_NATIVE); return false;
+    case 0x24: return false;
+    case 0x26: n = script_selector(); script_entries(n, 2, SCRIPT_LIST, false); return false;
+    case 0x28: n = script_selector(); script8(below(4)); script_entries(n, 2, SCRIPT_LIST, false); return true;
+    case 0x2a: n = script_selector(); script_entries(n, 1, 0, true); return false;
+    case 0x2c: script16(script_var()); n = script_selector(); script_entries(n, 2, 0, true); return false;
+    case 0x2e: script16(SCRIPT_SUB); return false;
+    case 0x30: n = script_selector(); script_entries(n, 2, SCRIPT_SUB, false); return false;
+    case 0x34: case 0x36: script16(script_var()); return false;
+    case 0x38: case 0x3a: script16(script_var()); script8(below(4)); return true;
+    case 0x3c: case 0x3e: case 0x40: case 0x42: case 0x44:
+        script16(script_var()); script16(rnd()); return false;
+    case 0x46: script16(script_var()); return true;
+    case 0x48: n = script_selector(); script_entries(n, 1, 0, true); return true;
+    case 0x4a: n = script_selector(); script_palette_entries(n); return false;
+    case 0x4c: n = script_selector(); script8(below(4)); script_palette_entries(n); return true;
+    case 0x4e: script8(below(0x7e)); return false;
+    case 0x50: script8(below(0x7e)); return false;
+    case 0x52: case 0x58: return true;
+    case 0x54: script8(1 + below(3)); script_opcode(0x34); script8(0x56); return false;
+    default: return false;
+    }
+}
+static unsigned write_script(void) {
+    unsigned at = s_script_at;
+    for (unsigned i = 0; i < 5; ++i) {
+        unsigned op;
+        do op = 2 * below(0x2d); while (op == 0x32 || op == 0x56);
+        if (script_opcode(op)) break;
+    }
+    script_opcode(0x0e);
+    return at;
+}
+static void setup_scripts(void) {
+    static const uint8_t native[] = { 0xee, 0x80, 0x90, 0x60 };    /* INC $9080; RTS */
+    uint8_t *w = g_start.wram;
+    upload_state();
+    start()->D = 0x1e00; start()->DB = 0x7e;
+    memcpy(w + SCRIPT_NATIVE, native, sizeof(native));
+    w[SCRIPT_LIST] = (uint8_t)(3 * below(12)); w[SCRIPT_LIST + 8] = 0xff;
+    s_script_at = SCRIPT_SUB; script_opcode(0x34); script8(0x32);
+    s_script_at = SCRIPT_CODE;
+    for (unsigned ch = 0; ch < 0x10; ch += 2) {
+        unsigned state = below(4), table = 0x1a00 + 4 * ch, var = SCRIPT_VARS + 0x20 + ch;
+        for (unsigned i = 0; i < 4; ++i) put(table + 2 * i, 0);
+        put(table + 2 * state, write_script());
+        put(0x6830 + ch, chance(30) ? 0xffff : 2 * below(64));
+        put(var, state);
+        put(0x6840 + ch, var);
+        put(0x6850 + ch, chance(60) ? 0xffff : state);
+        put(0x6860 + ch, table);
+        put(0x6870 + ch, get(table + 2 * state));
+        put(0x6880 + ch, 1 + below(3));
+        put(0x6890 + ch, chance(80) ? 0 : SCRIPT_NATIVE);
+    }
+    put(0x1eda, chance(50) ? 0xffff : SCRIPT_LIST);
+    put(0x1edc, chance(50) ? 0x00ff : below(255));
+}
+static void setup_script_resume(void) {
+    setup_scripts();
+    unsigned ch = 2 * below(8);
+    start()->X = (uint16_t)ch;
+    put(0x1ed8, ch); put(0x1ed0, get(0x6870 + ch)); put(0x1ed2, 0x87);
+}
+static void setup_script_start(void) {
+    setup_scripts();
+    s_script_at = 0x1b00;
+    start()->A = 0x1b00;
+    script_entries(3, 2, 0, true);
+    put(0x6830 + 2 * below(8), 0xffff);
+}
+static void setup_script_stop(void) { setup_scripts(); start()->X = (uint16_t)(2 * below(8)); }
+
+/* ---- Ball physics ---- */
+enum { MAP_SIDE = 8 };
+/* A floor kind whose handler for this table is in bank $81, or now and then a
+ * special one. */
+static unsigned floor_kind(void) {
+    for (;;) {
+        unsigned kind = below(0x100);
+        if (chance(4) || (rom_byte(0x818138 + 3 * kind) == 0x81 && rom_byte(0x818453 + 3 * kind) == 0x81))
+            return chance(20) ? 0 : kind;
+    }
+}
+static uint16_t speed_word(void) {
+    return (uint16_t)(chance(15) ? 0 : chance(40) ? range(-0x300, 0x300) : chance(60) ? range(-0x1800, 0x1800) : range(-0x7fff, 0x7fff));
+}
+/* Near a border half of the time, so that steps cross one, or two. */
+static uint16_t fraction(void) {
+    return (uint16_t)(chance(50) ? rnd() : chance(50) ? below(0x1000) : 0xf000 + below(0x1000));
+}
+static void put_ball(bool airborne) {
+    start()->D = 0x1e00; start()->DB = 0x7e;
+    /* Decimal arithmetic makes table indices that hang the original. */
+    start()->P &= (uint8_t)~CPU_P_D; cpu_p_to_mirrors(start());
+    put(0x8b92, MAP_SIDE); put(0x8b94, MAP_SIDE);
+    const unsigned flat = below(3);
+    for (unsigned i = 0; i < 0x120; ++i) {
+        unsigned shape = flat == 0 ? 1 : chance(10) ? 0 : chance(40) ? 1 : 4 + below(24);
+        g_start.wram[0x6b90 + i] = (uint8_t)shape;
+        g_start.wram[0x7390 + i] = (uint8_t)(flat == 1 ? 1 : below(3));
+        g_start.wram[0x7b90 + i] = (uint8_t)(chance(25) ? rnd() : 0);
+        g_start.wram[0x8390 + i] = (uint8_t)floor_kind();
+    }
+    put(0xd9f0, fraction()); put(0xd9f2, chance(4) ? 0xffff : below(MAP_SIDE));
+    put(0xd9f4, fraction()); put(0xd9f6, chance(4) ? 0xffff : below(MAP_SIDE));
+    put(0xd9d4, speed_word()); put(0xd9d6, speed_word());
+    put(0xd9d8, airborne ? speed_word() : 0);
+    put(0xd9ec, airborne); put(0xd9ee, 0);
+    prepare_with(0x819479);
+    uint32_t z = (uint32_t)(get(0xda08) << 16 | get(0xda06));
+    if (airborne) z += (uint32_t)(chance(50) ? range(-0x3000, 0x3000) : range(-0x8000, 0x50000));
+    if (airborne && chance(5)) z = 0xffe80000u + below(0x100000);
+    put(0xd9f8, z); put(0xd9fa, z >> 16);
+    put(0x69ca, 0);
+    put(0xd9c8, chance(60) ? 0 : chance(20) ? 10 : below(11));
+    put(0xd762, below(2));
+    put(0xd9b6, below(2)); put(0xd9d0, below(2));
+    put(0xd9cc, chance(30) ? 0 : range(-0x200, 0x200)); put(0xd9ce, range(-0x200, 0x200));
+    put(0xda30, 0x6000); put(0xda32, 0x5000);
+    put(0xda3c, below(0x8000)); put(0xda3e, below(0x8000)); put(0xda40, below(0x8000)); put(0xda42, below(0x8000));
+    put(0xda38, range(-0x100, 0)); put(0xda3a, below(0x2000));
+    put(0xda48, below(chance(50) ? 8 : 40)); put(0xd9e2, below(360)); put(0xd9da, below(360));
+    put(0xda76, chance(60) ? 0xffff : below(2)); put(0xda7a, below(2));
+    put(0x6a7a, chance(70) ? 0 : below(4)); put(0x6a70, chance(20)); put(0x6a72, 2 * below(4));
+    put(0x6a6c, chance(70) ? 0xffff : below(0x7e)); put(0x68f0, chance(20) ? 1 + below(3) : 0);
+    put(0x6ac0, below(2));
+    put(0x180b, 2 * below(2));
+    for (unsigned i = 0; i < 4; ++i) { put(0x6b54 + 2 * i, below(12)); put(0xd7d4 + 2 * i, chance(50) ? 13 : below(16)); }
+    put(0x1014, 0);
+    put(0x67, rnd()); put(0x6b, rnd());
+}
+static void setup_ball(void) { put_ball(chance(50)); }
+/* A ball in the middle of its step: moved, and the cell read again. */
+static void put_moved_ball(bool airborne) {
+    put_ball(airborne);
+    prepare_with(0x818751);
+    prepare_with(airborne ? 0x818805 : 0x8189c2);
+    prepare_with(0x819479);
+    prepare_with(0x819001);
+    if (airborne && chance(40)) { put(0xd9f8, get(0xda06) - below(0x400)); put(0xd9fa, get(0xda08)); }
+    put(0xda4e, below(2));
+    start()->A = get(0xda0a);
+}
+static void setup_moved(void) { put_moved_ball(chance(50)); }
+static void setup_rolling(void) { put_moved_ball(false); }
+static void setup_landing(void) { put_moved_ball(true); start()->A = get(0xd9fa); }
+static void setup_collision(void) {
+    put_moved_ball(chance(50));
+    put(0xd9e6, chance(50) ? 0xffff : below(4));
+    put(0xd9e4, below(4)); put(0xda4c, range(-3, 3));
+}
+static void setup_cell(void) {
+    put_ball(true);
+    if (chance(10)) put(chance(50) ? 0xd9f2 : 0xd9f6, MAP_SIDE + below(4));
+}
+static void setup_fence(void) {
+    put_ball(false);
+    start()->X = (uint16_t)below(4); start()->Y = (uint16_t)below(MAP_SIDE * MAP_SIDE);
+    put(0x1e48, below(4)); put(0xda1e, 1 + below(15));
+}
+static void setup_marks(void) {
+    put_moved_ball(true);
+    put(0xd9d8, range(-0x400, 0x1000));
+    if (chance(50)) put(0xda0a, 4);
+}
+static void setup_reflect(void) { put_ball(chance(80)); start()->A = (uint16_t)below(13); }
+static void setup_transform(void) {
+    put_ball(chance(80));
+    for (unsigned i = 0; i < 9; ++i) put(0x1e4c + 2 * i, chance(30) ? 0 : rnd());
+    if (chance(20)) put(0xd9d4, 0);
+    if (chance(20)) put(0xd9d6, 0);
+}
+static void setup_edge(void) {
+    put_ball(false);
+    for (unsigned dp = 0x44; dp <= 0x4e; dp += 2) put(0x1e00 + dp, below(4));
+    put(0x1e44, 1 + below(27)); put(0x1e4a, 1 + below(27));
+}
+static void setup_fixed(void) { setup_numbers(); start()->D = 0x1e00; }
+static void setup_hit_stop_resume(void) {
+    put_ball(true);
+    start()->S -= 4; g_saved = 4;
+    put(start()->S + 1u, 1 + below(3));
+    put(start()->S + 3u, chance(50) ? 13 : below(16));
+}
+
 #define ONE(a, b) { { a, b }, { 0, 0 } }
 const Unit kUnits[] = {
     { "player load", 0x82efcf, 3, KdcHlePlayerStateLoad, setup_plain, ONE(0xefcf, 0xf15f), 40 },
@@ -1159,6 +1670,108 @@ const Unit kUnits[] = {
     { "palette scripts", 0x8482b2, 3, KdcFlowPaletteScripts, setup_flow, ONE(0x82b2, 0x82c3), 40, true },
     { "weather select", 0x84cd38, 3, KdcFlowWeatherSelect, setup_flow, ONE(0xcd38, 0xcd42), 40, true },
     { "course intro", 0x86fc95, 3, KdcFlowCourseIntro, setup_flow, ONE(0xfc95, 0xfc98), 20, true },
+
+    { "stream paced", 0x80a206, 3, KdcHlePacedStreamDecode, setup_paced_stream, ONE(0xa206, 0xa342), 400 },
+    { "multiply by byte", 0x80a342, 3, KdcHleMultiplySignedByByte, setup_numbers, ONE(0xa342, 0xa367), 100 },
+    { "multiply mixed", 0x80a367, 3, KdcHleMultiplyMixed, setup_numbers, ONE(0xa367, 0xa378), 200 },
+    { "multiply signed", 0x80a378, 3, KdcHleMultiplySigned, setup_numbers, ONE(0xa378, 0xa3e1), 300 },
+    { "multiply bytes", 0x80a3e2, 3, KdcHleMultiplyBytes, setup_numbers, ONE(0xa3e2, 0xa3f5), 100 },
+    { "multiply unsigned", 0x80a3f5, 3, KdcHleMultiplyUnsigned, setup_numbers, ONE(0xa3f5, 0xa453), 300 },
+    { "multiply unsigned byte", 0x80a453, 3, KdcHleMultiplyByByte, setup_numbers, ONE(0xa453, 0xa481), 200 },
+    { "cosine", 0x80a4b3, 3, KdcHleCosine, setup_angle, ONE(0xa4b3, 0xa4ba), 100 },
+    { "sine", 0x80a4ba, 3, KdcHleSine, setup_angle, ONE(0xa4ba, 0xa4c1), 100 },
+    { "direction", 0x80a4c1, 3, KdcHleDirection, setup_direction, ONE(0xa4c1, 0xa594), 800 },
+    { "round to byte", 0x80a594, 3, KdcHleRoundToByte, setup_numbers, ONE(0xa594, 0xa5a2), 100 },
+
+    { "music play", 0x80b4ac, 3, KdcHleMusicPlay, setup_music, ONE(0xb4ac, 0xb4f1), 60 },
+    { "music start", 0x80b4f1, 3, KdcHleMusicStart, setup_music, ONE(0xb4f1, 0xb521), 80 },
+    { "music load", 0x80b521, 3, KdcHleMusicLoad, setup_music, ONE(0xb521, 0xb542), 40 },
+    { "effect play", 0x80b542, 3, KdcHleSoundEffectPlay, setup_effect, ONE(0xb542, 0xb5a4), 600 },
+    { "effect claim", 0x80b5a4, 2, KdcHleSoundEffectClaim, setup_effect_channel, ONE(0xb5a4, 0xb5b1), 60 },
+    { "effect reserve", 0x80b5b1, 2, KdcHleSoundEffectReserve, setup_effect_channel, ONE(0xb5b1, 0xb5ca), 60 },
+    { "sound silence", 0x80b5d6, 3, KdcHleSoundSilence, setup_sound, ONE(0xb5d6, 0xb5f1), 60 },
+    { "volume full", 0x80b5f1, 3, KdcHleVolumeFull, setup_volume, ONE(0xb5f1, 0xb600), 40 },
+    { "volume set", 0x80b5f4, 3, KdcHleVolumeSet, setup_volume, ONE(0xb5f4, 0xb600), 40 },
+    { "volume adjust", 0x80b600, 3, KdcHleVolumeAdjust, setup_volume, ONE(0xb600, 0xb620), 100 },
+    { "volume fade", 0x80b620, 3, KdcHleVolumeFade, setup_volume, ONE(0xb620, 0xb651), 200 },
+    { "sound bank load", 0x80b651, 3, KdcHleSoundBankLoad, setup_bank_number, ONE(0xb651, 0xb69b), 14 },
+    { "song load", 0x80b69b, 2, KdcHleSongLoad, setup_song_number, ONE(0xb69b, 0xb6b4), 14 },
+    { "transfer send", 0x80b6b4, 2, KdcHleApuTransferSend, setup_send, ONE(0xb6b4, 0xb6f1), 200 },
+    { "transfer block", 0x80b6b8, 2, KdcHleApuTransferNextBlock, setup_next_block, ONE(0xb6b8, 0xb6f1), 100 },
+    { "transfer word", 0x80b6d0, 2, KdcHleApuTransferNextWord, setup_next_word, ONE(0xb6b8, 0xb6f1), 100 },
+    { "transfer poll", 0x80b6d2, 2, KdcHleApuTransferPollWord, setup_next_word, ONE(0xb6b8, 0xb6f1), 100 },
+    { "transfer end", 0x80b6f1, 2, KdcHleApuTransferEnd, setup_end, ONE(0xb6f1, 0xb70a), 100 },
+    { "transfer idle", 0x80b702, 2, KdcHleApuTransferPollIdle, setup_poll_idle, ONE(0xb702, 0xb70a), 60 },
+    { "transfer begin", 0x80b70a, 2, KdcHleApuTransferBegin, setup_poll_ports, ONE(0xb70a, 0xb729), 100 },
+    { "transfer ready", 0x80b718, 2, KdcHleApuTransferPollReady, setup_poll_ports, ONE(0xb718, 0xb729), 60 },
+
+    /* Services of the NMI handler. */
+    { "brightness fade", 0x808216, 2, KdcHleBrightnessFade, setup_vblank, ONE(0x8216, 0x8250), 300 },
+    { "palette upload", 0x808250, 2, KdcHlePaletteUpload, setup_vblank, ONE(0x8250, 0x8288), 100 },
+    { "joypad read", 0x8082ce, 2, KdcHleJoypadRead, setup_joypad, ONE(0x82ce, 0x8347), 600 },
+    { "scroll upload", 0x808347, 2, KdcHleScrollUpload, setup_vblank, ONE(0x8347, 0x8386), 60 },
+    { "vram requests", 0x808386, 2, KdcHleVramRequestsUpload, setup_vblank, ONE(0x8386, 0x83d2), 200 },
+    { "hdma commit", 0x8083d2, 2, KdcHleHdmaCommit, setup_vblank, ONE(0x83d2, 0x83fc), 200 },
+    { "hdma channel commit", 0x8083e7, 2, KdcHleHdmaChannelCommit, setup_hdma_commit, ONE(0x83e7, 0x83fc), 60 },
+    { "hdma commit long", 0x8083fc, 3, KdcHleHdmaChannelCommitLong, setup_vblank, ONE(0x83fc, 0x840c), 60 },
+    { "vblank callback", 0x80840c, 2, KdcHleVblankCallback, setup_vblank, ONE(0x840c, 0x841a), 100 },
+    { "context save", 0x80841a, 3, KdcHleContextSave, setup_context_save, ONE(0x841a, 0x843e), 60 },
+    { "context restore", 0x80843e, 3, KdcHleContextRestore, setup_context_restore, ONE(0x843e, 0x845f), 60 },
+    { "frame wait long", 0x80845f, 3, KdcHleFrameWaitLong, setup_wait, ONE(0x845f, 0x84b1), 400 },
+    { "frame wait", 0x808463, 2, KdcHleFrameWait, setup_wait, ONE(0x8463, 0x84b1), 400 },
+    { "frame wait done", 0x808484, 2, KdcHleFrameWaitDone, setup_wait_done, ONE(0x8484, 0x84b1), 200 },
+    { "blank wait long", 0x8084ba, 3, KdcHleBlankWaitLong, setup_wait, ONE(0x84ba, 0x84d6), 60 },
+    { "blank wait", 0x8084be, 2, KdcHleBlankWait, setup_wait, ONE(0x84be, 0x84d6), 60 },
+    { "blank wait done", 0x8084d1, 2, KdcHleBlankWaitDone, setup_blank_done, ONE(0x84d1, 0x84d6), 60 },
+
+    { "script clear", 0x87803b, 3, KdcHleScriptClearAll, setup_scripts, ONE(0x803b, 0x804c), 30 },
+    { "script start", 0x87804c, 3, KdcHleScriptStart, setup_script_start, ONE(0x804c, 0x8085), 100 },
+    { "script stop", 0x878087, 3, KdcHleScriptStop, setup_script_stop, ONE(0x8087, 0x808e), 30 },
+    /* An index past its table hangs the original, so no case takes one. */
+    { "script run", 0x87808e, 3, KdcHleScriptRun, setup_scripts, { { 0x808e, 0x80f4 }, { 0x814e, 0x85bd } }, 1500 },
+    { "script channel", 0x878096, 3, KdcHleScriptChannel, setup_script_resume, ONE(0x8096, 0x80f4), 200 },
+    { "script next channel", 0x87809d, 3, KdcHleScriptNextChannel, setup_script_resume, ONE(0x8096, 0x80f4), 200 },
+    { "script callbacks", 0x8780a7, 3, KdcHleScriptCallbacks, setup_script_resume, ONE(0x80a7, 0x80c2), 100 },
+    { "script fetch", 0x8780e9, 3, KdcHleScriptFetch, setup_script_resume, ONE(0x8096, 0x80f4), 200 },
+
+    /* One step of one ball. */
+    { "ball step", 0x81801c, 3, KdcHleBallStep, setup_ball, ONE(0x801c, 0x811b), 3000 },
+    { "airborne floor", 0x81811b, 3, KdcHleBallAirborneFloor, setup_landing, ONE(0x811b, 0x8136), 200 },
+    { "ground floor", 0x818436, 3, KdcHleBallGroundFloor, setup_rolling, ONE(0x8436, 0x8451), 200 },
+    { "object contact", 0x8187fb, 3, KdcHleBallObjectContactMaintain, setup_moved, ONE(0x87fb, 0x8805), 60 },
+    { "air move", 0x818805, 3, KdcHleBallAirMove, setup_ball, ONE(0x8805, 0x88af), 200 },
+    { "air collide", 0x8188af, 3, KdcHleBallAirCollide, setup_collision, ONE(0x88af, 0x88f9), 300 },
+    { "landing plain", 0x8188f9, 3, KdcHleBallLandingPlain, setup_landing, ONE(0x88f9, 0x8905), 60 },
+    { "landing", 0x818905, 3, KdcHleBallLanding, setup_landing, ONE(0x8905, 0x89aa), 600 },
+    { "gravity", 0x81899f, 3, KdcHleBallGravity, setup_ball, ONE(0x899f, 0x89aa), 30 },
+    { "fall out", 0x8189aa, 3, KdcHleBallFallOut, setup_landing, ONE(0x89aa, 0x89c2), 100 },
+    { "ground move", 0x8189c2, 3, KdcHleBallGroundMove, setup_ball, ONE(0x89c2, 0x8a03), 100 },
+    { "ground collide", 0x818a03, 3, KdcHleBallGroundCollide, setup_collision, { { 0x8a03, 0x8a47 }, { 0x8b78, 0x8be1 } }, 800 },
+    { "roll plain", 0x818a47, 3, KdcHleBallRollPlain, setup_rolling, ONE(0x8a47, 0x8a56), 60 },
+    { "roll", 0x818a56, 3, KdcHleBallRoll, setup_rolling, ONE(0x8a56, 0x8b78), 800 },
+    { "wall hit stop", 0x818c48, 2, KdcHleBallWallHitStop, setup_collision, { { 0x8c48, 0x8c79 }, { 0x8c95, 0x8ce2 } }, 300 },
+    { "landing hit stop", 0x818c79, 2, KdcHleBallLandingHitStop, setup_landing, ONE(0x8c79, 0x8ce2), 300 },
+    { "hit stop frame", 0x818cb0, 2, KdcHleBallHitStopFrameDone, setup_hit_stop_resume, { { 0x8cab, 0x8cac }, { 0x8cb0, 0x8ce2 } }, 60 },
+    { "spin release", 0x818ce2, 3, KdcHleBallSpinRelease, setup_landing, ONE(0x8ce2, 0x8d17), 100 },
+    { "spin curve", 0x818d17, 3, KdcHleBallSpinCurve, setup_rolling, ONE(0x8d17, 0x8d52), 100 },
+    { "spin curve turn", 0x818d21, 3, KdcHleBallSpinCurveTurn, setup_rolling, ONE(0x8d21, 0x8d52), 60 },
+    { "ground step end", 0x818d52, 3, KdcHleBallGroundStepEnd, setup_rolling, ONE(0x8d52, 0x8d53), 10 },
+    { "velocity transform", 0x818daf, 2, KdcHleBallVelocityTransform, setup_transform, ONE(0x8daf, 0x8e5b), 400 },
+    { "heading", 0x818e60, 3, KdcHleBallHeadingUpdate, setup_ball, ONE(0x8e60, 0x8e98), 200 },
+    { "cell crossing", 0x819001, 3, KdcHleBallCellCrossing, setup_moved, ONE(0x9001, 0x925e), 2000 },
+    { "edge height", 0x81925e, 2, KdcHleBallEdgeHeightDifference, setup_edge, ONE(0x925e, 0x9286), 60 },
+    { "corner compare", 0x819286, 2, KdcHleBallCornerCompare, setup_edge, ONE(0x9286, 0x92ac), 60 },
+    { "cell update", 0x819479, 3, KdcHleBallCellUpdate, setup_cell, { { 0x9479, 0x952a }, { 0x9534, 0x9583 }, { 0x959a, 0x95e4 } }, 1500 },
+    { "fence test", 0x8192ac, 2, KdcHleBallFenceTest, setup_fence, ONE(0x92ac, 0x92d0), 100 },
+    { "edge bounce", 0x819390, 3, KdcHleBallEdgeBounce, setup_collision, ONE(0x9390, 0x93a0), 60 },
+    { "wall bounce", 0x8193d1, 3, KdcHleBallWallBounce, setup_collision, { { 0x93d1, 0x93e2 }, { 0x93ea, 0x9444 } }, 200 },
+    { "surface reflect", 0x819444, 3, KdcHleBallSurfaceReflect, setup_reflect, ONE(0x9444, 0x9479), 200 },
+    { "fixed multiply signed", 0x819793, 3, KdcHleBallFixedMultiplyRounded, setup_fixed, ONE(0x9793, 0x97a9), 200 },
+    { "fixed multiply", 0x8197a9, 3, KdcHleBallFixedMultiply, setup_fixed, ONE(0x97a9, 0x980b), 300 },
+    { "seam test", 0x81980b, 3, KdcHleBallSeamTest, setup_rolling, { { 0x980b, 0x983b }, { 0x984b, 0x985d }, { 0x987d, 0x988f }, { 0x98af, 0x98c1 }, { 0x98e1, 0x98f3 }, { 0x9913, 0x9a0d } }, 2500 },
+    { "spin marks", 0x819b61, 2, KdcHleBallSpinMarksSpawn, setup_marks, ONE(0x9b61, 0x9bd5), 400 },
+    { "spin trail kind", 0x819bd5, 2, KdcHleBallSpinTrailKind, setup_effect, ONE(0x9bd5, 0x9be5), 60 },
+    { "contact sound", 0x819be5, 2, KdcHleBallContactSound, setup_landing, ONE(0x9be5, 0x9c23), 200 },
 };
 const unsigned kUnitCount = sizeof(kUnits) / sizeof(kUnits[0]);
 
@@ -1174,6 +1787,7 @@ static void make_case(const Unit *unit, uint64_t seed) {
     }
     CpuState *c = start();
     memset(c, 0, sizeof(*c));
+    memset(&g_start.hw, 0, sizeof(g_start.hw));
     g_start.refresh_phase = g_start.refresh_upto = 0;
     g_start.steps = g_start.log_count = 0;
     g_start.capped = g_start.failed = false;
@@ -1261,7 +1875,7 @@ static bool same(const Unit *unit, uint64_t seed) {
 
 static unsigned report_uncovered(const Unit *unit) {
     unsigned missing = 0;
-    for (unsigned r = 0; r < 2; ++r) {
+    for (unsigned r = 0; r < RANGES; ++r) {
         uint32_t first = 0;
         for (uint32_t pc = unit->range[r][0]; pc <= unit->range[r][1]; ++pc) {
             uint32_t at = (unit->pc & 0x7f0000) | pc;

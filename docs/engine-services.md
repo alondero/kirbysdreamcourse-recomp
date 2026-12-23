@@ -23,8 +23,9 @@ The ranking used two measurements:
 | Camera and tilemap | About 2%; everything that decides which part of the course is on screen |
 | Player state | Small share, but it names 66 fields per player that practice, replay and CPU features read by address |
 
-Larger shares were left out on purpose. The frame wait at `$80:8463` (10.9%) is
-idle time, and `$80:B6B4` (5.7%) is the APU upload handshake.
+Larger shares were left out at the time: the frame wait at `$80:8463` (10.9%) is
+idle time, and `$80:B6B4` (5.7%) is the APU upload handshake. Both now have owners in
+[game core](game-core.md).
 
 ## Task scheduler
 
@@ -200,10 +201,10 @@ python -m unittest tests.test_decomp_guest_units -v
 ```
 
 The test runs the original ROM bytes in `interp816` and the C replacement from
-the same randomized state: 147 entries, 21,087 completed cases. They cover the
-routines above, the 20 older entries that share the boundary, and every recovered
-block. The test compares all of WRAM, registers and flags, CPU cycles, master clocks
-including refresh, the order of observers and flow points, I/O writes, the
+the same randomized state. When these units were added it had 147 entries and 21,087
+completed cases, covering the routines above, the 20 older entries that share the
+boundary, and every recovered block. The test compares all of WRAM, registers and
+flags, CPU cycles, master clocks including refresh, the order of observers and flow points, I/O writes, the
 instruction trace, and the state at each simulated NMI. Routines that compiled
 code calls are entered both ways, from the interpreter and from a compiled caller.
 Every reachable original byte is executed; `$81:A582-$A590` is dead code behind a
@@ -225,15 +226,15 @@ the reference. WRAM was compared twice per frame:
 
 SRAM and the final screenshot match in all seven.
 
-The remaining differences last one to four frames and then disappear. In each,
-an NMI falls inside the older collision query `$81:9479`
-(`src/course_collision.c`), which charges its cost in one step and cannot be
-interrupted, so the handler starts up to about 1,300 clocks late.
+The remaining differences came from the older collision queries `$81:9479` and
+`$81:92AC`, which charged their cost in one step. They are now timed by instruction,
+and the differences are gone; see [game core](game-core.md#verification).
 
 The opt-in real-ROM suites for replay, practice, dev start, CPU opponent, HD
 textures, extra courses and camera give the same results as the build before this
-change. Two tests fail on both builds: `test_solo_course_in_1p_vs_cpu` and
-`test_kracko_gordo_and_lightning_stay_anchored_during_rotation`.
+change. Two tests that failed on both builds then,
+`test_solo_course_in_1p_vs_cpu` and
+`test_kracko_gordo_and_lightning_stay_anchored_during_rotation`, now pass.
 
 ## Limits
 
@@ -246,8 +247,7 @@ change. Two tests fail on both builds: `test_solo_course_in_1p_vs_cpu` and
 
 ## Next candidates
 
-1. Per-instruction timing for the collision queries, which would remove the last
-   known difference.
-2. The script virtual machine around `$87:808E` (1.9% by itself).
-3. Fixed-point math and random numbers: `$80:A378`, `$80:A4C1`, `$80:A546`.
-4. The NMI handler's side of the upload ring.
+1. The special floor handlers in bank `$82` (`$82:8000`-`$82:AD8E`), which complete the
+   rules of play that [ball physics](game-core.md#ball-physics) starts.
+2. The aiming preview, `$81:A9B8` and `$81:AF82`, a second copy of the physics.
+3. The NMI handler shell `$80:819E`, which needs RTI support in recovered bodies.
