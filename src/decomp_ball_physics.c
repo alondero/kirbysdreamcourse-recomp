@@ -27,7 +27,7 @@ enum {                                           /* direct page */
     TO_SHAPE = 0x44, TO_ELEVATION = 0x46, TO_SIDE = 0x48,
     FROM_SHAPE = 0x4a, FROM_ELEVATION = 0x4c, FROM_SIDE = 0x4e,
     STEP_HEIGHT = 0x50, SECOND_SIDE = 0x52, MIDDLE = 0x54,
-    START_X = 0x56, START_Y = 0x58, END_X = 0x5a, END_Y = 0x5c, PRODUCT_LOW = 0x5e,
+    FROM_X = 0x56, FROM_Y = 0x58, TO_X = 0x5a, TO_Y = 0x5c, PRODUCT_LOW = 0x5e,
 
     /* SeamWalk; a slot is the address of one of the three cells */
     SEAM_CURSOR = 0x00, SEAM_CELL_OLD = 0x02, SEAM_CELL_NEW = 0x04, SEAM_CELL_MIDDLE = 0x08,
@@ -869,18 +869,18 @@ static RecompReturn EdgeHeightDifference(CpuState *cpu) {
     return Rts(cpu, 0x9285);
 }
 
-/* $81:9286. Which side a diagonal move leaves by first: C = END_X * START_Y >=
- * START_X * END_Y, with the distances to the corner that lies between. */
+/* $81:9286. Which side a diagonal move leaves by first: C = TO_X * FROM_Y >=
+ * FROM_X * TO_Y, with the distances to the corner that lies between. */
 static RecompReturn CornerCompare(CpuState *cpu) {
-    LdaDp(cpu, 0x9286, START_X);
-    LdxDp(cpu, 0x9288, END_Y);
+    LdaDp(cpu, 0x9286, FROM_X);
+    LdxDp(cpu, 0x9288, TO_Y);
     GUEST_CALL(JslGuest(cpu, 0x928a, MULTIPLY_UNSIGNED));
     LdaAbs(cpu, 0x928e, PRODUCT);
     StaDp(cpu, 0x9291, PRODUCT_LOW);
     LdaAbs(cpu, 0x9293, PRODUCT_HIGH);
     StaDp(cpu, 0x9296, PRODUCT_LOW + 2);
-    LdaDp(cpu, 0x9298, END_X);
-    LdxDp(cpu, 0x929a, START_Y);
+    LdaDp(cpu, 0x9298, TO_X);
+    LdxDp(cpu, 0x929a, FROM_Y);
     GUEST_CALL(JslGuest(cpu, 0x929c, MULTIPLY_UNSIGNED));
     Sec(cpu, 0x92a0);
     LdaAbs(cpu, 0x92a1, PRODUCT);
@@ -928,10 +928,10 @@ static RecompReturn ChooseMiddleCell(CpuState *cpu, const Diagonal *d) {
     uint16_t pc = d->pc;
     LdaImm(cpu, pc, d->crossing);
     StaAbs(cpu, (uint16_t)(pc + 3), CROSSING);
-    pc = LoadDistance(cpu, (uint16_t)(pc + 6), OLD_X_FRACTION, START_X, d->from_x);
-    pc = LoadDistance(cpu, pc, OLD_Y_FRACTION, START_Y, d->from_y);
-    pc = LoadDistance(cpu, pc, X_FRACTION, END_X, !d->from_x);
-    pc = LoadDistance(cpu, pc, Y_FRACTION, END_Y, !d->from_y);
+    pc = LoadDistance(cpu, (uint16_t)(pc + 6), OLD_X_FRACTION, FROM_X, d->from_x);
+    pc = LoadDistance(cpu, pc, OLD_Y_FRACTION, FROM_Y, d->from_y);
+    pc = LoadDistance(cpu, pc, X_FRACTION, TO_X, !d->from_x);
+    pc = LoadDistance(cpu, pc, Y_FRACTION, TO_Y, !d->from_y);
     GUEST_CALL(JsrBody(cpu, pc, CornerCompare));
     const bool x_first = Bcs(cpu, (uint16_t)(pc + 3));
     pc += 5;

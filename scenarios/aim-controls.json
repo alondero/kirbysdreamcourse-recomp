@@ -1,0 +1,34 @@
+{
+  "frames": 1801,
+  "dev_hole": "normal:2:8",
+  "events": [
+    {"frame": 560, "count": 40, "button": "right"},
+    {"frame": 610, "count": 2, "button": "l"},
+    {"frame": 620, "count": 2, "button": "up"},
+    {"frame": 640, "count": 2, "button": "down"},
+    {"frame": 700, "count": 2, "button": "start"},
+    {"frame": 740, "count": 2, "button": "down"},
+    {"frame": 760, "count": 2, "button": "up"},
+    {"frame": 780, "count": 2, "button": "a"},
+    {"frame": 840, "count": 20, "button": "b"},
+    {"frame": 861, "count": 40, "button": "b+left"},
+    {"frame": 902, "count": 30, "button": "b+up"},
+    {"frame": 980, "count": 60, "button": "y+right"},
+    {"frame": 1120, "count": 2, "button": "select"},
+    {"frame": 1260, "count": 2, "button": "select"},
+    {"frame": 1370, "count": 2, "button": "a"},
+    {"frame": 1420, "count": 30, "button": "left"},
+    {"frame": 1490, "count": 2, "button": "a"},
+    {"frame": 1520, "count": 2, "button": "a"}
+  ],
+  "checks": [
+    {"label": "Loft chosen", "frame": 632, "offset": "0xd9b6", "equals": 60},
+    {"label": "Menu open", "frame": 730, "offset": "0xea7e", "equals": 1},
+    {"label": "Second menu choice", "frame": 750, "offset": "0x6ac4", "equals": 1},
+    {"label": "Menu closed", "frame": 820, "offset": "0xea7e", "equals": 0},
+    {"label": "Spin window open", "frame": 925, "offset": "0xea80", "equals": 1},
+    {"label": "Looking round", "frame": 1030, "offset": "0x6aae", "equals": 1},
+    {"label": "Score cards shown", "frame": 1240, "offset": "0x691a", "equals": 0},
+    {"label": "Score cards gone", "frame": 1350, "offset": "0x691a", "equals": 1}
+  ]
+}

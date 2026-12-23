@@ -1895,7 +1895,7 @@ static RecompReturn FindLastFoe(CpuState *cpu) {
 
 /* $82:8B41 */
 static RecompReturn FoeScore(CpuState *cpu) {
-    LdaAbs(cpu, 0x8b41, SCENE_PLAIN);
+    LdaAbs(cpu, 0x8b41, ROM_CHECK);
     if (!Bne(cpu, 0x8b44)) {
         LdaImm(cpu, 0x8b46, 0x005d);
         GUEST_CALL(JslGuest(cpu, 0x8b49, TASK_CREATE));

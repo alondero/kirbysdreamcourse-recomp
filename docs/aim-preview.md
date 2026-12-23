@@ -47,6 +47,8 @@ A path can take several frames. When a frame ends inside it, the C code returns 
 interpreter at the exact instruction. The interpreter runs the outer loop from there and
 enters C again at the next step, dot or marker.
 
+The [aiming controls](aim-controls.md) around it are C too.
+
 `$81:AA0E`, where the length of the path is known, stays a
 [flow point](decompilation.md#recovered-entries). `KdcFlowPredictionLength` announces
 it and goes on into `KdcAimPreviewFollow`. The [CPU opponent](cpu-opponent.md) runs
@@ -71,9 +73,9 @@ replacement; the task dispatcher is the one exception.
 python -m unittest tests.test_decomp_guest_units -v
 ```
 
-The test runs 85,370 cases over all recovered units, original against replacement, with
-no difference. About 9,000 are for this code. Every reachable original byte of it is
-executed.
+When this code was added, the test ran 85,370 cases over all recovered units, original
+against replacement, with no difference. About 9,000 are for this code. Every reachable
+original byte of it is executed.
 
 In the game, WRAM was compared after each frame with the same build under
 `--fallback`:

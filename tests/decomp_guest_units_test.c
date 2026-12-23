@@ -39,6 +39,7 @@
 #include "decomp_sound.h"
 #include "decomp_obstacle.h"
 #include "decomp_special_floors.h"
+#include "decomp_aim_controls.h"
 #include "decomp_aim_preview.h"
 #include "decomp_sprite_finish.h"
 #include "decomp_sprite_queue.h"
@@ -408,6 +409,7 @@ typedef struct Unit {
     uint16_t range[RANGES][2];   /* original code bytes, end exclusive */
     unsigned cases;
     bool block;                  /* ends when the PC leaves `range` */
+    bool controls;               /* a loop over frames: ends after a few waits */
 } Unit;
 extern const Unit kUnits[];
 extern const unsigned kUnitCount;
@@ -416,8 +418,12 @@ extern const unsigned kUnitCount;
 enum { MAX_FLOOR_UNITS = 256 };
 static Unit g_floor_units[MAX_FLOOR_UNITS];
 static unsigned g_floor_entered[MAX_FLOOR_UNITS];
+/* The entries that decomp_aim_controls.c registers. */
+enum { MAX_AIM_UNITS = 64 };
+static Unit g_aim_units[MAX_AIM_UNITS];
 static uint8_t g_is_unit[0x800000 / 8];
 static void setup_floor(void);
+static void setup_controls(void);
 static bool index_units(void) {
     if (kdc_special_floor_entry_count > MAX_FLOOR_UNITS) return false;
     for (unsigned i = 0; i < kUnitCount; ++i)
@@ -426,6 +432,14 @@ static bool index_units(void) {
         const KdcFloorEntry *entry = &kdc_special_floor_entries[i];
         g_floor_units[i] = (Unit){ .name = "special floor", .pc = entry->pc,
             .frame = entry->frame_size, .fn = entry->body, .setup = setup_floor };
+        g_is_unit[(entry->pc & 0x7fffff) >> 3] |= (uint8_t)(1u << (entry->pc & 7));
+    }
+    if (kdc_aim_control_entry_count > MAX_AIM_UNITS) return false;
+    for (unsigned i = 0; i < kdc_aim_control_entry_count; ++i) {
+        const KdcAimEntry *entry = &kdc_aim_control_entries[i];
+        g_aim_units[i] = (Unit){ .name = "aiming controls", .pc = entry->pc,
+            .frame = entry->frame_size, .fn = entry->body, .setup = setup_controls,
+            .controls = true };
         g_is_unit[(entry->pc & 0x7fffff) >> 3] |= (uint8_t)(1u << (entry->pc & 7));
     }
     return true;
@@ -437,6 +451,8 @@ static const Unit *find_unit(uint32_t pc) {
         if ((kUnits[i].pc & 0x7fffff) == pc) return &kUnits[i];
     for (unsigned i = 0; i < kdc_special_floor_entry_count; ++i)
         if ((g_floor_units[i].pc & 0x7fffff) == pc) { ++g_floor_entered[i]; return &g_floor_units[i]; }
+    for (unsigned i = 0; i < kdc_aim_control_entry_count; ++i)
+        if ((g_aim_units[i].pc & 0x7fffff) == pc) { return &g_aim_units[i]; }
     return NULL;
 }
 
@@ -447,7 +463,12 @@ static Interp816 *s_ip;
 /* These run whole game frames, with tasks and waits, or load scenery. No C calls
  * them, so both runs take an RTL instead, after registers and the words that game
  * code waits for have changed. */
+static unsigned g_wait_limit;    /* aiming controls: waits before the run ends; else 0 */
 static bool is_wait(uint32_t pc) {
+    if (g_wait_limit) switch (pc & 0x7fffff) {
+    case 0x008f5b: case 0x00cc81: case 0x00e445: case 0x03ae80: case 0x03b33d: case 0x03c8dd:
+        return true;
+    }
     switch (pc & 0x7fffff) {
     case 0x008f78: case 0x008fb6: case 0x009120: case 0x009208: case 0x00cbf9:
     case 0x00ce45: case 0x00d2fe: case 0x00d7b5: case 0x02db9a: case 0x03ad71:
@@ -472,6 +493,17 @@ static void pass_frames(void) {
         g_m->wram[kWaitedFor[i]] = (uint8_t)(v >> (24 + i) & 1);
         g_m->wram[kWaitedFor[i] + 1] = 0;
     }
+    if (g_wait_limit) {                          /* the pad and the fade */
+        static const uint16_t kPresses[] = { 0x80, 0x8000, 0x1000, 0x2000, 0x10, 0x20, 0x800, 0x400 };
+        uint16_t held = (uint16_t)((v >> 3 & 0x0f00) & (v >> 11));
+        uint16_t pressed = (v >> 9 & 3) ? 0 : kPresses[v >> 25 & 7];
+        if ((v >> 12 & 3) == 0) held |= 0x4000;
+        if ((v >> 14 & 3) == 0) held |= 0x8000;
+        held |= pressed;
+        g_m->wram[0x67] = (uint8_t)held; g_m->wram[0x68] = (uint8_t)(held >> 8);
+        g_m->wram[0x6b] = (uint8_t)pressed; g_m->wram[0x6c] = (uint8_t)(pressed >> 8);
+        g_m->wram[0x7e] = (v >> 28 & 1) ? 0x80 : 0x0f;
+    }
     /* Now and then the camera is almost at one of the points it scrolls to. */
     static const uint16_t kTargets[][2] = {
         { 0xda58, 0xda5c }, { 0xecbb, 0xecbd }, { 0xd972, 0xd97a }, { 0xd974, 0xd97c } };
@@ -487,7 +519,7 @@ static void pass_frames(void) {
 
 static void step_original(void) {
     CpuState *c = &g_m->cpu;
-    if (!g_use_replacements && is_flow_point(g_m->pc)) {
+    if (!g_use_replacements && is_flow_point(g_m->pc) && !is_wait(g_m->pc)) {
         uint32_t next = KdcFlowReach(c, g_m->pc);
         if (next) { g_m->pc = next; return; }
     }
@@ -589,6 +621,9 @@ static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
     for (;;) {
         if (g_m->cpu.S == end_s && g_m->pc == ret) return RECOMP_RETURN_NORMAL;
         if (outermost && g_block && !in_block(g_block, g_m->pc)) return RECOMP_RETURN_NORMAL;
+        if (outermost && g_wait_limit &&
+            (g_m->waits >= g_wait_limit || (g_m->pc & 0x7fffff) == 0x00843e))
+            return RECOMP_RETURN_NORMAL;         /* or on the long jump out of the hole */
         if (g_m->capped || g_m->failed || ++g_m->steps > g_step_budget) {
             g_m->capped = true;
             return YIELD;
@@ -605,7 +640,8 @@ static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
             if (!g_m->failed) fprintf(stderr, "C called the stream decoder; it cannot pause there\n");
             g_m->failed = true;
         }
-        const Unit *unit = g_use_replacements && !suppress ? find_unit(g_m->pc) : NULL;
+        const Unit *unit = g_use_replacements && !suppress && !(g_wait_limit && is_wait(g_m->pc))
+                               ? find_unit(g_m->pc) : NULL;
         suppress = false;
         if (!unit) { step_original(); continue; }
 
@@ -617,7 +653,9 @@ static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
         ++g_c_calls;
         RecompReturn r = unit->fn(&g_m->cpu);
         if (r == RECOMP_RETURN_NORMAL) {
-            /* Continue where the unit's own RTS or RTL went, like the port. */
+            /* Continue where the unit's own RTS or RTL went, like the port. An RTS
+             * stays in the unit's bank, whatever bank its last call returned from. */
+            g_m->pc = entry_pc;
             const uint32_t unit_ret = return_address(g_m->cpu.S, unit->frame);
             /* The older units leave PB to the caller, which pops the frame. */
             if (g_m->cpu.PB == entry_pb) g_m->cpu.PB = (uint8_t)(unit_ret >> 16);
@@ -1835,6 +1873,60 @@ static void setup_aim_path(void) {
         put(0xd9d8, chance(60) ? range(0, 0x1800) : 0);
     }
 }
+/* Any moment of aiming, in the menu, the spin window, the score cards or the shot. */
+static void setup_controls(void) {
+    const uint32_t pc = g_start.pc;              /* preparing the path changes it */
+    setup_aim_path();
+    if (get(0x6ad6) == 2 && chance(60)) { put(0x6ad6, below(2)); put(0x6ad8, 1); }
+    if (chance(80)) put(0x6b3c, below(12));
+    static const uint16_t kFlags[] = { 0x00c2, 0x17ff, 0x1801, 0x6aae, 0x6ab0, 0x6ae0, 0x6b36, 0xea7c,
+                                       0xea7e, 0xed07, 0xed9b, 0xecf9, 0x69a0, 0xed55 };
+    static const uint16_t kPresses[] = { 0x80, 0x8000, 0x1000, 0x2000, 0x10, 0x20, 0x800, 0x400 };
+    for (unsigned i = 0; i < sizeof(kFlags) / sizeof(kFlags[0]); ++i) put(kFlags[i], chance(30));
+    put(0xed57, chance(10)); put(0xed0b, chance(10));
+    put(0x1803, 2 * get(0x1801)); put(0x1807, 2 - 2 * get(0x1801));
+    put(0xea80, chance(50)); put(0x6b38, chance(80) ? 0 : below(3)); put(0x6aba, chance(30) ? 0 : below(8));
+    put(0x6abc, below(3)); put(0x6ac2, below(4)); put(0x6ac4, below(3)); put(0x6ade, below(0x20));
+    put(0x6b5c, chance(40) ? 0x0b + below(2) : below(12)); put(0x6b5e, 1 + below(9)); put(0x6b60, chance(50) ? 1 : 0xffff);
+    put(0x6b62, 1 + below(2)); put(0x6b3a, below(12)); put(0x6b3e, chance(50) ? 1 + below(3) : 0u - 1u - below(3));
+    if (chance(25)) put(0x6b3a, 0xffff & (0u - get(0x6b3e)));
+    static const uint8_t kEnds[] = { 0, 1, 5, 6, 7, 11, 12 };
+    if (chance(50)) { put(0x6b50, kEnds[below(7)]); put(0x6b52, kEnds[below(7)]); }
+    if (chance(50)) { put(0xd9b8, kEnds[below(7)]); put(0xd9ba, kEnds[below(7)]); }
+    if (chance(20)) put(0xd9b4, chance(50) ? below(3) : 357 + below(3));
+    uint16_t pressed = chance(60) ? 0 : kPresses[below(8)];
+    uint16_t held = (uint16_t)((rnd() & rnd() & 0x0f00) | pressed | (chance(25) ? 0x4000 : 0) | (chance(40) ? 0x8000 : 0));
+    put(0x0067, held); put(0x006b, pressed);
+    for (unsigned i = 0; i < 4; ++i) put(0x6b48 + 2 * i, chance(60) ? some_task() : some_task());
+    put(0x38ac, 0x100 + below(0x200)); put(0x38ae, 0x100 + below(0x200));
+    put(0x6ab2, 0x80 + below(0x300)); put(0x6ab4, below(0x300)); put(0x6ab6, below(0x300)); put(0x6ab8, 0x80 + below(0x300));
+    upload_state(); start()->DB = 0x7e;
+    put(0x007d, chance(8) ? 0x0f80 : 0x0f01);     /* seldom blanked: uploads then go at once */
+    if (!g_start.nmi_period) g_start.nmi_period = 0x8000;
+    /* The window's upload list as the game sets it up. */
+    put(0x1811, 0); put(0x1812, 0x280); put(0x1814, 0xe75c); put(0x1816, 0x7e);
+    put(0x1817, 0x3c00 + 32 * below(20)); put(0x1819, 0xff);
+    if (pc == 0x81c100) for (unsigned i = 1; i < 4; ++i) if (chance(50)) put(0x6b48 + 2 * i, 0xffff);
+    if (pc == 0x81b6c3) start()->A = chance(50) ? 45 : 0xffd3;
+    /* What the routine pushed before it waited: the frames left of a slide. */
+    if (pc == 0x81bd1f || pc == 0x81bd44) {
+        start()->S -= 2; g_saved = 2;
+        put(start()->S + 1u, 1 + below(3));
+    }
+    if (chance(30)) {                            /* looking back, the camera almost there */
+        put(0x6aae, 1); put(0x0067, get(0x0067) & 0xbfffu);
+        put(0x38ac, get(0x6aaa) - 0x80 + range(-3, 3)); put(0x38ae, get(0x6aac) + 0x70 + range(-3, 3));
+    }
+    if (pc == 0x81bdad) put(0x006b, chance(60) ? 0x80 : chance(40) ? 0x800 : chance(60) ? 0x400 : 0x8000);
+    if (pc == 0x81bfb5) {
+        put(0x006b, chance(50) ? 0x80 : chance(50) ? 0x8000 : 0);
+    }
+    if (pc == 0x81c12e) {
+        put(0x0067, chance(20) ? 0 : 0x100 << below(2));
+        if (chance(60)) put(0x6b5c, 1);
+    }
+    if (pc == 0x83b214 && chance(70)) put(0xea80, 1);
+}
 /* A point among course objects of every size, on and around the screen. */
 static void setup_object_order(void) {
     put_shot();
@@ -2028,12 +2120,12 @@ const Unit kUnits[] = {
     { "course palette select", 0x80d843, 3, KdcFlowPaletteMainSelect, setup_flow, ONE(0xd843, 0xd851), 40 },
     { "alternate palette", 0x80d851, 3, KdcHleCoursePaletteAlt, setup_flow, ONE(0xd851, 0xd869), 60 },
     { "alternate palette select", 0x80d85b, 3, KdcFlowPaletteAltSelect, setup_flow, ONE(0xd85b, 0xd869), 40 },
-    { "turn begin", 0x81a619, 3, KdcFlowTurnBegin, setup_flow, ONE(0xa619, 0xa61c), 20, true },
-    { "aim frame", 0x81a680, 3, KdcFlowAimFrame, setup_flow, ONE(0xa680, 0xa683), 20, true },
+    { "turn begin", 0x81a619, 3, KdcFlowTurnBegin, setup_controls, ONE(0xa619, 0xa646), 60, .controls = true },
+    { "aim frame", 0x81a680, 3, KdcFlowAimFrame, setup_controls, ONE(0xa680, 0xa683), 60, .controls = true },
     { "prediction length", 0x81aa0e, 3, KdcFlowPredictionLength, setup_aim_path, { { 0xaa0e, 0xaa29 }, { 0xaa2b, 0xaa34 }, { 0xaa3a, 0xaa3e }, { 0xaa44, 0xaa8b }, { 0xaa8d, 0xaa92 }, { 0xaa9a, 0xaab6 }, { 0xaab8, 0xaabd }, { 0xaaca, 0xaae0 }, { 0xaae3, 0xaaf1 } }, 400 },
-    { "spin frame", 0x81bfa9, 3, KdcFlowSpinFrame, setup_flow, ONE(0xbfa9, 0xbfac), 20, true },
-    { "spin buttons", 0x81bfb5, 3, KdcFlowSpinButtons, setup_flow, ONE(0xbfb5, 0xbfe1), 200, true },
-    { "power frame", 0x81c005, 3, KdcFlowPowerFrame, setup_flow, { { 0xc005, 0xc038 }, { 0xbffe, 0xc001 } }, 300, true },
+    { "spin frame", 0x81bfa9, 3, KdcFlowSpinFrame, setup_controls, ONE(0xbfa9, 0xbfb1), 60, .controls = true },
+    { "spin buttons", 0x81bfb5, 3, KdcFlowSpinButtons, setup_controls, ONE(0xbfb5, 0xbfe1), 60, .controls = true },
+    { "power frame", 0x81c005, 3, KdcFlowPowerFrame, setup_controls, ONE(0xc005, 0xc038), 60, .controls = true },
     { "shot committed", 0x81c04c, 3, KdcFlowShotCommitted, setup_flow, ONE(0xc04c, 0xc050), 20, true },
     { "load map graphics", 0x82b14b, 3, KdcFlowLoadMapGraphics, setup_map, ONE(0xb14b, 0xb16f), 10, true },
     { "load map collision", 0x82b1ca, 3, KdcFlowLoadMapCollision, setup_map, ONE(0xb1ca, 0xb220), 10, true },
@@ -2184,6 +2276,24 @@ const Unit kUnits[] = {
     { "ball to floor", 0x81bb3d, 3, KdcHleAimBallToFloor, setup_aim_point, ONE(0xbb3d, 0xbb4a), 40 },
     { "view angle", 0x81bb4a, 3, KdcHleAimViewAngle, setup_aim_angle, ONE(0xbb4a, 0xbb62), 100 },
     { "point priority", 0x81bb62, 2, KdcHleAimPointPriority, setup_aim_point, ONE(0xbb62, 0xbbc5), 600 },
+    /* Aiming controls: decomp_aim_controls.c. */
+    { "aim rom check", 0x818000, 3, KdcHleAimRomCheck, setup_controls, ONE(0x8000, 0x801a), 20 },
+    { "aim turn shot", 0x81b555, 2, KdcHleAimTurnShot, setup_controls, { { 0xb555, 0xb60a }, { 0xb60c, 0xb611 }, { 0xb617, 0xb672 }, { 0xb674, 0xb679 }, { 0xb67f, 0xb6ec } }, 1000 },
+    { "aim snap angle", 0x81b6c3, 2, KdcHleAimSnapAngle, setup_controls, ONE(0xb6c3, 0xb6ec), 300 },
+    { "aim look limits", 0x81b8eb, 3, KdcHleAimLookLimits, setup_controls, ONE(0xb8eb, 0xb908), 20 },
+    { "aim arrows draw", 0x81b908, 3, KdcHleAimArrowsDraw, setup_controls, ONE(0xb908, 0xb9a2), 300 },
+    { "aim look move", 0x81b9a2, 3, KdcHleAimLookMove, setup_controls, ONE(0xb9a2, 0xba0b), 300 },
+    { "aim start save", 0x81baf3, 3, KdcHleAimStartSave, setup_controls, ONE(0xbaf3, 0xbb18), 20 },
+    { "aim face aim", 0x81bca0, 3, KdcHleAimFaceAim, setup_controls, ONE(0xbca0, 0xbcb6), 300 },
+    { "aim shot start", 0x81be7a, 3, KdcHleAimShotStart, setup_controls, ONE(0xbe7a, 0xbe91), 300 },
+    { "aim shot tasks remove", 0x81c100, 3, KdcHleAimShotTasksRemove, setup_controls, ONE(0xc100, 0xc12e), 300 },
+    { "aim spin move", 0x81c12e, 2, KdcHleAimSpinMove, setup_controls, ONE(0xc12e, 0xc1d5), 300 },
+    { "aim status show", 0x83aeeb, 3, KdcHleAimStatusShow, setup_controls, ONE(0xaeeb, 0xaf1b), 300 },
+    { "aim status hide", 0x83af82, 3, KdcHleAimStatusHide, setup_controls, ONE(0xaf82, 0xaf96), 300 },
+    { "aim status clear", 0x83af96, 3, KdcHleAimStatusClear, setup_controls, ONE(0xaf96, 0xafa7), 300 },
+    { "aim menu upload", 0x83afdc, 3, KdcHleAimMenuUpload, setup_controls, ONE(0xafdc, 0xafe4), 20 },
+    { "aim spin window", 0x83b214, 3, KdcHleAimSpinWindow, setup_controls, ONE(0xb214, 0xb322), 1000 },
+    { "aim window erase", 0x83b326, 3, KdcHleAimWindowErase, setup_controls, ONE(0xb326, 0xb33d), 300 },
     { "object order", 0x82e26b, 3, KdcHleAimObjectOrder, setup_object_order, { { 0xe26b, 0xe2b2 }, { 0xe2b4, 0xe2b9 }, { 0xe4b9, 0xe5b1 }, { 0xe5e5, 0xe608 } }, 1000 },
     { "terrain occlusion", 0x8798c9, 3, KdcHleTerrainOcclusion, setup_terrain_occlusion, { { 0x98c9, 0x9965 }, { 0x99de, 0x99fe } }, 400 },
     { "over water", 0x82c85f, 3, KdcHleFloorOverWater, setup_water, ONE(0xc85f, 0xc875), 200 },
@@ -2270,6 +2380,7 @@ static bool run_case(const Unit *unit, Machine *m, bool replaced, bool compiled,
     g_trace_count = 0;
     g_at_boundary = false;
     g_block = unit->block ? unit : NULL;
+    g_wait_limit = unit->controls ? 1 + g_start.wait_seed % 5 : 0;
     g_compiled_call = compiled;
     (void)run_frame(unit->frame, true, false);
     g_block = NULL;
@@ -2455,6 +2566,68 @@ static unsigned floor_group(unsigned group, unsigned *total) {
     return failures;
 }
 
+/* The aiming controls by area, each with the code that its entries must reach:
+ * address, end. Calls handed to the interpreter are left out. */
+static const struct {
+    const char *name;
+    uint32_t code[4][2];
+    unsigned cases;                              /* for each entry */
+} kAimGroups[] = {
+    { "aiming loop", { { 0x81a619, 0x81a646 }, { 0x81a64a, 0x81a80e }, { 0x81a812, 0x81a815 } }, 150 },
+    { "aiming loop, final battle", { { 0x81a815, 0x81a936 }, { 0x81a93a, 0x81a956 } }, 300 },
+    { "score cards and menu", { { 0x81bcb6, 0x81be74 }, { 0x83afa7, 0x83afe4 } }, 120 },
+    { "shot task", { { 0x81be91, 0x81c04c }, { 0x81c050, 0x81c0f0 } }, 160 },
+};
+static bool in_group(unsigned group, uint32_t pc) {
+    for (unsigned r = 0; r < 4; ++r)
+        if (pc >= kAimGroups[group].code[r][0] && pc < kAimGroups[group].code[r][1]) return true;
+    return false;
+}
+
+/* Every entry of one area, the flow points included, a few frames at a time. */
+static unsigned aim_group(unsigned group, unsigned *total) {
+    static const uint32_t kFlow[] = { 0x81a619, 0x81a680, 0x81bfa9, 0x81bfb5, 0x81c005 };
+    const unsigned entries = kdc_aim_control_entry_count, flows = sizeof(kFlow) / sizeof(kFlow[0]);
+    const char *name = kAimGroups[group].name;
+    unsigned failures = 0, cases = 0, done = 0, yields = g_c_yields;
+    memset(g_covered, 0, sizeof(g_covered));
+    for (unsigned u = 0; u < entries + flows; ++u) {
+        const Unit *unit = u < entries ? &g_aim_units[u] : find_unit(kFlow[u - entries]);
+        if (!in_group(group, unit->pc)) continue;
+        unsigned finished = 0;
+        for (unsigned i = 0, bad = 0; i < kAimGroups[group].cases && bad < 3; ++i) {
+            uint64_t seed = (uint64_t)unit->pc << 32 | i;
+            ++cases;
+            make_case(unit, seed);
+            memset(g_pending, 0, sizeof(g_pending));
+            if (!run_case(unit, &g_original, false, false, 400000)) continue;
+            ++done; ++finished;
+            for (unsigned j = 0; j < sizeof(g_covered); ++j) g_covered[j] |= g_pending[j];
+            if (!run_case(unit, &g_replaced, true, false, 1000000) || g_replaced.failed) {
+                fprintf(stderr, "%s %06X seed %llu: replacement did not return\n", name,
+                        (unsigned)unit->pc, (unsigned long long)seed);
+                ++bad; ++failures;
+            } else if (!same(unit, seed)) {
+                fprintf(stderr, "  (%s from %06X)\n", name, (unsigned)unit->pc);
+                ++bad; ++failures;
+            }
+        }
+        if (finished * 2 < kAimGroups[group].cases) {
+            fprintf(stderr, "%s %06X: too many discarded cases\n", name, (unsigned)unit->pc);
+            ++failures;
+        }
+    }
+    for (unsigned r = 0; r < 4 && kAimGroups[group].code[r][0]; ++r) {
+        Unit code = { .name = name, .pc = kAimGroups[group].code[r][0] };
+        code.range[0][0] = (uint16_t)kAimGroups[group].code[r][0];
+        code.range[0][1] = (uint16_t)kAimGroups[group].code[r][1];
+        failures += report_uncovered(&code) != 0;
+    }
+    printf("%-28s %4u/%u cases, %u yields\n", name, done, cases, g_c_yields - yields);
+    *total += done;
+    return failures;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     FILE *f = fopen(argv[1], "rb");
@@ -2500,6 +2673,8 @@ int main(int argc, char **argv) {
     }
     for (unsigned i = 0; i < sizeof(kFloorGroups) / sizeof(kFloorGroups[0]); ++i)
         if (i % shards == shard) failures += floor_group(i, &total);
+    for (unsigned i = 0; i < sizeof(kAimGroups) / sizeof(kAimGroups[0]); ++i)
+        if (i % shards == shard) failures += aim_group(i, &total);
     printf("%u cases, %u replacement calls, %u yields, %u failures\n", total, g_c_calls,
            g_c_yields, failures);
     return failures != 0;

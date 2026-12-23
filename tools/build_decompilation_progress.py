@@ -38,8 +38,9 @@ REQUIRED_REPLACEMENT_FIELDS = (
 )
 OPTIONAL_REPLACEMENT_FIELDS = ("absorbs", "notes")
 ENTRY_HOOK_RE = re.compile(r"^\s*entry_hook\s+([0-9a-fA-F]+)\s+(\S+)")
-# The general table, and the special floors, which the first registers as a group.
-RECOVERED_ENTRIES = ("src/recovered_entries.c", "src/decomp_special_floors.c")
+# The general table, and two that it registers as groups.
+RECOVERED_ENTRIES = ("src/recovered_entries.c", "src/decomp_special_floors.c",
+                     "src/decomp_aim_controls.c")
 RECOVERED_ENTRY_RE = re.compile(r"^    (?:\{ |X\()0x[0-9a-f]{6},", re.MULTILINE)
 
 

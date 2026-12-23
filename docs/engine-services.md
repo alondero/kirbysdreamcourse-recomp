@@ -247,6 +247,6 @@ change. Two tests that failed on both builds then,
 
 ## Next candidates
 
-1. The aiming controls around the recovered [preview](aim-preview.md): `$81:A619`,
-   `$81:A815` and `$81:B555`.
+1. The windows and screens that the [aiming controls](aim-controls.md) hand over:
+   the status bar (`$83:AE80`), menu (`$83:B33D`) and score cards (`$83:C8DD`).
 2. The NMI handler shell `$80:819E`, which needs RTI support in recovered bodies.

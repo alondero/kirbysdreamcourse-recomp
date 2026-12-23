@@ -25,25 +25,19 @@ enum {                                           /* direct page */
 enum {
     ALTERNATE_MARKER = 0x1801, POINT_SCREEN_X = 0x39da, POINT_SCREEN_Y = 0x3bda,
     POINT_ART = 0x3dda, POINT_PRIORITY = 0x3fda, SHADOW_SCREEN_X = 0x41da,
-    SHADOW_SCREEN_Y = 0x43da, SHADOW_ART = 0x45da, FIRST_MARKER_SCREEN_X = 0x6aaa,
-    FIRST_MARKER_SCREEN_Y = 0x6aac, VIEW_ANGLE = 0x6abe, STEP_EVENT = 0x6ac6,
-    LEG = 0x6ac8, MARKER_COUNT = 0x6aca, MARKERS_ALLOWED = 0x6acc, MARKER_LIMIT = 0x6ace,
-    PAST_EDGE = 0x6ad0, STEP_LIMIT = 0x6ad2, STEPS_TO_POINT = 0x6ad4,
-    PREVIEW_KIND = 0x6ad6, EXTEND_DELAY = 0x6ada, SHOT_SPEED = 0x6adc,
-    PREVIEW_STALE = 0x6ae0, START_X_FRACTION = 0x6ae2, START_X = 0x6ae4,
-    START_Y_FRACTION = 0x6ae6, START_Y = 0x6ae8, START_Z_FRACTION = 0x6aea,
-    START_Z = 0x6aec, POINT_COUNT = 0x6aee, TRAIL_TIMER = 0x6af0, TRAIL_PHASE = 0x6af2,
-    MARKER_ART = 0x6af4, MARKER_SCREEN_X = 0x6afa, MARKER_SCREEN_Y = 0x6b00,
-    MARKER_PRIORITY = 0x6b06, MARKER_X_FRACTION = 0x6b0c, MARKER_X = 0x6b12,
-    MARKER_Y_FRACTION = 0x6b18, MARKER_Y = 0x6b1e, MARKER_Z_FRACTION = 0x6b24,
-    MARKER_Z = 0x6b2a, POINTS_BEFORE_EDGE = 0x6b30, POWER_MAX = 0x6b3c,
-    SPIN_SIDE = 0x6b50, SPIN_AHEAD = 0x6b52, OBJECT_SCREEN_X = 0xb638,
-    OBJECT_SCREEN_Y = 0xb678, STEPS = 0xb744, POINT_X_FRACTION = 0xb746, POINT_X = 0xbb46,
-    POINT_Y_FRACTION = 0xbf46, POINT_Y = 0xc346, POINT_Z_FRACTION = 0xc746,
-    POINT_Z = 0xcb46, POINT_FLOOR_FRACTION = 0xcf46, POINT_FLOOR = 0xd346,
-    SAVED_SPIN_X = 0xd866, SAVED_SPIN_Y = 0xd86a, SAVED_SPIN_ON = 0xd86e,
-    SAVED_X = 0xd8ae, SAVED_Y = 0xd8b6, AIM_ANGLE = 0xd9b4, CHOSEN_SPIN_SIDE = 0xd9b8,
-    CHOSEN_SPIN_AHEAD = 0xd9ba, OLD_AIRBORNE = 0xda0c, PREVIEW_FIXED = 0xed07,
+    SHADOW_SCREEN_Y = 0x43da, SHADOW_ART = 0x45da, STEP_EVENT = 0x6ac6, LEG = 0x6ac8,
+    MARKER_COUNT = 0x6aca, MARKERS_ALLOWED = 0x6acc, MARKER_LIMIT = 0x6ace,
+    PAST_EDGE = 0x6ad0, STEP_LIMIT = 0x6ad2, STEPS_TO_POINT = 0x6ad4, SHOT_SPEED = 0x6adc,
+    POINT_COUNT = 0x6aee, MARKER_ART = 0x6af4, MARKER_SCREEN_X = 0x6afa,
+    MARKER_SCREEN_Y = 0x6b00, MARKER_PRIORITY = 0x6b06, MARKER_X_FRACTION = 0x6b0c,
+    MARKER_X = 0x6b12, MARKER_Y_FRACTION = 0x6b18, MARKER_Y = 0x6b1e,
+    MARKER_Z_FRACTION = 0x6b24, MARKER_Z = 0x6b2a, POINTS_BEFORE_EDGE = 0x6b30,
+    OBJECT_SCREEN_X = 0xb638, OBJECT_SCREEN_Y = 0xb678, STEPS = 0xb744,
+    POINT_X_FRACTION = 0xb746, POINT_X = 0xbb46, POINT_Y_FRACTION = 0xbf46,
+    POINT_Y = 0xc346, POINT_Z_FRACTION = 0xc746, POINT_Z = 0xcb46,
+    POINT_FLOOR_FRACTION = 0xcf46, POINT_FLOOR = 0xd346, SAVED_SPIN_X = 0xd866,
+    SAVED_SPIN_Y = 0xd86a, SAVED_SPIN_ON = 0xd86e, SAVED_X = 0xd8ae, SAVED_Y = 0xd8b6,
+    OLD_AIRBORNE = 0xda0c,
 
     /* Sprite lists of the points and markers. */
     ART_POINT_AIR_WET = 0x8f39, ART_POINT_GROUND_WET = 0x8f52, ART_BALL = 0x8f57,
@@ -1596,7 +1590,7 @@ RecompReturn KdcAimPreviewFollow(CpuState *cpu) {
 /* $81:A98F. Nothing has changed. A guide of kind 2 grows to its full number of markers
  * once the aim has been still for a while. */
 static RecompReturn PreviewIdle(CpuState *cpu) {
-    LdaAbs(cpu, 0xa98f, PREVIEW_FIXED);
+    LdaAbs(cpu, 0xa98f, FINAL_BATTLE);
     if (!Bne(cpu, 0xa992)) {
         LdaAbs(cpu, 0xa994, PREVIEW_KIND);
         CmpImm(cpu, 0xa997, 2);

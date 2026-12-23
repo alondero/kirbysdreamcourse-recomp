@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "decomp_aim_controls.h"
 #include "decomp_ball_physics.h"
 #include "decomp_course_flow.h"
 #include "decomp_enemy_effects.h"
@@ -162,6 +163,10 @@ void KdcRecoveredEntriesInstall(void)
         const KdcFloorEntry *floor = &kdc_special_floor_entries[i];
         Register(floor->pc, floor->frame_size, 0, floor->body);
     }
+    for (unsigned i = 0; i < kdc_aim_control_entry_count; ++i) {
+        const KdcAimEntry *aim = &kdc_aim_control_entries[i];
+        Register(aim->pc, aim->frame_size, 0, aim->body);
+    }
     installed = true;
 }
 
@@ -177,5 +182,7 @@ bool KdcRecoveredEntryActive(uint32_t pc)
         if (((entries[i].pc ^ pc) & 0x7fffffu) == 0) return true;
     for (unsigned i = 0; installed && i < kdc_special_floor_entry_count; ++i)
         if (((kdc_special_floor_entries[i].pc ^ pc) & 0x7fffffu) == 0) return true;
+    for (unsigned i = 0; installed && i < kdc_aim_control_entry_count; ++i)
+        if (((kdc_aim_control_entries[i].pc ^ pc) & 0x7fffffu) == 0) return true;
     return false;
 }

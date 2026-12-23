@@ -12,6 +12,7 @@
 #include "decomp_course_flow.h"
 
 #include "decomp_65816.h"
+#include "decomp_aim_controls.h"
 #include "decomp_aim_preview.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_upload_queue.h"
@@ -30,7 +31,7 @@ enum {
     TERRAIN_BUCKETS_ENABLED = 0xed07,
     LESSON = 0xed5b,                 /* the rules demonstration */
     DP_CURRENT_SLOT = 0xd2,
-    SPIN_X = 0x6b50, POWER = 0x6b3a, POWER_MAX = 0x6b3c, POWER_STEP = 0x6b3e,
+    POWER_MAX = 0x6b3c,
 };
 #define PALETTE_COPY_COURSE 0x8090e7u
 #define STREAM_DECODE 0x809f18u
@@ -307,15 +308,14 @@ BLOCK(KdcFlowPaletteAltSelect, 0xd85b, PaletteAltSelect)
 /* $81:A619: a player's turn begins. */
 static RecompReturn TurnBegin(CpuState *cpu) {
     REACH(0xa619);
-    StzAbs(cpu, 0xa619, 0x6ac0);
-    return GuestResumeOriginal(cpu, 0xa61c);
+    return KdcAimTurnBegin(cpu);
 }
 BLOCK(KdcFlowTurnBegin, 0xa619, TurnBegin)
 
 /* $81:A680: one frame of aiming. */
 static RecompReturn AimFrame(CpuState *cpu) {
     REACH(0xa680);
-    return CallNearOriginal(cpu, 0xa680, 0xbcb6);
+    return KdcAimAimFrame(cpu);
 }
 BLOCK(KdcFlowAimFrame, 0xa680, AimFrame)
 
@@ -332,65 +332,21 @@ BLOCK(KdcFlowPredictionLength, 0xaa0e, PredictionLength)
 /* $81:BFA9: one frame of choosing spin. */
 static RecompReturn SpinFrame(CpuState *cpu) {
     REACH(0xbfa9);
-    return CallNearOriginal(cpu, 0xbfa9, 0xc12e);
+    return KdcAimSpinFrame(cpu);
 }
 BLOCK(KdcFlowSpinFrame, 0xbfa9, SpinFrame)
 
 /* $81:BFB5: act on the buttons one frame later. */
 static RecompReturn SpinButtons(CpuState *cpu) {
     REACH(0xbfb5);
-    LdaAbs(cpu, 0xbfb5, SPIN_X);
-    StaAbs(cpu, 0xbfb8, 0xd9b8);
-    LdaAbs(cpu, 0xbfbb, JOY_PRESSED);
-    AndImm(cpu, 0xbfbe, 0x8000);     /* B: back to aiming */
-    if (!Beq(cpu, 0xbfc1)) {
-        JmpAbs(cpu, 0xbfc3);
-        return GuestResumeOriginal(cpu, 0xc089);
-    }
-    LdaAbs(cpu, 0xbfc6, JOY_PRESSED);
-    AndImm(cpu, 0xbfc9, 0x0080);     /* A: accept */
-    if (Beq(cpu, 0xbfcc)) return GuestResumeOriginal(cpu, 0xbfa9);
-    LdaAbs(cpu, 0xbfce, TERRAIN_BUCKETS_ENABLED);
-    if (!Beq(cpu, 0xbfd1)) {
-        LdaImm(cpu, 0xbfd3, 0x3f);
-        StaAbs(cpu, 0xbfd6, POWER);
-        JmpAbs(cpu, 0xbfd9);
-        return GuestResumeOriginal(cpu, 0xc04c);
-    }
-    LdyDp(cpu, 0xbfdc, DP_CURRENT_SLOT);
-    LdaImm(cpu, 0xbfde, 3);
-    return GuestResumeOriginal(cpu, 0xbfe1);
+    return KdcAimSpinButtons(cpu);
 }
 BLOCK(KdcFlowSpinButtons, 0xbfb5, SpinButtons)
 
 /* $81:C005: one frame of the power meter: up to the maximum, then down. */
 static RecompReturn PowerFrame(CpuState *cpu) {
     REACH(0xc005);
-    LdaAbs(cpu, 0xc005, JOY_PRESSED);
-    AndImm(cpu, 0xc008, 0x0080);
-    if (!Bne(cpu, 0xc00b)) {
-        LdaAbs(cpu, 0xc00d, POWER);
-        Clc(cpu, 0xc010);
-        AdcAbs(cpu, 0xc011, POWER_STEP);
-        if (!Bmi(cpu, 0xc014) && !Beq(cpu, 0xc016)) {
-            StaAbs(cpu, 0xc018, POWER);
-            CmpAbs(cpu, 0xc01b, POWER_MAX);
-            if (!Bcc(cpu, 0xc01e)) {
-                LdaAbs(cpu, 0xc020, POWER_MAX);
-                StaAbs(cpu, 0xc023, POWER);
-                LdaAbs(cpu, 0xc026, POWER_STEP);
-                EorImm(cpu, 0xc029, 0xffff);
-                IncA(cpu, 0xc02c);
-                StaAbs(cpu, 0xc02d, POWER_STEP);
-                Bra(cpu, 0xc030);
-            }
-            LdaImm(cpu, 0xbffe, 0);
-            return GuestResumeOriginal(cpu, 0xc001);
-        }
-        StzAbs(cpu, 0xc032, POWER);
-    }
-    LdaImm(cpu, 0xc035, 0);
-    return GuestResumeOriginal(cpu, 0xc038);
+    return KdcAimPowerFrame(cpu);
 }
 BLOCK(KdcFlowPowerFrame, 0xc005, PowerFrame)
 
