@@ -1,4 +1,5 @@
 """The C that tools/scene_lifter writes runs exactly like the original code."""
+import os
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -40,6 +41,48 @@ class SceneLifterTests(NativeTest):
             if path.is_file():
                 self.assertNotIn(emit.COPYRIGHT_NOTE, path.read_text(encoding='utf-8', errors='replace'), name)
 
+    def check_entries(self, routines, entries):
+        """Each entry is registered for the register widths that its instruction runs with."""
+        in_ram = {ram for _, ram, _ in emit.SERVICES.values()}
+        statuses = {pc: status for pc, _, status, _ in entries if pc & 0xffff not in in_ram}
+        self.assertEqual({hex(pc): status for pc, status in statuses.items()},
+                         {hex(pc): routines.status(pc) for pc in statuses})
+        frames = {pc: frame for pc, frame, _, resume in entries if not resume}
+        # Ends in KdcHleGridPaint, whose return is an RTS.
+        self.assertEqual((routines.frame_size(0x83def0), frames[0x83def0]), (2, 2))
+        # Waits with an 8-bit accumulator.
+        self.assertEqual([hex(pc) for pc, _, status, resume in entries if resume and status],
+                         ['0x809ad7', '0x81d985'])
+
+    def test_a_frame_size_is_never_guessed(self):
+        rom = self.usa_rom()
+        ownership = scene_lifter.Ownership()
+        code_map = scene_lifter.CodeMap(scene_lifter.Rom(rom), ownership)
+        frames = ownership.frames
+        ownership.frames = {pc: size for pc, size in frames.items() if pc != 0x83df35}
+        with self.assertRaisesRegex(ValueError, r'\$83DEF0 continues at \$83DF35 \(KdcHleGridPaint\)'):
+            scene_lifter.Routines(code_map, ownership).frame_size(0x83def0)
+        ownership.frames = frames
+        ownership.maintained_frames[0x82b0a4] = 2
+        with self.assertRaisesRegex(ValueError, r'\$82B0A4 .* pops 2 bytes, not 3'):
+            scene_lifter.Routines(code_map, ownership)
+
+    def test_interpreter_enters_and_leaves_recovered_code_as_the_original_does(self):
+        rom = self.usa_rom()
+        _, files = scene_lifter.lift(rom)
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            scene_lifter.write(files, directory / 'scenes')
+            test = self.build(
+                directory, 'scene_arrivals_test',
+                *(directory / 'scenes' / name for name in files if name.endswith('.c')),
+                *sorted((ROOT / 'src').glob('decomp_*.c')), 'src/recovered_entries.c', 'src/scene_entries.c',
+                'runner/snes/interp_bridge.c', 'runner/snes/interp816.c', 'runner/snes/tier2_capture.c',
+                'runner/snes/cx4.c', 'runner/sha256.c', includes=['runner/snes', directory / 'scenes'],
+                strict=False, jobs=SHARDS, flags=['-O0', '-DKDC_SCENES', '-Wl,--wrap=GuestContinue'])
+            env = {key: value for key, value in os.environ.items() if not key.startswith('SNESRECOMP_')}
+            self.execute(test, rom, env=env)
+
     def test_lifted_code_matches_the_original_instruction_by_instruction(self):
         rom = self.usa_rom()
         routines, files = scene_lifter.lift(rom)
@@ -52,13 +95,28 @@ class SceneLifterTests(NativeTest):
             maintained = [path for _, path, _ in maintained_scenes()]
             oracle = self.build(
                 directory, 'decomp_scenes_test', *sources, *maintained, 'src/decomp_guest.c',
-                'runner/snes/interp816.c', includes=['runner/snes', directory / 'scenes'], strict=False, jobs=SHARDS,
+                'src/scene_entries.c', 'runner/snes/interp816.c',
+                includes=['runner/snes', directory / 'scenes'], strict=False, jobs=SHARDS,
                 flags=['-O1', '-include', str(ROOT / 'tests/decomp_scenes_probe.h')])
             runs = [(shard, SHARDS, CASES) for shard in range(SHARDS)] + \
                 [(0, 1, cases, f'{pc:06x}') for pc, cases in RARE.items()]
             with ThreadPoolExecutor(SHARDS) as pool:
                 results = list(pool.map(lambda run: self.execute(oracle, rom, *run), runs))
-        executed = {int(pc, 16) | 0x800000 for result in results for pc in result.stdout.split()}
+            entries = self.execute(oracle, rom, 'entries').stdout
+        said = {(word, int(pc, 16) | 0x800000) for result in results
+                for word, pc in map(str.split, result.stdout.splitlines())}
+        executed = {pc for word, pc in said if word == 'executed'}
+        self.check_entries(routines, [(int(line.split()[0], 16), *map(int, line.split()[1:]))
+                                      for line in entries.splitlines()])
+        # A frame size counts when the C returns, and every such run checked it. That must
+        # include each older unit that a routine ends in, whose size the lifter looks up.
+        self.assertEqual([hex(pc) for word, pc in sorted(said)
+                          if word == 'tail' and ('returned', pc) not in said], [],
+                         'units whose return no run reached')
+        own = {head for head, code in routines.code.items()
+               if head not in emit.SERVICE_ROM_PCS and any(routines.decode(pc).mn in ('RTS', 'RTL') for pc in code)}
+        self.assertEqual([hex(pc) for pc in sorted(own) if ('returned', pc) not in said], [],
+                         'routines with a return of their own that no run left by it')
         # The oracle runs the task services where the game does, in RAM.
         for head, ram, _ in emit.SERVICES.values():
             executed |= {pc for pc in routines.code[head]

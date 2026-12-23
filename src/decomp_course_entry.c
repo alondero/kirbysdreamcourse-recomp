@@ -258,9 +258,9 @@ static RecompReturn FirstShotIntro(CpuState *cpu) {
 }
 
 const KdcRoutine kdc_course_entry_routines[] = {
-    { 0x828f5b, 3, 0, SandClassLeftover, NULL },
-    { 0x82a3a5, 3, 0, SkyPaletteLoad, RESUMES(0xa3ac) },
-    { 0x82a979, 3, 0, CurrentCapLeftover, NULL },
+    { 0x828f5b, 0, 0, SandClassLeftover, NULL },
+    { 0x82a3a5, 0, 0, SkyPaletteLoad, RESUMES(0xa3ac) },
+    { 0x82a979, 0, 0, CurrentCapLeftover, NULL },
     { 0x82ac94, 3, 0, PausedTaskPush, NULL },
     { 0x82b0a4, 3, 0, ComputeMapNumber, NULL },
     { 0x82b0c1, 3, 0, HoleOpen, RESUMES(0xb0f0, 0xb102) },

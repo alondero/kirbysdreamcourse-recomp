@@ -123,14 +123,15 @@ def _table_entry(routines, head, structure, name, registered):
     # The return addresses that begin another entry are registered as that entry.
     resumes = [pc for pc in sorted(structure.resumes)
                if pc not in routines.code and pc not in registered]
-    m, x = routines.map.widths[head]
-    status = m << 5 | x << 4
+    status = routines.status(head)
     line = f'    {{ 0x{head:06x}, {routines.frame_size(head)}, {hex(status) if status else 0}, {name}, '
     if not resumes:
         return [line + 'NULL },']
     lines, line = [], line + 'RESUMES('
     for pc in resumes:
-        item = pc16(pc) + (', ' if pc != resumes[-1] else ') },')
+        status = routines.status(pc)
+        item = pc16(pc) if not status else f'WITH_STATUS({pc16(pc)}, {hex(status)})'
+        item += (', ' if pc != resumes[-1] else ') },')
         if len(line + item) > 100:
             lines.append(line.rstrip())
             line = '        '
@@ -212,8 +213,9 @@ def sources(routines, ownership):
               '};', '', '/* Called from other files. */',
               *(f'RecompReturn {names.routine(head)}(CpuState *cpu);' for head in sorted(public)), '',
               '/* Hand-written routines that lifted code continues at. */', '#define KDC_SCENE_TAILS(X) \\',
-              *(f'    X({name}) \\' for name in sorted(tails)), '',
-              '#define KDC_DECLARE_TAIL(name) RecompReturn name(CpuState *cpu);',
+              *(f'    X({name}, 0x{pc:06x}) \\' for pc, name in sorted(routines.callable_units.items())
+                if name in tails), '',
+              '#define KDC_DECLARE_TAIL(name, pc) RecompReturn name(CpuState *cpu);',
               'KDC_SCENE_TAILS(KDC_DECLARE_TAIL)', '', '#endif']
     index = [f'/* {COPYRIGHT_NOTE} */', '#include "scene_entries.h"', '']
     index += [f'extern const KdcRoutine kdc_{name}_routines[];\nextern const unsigned '

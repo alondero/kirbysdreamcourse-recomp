@@ -800,7 +800,7 @@ static RecompReturn ThawWait(CpuState *cpu) {
 
 const KdcRoutine kdc_reactions_routines[] = {
     { 0x82db79, 3, 0, ReactionStartByAbility, NULL },
-    { 0x82db9a, 3, 0, ReactionStart, RESUMES(0xdb9f) },
+    { 0x82db9a, 0, 0, ReactionStart, RESUMES(0xdb9f) },
     { 0x82dbf3, 3, 0, BurntStart, NULL },
     { 0x82dbff, 3, 0, ShockedStart, NULL },
     { 0x82dc09, 3, 0, BlownAwayStart, NULL },

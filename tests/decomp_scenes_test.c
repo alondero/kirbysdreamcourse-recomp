@@ -13,6 +13,12 @@
  * - A run starts at a routine's top or at any of its resume points, and ends when
  *   the routine returns or continues in another one. That one has its own runs.
  *
+ * The C is entered as the interpreter enters it: through the entries that
+ * src/scene_entries.c installs, with the registers as wide as the table says. When
+ * it returns, the framework takes the next PC from the stack below S, where the
+ * registered frame size says the frame was. That PC must be the original's. If the C
+ * ends in an older unit, the original runs on alone up to its return for this.
+ *
  * Memory is compared at the end of a run, together with a hash of all register
  * writes. The program prints which instructions the original executed; the Python
  * test compares them with the declared code. No ROM bytes are embedded here. */
@@ -55,8 +61,11 @@ static Step g_steps[MAX_STEPS];
 static unsigned g_count, g_calls;
 static uint32_t g_seed;
 static unsigned g_deadline;      /* the step at which a frame ends */
-static bool g_left, g_is_yield;
-static uint32_t g_yield_pc;
+static bool g_left;              /* the C went elsewhere, to g_left_for, instead of returning */
+static bool g_is_yield;          /* it did so through the interpreter */
+static bool g_declined;          /* it would not start */
+static uint32_t g_left_for;
+static uint32_t g_arrival;       /* the PC at which the interpreter enters C */
 static bool g_stack_store, g_overwrote_stack;    /* store relative to S; the others */
 
 Snes *g_snes;
@@ -223,6 +232,7 @@ int interp_bridge_lle_master_deadline_reached(const CpuState *cpu) {
     return g_count == g_deadline;
 }
 bool interp_bridge_in_interrupt_body(void) { return false; }
+uint32_t interp_bridge_recovered_pc(void) { return g_arrival; }
 void interp_bridge_run_original_next(uint32_t pc24) { (void)pc24; }
 uint64_t snes_beam_frame_driver_next_hdma_event(bool *init) { *init = false; return UINT64_MAX; }
 void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) { (void)init; (void)event; }
@@ -239,7 +249,7 @@ bool interp_bridge_interrupt_boundary(CpuState *cpu, uint32_t pc24) {
 }
 RecompReturn interp_bridge_lle_yield_unwind(CpuState *cpu, uint32 pc24) {
     (void)cpu;
-    if (!g_left) { g_left = true; g_is_yield = true; g_yield_pc = pc24 & 0xffffff; }
+    if (!g_left) { g_left = true; g_is_yield = true; g_left_for = pc24 & 0xffffff; }
     return YIELD;
 }
 RecompReturn interp_tier_run_call_frame(CpuState *cpu, uint32 pc24, uint32 site, uint8 frame,
@@ -260,9 +270,13 @@ RecompReturn cpu_dispatch_call_pc_pushed(CpuState *cpu, uint32 pc24, uint32 site
 }
 
 /* A jump into an older unit ends the run. */
-#define TAIL(name) RecompReturn name(CpuState *cpu) { \
-        (void)cpu; g_left = true; g_is_yield = false; return YIELD; }
+#define TAIL(name, pc) RecompReturn name(CpuState *cpu) { \
+        (void)cpu; g_left = true; g_is_yield = false; g_left_for = pc; return YIELD; }
 KDC_SCENE_TAILS(TAIL)
+#define TAIL_PC(name, pc) pc,
+static const uint32_t kTails[] = { KDC_SCENE_TAILS(TAIL_PC) };
+enum { TAIL_COUNT = sizeof(kTails) / sizeof(kTails[0]) };
+static bool g_tail_returned[TAIL_COUNT];         /* a run followed the original to its return */
 
 /* ---- Runs ---- */
 
@@ -287,39 +301,91 @@ static uint32_t step_original(uint32_t pc) {
     return (uint32_t)ip->k << 16 | ip->pc;
 }
 
-static const KdcRoutine *find_routine(uint32_t pc, bool *at_top) {
+/* What KdcSceneEntriesInstall registers, and the table row that it comes from. */
+typedef struct Entry {
+    uint32_t pc;                 /* without the FastROM bit */
+    uint8_t frame_size;
+    InterpRecoveredBody body;
+    const KdcRoutine *routine;
+    uint32_t resume;             /* 0: the routine's top */
+    bool returned;               /* and the framework found the way back */
+} Entry;
+static Entry g_entries[16384];
+static unsigned g_entry_count;
+
+static Entry *find_entry(uint32_t pc) {
+    unsigned low = 0, high = g_entry_count;
+    while (low < high) {
+        const unsigned middle = (low + high) / 2;
+        if (g_entries[middle].pc < (pc & 0x7fffff)) low = middle + 1;
+        else high = middle;
+    }
+    return low < g_entry_count && g_entries[low].pc == (pc & 0x7fffff) ? &g_entries[low] : NULL;
+}
+static void add_entry(uint32_t pc, uint8_t frame_size, unsigned flags, InterpRecoveredBody body) {
+    (void)flags;
+    if (g_entry_count == sizeof(g_entries) / sizeof(g_entries[0]) || (frame_size != 2 && frame_size != 3) ||
+        (g_entry_count && g_entries[g_entry_count - 1].pc >= pc)) {
+        fprintf(stderr, "%06X: registered twice, out of order or with frame size %u\n", (unsigned)pc, frame_size);
+        exit(1);
+    }
+    g_entries[g_entry_count++] = (Entry){ .pc = pc, .frame_size = frame_size, .body = body };
+}
+static void link_entry(uint32_t pc, const KdcRoutine *routine, uint32_t resume) {
+    Entry *e = find_entry(pc);
+    if (!e || e->routine) {
+        fprintf(stderr, "%06X: not registered, or in two rows\n", (unsigned)pc);
+        exit(1);
+    }
+    e->routine = routine;
+    e->resume = resume;
+}
+static void install_entries(void) {
+    unsigned rows = 0;
+    KdcSceneEntriesInstall(add_entry);
     for (unsigned u = 0; u < kdc_scene_unit_count; ++u)
         for (unsigned i = 0; i < *kdc_scene_units[u].count; ++i) {
             const KdcRoutine *r = &kdc_scene_units[u].routines[i];
-            if (((r->pc ^ pc) & 0x7fffff) == 0) { *at_top = true; return r; }
-            if (((r->pc ^ pc) & 0x7f0000) != 0) continue;
-            for (const uint16_t *at = r->resume; at && *at; ++at)
-                if (*at == (uint16_t)pc) { *at_top = false; return r; }
+            link_entry(r->pc, r, 0);
+            ++rows;
+            for (const uint32_t *at = r->resume; at && *at; ++at, ++rows)
+                link_entry((r->pc & 0xff0000) | ResumePc(*at), r, *at);
         }
-    return NULL;
+    if (rows != g_entry_count) {
+        fprintf(stderr, "%u entries registered, %u in the tables\n", g_entry_count, rows);
+        exit(1);
+    }
+}
+static uint8_t entry_status(const Entry *e) {
+    return e->resume ? ResumeStatus(e->resume) : e->routine->status;
+}
+
+static void arrive(const Entry *e, uint32_t pc) {
+    const unsigned before = g_count;
+    g_m->cpu.PB = (uint8_t)(pc >> 16);
+    g_arrival = pc;
+    g_guest_yield_depth = 0;
+    g_left = g_is_yield = false;
+    (void)e->body(&g_m->cpu);
+    g_declined = g_left && g_is_yield && g_count == before && g_count != g_deadline;
 }
 
 static void run_c(uint32_t pc) {
-    bool top = true;
-    const KdcRoutine *r = find_routine(pc, &top);
+    const Entry *e = find_entry(pc);
     for (;;) {
-        g_m->cpu.PB = (uint8_t)(pc >> 16);
-        g_guest_resume_pc = top ? 0 : (uint16_t)pc;
-        g_guest_yield_depth = 0;
-        g_left = g_is_yield = false;
-        (void)GuestContinue(&g_m->cpu, (uint16_t)pc, r->body);
-        if (!g_left || !g_is_yield || !g_count) return;
+        arrive(e, pc);
+        if (!g_left || !g_is_yield || !g_count || g_declined) return;
         if (g_count == g_deadline) return;
         const uint8_t op = bus_read(g_steps[g_count - 1].pc);
         const unsigned frame = op == 0x20 || op == 0xfc ? 2 : op == 0x22 ? 3 : 0;
         if (!frame || g_steps[g_count - 1].call) return;     /* continues elsewhere */
         if (++g_calls > MAX_CALLS) return;
-        const bool operands = op == 0x20 && (uint16_t)g_yield_pc == 0x1030;
+        const bool operands = op == 0x20 && (uint16_t)g_left_for == 0x1030;
         g_steps[g_count - 1].call = (int8_t)(operands ? 5 : frame);
         pc = outside_call(g_count - 1, frame, operands);
-        r = find_routine(pc, &top);
-        if (!r || top) {                     /* the call returns to another routine */
-            g_yield_pc = pc;
+        e = find_entry(pc);
+        if (!e || !e->resume) {              /* the call returns to another routine */
+            g_left_for = pc;
             return;
         }
     }
@@ -336,7 +402,55 @@ static bool equal(const Step *a, const Step *b) {
            a->cycles == b->cycles;
 }
 
-static bool run_original(uint32_t pc, uint32_t from) {
+/* Two older units jump to an address that they compute from a value which is random
+ * here. The C has been compared by now, so give them one that the game could have. */
+static bool make_computed_jump_valid(uint32_t pc) {
+    enum { ENQUEUE = 0x808b09, ENQUEUE_JUMP = 0x808b0b, CLEAR_UNUSED_SPRITES = 0x80886f, CLEAR_JUMP = 0x808886 };
+    CpuState *c = &g_m->cpu;
+    switch (pc | 0x800000) {
+    case ENQUEUE: c->A %= 10; break;             /* the sprite's priority */
+    case CLEAR_UNUSED_SPRITES: {                 /* where the sprites end in OAM */
+        const uint16_t end = (uint16_t)(0x600 + g_m->wram[c->D + 0x2c] % 0x80 * 4);
+        g_m->wram[c->D + 0x2c] = (uint8_t)end;
+        g_m->wram[c->D + 0x2d] = (uint8_t)(end >> 8);
+        break;
+    }
+    case ENQUEUE_JUMP: case CLEAR_JUMP: return true;
+    }
+    return false;
+}
+
+/* The original alone, from where the C went to an older unit, up to the return of the
+ * routine that the run started in, which takes S above where it was. False if a pointer
+ * or a task service is in the way. */
+static bool run_to_return(uint32_t *pc) {
+    for (unsigned i = g_count; i < MAX_ORDINARY_STEPS; ++i) {
+        const uint8_t op = bus_read(*pc);
+        const bool returns = op == 0x60 || op == 0x6b;
+        const bool long_call = op == 0x22, near_call = op == 0x20;
+        const bool unwinds = returns && g_m->cpu.S >= g_start.cpu.S;
+        if (!make_computed_jump_valid(*pc) && ((returns && !unwinds) || op == 0x6c || op == 0x7c || op == 0xdc ||
+            op == 0xfc || op == 0x40 || op == 0x00 || (near_call && bus_read(*pc + 2) < 0x80))) return false;
+        if ((op & 0x1f) == 0x10) decide(op, i);
+        g_steps[i] = snapshot(*pc);
+        *pc = step_original(*pc);
+        if (unwinds) return true;
+        if (long_call || near_call) *pc = outside_call(i, long_call ? 3 : 2, false);
+    }
+    return false;
+}
+
+/* Where interp_bridge.c continues when a recovered body has returned: `S` is above a
+ * frame of the registered size. */
+static uint32_t framework_continues_at(const Entry *e) {
+    const CpuState *c = &g_m->cpu;
+    const uint16_t frame = (uint16_t)(c->S - e->frame_size);
+    const uint16_t popped = (uint16_t)(g_m->wram[(uint16_t)(frame + 1)] | g_m->wram[(uint16_t)(frame + 2)] << 8);
+    const uint8_t bank = e->frame_size == 3 ? g_m->wram[c->S] : (uint8_t)(g_arrival >> 16);
+    return (uint32_t)bank << 16 | (uint16_t)(popped + 1);
+}
+
+static bool run_original(uint32_t pc, uint32_t from, uint32_t *next) {
     for (unsigned i = 0; i < g_count; ++i) {
         const uint8_t op = bus_read(pc);
         if ((op & 0x1f) == 0x10) decide(op, i);
@@ -357,9 +471,10 @@ static bool run_original(uint32_t pc, uint32_t from) {
         }
     }
     snes_refresh_charge();
-    if (g_left && g_is_yield && ((pc ^ g_yield_pc) & 0x7fffff) != 0) {
+    *next = pc;
+    if (g_left && ((pc ^ g_left_for) & 0x7fffff) != 0) {
         fprintf(stderr, "from %06X seed %u: C continues at %06X, the original at %06X\n",
-                (unsigned)from, g_seed, (unsigned)g_yield_pc, (unsigned)pc);
+                (unsigned)from, g_seed, (unsigned)g_left_for, (unsigned)pc);
         return false;
     }
     return true;
@@ -422,13 +537,19 @@ static int run_case(uint32_t pc, uint8_t status, uint32_t seed) {
     g_m = &g_c;
     memset(g_steps, 0, g_count * sizeof(g_steps[0]));
     g_count = g_calls = 0;
-    g_overwrote_stack = false;
+    g_overwrote_stack = g_declined = false;
     run_c(pc);
+    if (g_declined) {
+        fprintf(stderr, "from %06X seed %u: no C runs at %06X with P=%02X\n", (unsigned)pc, g_seed,
+                (unsigned)g_arrival, g_c.cpu.P);
+        return 0;
+    }
     if (pc != CLEARS_MEMORY && (g_overwrote_stack || !services_intact())) return -1;
     snes_refresh_charge();
     g_original = g_start;
     g_m = &g_original;
-    if (!run_original(pc, pc)) return 0;
+    uint32_t next = 0;
+    if (!run_original(pc, pc, &next)) return 0;
     Step a = snapshot(0);
     g_m = &g_c;
     Step b = snapshot(0);
@@ -444,40 +565,83 @@ static int run_case(uint32_t pc, uint8_t status, uint32_t seed) {
         fprintf(stderr, "from %06X seed %u: memory or register writes differ\n", (unsigned)pc, g_seed);
         return 0;
     }
+    /* A yield names its PC. A return leaves it to the registered frame size. */
+    if (g_left && g_is_yield) return 1;
+    Entry *arrival = find_entry(g_arrival);
+    g_m = &g_original;
+    const uint32_t unit = g_left_for;
+    if (g_left && !run_to_return(&next)) return 1;
+    if (!arrival->routine->frame_size || ((framework_continues_at(arrival) ^ next) & 0x7fffff) != 0) {
+        fprintf(stderr, "from %06X seed %u: with frame size %u, the framework continues at %06X, "
+                "the original at %06X\n", (unsigned)pc, g_seed, arrival->routine->frame_size,
+                (unsigned)framework_continues_at(arrival), (unsigned)next);
+        return 0;
+    }
+    arrival->returned = true;
+    for (unsigned k = 0; g_left && k < TAIL_COUNT; ++k)
+        if (kTails[k] == unit) g_tail_returned[k] = true;
     return 1;
 }
 
+/* With other register widths than its C is written for, an entry must leave the
+ * machine alone and name its own PC, so that the original instruction runs. */
+static bool declines_other_widths(const Entry *e, uint32_t pc) {
+    for (unsigned bit = CPU_P_X; bit <= CPU_P_M; bit <<= 1) {
+        make_case(pc, entry_status(e) ^ (uint8_t)bit, 1);
+        g_deadline = MAX_STEPS;
+        g_c = g_start;
+        g_m = &g_c;
+        g_count = 0;
+        arrive(e, pc);
+        const Step before = (g_m = &g_start, snapshot(pc)), after = (g_m = &g_c, snapshot(pc));
+        if (!g_declined || g_left_for != pc || !equal(&before, &after) ||
+            memcmp(g_c.wram, g_start.wram, WRAM_SIZE) != 0) {
+            fprintf(stderr, "%06X runs with P=%02X\n", (unsigned)pc, g_start.cpu.P);
+            return false;
+        }
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
-    if (argc < 5) return 2;                      /* ROM, shard, shards, cases [, pc] */
+    if (argc < 3) return 2;                      /* ROM, "entries" | ROM, shard, shards, cases [, pc] */
     FILE *f = fopen(argv[1], "rb");
     if (!f || fread(g_rom, 1, ROM_SIZE, f) != ROM_SIZE) return 2;
     fclose(f);
+    install_entries();
+    if (strcmp(argv[2], "entries") == 0) {       /* the tables: PC, frame size, status, 1 for a resume */
+        for (const Entry *e = g_entries; e < g_entries + g_entry_count; ++e)
+            printf("%06x %u %u %u\n", (unsigned)e->pc | 0x800000, e->routine->frame_size, entry_status(e),
+                   e->resume != 0);
+        return 0;
+    }
+    if (argc < 5) return 2;
     const unsigned shard = (unsigned)atoi(argv[2]), shards = (unsigned)atoi(argv[3]);
     const unsigned cases = (unsigned)atoi(argv[4]);
     const uint32_t only = argc > 5 ? (uint32_t)strtoul(argv[5], NULL, 16) : 0;
     s_ip = interp816_init(NULL, interp_read, interp_write);
     unsigned entry = 0, done = 0, failures = 0, discarded = 0;
-    for (unsigned u = 0; u < kdc_scene_unit_count; ++u)
-        for (unsigned i = 0; i < *kdc_scene_units[u].count; ++i) {
-            const KdcRoutine *r = &kdc_scene_units[u].routines[i];
-            for (int point = -1; point < 0 || (r->resume && r->resume[point]); ++point) {
-                const uint32_t pc = point < 0 ? r->pc : (r->pc & 0xff0000) | r->resume[point];
-                if (only ? pc != only : entry++ % shards != shard) continue;
-                unsigned good = 0, bad = 0;
-                for (unsigned n = 0; n < cases && bad < 2; ++n) {
-                    int result = run_case(pc, point < 0 ? r->status : 0, n);
-                    good += result == 1; bad += result == 0; discarded += result < 0;
-                }
-                if (!good && !bad) {
-                    fprintf(stderr, "%06X: no run ended\n", (unsigned)pc);
-                    ++failures;
-                }
-                failures += bad != 0;
-                done += good;
-            }
+    for (const Entry *e = g_entries; e < g_entries + g_entry_count; ++e) {
+        const uint32_t pc = e->pc | (e->routine->pc & 0x800000);
+        if (only ? pc != only : entry++ % shards != shard) continue;
+        unsigned good = 0, bad = !declines_other_widths(e, pc);
+        for (unsigned n = 0; n < cases && bad < 2; ++n) {
+            int result = run_case(pc, entry_status(e), n);
+            good += result == 1; bad += result == 0; discarded += result < 0;
         }
+        if (!good && !bad) {
+            fprintf(stderr, "%06X: no run ended\n", (unsigned)pc);
+            ++failures;
+        }
+        failures += bad != 0;
+        done += good;
+    }
+    for (const Entry *e = g_entries; e < g_entries + g_entry_count; ++e)
+        if (e->returned) printf("returned %06x\n", (unsigned)e->routine->pc);
+    for (unsigned k = 0; k < TAIL_COUNT; ++k)
+        printf("%s %06x\n", g_tail_returned[k] ? "returned" : "tail", (unsigned)kTails[k]);
     for (unsigned at = 0; at < sizeof(g_covered) * 8; ++at)
-        if (g_covered[at >> 3] >> (at & 7) & 1) printf("%06x\n", at);
+        if (g_covered[at >> 3] >> (at & 7) & 1) printf("executed %06x\n", at);
     fprintf(stderr, "%u runs, %u discarded, %u entries failed\n", done, discarded, failures);
     return failures != 0;
 }

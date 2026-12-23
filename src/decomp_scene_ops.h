@@ -19,12 +19,16 @@
 /* One routine that jumps, calls and resumes can enter. */
 typedef struct KdcRoutine {
     uint32_t pc;
-    uint8_t frame_size;          /* bytes its return pops */
+    uint8_t frame_size;          /* bytes its return pops; 0: the C always leaves before one */
     uint8_t status;              /* CPU_P_M and CPU_P_X as they are on entry */
     GuestBody body;
-    const uint16_t *resume;      /* return addresses of its waits, 0 at the end */
+    const uint32_t *resume;      /* return addresses of its waits, 0 at the end */
 } KdcRoutine;
-#define RESUMES(...) ((const uint16_t[]){ __VA_ARGS__, 0 })
+/* A return address where M and X are both clear is written as it is. */
+#define RESUMES(...) ((const uint32_t[]){ __VA_ARGS__, 0 })
+#define WITH_STATUS(pc, status) ((uint32_t)(status) << 16 | (pc))
+static inline uint16_t ResumePc(uint32_t resume) { return (uint16_t)resume; }
+static inline uint8_t ResumeStatus(uint32_t resume) { return (uint8_t)(resume >> 16); }
 
 static inline uint16_t GuestTakeResume(void) {
     uint16_t at = g_guest_resume_pc;

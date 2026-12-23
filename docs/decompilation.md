@@ -6,8 +6,10 @@ its first complete behavioral replacements across course collision, sprite queue
 layout, projection/occlusion, viewport-culling sprite submission, and the
 [engine services](engine-services.md) (tasks, uploads, sprite finish, camera and
 player state) and the [game core](game-core.md) (frame timing, math, sound, scripts
-and ball physics) and the [special floors](special-floors.md). These maintained units cover
-about a fifth of the game's code (**Stage 1**). The rest is lifted: a tool turns it into
+and ball physics), the [special floors](special-floors.md) and the rest of bank `$82`:
+[course setup](course-setup.md), [shot and abilities](shot-and-abilities.md) and the
+[lesson and MAP SELECT screens](lessons-and-map-select.md). These maintained units cover
+27.7% of the game's code bytes (**Stage 1**; `recomp/code_coverage.toml`). The rest is lifted: a tool turns it into
 structured C during a private build, with the same instruction-level proof but without the
 names and explanations that make it readable. See [Two tiers of C](#two-tiers-of-c).
 
@@ -193,7 +195,7 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `209` independent entries: five covering
+- **Complete behavioral replacements:** `406` independent entries: five covering
   the course collision loader/query pipeline, nine covering the sprite queue
   and layout expansion pipeline, two covering the core 3D projection and
   terrain-occlusion classification path, nine covering the viewport-culling
@@ -201,8 +203,11 @@ Current honest status:
   [engine services](engine-services.md), 71 covering the
   [frame core, math, sound, scripts and ball physics](game-core.md), 19 covering
   the [special floors](special-floors.md) and their obstacle geometry, 19 covering
-  the [aiming preview](aim-preview.md) and routines it brought in, and 16 covering
-  the [aiming controls](aim-controls.md), with 181
+  the [aiming preview](aim-preview.md) and routines it brought in, 16 covering
+  the [aiming controls](aim-controls.md), and 197 covering the rest of bank `$82`
+  (33 for [course entry and objects](course-setup.md), 144 for the
+  [shot, abilities and reactions](shot-and-abilities.md), 20 for the
+  [lesson and MAP SELECT screens](lessons-and-map-select.md)), with 181
   overlapping dispatch or split fragments absorbed. The 76 special floor handlers
   are recovered too, but the inventory does not list them, so they are not counted.
   Nor are the six aiming routines that wait for frames, although they are recovered.

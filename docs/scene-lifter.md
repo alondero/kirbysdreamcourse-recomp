@@ -35,6 +35,17 @@ first. Its caller pushes the original return frame, hands over to the interprete
 (`JSL_AWAY`, `SLEEP`, `SHOW_FRAME`) and is entered again at the return address, a `case`
 label in `GUEST_RESUMABLE`.
 
+A row of a `KdcRoutine` table states what the interpreter needs to enter the C and to go on
+behind it:
+
+- **The frame size:** the bytes that the return pops, 2 for `RTS` and 3 for `RTL`. If the C
+  ends in a hand-written unit, this is that unit's size. 0 means that the C never returns:
+  it always leaves for the interpreter first. The lifter stops if it cannot tell the size,
+  or if a row in `src/` states another one.
+- **The status:** M and X as they are at the routine's top. A resume point where one of them
+  is set has its own, `WITH_STATUS(pc, status)`. An entry reached in another state declines,
+  and the interpreter runs the original.
+
 ## Commands
 
 ```bash
@@ -83,6 +94,13 @@ point. Registers, flags, CPU cycles and master clocks must agree before every in
 and memory and hardware writes at the end. Branches go random ways and calls that leave the
 lifted code return random registers, so the test reaches every lifted instruction and fails
 if one is missed.
+
+The C is entered through the entries that `src/scene_entries.c` installs. When it returns,
+the frame size has to lead to the PC at which the original continues. Where the C ends in a
+hand-written unit, the target must be the original's too, and the original runs on to its
+return to check the size. `tests/scene_arrivals_test.c` runs a few of these cases on the
+framework's real interpreter bridge with all units, once for every instruction at which a
+frame's deadline can interrupt them.
 
 What it does not show:
 

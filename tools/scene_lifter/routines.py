@@ -41,6 +41,7 @@ class Routines:
     def __init__(self, code_map, ownership):
         self.map = code_map
         self.callable_units = ownership.callable
+        self.callable_frames = ownership.frames
         self.maintained = ownership.maintained           # {PC: C function in src/}
         self.owned = ownership.code | MODE_SHELL
         self.unowned = {pc for pc in code_map.widths if pc not in self.owned}
@@ -73,6 +74,10 @@ class Routines:
         if missing:
             raise ValueError('No routine starts at ' + ', '.join(f'${pc:06X}' for pc in missing))
         self.away = self._find_away()
+        for pc, stated in ownership.maintained_frames.items():
+            if stated != self.frame_size(pc):
+                raise ValueError(f'The table row of ${pc:06X} ({self.maintained[pc]}) says that its return '
+                                 f'pops {stated} bytes, not {self.frame_size(pc)}')
 
     def decode(self, pc):
         return self.map.decode(pc)
@@ -167,22 +172,39 @@ class Routines:
             self.heads |= shared
 
     def frame_size(self, head):
-        """Bytes that the routine's return pops."""
-        sizes, seen, waiting = set(), set(), [head]
+        """Bytes that the return which ends the C at `head` pops: 2 (RTS) or 3 (RTL). 0 if
+        the C never gets to a return, but leaves for the interpreter or loops.
+
+        The C may end in another routine that it jumps to. If a hand-written unit owns that
+        one, the unit states the size. A jump through a pointer, or to code that C cannot
+        call, leaves C before any return."""
+        sizes, seen, waiting = {}, set(), [head]
         while waiting:
-            at = waiting.pop()
-            if at in seen:
+            pc = waiting.pop()
+            if pc in seen:
                 continue
-            seen.add(at)
-            for pc in self.code.get(at, []):
-                sizes.add({'RTS': 2, 'RTL': 3, 'RTI': 4}.get(self.decode(pc).mn))
-                for to in self.successors(pc):
-                    if to in self.heads and to != at:
-                        waiting.append(to)
-                    tail = self.short_tail(to)
-                    if tail and self.of.get(to) != at:
-                        sizes.add({'RTS': 2, 'RTL': 3}.get(self.decode(tail[-1]).mn))
-        return max(sizes - {None}, default=3)
+            seen.add(pc)
+            if pc in self.owned:
+                if pc in self.callable_units and pc not in WAITS:
+                    if pc not in self.callable_frames:
+                        raise ValueError(f'${head:06X} continues at ${pc:06X} '
+                                         f'({self.callable_units[pc]}), whose frame size no table states')
+                    sizes[self.callable_frames[pc]] = pc
+                continue
+            mnemonic = self.decode(pc).mn
+            if mnemonic in ('RTS', 'RTL'):
+                sizes[2 if mnemonic == 'RTS' else 3] = pc
+            else:
+                waiting += self.successors(pc)
+        if len(sizes) > 1:
+            raise ValueError(f'${head:06X} returns with RTS and with RTL: ' +
+                             ', '.join(f'${pc:06X}' for pc in sizes.values()))
+        return next(iter(sizes), 0)
+
+    def status(self, pc):
+        """CPU_P_M and CPU_P_X as they are before the instruction at `pc`."""
+        m, x = self.map.widths[pc]
+        return m << 5 | x << 4
 
     def _find_away(self):
         """Routines that may not return to a C caller within the call: they wait, end the

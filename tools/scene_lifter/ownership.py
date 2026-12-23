@@ -38,26 +38,28 @@ def _proven_ranges():
 
 
 def maintained_scenes():
-    """[(unit, path, {PC: C function})] of the KdcRoutine tables in src/."""
+    """[(unit, path, {PC: (frame size, C function)})] of the KdcRoutine tables in src/."""
     for path in sorted((ROOT / 'src').glob('decomp_*.c')):
         source = path.read_text(encoding='utf-8')
         for unit, table in re.findall(r'^const KdcRoutine kdc_(\w+)_routines\[\] = \{\n(.*?)^\};',
                                       source, re.M | re.S):
-            rows = re.findall(r'^    \{ 0x([0-9a-f]{6}), \d, \w+, (\w+),', table, re.M)
+            rows = re.findall(r'^    \{ 0x([0-9a-f]{6}), (\d), \w+, (\w+),', table, re.M)
             if len(rows) != len(re.findall(r'^ *\{', table, re.M)):
                 raise ValueError(f'{path.name}: a row of kdc_{unit}_routines is not readable')
-            yield unit, path, {_hex(pc): name for pc, name in rows}
+            yield unit, path, {_hex(pc): (int(size), name) for pc, size, name in rows}
 
 
 class Ownership:
     def __init__(self):
         self.scene_units, self.scene_sources, self.maintained = [], [], {}
+        self.maintained_frames = {}       # {PC: frame size that its table states}
         for unit, path, rows in maintained_scenes():
             self.scene_units.append(unit)
             self.scene_sources.append(path)
             if self.maintained.keys() & rows.keys():
                 raise ValueError(f'{path.name} lists a routine that another unit has')
-            self.maintained.update(rows)
+            self.maintained.update({pc: name for pc, (_, name) in rows.items()})
+            self.maintained_frames.update({pc: size for pc, (size, _) in rows.items()})
         scene_paths = {path.relative_to(ROOT).as_posix() for path in self.scene_sources}
         self.code = set()                 # every owned byte
         for start, end in _proven_ranges():
@@ -90,7 +92,18 @@ class Ownership:
             for address, name in re.findall(r'^hle_func\s+([0-9a-f]{4})\s+(\w+)',
                                             config.read_text(encoding='utf-8'), re.M):
                 self.callable[bank | _hex(address)] = name
+        self.frames = {}                  # {PC of a hand-written routine: bytes its return pops}
         self.registered = set()           # PCs at which the interpreter enters owned code
         for source in [*sorted((ROOT / 'src').glob('decomp_*.c')), ROOT / 'src/recovered_entries.c']:
-            self.registered.update(map(_hex, re.findall(
-                r'(?:\{ ?|X\()0x(8[0-7][0-9a-f]{4}), ?[23],', source.read_text(encoding='utf-8'))))
+            for pc, size in re.findall(r'(?:\{ ?|X\()0x(8[0-7][0-9a-f]{4}), ?([23]),',
+                                       source.read_text(encoding='utf-8')):
+                self.registered.add(_hex(pc))
+                self._state_frame(_hex(pc), int(size))
+        # The oracle runs these against the original, which has to pop that many bytes.
+        oracle = (ROOT / 'tests/decomp_guest_units_test.c').read_text(encoding='utf-8')
+        for pc, size in re.findall(r'^\s*\{ "[^"]+", 0x([0-9a-f]{6}), ([23]),', oracle, re.M):
+            self._state_frame(_hex(pc), int(size))
+
+    def _state_frame(self, pc, size):
+        if self.frames.setdefault(pc, size) != size:
+            raise ValueError(f'Two tables give ${pc:06X} different frame sizes')
