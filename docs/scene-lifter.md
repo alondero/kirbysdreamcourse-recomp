@@ -72,8 +72,12 @@ if one is missed.
 
 What it does not show:
 
-- Reads of hardware registers return the same random values to both sides. Register
-  timing within an instruction is checked by the game runs, not here.
+- Reads of hardware registers return the same random values to both sides, so the sound
+  chip's answers are not compared here. The test does require the SPC to have run up to the
+  start of an instruction that writes one of its ports. Compare whole runs with
+  `KDC_FRAME_LOG` (CPU clocks, registers and position after each frame) and
+  `SNESRECOMP_LLE_BOUNCE=0`, which interprets everything. Include a game that is restarted
+  in the same process: `test_editor_shared_two_enemy_hole` in `tests/test_practice.py`.
 - Code that nothing reaches statically and `recomp/scene_entries.txt` does not list would
   stay interpreted. Recorded runs of all courses, both player modes and the attract mode
   executed no such code.

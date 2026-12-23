@@ -2,6 +2,7 @@
 
 #include "beam_frame_driver.h"
 #include "common_cpu_infra.h"
+#include "common_rtl.h"
 #include "snes/snes.h"
 
 extern Snes *g_snes;
@@ -39,11 +40,15 @@ bool GuestDeadlineDue(CpuState *cpu) {
     }
 }
 
+static bool IsAudioPort(uint32_t ea, bool byte) {
+    /* A word at $213F has its high byte in the first audio port. */
+    return (uint16_t)ea >= (byte ? 0x2140 : 0x213f) && (uint16_t)ea < 0x2180;
+}
+
 static uint64_t RegisterClockLead(const CpuState *cpu, uint32_t ea, bool byte,
                                   bool write) {
     const uint64_t speed = cpu_region_speed(ea);
-    /* A word at $213F has its high byte in the first audio port. */
-    if ((uint16_t)ea >= (byte ? 0x2140 : 0x213f) && (uint16_t)ea < 0x2180)
+    if (IsAudioPort(ea, byte))
         return cpu->master_cycles - g_guest_op_start_master + (byte ? 1 : 2) * speed;
     return write ? 0 : speed;
 }
@@ -58,9 +63,20 @@ uint16_t GuestRegisterRead(CpuState *cpu, uint32_t ea, bool byte) {
     return value;
 }
 
+/* The interpreter runs the SPC up to the start of an instruction that writes a port. A write also ties the two clocks
+ * together the first time after a reset, wherever the SPC then is, so a late SPC would
+ * stay late. */
 void GuestRegisterWrite(CpuState *cpu, uint32_t ea, bool byte, uint16_t value) {
     const uint64_t lead = RegisterClockLead(cpu, ea, byte, true);
     const uint8_t bank = (uint8_t)(ea >> 16);
+    if (IsAudioPort(ea, byte)) {
+        const uint64_t now = cpu->master_cycles;
+        cpu->master_cycles = g_guest_op_start_master;
+        RtlApuLock();
+        rtl_sync_apu_to_cpu_locked();
+        RtlApuUnlock();
+        cpu->master_cycles = now;
+    }
     cpu->master_cycles -= lead;
     if (byte) cpu_write8_paced(cpu, bank, (uint16_t)ea, (uint8_t)value);
     else cpu_write16_paced(cpu, bank, (uint16_t)ea, value);

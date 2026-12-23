@@ -6,8 +6,10 @@ its first complete behavioral replacements across course collision, sprite queue
 layout, projection/occlusion, viewport-culling sprite submission, and the
 [engine services](engine-services.md) (tasks, uploads, sprite finish, camera and
 player state) and the [game core](game-core.md) (frame timing, math, sound, scripts
-and ball physics) and the [special floors](special-floors.md); it is in early **Stage 1** while most of the ROM remains at
-**Stage 0** (inventory and boundary discovery).
+and ball physics) and the [special floors](special-floors.md). These maintained units cover
+about a fifth of the game's code (**Stage 1**). The rest is lifted: a tool turns it into
+structured C during a private build, with the same instruction-level proof but without the
+names and explanations that make it readable. See [Two tiers of C](#two-tiers-of-c).
 
 This page adapts the shared approach from
 [automobililamborghini-recomp](https://github.com/alondero/automobililamborghini-recomp/blob/main/docs/decompilation.md).
@@ -152,6 +154,10 @@ It reports:
   separately rather than counted twice in the headline percentage;
 - **mixed-source bytes:** source coverage that also has a non-source
   declaration, kept visible instead of silently claimed as exclusive ownership;
+- **all game code:** every instruction the [scene lifter](scene-lifter.md) reaches,
+  split into maintained, lifted and interpreted code by bank
+  (`recomp/code_coverage.toml`). This is the honest denominator for "how much is
+  decompiled": the symbol inventory above lists only 60,554 of about 179,000 code bytes;
 - **unclassified bytes:** bytes inside a bounded code section but outside every
   declared function range;
 - **observer hooks (`entry_hook`):** presentation observers declared in
@@ -210,10 +216,23 @@ Current honest status:
   faster transitions) are port enhancements and host integrations, not retail
   65816 function replacements.
 
+### Two tiers of C
+
+| | Maintained | Lifted |
+| --- | --- | --- |
+| Where | `src/decomp_*.c`, committed | below `local/`, generated from the ROM, private |
+| Written by | hand, with names and documentation | `tools/scene_lifter` |
+| Proof | `tests/test_decomp_guest_units.py` | `tests/test_scene_lifter.py` |
+| Counts as decompiled | yes | no |
+
+Lifted code satisfies the execution question for the whole game. It does not satisfy the
+ownership question that this page asks. Work moves a routine from the right column to the
+left; [scene-lifter.md](scene-lifter.md) describes the steps.
+
 ### Recovered entries
 
-`hle_func` in `recomp/bank*.cfg` replaces a routine for callers. Most of this game
-runs in the interpreter, which also reaches code by jumps, fall-through and
+`hle_func` in `recomp/bank*.cfg` replaces a routine for callers. The interpreter
+drives this game's tasks and also reaches code by jumps, fall-through and
 resuming after a frame deadline, and those arrivals ran the ROM's bytes. That is
 why instruction hooks were needed. `src/recovered_entries.c` lists PCs that
 recovered C owns however the interpreter arrives:
@@ -222,7 +241,8 @@ recovered C owns however the interpreter arrives:
   it hands back to the interpreter;
 - a body can decline, for example in an unsupported processor state. The
   interpreter then runs the original instruction;
-- one owner per PC. Registration failure stops the host.
+- one owner per PC. Registration failure stops the host. `src/scene_entries.c` adds the
+  entries of the lifted code, which skips every PC that a maintained unit owns.
 
 The seam is `patches/snesrecomp-recovered-entry.patch`; the framework's HLE
 function guide, which it extends, specifies it.

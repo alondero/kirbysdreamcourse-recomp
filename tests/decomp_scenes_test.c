@@ -111,7 +111,19 @@ uint8 cpu_read8_paced(CpuState *cpu, uint8 bank, uint16 addr) {
     cpu->master_cycles += speed(adr);
     return bus_read(adr);
 }
+/* The SPC must have run up to the start of the instruction that writes a port. */
+static uint64_t g_apu_synced;
+void RtlApuLock(void) {}
+void RtlApuUnlock(void) {}
+void rtl_sync_apu_to_cpu_locked(void) { g_apu_synced = g_m->cpu.master_cycles; }
+static void check_apu_synced(uint8_t bank, uint16_t addr) {
+    if ((bank & 0x40) || addr < 0x2140 || addr >= 0x2180 || g_apu_synced == g_guest_op_start_master) return;
+    fprintf(stderr, "write to $%04X with the SPC at %llu, not %llu\n", addr,
+            (unsigned long long)g_apu_synced, (unsigned long long)g_guest_op_start_master);
+    exit(1);
+}
 void cpu_write8_paced(CpuState *cpu, uint8 bank, uint16 addr, uint8 value) {
+    check_apu_synced(bank, addr);
     uint32_t adr = (uint32_t)bank << 16 | addr;
     cpu->master_cycles += speed(adr);
     bus_write(adr, value);
