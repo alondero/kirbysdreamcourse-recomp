@@ -19,6 +19,7 @@ RecompReturn KdcHleBallSpinRelease(CpuState *cpu);
 RecompReturn KdcHleBallSpinCurveTurn(CpuState *cpu);
 RecompReturn KdcHleBallGroundStepEnd(CpuState *cpu);
 RecompReturn KdcHleBallVelocityTransform(CpuState *cpu);
+RecompReturn KdcHleBallVelocityTransformFar(CpuState *cpu);
 RecompReturn KdcHleBallHeadingUpdate(CpuState *cpu);
 RecompReturn KdcHleBallCellCrossing(CpuState *cpu);
 RecompReturn KdcHleBallEdgeHeightDifference(CpuState *cpu);
@@ -37,6 +38,8 @@ RecompReturn KdcHleBallFenceTest(CpuState *cpu);
 /* For src/recovered_entries.c. */
 RecompReturn KdcHleBallLandingPlain(CpuState *cpu);
 RecompReturn KdcHleBallLanding(CpuState *cpu);
+RecompReturn KdcHleBallLandingContact(CpuState *cpu);
+RecompReturn KdcHleBallGravityJump(CpuState *cpu);
 RecompReturn KdcHleBallRollPlain(CpuState *cpu);
 RecompReturn KdcHleBallRoll(CpuState *cpu);
 RecompReturn KdcHleBallHitStopFrameDone(CpuState *cpu);

@@ -3,6 +3,7 @@
 
 #include "cpu_state.h"
 
+RecompReturn KdcHleRandom(CpuState *cpu);
 RecompReturn KdcHlePacedStreamDecode(CpuState *cpu);
 RecompReturn KdcHleMultiplySignedByByte(CpuState *cpu);
 RecompReturn KdcHleMultiplyMixed(CpuState *cpu);

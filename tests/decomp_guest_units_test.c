@@ -37,6 +37,8 @@
 #include "decomp_projection.h"
 #include "decomp_script_vm.h"
 #include "decomp_sound.h"
+#include "decomp_obstacle.h"
+#include "decomp_special_floors.h"
 #include "decomp_sprite_finish.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_sprite_submit.h"
@@ -83,7 +85,8 @@ typedef struct Machine {
     uint64_t next_nmi;
     uint64_t refresh_phase, refresh_upto;
     uint32_t nmi_period;         /* zero: no interrupts */
-    unsigned steps;
+    unsigned steps, waits;
+    uint32_t wait_seed;
     bool capped, failed;
 } Machine;
 
@@ -408,9 +411,31 @@ typedef struct Unit {
 extern const Unit kUnits[];
 extern const unsigned kUnitCount;
 
-static const Unit *find_unit(uint32_t pc) {
+/* The entries that decomp_special_floors.c registers, as units. */
+enum { MAX_FLOOR_UNITS = 256 };
+static Unit g_floor_units[MAX_FLOOR_UNITS];
+static unsigned g_floor_entered[MAX_FLOOR_UNITS];
+static uint8_t g_is_unit[0x800000 / 8];
+static void setup_floor(void);
+static bool index_units(void) {
+    if (kdc_special_floor_entry_count > MAX_FLOOR_UNITS) return false;
     for (unsigned i = 0; i < kUnitCount; ++i)
-        if ((kUnits[i].pc & 0x7fffff) == (pc & 0x7fffff)) return &kUnits[i];
+        g_is_unit[(kUnits[i].pc & 0x7fffff) >> 3] |= (uint8_t)(1u << (kUnits[i].pc & 7));
+    for (unsigned i = 0; i < kdc_special_floor_entry_count; ++i) {
+        const KdcFloorEntry *entry = &kdc_special_floor_entries[i];
+        g_floor_units[i] = (Unit){ .name = "special floor", .pc = entry->pc,
+            .frame = entry->frame_size, .fn = entry->body, .setup = setup_floor };
+        g_is_unit[(entry->pc & 0x7fffff) >> 3] |= (uint8_t)(1u << (entry->pc & 7));
+    }
+    return true;
+}
+static const Unit *find_unit(uint32_t pc) {
+    pc &= 0x7fffff;
+    if (!(g_is_unit[pc >> 3] >> (pc & 7) & 1)) return NULL;
+    for (unsigned i = 0; i < kUnitCount; ++i)
+        if ((kUnits[i].pc & 0x7fffff) == pc) return &kUnits[i];
+    for (unsigned i = 0; i < kdc_special_floor_entry_count; ++i)
+        if ((g_floor_units[i].pc & 0x7fffff) == pc) { ++g_floor_entered[i]; return &g_floor_units[i]; }
     return NULL;
 }
 
@@ -418,15 +443,57 @@ static const Unit *find_unit(uint32_t pc) {
 
 static Interp816 *s_ip;
 
+/* These run whole game frames, with tasks and waits, or load scenery. No C calls
+ * them, so both runs take an RTL instead, after registers and the words that game
+ * code waits for have changed. */
+static bool is_wait(uint32_t pc) {
+    switch (pc & 0x7fffff) {
+    case 0x008f78: case 0x008fb6: case 0x009120: case 0x009208: case 0x00cbf9:
+    case 0x00ce45: case 0x00d2fe: case 0x00d7b5: case 0x02db9a: case 0x03ad71:
+    case 0x03ae8c:
+        return true;
+    default:
+        return false;
+    }
+}
+static void pass_frames(void) {
+    uint32_t v = (g_m->wait_seed + ++g_m->waits) * 0x9e3779b9u;
+    v ^= v >> 15;
+    CpuState *c = &g_m->cpu;
+    if ((g_m->pc & 0x7fffff) != 0x008f78 || (v & 1)) {
+        c->A = (uint16_t)v; c->X = (uint16_t)(v >> 3); c->Y = (uint16_t)(v >> 9);
+        c->P = (uint8_t)((c->P & ~(CPU_P_Z | CPU_P_C | CPU_P_N)) | (v >> 20 & (CPU_P_Z | CPU_P_C)));
+        cpu_p_to_mirrors(c);
+    }
+    static const uint16_t kWaitedFor[] = {  /* fade, warp, sky and cup scenes */
+        0x00ab, 0x699c, 0x6a30, 0x6b88 };
+    for (unsigned i = 0; i < 4; ++i) {
+        g_m->wram[kWaitedFor[i]] = (uint8_t)(v >> (24 + i) & 1);
+        g_m->wram[kWaitedFor[i] + 1] = 0;
+    }
+    /* Now and then the camera is almost at one of the points it scrolls to. */
+    static const uint16_t kTargets[][2] = {
+        { 0xda58, 0xda5c }, { 0xecbb, 0xecbd }, { 0xd972, 0xd97a }, { 0xd974, 0xd97c } };
+    if ((v >> 5 & 7) == 0) {
+        const uint16_t *at = kTargets[v >> 16 & 3];
+        uint16_t x = (uint16_t)((g_m->wram[at[0]] | g_m->wram[at[0] + 1] << 8) - 0x80 + (v >> 18 & 3));
+        uint16_t y = (uint16_t)((g_m->wram[at[1]] | g_m->wram[at[1] + 1] << 8) + 0x70 + (v >> 20 & 3));
+        g_m->wram[0x38ac] = (uint8_t)x; g_m->wram[0x38ad] = (uint8_t)(x >> 8);
+        g_m->wram[0x38ae] = (uint8_t)y; g_m->wram[0x38af] = (uint8_t)(y >> 8);
+    }
+    g_m->wram[0x5f] = g_m->wram[0x61] = (uint8_t)((g_m->wait_seed & 3) && (v >> 8 & 31) == 0 ? 0x80 : 0);
+}
+
 static void step_original(void) {
     CpuState *c = &g_m->cpu;
     if (!g_use_replacements && is_flow_point(g_m->pc)) {
         uint32_t next = KdcFlowReach(c, g_m->pc);
         if (next) { g_m->pc = next; return; }
     }
-    /* A hit stop runs whole game frames here, with tasks and waits. No C calls
-     * it, so both runs take an RTL instead. */
-    if ((g_m->pc & 0x7fffff) == 0x008f78) g_m->pc = (g_m->pc & 0x800000) | 0x008462;
+    if (is_wait(g_m->pc)) {
+        pass_frames();
+        g_m->pc = (g_m->pc & 0x800000) | 0x008462;
+    }
     trace(g_m->pc);
     if (!g_use_replacements && is_observed(g_m->pc))
         log_event(0x800000u | g_m->pc, true);
@@ -1517,6 +1584,226 @@ static void setup_hit_stop_resume(void) {
     put(start()->S + 3u, chance(50) ? 13 : below(16));
 }
 
+/* ---- Special floors ---- */
+
+/* Task slots stay below 64, and registry offsets below 64 bytes. */
+static uint16_t some_task(void) { return (uint16_t)(2 * below(SLOTS)); }
+static uint16_t some_object(void) { return (uint16_t)(2 * below(32)); }
+static uint32_t near_ball(uint32_t fraction_at, int32_t reach) {
+    return (uint32_t)(get(fraction_at + 2) << 16 | get(fraction_at)) + (uint32_t)range(-reach, reach);
+}
+static void put_long(uint32_t low, uint32_t high, uint32_t v) { put(low, v); put(high, v >> 16); }
+
+/* The other kinds that act on the same cell often follow each other. */
+static unsigned nearby_kind(unsigned kind) {
+    return chance(60) ? kind : chance(60) ? (kind & 0xf0) + below(16) : floor_kind();
+}
+static void put_warps(unsigned at, unsigned kind) {
+    unsigned count = chance(40) ? 2 : 3 + below(2), here = below(count);
+    for (unsigned i = 0; i < count; ++i) {
+        put(at + 2 * i, i == here ? get(0xd9f2) : below(MAP_SIDE));
+        put(at + 10 + 2 * i, i == here ? get(0xd9f6) : below(MAP_SIDE));
+        g_start.wram[(0x8390 + get(at + 2 * i) + MAP_SIDE * get(at + 10 + 2 * i)) & 0xffff] = (uint8_t)kind;
+    }
+    put(at + 2 * count, 0xffff); put(at + 10 + 2 * count, 0xffff);
+}
+static void put_floor(unsigned kind, bool airborne) {
+    task_arrays(60);
+    put_moved_ball(airborne);
+    if (chance(60)) {
+        put(0xd9f0, 0x4000 + below(0x8000)); put(0xd9f4, 0x4000 + below(0x8000));
+        prepare_with(0x819479);
+        uint32_t z = (uint32_t)(get(0xda08) << 16 | get(0xda06));
+        if (airborne) z += (uint32_t)(chance(40) ? range(-0x3000, 0x3000) : range(-0x8000, 0x50000));
+        put_long(0xd9f8, 0xd9fa, z);
+    }
+    const unsigned cell = get(0xd9fc);
+    if (cell < 0x120) g_start.wram[0x8390 + cell] = (uint8_t)kind;
+    put(0xda0a, kind);
+    if (chance(70)) { put(0xda1c, cell); put(0xda10, chance(50) ? rnd() : get(0xd9f0) + range(-0x800, 0x800)); put(0xda14, get(0xd9f4) + range(-0x800, 0x800)); }
+    put(0xda2a, nearby_kind(kind));
+    put(0xda52, chance(20)); put(0xda2c, below(360)); put(0xda4a, 0); put(0xda6a, below(2));
+    put(0xd9c4, chance(20) ? 10 : below(11)); put(0xd9ca, chance(50) ? 0 : 0xffff); put(0xd9c2, below(3)); put(0xd77a, below(2));
+    if (chance(5)) put(0xd9c8, 0x10);
+    if (chance(20)) put(0xd9c8, 6 + below(5));
+    if (chance(25)) put(0xd9d8, range(-0x1000, 0));
+    if (chance(15)) { put(0xd9d4, range(-0x700, 0x700)); put(0xd9d6, range(-0x700, 0x700)); }
+    if (chance(15)) { put(0xd9d4, range(-0x2400, 0x2400)); put(0xd9d6, range(-0x2400, 0x2400)); }
+
+    /* Objects: a foe, an obstacle, or a Gordo, near the ball now and then. */
+    for (unsigned i = 0; i < 0x120; ++i) g_start.wram[0xabb8 + i] = (uint8_t)some_object();
+    for (unsigned i = 0; i < 32; ++i) {
+        put(0xb4b8 + 2 * i, 0x40 + below(24)); put(0xb4f8 + 2 * i, some_task());
+        put(0xb538 + 2 * i, below(MAP_SIDE)); put(0xb578 + 2 * i, below(MAP_SIDE));
+        put(0xb5b8 + 2 * i, rnd()); put(0xb5f8 + 2 * i, below(4));
+    }
+    for (unsigned i = 0; i < SLOTS; ++i) {
+        put(0x531c + 2 * i, below(12)); put(0x539c + 2 * i, below(3));
+        put(0x541c + 2 * i, below(4)); put(0x549c + 2 * i, below(4));
+        put(0x561c + 2 * i, below(2)); put(0x569c + 2 * i, below(4)); put(0x579c + 2 * i, below(2));
+        put_long(0x581c + 2 * i, 0x589c + 2 * i, near_ball(0xd9f0, 0x6000));
+        put_long(0x591c + 2 * i, 0x599c + 2 * i, near_ball(0xd9f4, 0x6000));
+        put_long(0x5a1c + 2 * i, 0x5a9c + 2 * i, near_ball(0xd9f8, 0x6000));
+        put(0x5b1c + 2 * i, chance(50) ? 0 : below(20)); put(0x5d9c + 2 * i, below(16));
+        put(0x5e9c + 2 * i, below(8));
+        put(0x5f1c + 2 * i, below(0x200)); put(0x5f9c + 2 * i, below(0x200));
+    }
+    unsigned foes = 1 + below(5);
+    for (unsigned i = 0; i < foes; ++i) {
+        unsigned object = i || cell >= 0x120 ? some_object() : g_start.wram[0xabb8 + cell];
+        put(0x69de + 2 * i, object);
+        put(0x539c + get(0xb4f8 + object), i <= 1 || chance(30) ? 2 : below(2));
+        if (i == 0 && chance(25)) put(0x539c + get(0xb4f8 + object), below(2));
+    }
+    put(0x69de + 2 * foes, 0xffff);
+    put(0x69fe, chance(60) ? 0xffff : some_task()); put(0x6a0a, some_object());
+    put(0x693c, some_task()); put(0x6b7c, some_task()); put(0x6a04, some_task());
+    unsigned gordos = 1 + below(4);
+    put(0xb6b8, gordos);
+    for (unsigned i = 0; i < gordos; ++i) put(0xb6ba + 2 * i, some_object());
+    put(0x86, below(0x100)); put(0x88, below(0x100));
+    for (unsigned at = 0x38ac; at <= 0x38b6; at += 2) put(at, below(0x200));
+    for (unsigned at = 0x38c2; at <= 0x38c8; at += 2) put(at, 0);
+    for (unsigned at = 0xd972; at <= 0xd980; at += 2) put(at, below(0x200));
+
+    /* Players and their latches, by word. */
+    unsigned player = get(0x180b);
+    put(0x17ff, below(2)); put(0x1803, chance(60) ? player : 2 - player); put(0x1807, 2 - player);
+    put(0x1809, player / 2); put(0x180d, below(2)); put(0x180f, 2 - player);
+    static const uint16_t kLatches[] = { 0x69c6, 0x6a0c, 0x6a1a, 0x6a1e, 0x6a32, 0x6a36, 0x6a3e, 0x6a42, 0x6a68, 0xd872, 0xd842 };
+    for (unsigned i = 0; i < sizeof(kLatches) / 2; ++i) { put(kLatches[i], chance(30)); put(kLatches[i] + 2u, chance(30)); }
+    static const uint16_t kSwitches[] = { 0x3798, 0x69da, 0x6ac0, 0x699a, 0x6a18, 0x6a22, 0x6a24, 0x6a28, 0x6a2a, 0x6a2c, 0x6a2e, 0x6a3a, 0x6a3c, 0x6ad8, 0x6b84 };
+    for (unsigned i = 0; i < sizeof(kSwitches) / 2; ++i) put(kSwitches[i], chance(30));
+    put(0x6a18, below(4)); put(0x6a24, below(3));
+    if (kind >= 0x80 && kind < 0xa0) { if (chance(8)) put(0xd9f0, 0); if (chance(8)) put(0xd9f4, 0); }
+    if (chance(50)) put(0x6b84, 0xffff);
+    put(0x69ca, chance(10)); put(0x69dc, chance(20) ? 0xffff : below(3));
+    if ((kind & 0xf0) == 0x60 && chance(30)) put(0xd9ee, 1);
+    if ((kind & 0xf0) == 0x60 && chance(25)) {   /* slow and flat enough to skip */
+        put(0xd9c8, 0); put(0xd9d8, range(-0x900, 0)); put(0xd9d4, range(0x400, 0x580)); put(0xd9d6, -range(0x400, 0x580));
+    }
+    if (kind >= 0xac && kind <= 0xae) {
+        if (chance(15)) put(0xd9c8, 7);
+        if (chance(25)) {                        /* a corner of the cloud */
+            int corner = chance(50) ? 0x3000 : 0xa000;
+            put(0xd9f0, corner + range(0, 0x2fff)); put(0xd9f4, corner + range(0, 0x2fff));
+        }
+    }
+    if (kind >= 0x5c && kind < 0x5e) put(0x69ca, below(2));
+    if (kind == 8 && chance(30)) {               /* already falling into the cup */
+        put(0xda4a, 1); put(0xd9f0, 0x8000); put(0xd9f4, 0x7000);
+        put_long(0x6b80, 0x6b82, chance(20) ? 0 : near_ball(0xd9f8, 0x800));
+    }
+    if (kind == 8 && chance(30)) { put(0xd9f0, 0x7800 + below(0x1000)); put(0xd9f4, 0x7800 + below(0x1000)); put_long(0xd9f8, 0xd9fa, (uint32_t)(get(0xda08) << 16 | get(0xda06)) - below(0x3000)); }
+    if (kind == 8) put(0xd9c6, chance(50) ? 2 : 0x10);
+    for (unsigned p = 0; p < 4; p += 2) {
+        put(0xd852 + p, below(11)); put(0xd85a + p, below(11));
+        put(0xd8c2 + p, below(MAP_SIDE * MAP_SIDE)); put(0xd8de + p, chance(70) ? 0x61 : 0x60 + below(20));
+        put(0xd8ca + p, below(4)); put(0xd8be + p, below(4));
+        if (chance(50)) g_start.wram[0x8390 + get(0xd8c2 + p)] = (uint8_t)(0x70 + below(12));
+    }
+    put(0x68f8, 2 * below(16));
+    put(0x6a54, chance(50) ? 0xffff : 2 * below(4));
+    for (unsigned i = 0; i < 5; ++i) put(0x6a4a + 2 * i, some_task());
+    if (kind >= 0xb0 && kind <= 0xb9) {
+        static const uint16_t kPairs[] = { 0xb6fc, 0xb70e, 0xb720, 0xb732 };
+        if (airborne && chance(20)) put(0xd9d8, range(0, 0x1800));
+        put_warps(kPairs[kind < 0xb8 ? (kind - 0xb0) / 4 : kind - 0xb6], kind < 0xb8 ? (kind & 0xfc) + below(4) : kind);
+    }
+    put(0x8b9a, 0x400);
+}
+/* The kinds whose handler is at pc: 0-255 in the air, 256-511 on the ground. */
+static unsigned handled_kinds(uint32_t pc, unsigned *kinds) {
+    unsigned count = 0;
+    for (unsigned i = 0; i < 512; ++i) {
+        unsigned kind = i & 255;
+        if (kind == 0x60 || kind == 0x62 || kind == 0x63) continue;   /* hang the original */
+        uint32_t at = (i < 256 ? 0x818136 : 0x818451) + 3 * kind;
+        uint32_t handler = rom_byte(at) | (uint32_t)rom_byte(at + 1) << 8 | (uint32_t)rom_byte(at + 2) << 16;
+        if (((handler ^ pc) & 0x7fffff) == 0) kinds[count++] = i;
+    }
+    return count;
+}
+static bool is_handler(uint32_t pc) { unsigned kinds[512]; return handled_kinds(pc, kinds) != 0; }
+static void setup_floor(void) {
+    unsigned kinds[512], count = handled_kinds(g_start.pc, kinds);
+    unsigned pick = kinds[below(count)];
+    put_floor(pick & 255, pick < 256);
+}
+static void setup_water(void) { put_floor(0x60 + (chance(80) ? 4 + below(12) : 1), chance(50)); start()->X = 2 * below(2); }
+static void setup_bumper(void) { put_floor(0x28 + below(6), chance(50)); }
+static void setup_cup(void) { put_floor(8, chance(50)); }
+static void setup_foes(void) {
+    put_floor(8, chance(50));
+    put(0x69fe, chance(10) ? some_task() : 0xffff);
+    if (chance(50)) put(0xb4b8 + 2 * below(18), 0xffff);
+}
+static void setup_belt(void) { put_floor(0x30 + below(12), chance(50)); }
+static void setup_tee(void) {
+    put_floor(8, chance(50));
+    for (unsigned i = 0; i < 0x400; ++i)
+        if (g_start.wram[0x8390 + i] == 0x0c || g_start.wram[0x8390 + i] == 0xc3) g_start.wram[0x8390 + i] = 0;
+    if (chance(80)) g_start.wram[0x8390 + below(0x120)] = chance(50) ? 0x0c : 0xc3;
+}
+static void setup_event(void) { put_floor(0x61, true); start()->A = 2 * below(2); }
+static void setup_point(void) { put_floor(2, chance(50)); start()->A = (uint16_t)rnd(); start()->X = (uint16_t)rnd(); }
+static void setup_spheres(void) {
+    put_floor(0x90, true);
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        uint32_t a = below(0x80000), b = a + (uint32_t)(chance(85) ? range(-0x5000, 0x5000) : range(-0x30000, 0x30000));
+        put_long(0x1e00 + 4 * axis, 0x1e02 + 4 * axis, a); put_long(0x1e20 + 4 * axis, 0x1e22 + 4 * axis, b);
+        put(0x1e10 + 2 * axis, speed_word()); put(0x1e30 + 2 * axis, speed_word());
+        put(0x1e40 + 4 * axis, b - a);
+    }
+    put(0x1e0c, 0x2800); put(0x1e2c, 0x30e0); put(0x1e0e, 1); put(0x1e2e, 1 + below(2));
+}
+static void setup_turn(void) { put_floor(0x14, chance(50)); start()->A = (uint16_t)below(4); }
+static void setup_rotate(void) { put_floor(0x14, chance(50)); start()->A = (uint16_t)range(-359, 359); }
+static void setup_minimum(void) {
+    put_floor(0x90, true);
+    start()->A = (uint16_t)below(0x2000);
+    start()->X = chance(20) ? 0 : (uint16_t)range(-0x1000, 0x1000); start()->Y = chance(20) ? 0 : (uint16_t)range(-0x1000, 0x1000);
+}
+static void setup_pair(void) { setup_minimum(); if (chance(50)) start()->A = (uint16_t)-start()->A; if (chance(10)) start()->A = 0; }
+
+/* Code of the special floors, by group. Left out are data, $840E (kinds $60, $62
+ * and $63 stop the game there), $8F5B (see SandApply) and $A979 (its angle never
+ * gives that much). */
+static const struct { const char *name; uint16_t from, to; unsigned cases; } kFloorGroups[] = {
+    { "water", 0x8000, 0x8656, 600 },
+    { "kracko", 0x8656, 0x8963, 900 },
+    { "foes and the cup scene", 0x8963, 0x8efb, 1500 },
+    { "sand and bounce pads", 0x8efb, 0x8fe3, 150 },
+    { "bumpers", 0x8fe3, 0x9342, 1000 },
+    { "air vents", 0x9342, 0x94d3, 60 },
+    { "whispy woods", 0x94d3, 0x9653, 200 },
+    { "gordos", 0x9653, 0x9cbf, 300 },
+    { "conveyor belts", 0x9cbf, 0x9ef9, 60 },
+    { "spinners", 0x9ef9, 0xa25d, 60 },
+    { "sky switch", 0xa25d, 0xa3eb, 600 },
+    { "water switch", 0xa3eb, 0xa55e, 1000 },
+    { "spikes, boosters and arrows", 0xa55e, 0xa7dd, 300 },
+    { "currents", 0xa7dd, 0xa980, 500 },
+    { "warps", 0xa980, 0xad13, 700 },
+    { "cup", 0xad13, 0xb0a4, 900 },
+};
+static const uint16_t kFloorCode[][2] = {
+    { 0x8000, 0x8324 }, { 0x8344, 0x83ab }, { 0x83ab, 0x83b9 }, { 0x83b9, 0x83ee },
+    { 0x8410, 0x8589 }, { 0x858d, 0x864e },
+    { 0x8656, 0x890f }, { 0x8919, 0x8963 }, { 0x8963, 0x8ce8 }, { 0x8cf0, 0x8d4e },
+    { 0x8d5a, 0x8e41 }, { 0x8efb, 0x8f5b }, { 0x8f5c, 0x8fe3 },
+    { 0x8fe3, 0x911c }, { 0x9122, 0x913e },
+    { 0x914a, 0x91f6 }, { 0x92c2, 0x92d0 }, { 0x92dc, 0x9342 }, { 0x9342, 0x94d3 },
+    { 0x94d3, 0x9653 }, { 0x9653, 0x967b }, { 0x9693, 0x9992 }, { 0x99a6, 0x9a9d },
+    { 0x9abf, 0x9bed }, { 0x9c8d, 0x9cab }, { 0x9cbf, 0x9e96 }, { 0x9e9a, 0x9eab },
+    { 0x9ec3, 0x9ef9 }, { 0x9ef9, 0xa25d }, { 0xa25d, 0xa3a5 }, { 0xa3c0, 0xa3eb },
+    { 0xa3eb, 0xa538 }, { 0xa540, 0xa55e }, { 0xa55e, 0xa629 }, { 0xa631, 0xa7dd },
+    { 0xa7dd, 0xa843 }, { 0xa84b, 0xa8b3 }, { 0xa8bb, 0xa979 }, { 0xa97c, 0xa980 },
+    { 0xa980, 0xabda },
+    { 0xabe2, 0xac0c }, { 0xac4c, 0xac6c }, { 0xac74, 0xac94 }, { 0xacaa, 0xacbf },
+    { 0xad13, 0xaef3 }, { 0xaf09, 0xaf8a }, { 0xafe9, 0xb0a4 },
+};
+
 #define ONE(a, b) { { a, b }, { 0, 0 } }
 const Unit kUnits[] = {
     { "player load", 0x82efcf, 3, KdcHlePlayerStateLoad, setup_plain, ONE(0xefcf, 0xf15f), 40 },
@@ -1672,6 +1959,7 @@ const Unit kUnits[] = {
     { "course intro", 0x86fc95, 3, KdcFlowCourseIntro, setup_flow, ONE(0xfc95, 0xfc98), 20, true },
 
     { "stream paced", 0x80a206, 3, KdcHlePacedStreamDecode, setup_paced_stream, ONE(0xa206, 0xa342), 400 },
+    { "random", 0x8087dd, 3, KdcHleRandom, setup_plain, ONE(0x87dd, 0x8815), 60 },
     { "multiply by byte", 0x80a342, 3, KdcHleMultiplySignedByByte, setup_numbers, ONE(0xa342, 0xa367), 100 },
     { "multiply mixed", 0x80a367, 3, KdcHleMultiplyMixed, setup_numbers, ONE(0xa367, 0xa378), 200 },
     { "multiply signed", 0x80a378, 3, KdcHleMultiplySigned, setup_numbers, ONE(0xa378, 0xa3e1), 300 },
@@ -1743,6 +2031,7 @@ const Unit kUnits[] = {
     { "air collide", 0x8188af, 3, KdcHleBallAirCollide, setup_collision, ONE(0x88af, 0x88f9), 300 },
     { "landing plain", 0x8188f9, 3, KdcHleBallLandingPlain, setup_landing, ONE(0x88f9, 0x8905), 60 },
     { "landing", 0x818905, 3, KdcHleBallLanding, setup_landing, ONE(0x8905, 0x89aa), 600 },
+    { "landing contact", 0x81892b, 3, KdcHleBallLandingContact, setup_landing, ONE(0x892b, 0x89aa), 300 },
     { "gravity", 0x81899f, 3, KdcHleBallGravity, setup_ball, ONE(0x899f, 0x89aa), 30 },
     { "fall out", 0x8189aa, 3, KdcHleBallFallOut, setup_landing, ONE(0x89aa, 0x89c2), 100 },
     { "ground move", 0x8189c2, 3, KdcHleBallGroundMove, setup_ball, ONE(0x89c2, 0x8a03), 100 },
@@ -1757,6 +2046,7 @@ const Unit kUnits[] = {
     { "spin curve turn", 0x818d21, 3, KdcHleBallSpinCurveTurn, setup_rolling, ONE(0x8d21, 0x8d52), 60 },
     { "ground step end", 0x818d52, 3, KdcHleBallGroundStepEnd, setup_rolling, ONE(0x8d52, 0x8d53), 10 },
     { "velocity transform", 0x818daf, 2, KdcHleBallVelocityTransform, setup_transform, ONE(0x8daf, 0x8e5b), 400 },
+    { "velocity transform far", 0x818dab, 3, KdcHleBallVelocityTransformFar, setup_transform, ONE(0x8dab, 0x8e5b), 60 },
     { "heading", 0x818e60, 3, KdcHleBallHeadingUpdate, setup_ball, ONE(0x8e60, 0x8e98), 200 },
     { "cell crossing", 0x819001, 3, KdcHleBallCellCrossing, setup_moved, ONE(0x9001, 0x925e), 2000 },
     { "edge height", 0x81925e, 2, KdcHleBallEdgeHeightDifference, setup_edge, ONE(0x925e, 0x9286), 60 },
@@ -1772,6 +2062,39 @@ const Unit kUnits[] = {
     { "spin marks", 0x819b61, 2, KdcHleBallSpinMarksSpawn, setup_marks, ONE(0x9b61, 0x9bd5), 400 },
     { "spin trail kind", 0x819bd5, 2, KdcHleBallSpinTrailKind, setup_effect, ONE(0x9bd5, 0x9be5), 60 },
     { "contact sound", 0x819be5, 2, KdcHleBallContactSound, setup_landing, ONE(0x9be5, 0x9c23), 200 },
+
+    /* Special floor routines with other callers; the handlers follow in floor_groups(). */
+    { "camera goal", 0x81a430, 3, KdcHleFloorCameraGoalFromWorld, setup_plain, ONE(0xa430, 0xa449), 20 },
+    { "water drag under", 0x828344, 3, KdcHleFloorWaterDragUnder, setup_water, ONE(0x8344, 0x836e), 60 },
+    { "water drag sinking", 0x82836e, 3, KdcHleFloorWaterDragSinking, setup_water, ONE(0x836e, 0x83ab), 60 },
+    { "water height", 0x8283b9, 3, KdcHleFloorWaterHeight, setup_water, ONE(0x83b9, 0x83dd), 60 },
+    { "water depth", 0x8283dd, 3, KdcHleFloorWaterDepth, setup_water, { { 0x83dd, 0x83ee }, { 0x8410, 0x84db } }, 1000 },
+    { "bumper test", 0x829019, 3, KdcHleFloorBumperTest, setup_bumper, { { 0x9019, 0x911c }, { 0x9122, 0x913e }, { 0x914a, 0x91f6 }, { 0x92c2, 0x92d0 }, { 0x92dc, 0x9342 } }, 1500 },
+    { "cup ball task", 0x82ad13, 3, KdcHleFloorCupBallTask, setup_cup, ONE(0xad13, 0xad36), 60 },
+    { "cup depth", 0x82afe9, 3, KdcHleFloorCupDepthAt, setup_cup, ONE(0xafe9, 0xb027), 60 },
+    { "nearest foe", 0x828e41, 3, KdcHleFloorNearestFoe, setup_foes, ONE(0x8e41, 0x8efb), 200 },
+    { "belt half", 0x829e96, 3, KdcHleFloorBeltHalfFar, setup_belt, ONE(0x9e96, 0x9e9a), 60 },
+    { "find the tee", 0x82acbf, 3, KdcHleFloorFindTee, setup_tee, ONE(0xacbf, 0xad13), 60 },
+    { "tasks 5E", 0x82af90, 3, KdcHleFloorTasks5E, setup_cup, ONE(0xaf90, 0xafb0), 60 },
+    { "cup direction", 0x82afb0, 3, KdcHleFloorCupDirection, setup_cup, ONE(0xafb0, 0xafe9), 100 },
+    { "status event", 0x83abad, 3, KdcHleFloorHudEventPlayer, setup_event, ONE(0xabad, 0xabc5), 30 },
+    { "status event hurt", 0x83abc5, 3, KdcHleFloorHudEventHurt, setup_event, ONE(0xabc5, 0xabdd), 30 },
+
+    /* Obstacle geometry. */
+    { "reflect from cell", 0x82e6b4, 3, KdcHleObstacleReflectFromCellCenter, setup_point, ONE(0xe6b4, 0xe701), 100 },
+    { "reflect from point", 0x82e6c1, 3, KdcHleObstacleReflectFromPoint, setup_point, ONE(0xe6c1, 0xe701), 100 },
+    { "sphere test", 0x82e701, 3, KdcHleObstacleSphereTest, setup_spheres, ONE(0xe701, 0xe7b0), 400 },
+    { "sphere collision", 0x82e7b0, 3, KdcHleObstacleSphereCollision, setup_spheres, ONE(0xe7b0, 0xecd7), 300 },
+    { "position restore", 0x82ecd7, 3, KdcHleObstaclePositionRestore, setup_ball, ONE(0xecd7, 0xecfc), 20 },
+    { "arrow turn", 0x82ecfc, 3, KdcHleObstacleArrowTurn, setup_turn, { { 0xecfc, 0xed06 }, { 0xed0e, 0xed3b } }, 100 },
+    { "velocity rotate", 0x82ed3b, 3, KdcHleObstacleVelocityRotate, setup_rotate, ONE(0xed3b, 0xed4c), 60 },
+    { "vector rotate", 0x82ed4c, 3, KdcHleObstacleVectorRotate, setup_rotate, ONE(0xed4c, 0xedb5), 200 },
+    { "quarter box", 0x82edd8, 3, KdcHleObstacleQuarterBoxTest, setup_point, ONE(0xedd8, 0xede9), 60 },
+    { "mirror in line", 0x82ede9, 3, KdcHleObstacleMirrorInLine, setup_rotate, ONE(0xede9, 0xee9a), 200 },
+    { "spark destroy", 0x82ee9a, 3, KdcHleObstacleSparkDestroyObject, setup_point, ONE(0xee9a, 0xeed8), 200 },
+    { "impact effect", 0x82eed8, 3, KdcHleObstacleImpactEffect, setup_point, ONE(0xeed8, 0xeeed), 60 },
+    { "minimum speed", 0x82ef23, 3, KdcHleObstacleMinimumSpeed, setup_minimum, ONE(0xef23, 0xef9b), 200 },
+    { "pair minimum", 0x82ef9b, 3, KdcHleObstaclePairMinimum, setup_pair, ONE(0xef9b, 0xefcf), 200 },
 };
 const unsigned kUnitCount = sizeof(kUnits) / sizeof(kUnits[0]);
 
@@ -1789,7 +2112,7 @@ static void make_case(const Unit *unit, uint64_t seed) {
     memset(c, 0, sizeof(*c));
     memset(&g_start.hw, 0, sizeof(g_start.hw));
     g_start.refresh_phase = g_start.refresh_upto = 0;
-    g_start.steps = g_start.log_count = 0;
+    g_start.steps = g_start.log_count = g_start.waits = 0;
     g_start.capped = g_start.failed = false;
     g_memsel = (uint8_t)chance(50);
     c->A = (uint16_t)rnd(); c->X = (uint16_t)rnd(); c->Y = (uint16_t)rnd();
@@ -1813,6 +2136,7 @@ static void make_case(const Unit *unit, uint64_t seed) {
     g_start.refresh_upto = 1000;
     g_start.refresh_phase = below(1364);
     g_start.next_nmi = 1000 + below(g_start.nmi_period + 1);
+    g_start.wait_seed = rnd();
     if (chance(15)) c->PB &= 0x7f;               /* $00-$02 mirrors */
     g_start.pc = (uint32_t)c->PB << 16 | (uint16_t)unit->pc;
 }
@@ -1962,6 +2286,55 @@ static unsigned hdma_boundary(void) {
     return 1;
 }
 
+/* Run the handlers of one group of special floors, with cases for each. Together
+ * they must reach all of its code and every resumed point. */
+static unsigned floor_group(unsigned group, unsigned *total) {
+    const char *name = kFloorGroups[group].name;
+    const uint16_t from = kFloorGroups[group].from, to = kFloorGroups[group].to;
+    unsigned failures = 0, cases = 0, done = 0, yields = g_c_yields;
+    memset(g_covered, 0, sizeof(g_covered));
+    memset(g_floor_entered, 0, sizeof(g_floor_entered));
+    for (unsigned u = 0; u < kdc_special_floor_entry_count; ++u) {
+        const Unit *unit = &g_floor_units[u];
+        const uint16_t pc = (uint16_t)unit->pc;
+        if (pc < from || pc >= to || !is_handler(unit->pc)) continue;
+        for (unsigned i = 0, bad = 0; i < kFloorGroups[group].cases && bad < 3; ++i) {
+            uint64_t seed = (uint64_t)unit->pc << 32 | i;
+            ++cases;
+            make_case(unit, seed);
+            memset(g_pending, 0, sizeof(g_pending));
+            if (!run_case(unit, &g_original, false, false, 100000)) continue;
+            ++done;
+            for (unsigned j = 0; j < sizeof(g_covered); ++j) g_covered[j] |= g_pending[j];
+            if (!run_case(unit, &g_replaced, true, false, 300000) || g_replaced.failed) {
+                fprintf(stderr, "%s %06X seed %llu: replacement did not return\n", name,
+                        (unsigned)unit->pc, (unsigned long long)seed);
+                ++bad; ++failures;
+            } else if (!same(unit, seed)) { ++bad; ++failures; }
+        }
+    }
+    Unit code = { .name = name, .pc = 0x828000 };
+    for (unsigned i = 0; i < sizeof(kFloorCode) / sizeof(kFloorCode[0]); ++i)
+        /* $83AB is water code that only the switch calls. */
+        if (kFloorCode[i][0] == 0x83ab ? from == 0xa3eb : kFloorCode[i][0] >= from && kFloorCode[i][0] < to) {
+            code.range[0][0] = kFloorCode[i][0]; code.range[0][1] = kFloorCode[i][1];
+            failures += report_uncovered(&code) != 0;
+        }
+    for (unsigned u = 0; u < kdc_special_floor_entry_count; ++u) {
+        const uint16_t pc = (uint16_t)g_floor_units[u].pc;
+        if (pc < from || pc >= to || g_floor_entered[u]) continue;
+        fprintf(stderr, "%s: entry %06X never taken\n", name, (unsigned)g_floor_units[u].pc);
+        ++failures;
+    }
+    if (done * 2 < cases) {
+        fprintf(stderr, "%s: too many discarded cases\n", name);
+        ++failures;
+    }
+    printf("%-28s %4u/%u cases, %u yields\n", name, done, cases, g_c_yields - yields);
+    *total += done;
+    return failures;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return 2;
     FILE *f = fopen(argv[1], "rb");
@@ -1974,6 +2347,7 @@ int main(int argc, char **argv) {
         if (g_called_count == sizeof(g_called) / sizeof(g_called[0])) return 2;
         g_called[g_called_count++] = (uint32_t)strtoul(argv[i], NULL, 16);
     }
+    if (!index_units()) return 2;
     index_task_types();
     unsigned failures = shard == 0 ? indexed_timing() + hdma_boundary() : 0, total = 0;
     for (unsigned u = 0; u < kUnitCount; ++u) {
@@ -2004,6 +2378,8 @@ int main(int argc, char **argv) {
         failures += bad + (missing != 0);
         total += done;
     }
+    for (unsigned i = 0; i < sizeof(kFloorGroups) / sizeof(kFloorGroups[0]); ++i)
+        if (i % shards == shard) failures += floor_group(i, &total);
     printf("%u cases, %u replacement calls, %u yields, %u failures\n", total, g_c_calls,
            g_c_yields, failures);
     return failures != 0;

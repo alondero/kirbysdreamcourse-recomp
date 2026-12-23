@@ -38,8 +38,9 @@ REQUIRED_REPLACEMENT_FIELDS = (
 )
 OPTIONAL_REPLACEMENT_FIELDS = ("absorbs", "notes")
 ENTRY_HOOK_RE = re.compile(r"^\s*entry_hook\s+([0-9a-fA-F]+)\s+(\S+)")
-RECOVERED_ENTRIES = "src/recovered_entries.c"
-RECOVERED_ENTRY_RE = re.compile(r"^\s*\{ 0x([0-9a-f]{6}), \d, \w+, (\w+) \},$", re.M)
+# The general table, and the special floors, which the first registers as a group.
+RECOVERED_ENTRIES = ("src/recovered_entries.c", "src/decomp_special_floors.c")
+RECOVERED_ENTRY_RE = re.compile(r"^    (?:\{ |X\()0x[0-9a-f]{6},", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -515,11 +516,10 @@ def load_project(root: Path, registry_path: Path | None = None) -> LoadedProject
             if all_sections_sized and sec.size is not None and unclassified_bytes is not None:
                 unclassified_bytes += max(0, sec.size - sec_declared)
 
-    recovered = root / RECOVERED_ENTRIES
-    recovered_entries = (
-        len(RECOVERED_ENTRY_RE.findall(recovered.read_text(encoding="utf-8")))
-        if recovered.is_file()
-        else 0
+    recovered_entries = sum(
+        len(RECOVERED_ENTRY_RE.findall((root / name).read_text(encoding="utf-8")))
+        for name in RECOVERED_ENTRIES
+        if (root / name).is_file()
     )
 
     metrics = Metrics(

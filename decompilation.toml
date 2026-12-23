@@ -1232,7 +1232,7 @@ verification = "python -m unittest tests.test_decomp_guest_units - independent i
 absorbs = [
   "KdcFn_81808F",
 ]
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_81811B"
@@ -1242,7 +1242,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_818436"
@@ -1256,7 +1256,7 @@ absorbs = [
   "KdcFn_818A56",
   "KdcFn_818D17",
 ]
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_8187FB"
@@ -1266,7 +1266,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_818805"
@@ -1276,7 +1276,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_8188AF"
@@ -1286,7 +1286,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_81899F"
@@ -1296,7 +1296,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_8189AA"
@@ -1306,7 +1306,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_8189C2"
@@ -1316,7 +1316,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_818A03"
@@ -1326,7 +1326,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_818C48"
@@ -1336,7 +1336,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_818CE2"
@@ -1346,7 +1346,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_818D21"
@@ -1356,7 +1356,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_818D52"
@@ -1366,7 +1366,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_818DAF"
@@ -1376,7 +1376,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_818E60"
@@ -1386,7 +1386,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_819001"
@@ -1396,7 +1396,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_81925E"
@@ -1406,7 +1406,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_819286"
@@ -1416,7 +1416,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_819390"
@@ -1426,7 +1426,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_8193D1"
@@ -1442,7 +1442,7 @@ absorbs = [
   "KdcFn_8193FA",
   "KdcFn_819402",
 ]
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_819444"
@@ -1452,7 +1452,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_819793"
@@ -1462,7 +1462,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_8197A9"
@@ -1472,7 +1472,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_81980B"
@@ -1492,7 +1492,7 @@ absorbs = [
   "KdcFn_819930",
   "KdcFn_819940",
 ]
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_819B61"
@@ -1502,7 +1502,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_819BD5"
@@ -1512,7 +1512,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_819BE5"
@@ -1522,7 +1522,7 @@ status = "behavioral"
 source = "src/decomp_ball_physics.c"
 documentation = "docs/game-core.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte of the entry executes. The nine recorded gameplay runs match the interpreter in every frame."
-notes = "Special floor handlers in bank $82 stay interpreted. Unsupported processor states delegate to the original interpreter."
+notes = "Special floors have their own unit, special-floors. Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_87803B"
@@ -1608,3 +1608,248 @@ absorbs = [
   "KdcFn_8785B5",
 ]
 notes = "An out-of-range opcode is handed to the interpreter. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8087DD"
+label = "Pseudo-random number"
+unit = "math"
+status = "behavioral"
+source = "src/decomp_math.c"
+documentation = "docs/game-core.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81A430"
+label = "Camera goal from a world position"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_828344"
+label = "Water drag under water"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82836E"
+label = "Water drag while sinking"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8283B9"
+label = "Water surface height"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8283DD"
+label = "Water depth by bank shape"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+absorbs = [
+  "KdcFn_82840E",
+  "KdcFn_828410",
+  "KdcFn_828415",
+  "KdcFn_82841E",
+  "KdcFn_828427",
+  "KdcFn_828436",
+  "KdcFn_828443",
+  "KdcFn_828455",
+  "KdcFn_828462",
+  "KdcFn_82848C",
+  "KdcFn_828493",
+  "KdcFn_8284A0",
+  "KdcFn_8284B2",
+  "KdcFn_8284BF",
+]
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_828E41"
+label = "Nearest foe as the cup position"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+absorbs = [
+  "KdcFn_828EBE",
+]
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_829019"
+label = "Bumper contact test"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+absorbs = [
+  "KdcFn_82908A",
+  "KdcFn_829122",
+  "KdcFn_829128",
+  "KdcFn_82914A",
+  "KdcFn_829156",
+  "KdcFn_829162",
+  "KdcFn_829179",
+  "KdcFn_8292C2",
+  "KdcFn_8292DC",
+  "KdcFn_8292E4",
+  "KdcFn_8292EC",
+  "KdcFn_8292F8",
+  "KdcFn_82930E",
+  "KdcFn_829324",
+]
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_829E96"
+label = "Half of the cell beside a belt"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+absorbs = [
+  "KdcFn_829E9A",
+  "KdcFn_829EC3",
+  "KdcFn_829ECB",
+  "KdcFn_829ED3",
+  "KdcFn_829EDB",
+]
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82ACBF"
+label = "Find the tee"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82AF90"
+label = "Start task $5E"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82AFB0"
+label = "Direction to the cup"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82AFE9"
+label = "Cup depth under the ball"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82E701"
+label = "Sphere contact test"
+unit = "obstacle"
+status = "behavioral"
+source = "src/decomp_obstacle.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The spark and impact code from $82:EE9A is recovered too but has no inventory entry of its own. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82E7B0"
+label = "Sphere collision"
+unit = "obstacle"
+status = "behavioral"
+source = "src/decomp_obstacle.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The spark and impact code from $82:EE9A is recovered too but has no inventory entry of its own. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82ECD7"
+label = "Restore the ball position"
+unit = "obstacle"
+status = "behavioral"
+source = "src/decomp_obstacle.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The spark and impact code from $82:EE9A is recovered too but has no inventory entry of its own. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82ED3B"
+label = "Rotate the velocity"
+unit = "obstacle"
+status = "behavioral"
+source = "src/decomp_obstacle.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The spark and impact code from $82:EE9A is recovered too but has no inventory entry of its own. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82ED4C"
+label = "Rotate a vector"
+unit = "obstacle"
+status = "behavioral"
+source = "src/decomp_obstacle.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+absorbs = [
+  "KdcFn_82EDB5",
+]
+notes = "The spark and impact code from $82:EE9A is recovered too but has no inventory entry of its own. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83ABAD"
+label = "Status bar event for a player"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83ABC5"
+label = "Status bar event for a hurt player"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/special-floors.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
+notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."

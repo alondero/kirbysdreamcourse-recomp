@@ -435,6 +435,14 @@ static inline void ModifyShiftLeft(CpuState *cpu, uint32_t ea, bool bank0) {
 static inline void AslDp(CpuState *cpu, uint16_t pc, uint8_t d) {
     GUEST_OP(0x06, ModifyShiftLeft(cpu, EaDp(cpu, d), true));
 }
+static inline void RolDp(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0x26, uint32_t ea = EaDp(cpu, d);
+             uint16_t v = BusLoad(cpu, ea, true, cpu->m_flag);
+             uint16_t shifted = (uint16_t)(v << 1 | cpu->_flag_C);
+             ModifyStore(cpu, ea, true, shifted);
+             SetC(cpu, v & (cpu->m_flag ? 0x80 : 0x8000));
+             SetNZ(cpu, shifted, cpu->m_flag));
+}
 static inline void AslAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
     GUEST_OP(0x0e, ModifyShiftLeft(cpu, EaAbs(cpu, a), false));
 }

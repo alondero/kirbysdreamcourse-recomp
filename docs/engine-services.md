@@ -247,7 +247,6 @@ change. Two tests that failed on both builds then,
 
 ## Next candidates
 
-1. The special floor handlers in bank `$82` (`$82:8000`-`$82:AD8E`), which complete the
-   rules of play that [ball physics](game-core.md#ball-physics) starts.
-2. The aiming preview, `$81:A9B8` and `$81:AF82`, a second copy of the physics.
-3. The NMI handler shell `$80:819E`, which needs RTI support in recovered bodies.
+1. The aiming preview, `$81:A9B8` and `$81:AF82`, a second copy of the physics that
+   already calls the recovered [special floor](special-floors.md) tests.
+2. The NMI handler shell `$80:819E`, which needs RTI support in recovered bodies.

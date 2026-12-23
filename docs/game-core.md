@@ -174,9 +174,9 @@ of fewer than 16 steps. On the ground: friction along the heading, the pull of t
 slope, spin, and a test for crests that throw the ball off. Reflections multiply
 the velocity by one of 13 symmetric matrices, nine floors and four walls.
 
-Floors with special effects have handlers in bank `$82`, which stay original. The
-step hands over to them completely, because some hold the ball for many frames and
-run the game from inside. The interpreter then finishes the step. Hit stops
+Floors with special effects have handlers in bank `$82`, now also in C; see
+[special floors](special-floors.md). The step hands over to them completely, because
+some hold the ball for many frames and run the game from inside. Hit stops
 (`$81:8C95`) wait for frames in the same way.
 
 `$81:8BE1` and `$81:8D53` have no callers and were not recovered.
@@ -210,7 +210,7 @@ model. All are now in the shared layer or in the unit:
 python -m unittest tests.test_decomp_guest_units -v
 ```
 
-The unit test now runs 46,764 cases, original against replacement. It gained models
+For these units the test runs 46,764 cases, original against replacement. It gained models
 of the multipliers and divider, joypads, the blanking status and a scripted sound CPU.
 Every reachable original byte of these units is executed. Bytes `$81:9597-$9599` are
 unreachable: no part of a course shape selects them.
@@ -243,7 +243,7 @@ transitions route needs a private recording and was not run.
 ## Limits
 
 - The reference is this port's own interpreter, not an external emulator or hardware.
-- The nine runs are scripted. Most special floors, abilities, bosses, the demo, the
+- The nine runs are scripted. Most abilities, bosses, the demo, the
   ending and other holes were not compared.
 - Audio output was not compared, only the memory and timing the CPU sees.
 - Script opcodes are tested with generated scripts. Some were not seen in the runs.

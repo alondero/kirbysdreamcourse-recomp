@@ -6,7 +6,7 @@ its first complete behavioral replacements across course collision, sprite queue
 layout, projection/occlusion, viewport-culling sprite submission, and the
 [engine services](engine-services.md) (tasks, uploads, sprite finish, camera and
 player state) and the [game core](game-core.md) (frame timing, math, sound, scripts
-and ball physics); it is in early **Stage 1** while most of the ROM remains at
+and ball physics) and the [special floors](special-floors.md); it is in early **Stage 1** while most of the ROM remains at
 **Stage 0** (inventory and boundary discovery).
 
 This page adapts the shared approach from
@@ -187,14 +187,16 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `148` independent entries: five covering
+- **Complete behavioral replacements:** `168` independent entries: five covering
   the course collision loader/query pipeline, nine covering the sprite queue
   and layout expansion pipeline, two covering the core 3D projection and
   terrain-occlusion classification path, nine covering the viewport-culling
   draw callbacks, position update and sprite producers, 53 covering the
-  [engine services](engine-services.md), and 70 covering the
-  [frame core, math, sound, scripts and ball physics](game-core.md), with 106
-  overlapping dispatch or split fragments absorbed.
+  [engine services](engine-services.md), 71 covering the
+  [frame core, math, sound, scripts and ball physics](game-core.md), and 19 covering
+  the [special floors](special-floors.md) and their obstacle geometry, with 141
+  overlapping dispatch or split fragments absorbed. The 76 special floor handlers
+  are recovered too, but the inventory does not list them, so they are not counted.
 - **Hooks:** the USA game runs with no instruction hooks. The recompiler
   configuration has no `entry_hook` lines, and the host stops at startup if a
   feature subscribes to a PC outside recovered code. Two cases still use

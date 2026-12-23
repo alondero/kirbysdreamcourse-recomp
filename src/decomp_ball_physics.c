@@ -11,61 +11,8 @@
  * jump back to the default landing and rolling code here. */
 #include "decomp_ball_physics.h"
 
-#include "decomp_65816.h"
+#include "decomp_ball_state.h"
 
-enum {
-    /* The ball's record. A step first copies $D9EC-$DA0B to $DA0C-$DA2B. */
-    LOFT = 0xd9b6, ACTIVE_EFFECT = 0xd9c8,
-    SPIN_X = 0xd9cc, SPIN_Y = 0xd9ce, SPINNING = 0xd9d0, FELL_OUT = 0xd9d2,
-    VELOCITY_X = 0xd9d4, VELOCITY_Y = 0xd9d6, VELOCITY_Z = 0xd9d8,
-    HEADING = 0xd9da, HEADING_HALF_STEP = 0xd9de, HEADING_STEP = 0xd9e0,
-    LAST_HEADING = 0xd9e2,
-    WALL_SIDE = 0xd9e4, EDGE_SIDE = 0xd9e6,      /* negative: none */
-    FENCE_RESPONSE = 0xd9e8,
-    AIRBORNE = 0xd9ec, OBJECT_CONTACT = 0xd9ee,
-    X_FRACTION = 0xd9f0, X_CELL = 0xd9f2, Y_FRACTION = 0xd9f4, Y_CELL = 0xd9f6,
-    Z_FRACTION = 0xd9f8, Z_LEVEL = 0xd9fa,
-    CELL = 0xd9fc, SHAPE = 0xd9fe, ELEVATION = 0xda00, ORIENTATION = 0xda02,
-    SURFACE = 0xda04, FLOOR_FRACTION = 0xda06, FLOOR_LEVEL = 0xda08, FLOOR_KIND = 0xda0a,
-    OLD_X_FRACTION = 0xda10, OLD_X_CELL = 0xda12,
-    OLD_Y_FRACTION = 0xda14, OLD_Y_CELL = 0xda16,
-    OLD_CELL = 0xda1c, OLD_SHAPE = 0xda1e, OLD_ELEVATION = 0xda20,
-    OLD_ORIENTATION = 0xda22, OLD_SURFACE = 0xda24,
-    OLD_FLOOR_FRACTION = 0xda26, OLD_FLOOR_LEVEL = 0xda28,
-    DEFAULT_BOUNCE_SPEED = 0xda30, DEFAULT_BOUNCE_HEIGHT = 0xda32,
-    GRAVITY = 0xda38, FRICTION = 0xda3a,
-    BOUNCE_SPEED = 0xda3c, BOUNCE_HEIGHT = 0xda3e,
-    WALL_RESTITUTION = 0xda40, WALL_RESTITUTION_Z = 0xda42,
-    AIR_STEPS = 0xda48, HEIGHT_CHANGE = 0xda4c,
-    LANDED = 0xda4e, HIT_WALL = 0xda50, HIT_EDGE = 0xda52, SPECIAL_FLOOR_EVENT = 0xda54,
-    ROLL_MODE = 0xda76, ROLL_MODE_TIME = 0xda7a,
-    EFFECT_5_REDUCED = 0xd762,
-
-    CONTACT_SOUND = 0x6a6c,                      /* negative: none */
-    LANDING_SOUND_OVERRIDE = 0x68f0,
-    STOP_REASON = 0x6a6e, STOP_DISABLED = 0x6a70,
-    STOP_HELD = 0x6a7c, STOP_PRESSED = 0x6a7e,
-    FRICTION_RECORD = 0x6a72,
-    CROSSING_ORDER = 0x6a74, MIDDLE_CELL = 0x6a76,
-    CROSSING = 0x6a78,                           /* 0-7; negative: same cell */
-    SEAM_STEPS = 0x6a7a,
-    SPIN_MARKS = 0x6ac0,
-    FLOOR_STATE = 0x69d8,                        /* of the special floors, as are */
-    PLAYER_CONTACT_A = 0x6a68, PLAYER_CONTACT_B = 0x6a36, PLAYER_CONTACT_C = 0x6a42,
-
-    PLAYER = 0x180b,                             /* word offset */
-    PLAYER_POSE = 0xd7d4, PLAYER_SPIN_A = 0x6b54, PLAYER_SPIN_B = 0x6b58,
-    PAD_HELD = 0x0067, PAD_PRESSED = 0x006b,
-    TASK_PLAYER = 0x551c, TASK_WORD_A = 0x539c, TASK_WORD_B = 0x531c,
-    COURSE_WIDTH = 0x8b92, COURSE_HEIGHT = 0x8b94,
-    CELL_SHAPES = 0x6b90, CELL_ELEVATIONS = 0x7390, CELL_FENCES = 0x7b90,
-    CELL_FLOOR_KINDS = 0x8390,
-    PRODUCT = 0x389e, PRODUCT_MID = 0x389f, PRODUCT_HIGH = 0x38a0,
-    WRMPYA = 0x4202, RDMPYL = 0x4216, M7A = 0x211b, M7B = 0x211c, MPYL = 0x2134, MPYM = 0x2135,
-    HANDLER_ADDRESS = 0x1ebc,                    /* HANDLER, with D = $1E00 */
-
-    FIRST_WALL_SURFACE = 9, WALL_SOUND = 4,
-};
 enum {                                           /* direct page */
     HANDLER = 0xbc, SHAPE_INDEX = 0xba, TEMP = 0xb0, FIXED = 0x90, FIXED_HIGH = 0x92,
     SURFACE_INDEX = 0x80, RISE_X = 0x82, RISE_Y = 0x84, RISE_SUM = 0x86,
@@ -284,6 +231,11 @@ static RecompReturn VelocityTransform(CpuState *cpu) {
     LdaDp(cpu, 0x8e55, OUT_Z);
     StaAbs(cpu, 0x8e57, VELOCITY_Z);
     return Rts(cpu, 0x8e5a);
+}
+/* $81:8DAB, for bank $82 */
+static RecompReturn VelocityTransformFar(CpuState *cpu) {
+    GUEST_CALL(JsrBody(cpu, 0x8dab, VelocityTransform));
+    return Rtl(cpu, 0x8dae);
 }
 
 /* $81:9444. Reflect the velocity off surface A. Surfaces 0-8 are floors, 9-12
@@ -1251,7 +1203,7 @@ static bool TakesHitStop(CpuState *cpu, uint16_t pc) {
 /* $81:88AF. A ball in the air has met a fence or a wall. */
 static RecompReturn AirCollide(CpuState *cpu) {
     LdxAbs(cpu, 0x88af, PLAYER);
-    StzAbsX(cpu, 0x88b2, PLAYER_CONTACT_A);
+    StzAbsX(cpu, 0x88b2, PLAYER_ON_FLOOR);
     LdaAbs(cpu, 0x88b5, EDGE_SIDE);
     if (!Bmi(cpu, 0x88b8)) {
         GUEST_CALL(JslBody(cpu, 0x88ba, 0x81, EdgeBounce));
@@ -1279,6 +1231,7 @@ static RecompReturn AirCollide(CpuState *cpu) {
  * the ball only falls. Below it, it is put on the floor and reflected; it either
  * bounces, or after a flight shorter than MIN_AIR_STEPS starts to roll. For two
  * steps after leaving the ground over a seam the floor is ignored. */
+static RecompReturn LandingContact(CpuState *cpu);
 static RecompReturn Landing(CpuState *cpu) {
     LdaAbs(cpu, 0x8905, SEAM_STEPS);
     if (!Beq(cpu, 0x8908)) {
@@ -1296,6 +1249,11 @@ static RecompReturn Landing(CpuState *cpu) {
         CmpAbs(cpu, 0x8926, FLOOR_FRACTION);
     }
     if (Bcs(cpu, 0x8929)) return Gravity(cpu);
+    return LandingContact(cpu);
+}
+
+/* $81:892B. The ball has reached the floor. */
+static RecompReturn LandingContact(CpuState *cpu) {
     LdaAbs(cpu, 0x892b, FLOOR_LEVEL);
     StaAbs(cpu, 0x892e, Z_LEVEL);
     LdaAbs(cpu, 0x8931, FLOOR_FRACTION);
@@ -1339,8 +1297,8 @@ static RecompReturn Landing(CpuState *cpu) {
 /* $81:88F9. Floor kind 0 also ends the special floors' per-player states. */
 static RecompReturn LandingPlain(CpuState *cpu) {
     LdxAbs(cpu, 0x88f9, PLAYER);
-    StzAbsX(cpu, 0x88fc, PLAYER_CONTACT_A);
-    StzAbsX(cpu, 0x88ff, PLAYER_CONTACT_C);
+    StzAbsX(cpu, 0x88fc, PLAYER_ON_FLOOR);
+    StzAbsX(cpu, 0x88ff, PLAYER_ON_WARP);
     StzAbs(cpu, 0x8902, FLOOR_STATE);
     return Landing(cpu);
 }
@@ -1510,9 +1468,9 @@ static RecompReturn Roll(CpuState *cpu) {
 /* $81:8A47. Floor kind 0; see LandingPlain. */
 static RecompReturn RollPlain(CpuState *cpu) {
     LdxAbs(cpu, 0x8a47, PLAYER);
-    StzAbsX(cpu, 0x8a4a, PLAYER_CONTACT_A);
-    StzAbsX(cpu, 0x8a4d, PLAYER_CONTACT_B);
-    StzAbsX(cpu, 0x8a50, PLAYER_CONTACT_C);
+    StzAbsX(cpu, 0x8a4a, PLAYER_ON_FLOOR);
+    StzAbsX(cpu, 0x8a4d, PLAYER_ON_SKY_SWITCH);
+    StzAbsX(cpu, 0x8a50, PLAYER_ON_WARP);
     StzAbs(cpu, 0x8a53, FLOOR_STATE);
     return Roll(cpu);
 }
@@ -1521,8 +1479,8 @@ static RecompReturn RollPlain(CpuState *cpu) {
  * down lets it fly off. */
 static RecompReturn GroundCollide(CpuState *cpu) {
     LdxAbs(cpu, 0x8a03, PLAYER);
-    StzAbsX(cpu, 0x8a06, PLAYER_CONTACT_A);
-    StzAbsX(cpu, 0x8a09, PLAYER_CONTACT_B);
+    StzAbsX(cpu, 0x8a06, PLAYER_ON_FLOOR);
+    StzAbsX(cpu, 0x8a09, PLAYER_ON_SKY_SWITCH);
     LdaAbs(cpu, 0x8a0c, EDGE_SIDE);
     if (!Bmi(cpu, 0x8a0f)) {
         GUEST_CALL(JslBody(cpu, 0x8a11, 0x81, EdgeBounce));
@@ -1940,6 +1898,9 @@ RecompReturn KdcHleBallGroundStepEnd(CpuState *cpu) {
 RecompReturn KdcHleBallVelocityTransform(CpuState *cpu) {
     return GuestEnter(cpu, 0x8daf, 2, GuestNative16(cpu), VelocityTransform);
 }
+RecompReturn KdcHleBallVelocityTransformFar(CpuState *cpu) {
+    return GuestEnter(cpu, 0x8dab, 3, GuestNative16(cpu), VelocityTransformFar);
+}
 RecompReturn KdcHleBallHeadingUpdate(CpuState *cpu) {
     return GuestEnter(cpu, 0x8e60, 3, GuestNative16(cpu), HeadingUpdate);
 }
@@ -1994,6 +1955,14 @@ RecompReturn KdcHleBallLandingPlain(CpuState *cpu) {
 RecompReturn KdcHleBallLanding(CpuState *cpu) {
     return GuestNative16(cpu) ? GuestContinue(cpu, 0x8905, Landing)
                               : GuestDecline(cpu, 0x8905);
+}
+RecompReturn KdcHleBallLandingContact(CpuState *cpu) {
+    return GuestNative16(cpu) ? GuestContinue(cpu, 0x892b, LandingContact)
+                              : GuestDecline(cpu, 0x892b);
+}
+RecompReturn KdcHleBallGravityJump(CpuState *cpu) {
+    return GuestNative16(cpu) ? GuestContinue(cpu, 0x899f, Gravity)
+                              : GuestDecline(cpu, 0x899f);
 }
 RecompReturn KdcHleBallRollPlain(CpuState *cpu) {
     return GuestNative16(cpu) ? GuestContinue(cpu, 0x8a47, RollPlain)

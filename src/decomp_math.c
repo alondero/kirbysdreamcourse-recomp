@@ -14,6 +14,8 @@ enum {
     WRDIVL = 0x4204, WRDIVB = 0x4206,
     RDDIVL = 0x4214, RDMPYL = 0x4216,
 
+    RANDOM_STATE = 0x0079, RANDOM_SEED = 0x007b,
+
     PRODUCT = 0x389e, PRODUCT_MID = 0x389f,      /* 32-bit result, by byte */
     PRODUCT_HIGH = 0x38a0, PRODUCT_TOP = 0x38a1,
     FACTOR_A = 0x00b9, FACTOR_B = 0x00bb,        /* bank $00 */
@@ -30,6 +32,38 @@ enum {
 #define SINE_TABLE 0x80a5a2u
 #define COSINE_TABLE 0x80a656u
 #define ARCTANGENT_TABLE 0x80a928u
+
+/* $80:87DD. A = a random byte. The seed is a multiplicative generator, seed =
+ * high(state) * low(seed) + $6D, whose product also feeds a rotating state. */
+static RecompReturn Random(CpuState *cpu) {
+    Php(cpu, 0x87dd);
+    Rep(cpu, 0x87de, 0x20);
+    LdaAbs(cpu, 0x87e0, RANDOM_STATE);
+    Sep(cpu, 0x87e3, 0x20);
+    Xba(cpu, 0x87e5);
+    LdaAbs(cpu, 0x87e6, RANDOM_SEED);
+    Rep(cpu, 0x87e9, 0x20);
+    StaLong(cpu, 0x87eb, WRMPYA);
+    Clc(cpu, 0x87ef);
+    AdcImm(cpu, 0x87f0, 0x006d);
+    StaAbs(cpu, 0x87f3, RANDOM_SEED);
+    LdaLong(cpu, 0x87f6, RDMPYL);
+    RorA(cpu, 0x87fa);
+    RorA(cpu, 0x87fb);
+    Pha(cpu, 0x87fc);
+    AndImm(cpu, 0x87fd, 0x0003);
+    Clc(cpu, 0x8800);
+    AdcAbs(cpu, 0x8801, RANDOM_STATE);
+    RorA(cpu, 0x8804);
+    if (!Bcc(cpu, 0x8805)) OraImm(cpu, 0x8807, 0x8000);
+    StaAbs(cpu, 0x880a, RANDOM_STATE);
+    Pla(cpu, 0x880d);
+    RorA(cpu, 0x880e);
+    RorA(cpu, 0x880f);
+    AndImm(cpu, 0x8810, 0x00ff);
+    Plp(cpu, 0x8813);
+    return Rtl(cpu, 0x8814);
+}
 
 /* ---- Paced stream decoder --------------------------------------------------- */
 
@@ -620,6 +654,9 @@ static RecompReturn RoundToByte(CpuState *cpu) {
 
 RecompReturn KdcHlePacedStreamDecode(CpuState *cpu) {
     return GuestEnter(cpu, 0xa206, 3, GuestNative16(cpu), PacedStreamDecode);
+}
+RecompReturn KdcHleRandom(CpuState *cpu) {
+    return GuestEnter(cpu, 0x87dd, 3, GuestNative(cpu), Random);
 }
 RecompReturn KdcHleMultiplySignedByByte(CpuState *cpu) {
     return GuestEnter(cpu, 0xa342, 3, GuestNative16(cpu), MultiplySignedByByte);
