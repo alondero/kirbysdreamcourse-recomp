@@ -31,10 +31,14 @@ SERVICE_ROM_PCS = {entry[0] for entry in SERVICES.values()}
 class Names:
     """Names that recomp/scene_names.toml gives; everything else keeps its address."""
 
-    def __init__(self, tasks):
+    def __init__(self, tasks, maintained):
         table = tomllib.loads((ROOT / 'recomp/scene_names.toml').read_text(encoding='utf-8'))
         self.tasks = tasks
         self.routines = {int(pc.replace(':', ''), 16): name for pc, name in table['routine'].items()}
+        doubled = maintained.keys() & self.routines.keys()
+        if doubled:
+            raise ValueError(f'recomp/scene_names.toml names maintained routines: {sorted(map(hex, doubled))}')
+        self.routines.update(maintained)
         self.notes = {int(pc.replace(':', ''), 16): note for pc, note in table['note'].items()}
         self.memory_names = {address: name for name, address in table['memory'].items()}
         self.page_names = {offset: name for name, offset in table['direct_page'].items()}
@@ -98,7 +102,7 @@ def _divide(routines):
     for bank in sorted({head >> 16 for head in routines.code}):
         part, size, number = [], 0, 0
         for head in sorted(head for head in routines.code if head >> 16 == bank):
-            if head in SERVICE_ROM_PCS:
+            if head in SERVICE_ROM_PCS or head in routines.maintained:
                 continue
             if size > INSTRUCTIONS_PER_FILE:
                 files.append((f'bank{bank:02x}_{number}', part))
@@ -177,11 +181,20 @@ def _services_source(routines, names):
                     '    sizeof(kdc_task_services_routines) / sizeof(kdc_task_services_routines[0]);']
 
 
-def sources(routines, registered):
+def _called_from(paths, routines, names):
+    """The lifted routines and older units that maintained scene units mention."""
+    words = {word for path in paths for word in re.findall(r'\b\w+\b', path.read_text(encoding='utf-8'))}
+    public = {head for head in routines.code
+              if head not in routines.maintained and names.routine(head) in words}
+    return public, {name for name in routines.callable_units.values() if name in words}
+
+
+def sources(routines, ownership):
     """{file name: text} of all generated files."""
-    names = Names(routines.tasks)
-    public, tails = set(), set()
-    units = [Unit(name, heads, routines, public, tails) for name, heads in _divide(routines)]
+    registered = ownership.registered
+    names = Names(routines.tasks, routines.maintained)
+    public, tails = _called_from(ownership.scene_sources, routines, names)
+    units = [Unit(name, heads, routines, public, tails) for name, heads in _divide(routines) if heads]
     structures = {}
     for _ in range(2):                # the first pass finds what other files call
         for unit in units:
@@ -191,7 +204,7 @@ def sources(routines, registered):
     files = {f'scene_{unit.name}.c': _unit_source(unit, routines, names, structures, registered)
              for unit in units}
     files['scene_task_services.c'] = _services_source(routines, names)
-    tables = ['task_services', *(unit.name for unit in units)]
+    tables = ['task_services', *(unit.name for unit in units), *ownership.scene_units]
     header = [f'/* {COPYRIGHT_NOTE} */', '#ifndef KDC_SCENES_H', '#define KDC_SCENES_H', '',
               '#include "decomp_scene_ops.h"', '', '/* Named in recomp/scene_names.toml. */', 'enum {',
               *(f'    {name} = 0x{address:x},' for address, name in sorted(

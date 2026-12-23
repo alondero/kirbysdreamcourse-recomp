@@ -2,7 +2,11 @@
 
 tests/decomp_guest_units_test.c lists the byte ranges it proves instruction by
 instruction, decompilation.toml the symbols a source file replaces, and recomp/*.cfg
-the routines that compiled code can call by address."""
+the routines that compiled code can call by address.
+
+A maintained scene unit is a src/decomp_*.c with a KdcRoutine table. Its routines are not
+opaque like those of the other units: the lifter still follows their code, which tells it
+where they wait and what tests/test_scene_lifter.py must reach, but writes no C for them."""
 import re
 import tomllib
 from pathlib import Path
@@ -33,16 +37,39 @@ def _proven_ranges():
         yield _hex(start), _hex(end)
 
 
+def maintained_scenes():
+    """[(unit, path, {PC: C function})] of the KdcRoutine tables in src/."""
+    for path in sorted((ROOT / 'src').glob('decomp_*.c')):
+        source = path.read_text(encoding='utf-8')
+        for unit, table in re.findall(r'^const KdcRoutine kdc_(\w+)_routines\[\] = \{\n(.*?)^\};',
+                                      source, re.M | re.S):
+            rows = re.findall(r'^    \{ 0x([0-9a-f]{6}), \d, \w+, (\w+),', table, re.M)
+            if len(rows) != len(re.findall(r'^ *\{', table, re.M)):
+                raise ValueError(f'{path.name}: a row of kdc_{unit}_routines is not readable')
+            yield unit, path, {_hex(pc): name for pc, name in rows}
+
+
 class Ownership:
     def __init__(self):
+        self.scene_units, self.scene_sources, self.maintained = [], [], {}
+        for unit, path, rows in maintained_scenes():
+            self.scene_units.append(unit)
+            self.scene_sources.append(path)
+            if self.maintained.keys() & rows.keys():
+                raise ValueError(f'{path.name} lists a routine that another unit has')
+            self.maintained.update(rows)
+        scene_paths = {path.relative_to(ROOT).as_posix() for path in self.scene_sources}
         self.code = set()                 # every owned byte
         for start, end in _proven_ranges():
             self.code.update(range(start, end))
         inventory = tomllib.loads((ROOT / 'recomp/symbols.toml').read_text(encoding='utf-8-sig'))
-        replaced = set()
+        replaced, traced = set(), set()
         for unit in tomllib.loads((ROOT / 'decompilation.toml').read_text(
                 encoding='utf-8-sig'))['replacement']:
-            replaced |= {unit['symbol'], *unit.get('absorbs', [])}
+            symbols = {unit['symbol'], *unit.get('absorbs', [])}
+            replaced |= symbols
+            if unit['source'] in scene_paths:
+                traced |= symbols
         # Inventory entries worth following: {PC: (M, X) at the entry}.
         self.inventory = {}
         for symbol in inventory['func']:
@@ -50,6 +77,8 @@ class Ownership:
             pc = bank | _hex(symbol['addr'])
             if symbol['name'] in replaced:
                 self.inventory[pc] = symbol['entry_m'], symbol['entry_x']
+                if symbol['name'] in traced:
+                    continue
                 for ran in symbol['ranges']:
                     start, end = ran.split(':')[0].split('..')
                     self.code.update(range(bank | _hex(start), bank + _hex(end)))

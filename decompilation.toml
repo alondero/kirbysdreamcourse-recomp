@@ -2267,3 +2267,1779 @@ source = "src/decomp_aim_controls.c"
 documentation = "docs/aim-controls.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Scenarios that use each control were compared with the interpreter frame by frame; docs/aim-controls.md lists the results."
 notes = "Unsupported processor states delegate to the original interpreter."
+
+# Units with a KdcRoutine table, taken over from the lifted code; docs/scene-lifter.md.
+
+[[replacement]]
+symbol = "KdcFn_82C875"
+label = "Check ability activation"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C920"
+label = "Start nothing"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C921"
+label = "Stone start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C965"
+label = "Parasol start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C9B3"
+label = "Speed halve"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C9D4"
+label = "Fireball start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CA72"
+label = "Fireball velocity"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CAA5"
+label = "Needle start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CB01"
+label = "Tornado start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CB77"
+label = "Wheel start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CBEB"
+label = "Wheel velocity"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CC0E"
+label = "Spark start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CC43"
+label = "Hi jump start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CCAE"
+label = "Freeze start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CCE5"
+label = "Ufo start"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CDBB"
+label = "Ability update"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CDFF"
+label = "Airborne plain"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CE2B"
+label = "Stone falls"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CE97"
+label = "Parasol flies"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CF3B"
+label = "Parasol open or close"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82CF91"
+label = "Fireball flies"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D030"
+label = "Needle falls"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D04C"
+label = "Tornado flies"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D05A"
+label = "Wheel flies"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D152"
+label = "Wheel drag"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D17D"
+label = "Wheel on current"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D197"
+label = "Wheel set speed"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D1AA"
+label = "Spark flies"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D1B9"
+label = "Hi jump flies"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D1FC"
+label = "Freeze flies"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D208"
+label = "Ufo flies"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D388"
+label = "Ufo over edge"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D405"
+label = "Slope ahead test"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D429"
+label = "Slope high2"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D433"
+label = "Slope high3"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D43D"
+label = "Slope high0"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D444"
+label = "Slope high1"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D44E"
+label = "Slope high23"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D45D"
+label = "Slope high30"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D469"
+label = "Slope high01"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D475"
+label = "Slope high12"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D4A6"
+label = "Ufo end test"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D4D3"
+label = "Ufo thrown up"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D4D9"
+label = "Ufo ends"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D4FC"
+label = "Ufo on floor event"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D515"
+label = "End ufo flight on b"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D588"
+label = "Rolling plain"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D591"
+label = "Stone on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D5E9"
+label = "Parasol on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D629"
+label = "Fireball on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D643"
+label = "Needle on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D65F"
+label = "Tornado on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D7A8"
+label = "Wheel on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D826"
+label = "Spark on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D827"
+label = "Hi jump on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D82A"
+label = "Freeze on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D893"
+label = "Ufo on ground"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D923"
+label = "Ability drowns"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D94F"
+label = "Was on current"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D954"
+label = "Is on current"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D96A"
+label = "Is carried by belt"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D986"
+label = "Is on spinner"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D997"
+label = "Sand flies"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D9C2"
+label = "Ice melts"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82D9D2"
+label = "Ability announce"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DA15"
+label = "Announce parasol"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DA24"
+label = "Announce by side"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DA2A"
+label = "Announce by heading"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DA51"
+label = "Bounce control"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DB20"
+label = "Bounce change"
+unit = "abilities"
+status = "behavioral"
+source = "src/decomp_abilities.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B0A4"
+label = "Compute map number"
+unit = "course-entry"
+status = "behavioral"
+source = "src/decomp_course_entry.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B0C1"
+label = "Hole open"
+unit = "course-entry"
+status = "behavioral"
+source = "src/decomp_course_entry.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B103"
+label = "Turn ball show"
+unit = "course-entry"
+status = "behavioral"
+source = "src/decomp_course_entry.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B141"
+label = "Screen leave"
+unit = "course-entry"
+status = "behavioral"
+source = "src/decomp_course_entry.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B271"
+label = "First shot intro"
+unit = "course-entry"
+status = "behavioral"
+source = "src/decomp_course_entry.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B2EB"
+label = "Objects build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B3AF"
+label = "Object add"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B42F"
+label = "Object place"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B44B"
+label = "Object height"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B497"
+label = "Map foes build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B5BF"
+label = "Foes build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B70E"
+label = "Foe cell shape"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B730"
+label = "Foe art load"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B769"
+label = "Foe layout build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B8B6"
+label = "Foe art upload"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B9C7"
+label = "Gordos build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BA87"
+label = "Gordo paths join"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BAA7"
+label = "Gordo path join"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BADE"
+label = "Path join up"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BAFD"
+label = "Path join right"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BB1F"
+label = "Path join down"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BB41"
+label = "Path join left"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BB60"
+label = "Path openings"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BBAE"
+label = "Spinners build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BBED"
+label = "Spinner build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BC09"
+label = "Kracko build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BC59"
+label = "Switches build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BCD7"
+label = "Moving floors build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BD11"
+label = "Any kind between"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BD29"
+label = "Boosters build"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BD5C"
+label = "Warp add"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82EEED"
+label = "Find floor kind"
+unit = "course-objects"
+status = "behavioral"
+source = "src/decomp_course_objects.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F5BA"
+label = "Lesson select"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F78A"
+label = "Lesson mark seen"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F7EE"
+label = "Lesson text"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F8AF"
+label = "Lesson checksum"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F8E4"
+label = "Lesson progress clear"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F903"
+label = "Map select"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F9E0"
+label = "Row set"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FA0F"
+label = "Row course"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FA41"
+label = "Row hole"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FA73"
+label = "Row start"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FAE0"
+label = "Show set"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FAE5"
+label = "Show course"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FAEE"
+label = "Show hole"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FAF5"
+label = "Show row pale"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FB4E"
+label = "Row tiles load"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FB76"
+label = "Row upload pale"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FB7B"
+label = "Row upload bright"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FBCF"
+label = "Set name load"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FBF4"
+label = "Number load"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82FBFC"
+label = "Single hole play"
+unit = "map-select"
+status = "behavioral"
+source = "src/decomp_map_select.c"
+documentation = "docs/lessons-and-map-select.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DB79"
+label = "Reaction start by ability"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DB9A"
+label = "Reaction start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DBF3"
+label = "Burnt start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DBFF"
+label = "Shocked start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DC23"
+label = "Whirled start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DC48"
+label = "Run over start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DCB1"
+label = "Frozen start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DCFD"
+label = "Flattened start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DD38"
+label = "Unused start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DD39"
+label = "Flung start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DD93"
+label = "Knocked start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DDD3"
+label = "Iced in start"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DDF1"
+label = "Launch along"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DE32"
+label = "Reaction update"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DE73"
+label = "Blown away flies"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DED0"
+label = "Whirled flies"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DEFA"
+label = "Run over flies"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DEFB"
+label = "Frozen flies"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DEFC"
+label = "Flattened flies"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DF6C"
+label = "Unused flies"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DF6D"
+label = "Flung flies"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DF95"
+label = "Knocked flies"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DF9F"
+label = "Iced in flies"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82DFE6"
+label = "Blown away on ground"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E00A"
+label = "Whirled on ground"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E00B"
+label = "Run over on ground"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E00C"
+label = "Frozen on ground"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E00D"
+label = "Flattened on ground"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E028"
+label = "Flattened stone lands"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E059"
+label = "Flattened stone leaps"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E0BD"
+label = "Flattened stays"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E0C0"
+label = "Flattened done"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E0F2"
+label = "Flat hold"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E108"
+label = "Ball occlusion again"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E164"
+label = "Unused on ground"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E16E"
+label = "Flung on ground"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E178"
+label = "Knocked on ground"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E182"
+label = "Iced in on ground"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E1A7"
+label = "Reaction drowns"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E1C6"
+label = "Thaw wait"
+unit = "reactions"
+status = "behavioral"
+source = "src/decomp_reactions.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82BFBC"
+label = "Shot run"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C17C"
+label = "Both stopped"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C18D"
+label = "Hurt times"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C199"
+label = "Balls contact"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C29E"
+label = "Balls touch at start"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C2F6"
+label = "Contact stars"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C39E"
+label = "Halfway"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C3B2"
+label = "Contact damage"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C481"
+label = "Turn ball respond"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C4C0"
+label = "Turn ball goes on"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C4C1"
+label = "Turn ball bounces"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C4DE"
+label = "Turn ball hops along"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C518"
+label = "Turn ball hops up"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C528"
+label = "Turn ball reverses"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C540"
+label = "Turn ball shoots off"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C577"
+label = "Wheel turns away"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C5CB"
+label = "Turn ball bounces or turns"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C5D4"
+label = "Turn ball knocked"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C5DE"
+label = "Turn ball stays"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C5DF"
+label = "Waiting ball respond"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C616"
+label = "Waiting ball knocked"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C640"
+label = "Waiting ball stays"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C641"
+label = "Waiting ball nudged"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C672"
+label = "Waiting ball pushed"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C683"
+label = "Waiting ball reacts"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C698"
+label = "Both balls knocked"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C6AE"
+label = "Waiting ball loses ability"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C796"
+label = "Launch effects"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82C808"
+label = "Rolling pose"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82E1EE"
+label = "Life lost"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F399"
+label = "Return points save"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F3AC"
+label = "Return point save"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F43D"
+label = "Return points load"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82F46C"
+label = "Return point load"
+unit = "shot"
+status = "behavioral"
+source = "src/decomp_shot.c"
+documentation = "docs/shot-and-abilities.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+
+[[replacement]]
+symbol = "KdcFn_82B14B"
+label = "Course picture load"
+unit = "course-entry"
+status = "behavioral"
+source = "src/decomp_course_entry.c"
+documentation = "docs/course-setup.md"
+verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
+notes = "Clearing the tilemap, up to $82:B16E, is KdcFlowLoadMapGraphics in src/decomp_course_flow.c."

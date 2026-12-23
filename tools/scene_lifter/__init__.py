@@ -26,7 +26,7 @@ def lift(rom):
     """(Routines, {file name: text})."""
     ownership = Ownership()
     routines = Routines(CodeMap(Rom(rom), ownership), ownership)
-    return routines, sources(routines, ownership.registered)
+    return routines, sources(routines, ownership)
 
 
 def write(files, directory):
@@ -48,7 +48,8 @@ def coverage(routines):
     tiers = ('maintained', 'lifted', 'interpreted')
     banks = {}
     for pc in routines.map.widths:
-        tier = 'interpreted' if pc in MODE_SHELL else 'maintained' if pc in routines.owned else 'lifted'
+        tier = 'interpreted' if pc in MODE_SHELL else \
+            'maintained' if pc in routines.owned or routines.of.get(pc) in routines.maintained else 'lifted'
         counts = banks.setdefault(pc >> 16, {name: [0, 0] for name in tiers})
         counts[tier][0] += 1
         counts[tier][1] += routines.decode(pc).size

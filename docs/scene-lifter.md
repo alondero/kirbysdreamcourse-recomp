@@ -21,7 +21,7 @@ The [progress report](decompilation-progress/index.html) shows both shares.
 | Module | What it does |
 | --- | --- |
 | `rom.py` | Decodes instructions of the verified image. |
-| `ownership.py` | Reads which code hand-written units recover: the ranges in `tests/decomp_guest_units_test.c`, `decompilation.toml` and the `hle_func` rows. |
+| `ownership.py` | Reads which code hand-written units recover: the `KdcRoutine` tables in `src/`, the ranges in `tests/decomp_guest_units_test.c`, `decompilation.toml` and the `hle_func` rows. |
 | `code_map.py` | Follows control flow from the task table, calls, jump tables, callbacks and `recomp/scene_entries.txt`, with the register widths of each instruction. |
 | `routines.py` | Divides the unowned instructions into routines and finds those that wait or leave through a pointer. |
 | `structure.py` | Writes one routine as C. |
@@ -52,11 +52,25 @@ a hand-written unit.
 ## Turning lifted code into a unit
 
 1. Generate the C and pick routines that belong together.
-2. Move them to `src/decomp_<unit>.c`. Name what the evidence supports, replace
-   instruction sequences by what they compute only where the exact timing survives, and
-   document the unit.
-3. Declare its ranges in `tests/decomp_guest_units_test.c`, register its entries and add
-   its rows to `decompilation.toml`. The lifter then leaves that code alone.
+2. Write `src/decomp_<unit>.c` from them. Name routines, memory and constants that the
+   evidence supports, explain what is not obvious, and document the unit. Replace
+   instruction sequences by what they compute only where the exact timing survives.
+3. End the file with the `KdcRoutine` table of its routines, `kdc_<unit>_routines`, in the
+   format of the generated files. Add the file to `KDC_MAINTAINED_SCENES` in
+   `CMakeLists.txt` and declare what other files call in a header.
+4. Remove the routines' names from `recomp/scene_names.toml`, add rows to
+   `decompilation.toml`, and update the coverage and the report.
+
+The lifter reads the tables. It writes no C for those routines, calls them by their names
+and registers their entries, but still follows their code. So the test below compares a
+maintained scene unit with the original like lifted code, and it also fails if a table lists
+an address that is not code.
+
+The units of bank `$82` were made this way: `course_entry`, `course_objects`, `shot`,
+`abilities`, `reactions` and `map_select`. A private script drafted them from the lifted C
+with the names and comments that were written for each routine. It put in names of memory,
+calls and poses, and folded repeated stores into loops. The files are now the source;
+nothing generates them again.
 
 Names for routines and memory that stay lifted go to `recomp/scene_names.toml`, with their
 source.

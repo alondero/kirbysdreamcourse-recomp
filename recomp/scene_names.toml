@@ -6,9 +6,6 @@
 "80:8f78" = "WaitForFrame"                  # FRAME_WAIT in src/decomp_special_floors.c
 "80:90e7" = "CopyCoursePalette"             # src/decomp_course_flow.c
 "80:e434" = "TaskDispatch"                  # docs/engine-services.md
-"82:c875" = "CheckAbilityActivation"        # docs/cpu-opponent.md
-"82:d515" = "EndUfoFlightOnB"               # docs/cpu-opponent.md
-"82:b0a4" = "ComputeMapNumber"              # docs/solo-hole-checkpoints.md
 "83:ad71" = "BuildTwoPlayerStarColumns"     # docs/widescreen.md
 "83:ae80" = "StatusBarText"                 # docs/engine-services.md
 "83:ae8c" = "UploadTwoPlayerStarColumns"    # docs/widescreen.md

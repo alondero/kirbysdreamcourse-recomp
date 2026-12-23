@@ -41,6 +41,7 @@ class Routines:
     def __init__(self, code_map, ownership):
         self.map = code_map
         self.callable_units = ownership.callable
+        self.maintained = ownership.maintained           # {PC: C function in src/}
         self.owned = ownership.code | MODE_SHELL
         self.unowned = {pc for pc in code_map.widths if pc not in self.owned}
         self.tasks = code_map.tasks
@@ -68,6 +69,9 @@ class Routines:
         self.code = defaultdict(list)                    # {head: its instructions, by PC}
         for pc in sorted(self.of):
             self.code[self.of[pc]].append(pc)
+        missing = sorted(self.maintained.keys() - self.code.keys())
+        if missing:
+            raise ValueError('No routine starts at ' + ', '.join(f'${pc:06X}' for pc in missing))
         self.away = self._find_away()
 
     def decode(self, pc):
@@ -114,7 +118,7 @@ class Routines:
                     found.add(target)
         for targets in self.indirect.values():
             found.update(targets)
-        found |= BEHIND_SHELL
+        found |= BEHIND_SHELL | self.maintained.keys()
         return {pc for pc in found if pc in self.unowned and pc not in self.task_returns}
 
     def short_tail(self, pc, limit=4):

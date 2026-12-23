@@ -7,6 +7,7 @@ from pathlib import Path
 from tests.native import ROOT, NativeTest
 from tools import scene_lifter
 from tools.scene_lifter import emit, rom as rom_module
+from tools.scene_lifter.ownership import maintained_scenes
 from tools.scene_lifter.routines import MODE_SHELL
 
 SHARDS = 4
@@ -48,8 +49,9 @@ class SceneLifterTests(NativeTest):
             directory = Path(directory)
             scene_lifter.write(files, directory / 'scenes')
             sources = [directory / 'scenes' / name for name in files if name.endswith('.c')]
+            maintained = [path for _, path, _ in maintained_scenes()]
             oracle = self.build(
-                directory, 'decomp_scenes_test', *sources, 'src/decomp_guest.c',
+                directory, 'decomp_scenes_test', *sources, *maintained, 'src/decomp_guest.c',
                 'runner/snes/interp816.c', includes=['runner/snes', directory / 'scenes'], strict=False, jobs=SHARDS,
                 flags=['-O1', '-include', str(ROOT / 'tests/decomp_scenes_probe.h')])
             runs = [(shard, SHARDS, CASES) for shard in range(SHARDS)] + \

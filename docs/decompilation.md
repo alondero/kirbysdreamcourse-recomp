@@ -221,8 +221,8 @@ Current honest status:
 | | Maintained | Lifted |
 | --- | --- | --- |
 | Where | `src/decomp_*.c`, committed | below `local/`, generated from the ROM, private |
-| Written by | hand, with names and documentation | `tools/scene_lifter` |
-| Proof | `tests/test_decomp_guest_units.py` | `tests/test_scene_lifter.py` |
+| Written by | hand, or drafted from lifted C and then named, explained and maintained by hand | `tools/scene_lifter` |
+| Proof | `tests/test_decomp_guest_units.py`; `tests/test_scene_lifter.py` for units with a `KdcRoutine` table | `tests/test_scene_lifter.py` |
 | Counts as decompiled | yes | no |
 
 Lifted code satisfies the execution question for the whole game. It does not satisfy the
