@@ -187,11 +187,11 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `203` independent entries: five covering
+- **Complete behavioral replacements:** `209` independent entries: five covering
   the course collision loader/query pipeline, nine covering the sprite queue
   and layout expansion pipeline, two covering the core 3D projection and
   terrain-occlusion classification path, nine covering the viewport-culling
-  draw callbacks, position update and sprite producers, 53 covering the
+  draw callbacks, position update and sprite producers, 59 covering the
   [engine services](engine-services.md), 71 covering the
   [frame core, math, sound, scripts and ball physics](game-core.md), 19 covering
   the [special floors](special-floors.md) and their obstacle geometry, 19 covering

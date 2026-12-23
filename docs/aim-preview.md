@@ -64,8 +64,20 @@ the C function called `$82:E26B` for every dot.
 That routine is now C, and so are the two others that recovered code called in this
 way: `$82:C85F`, whether a floor is water, and `$87:98C9`, the draw order around the
 two moving objects of the final battle. `$80:90E7`, a palette copy during loading, is handed to
-the outer interpreter. A test now fails if recovered code calls a routine that has no
-replacement; the task dispatcher is the one exception.
+the outer interpreter.
+
+The test that was added then read only calls to other banks (`JSL`) and missed four
+places. The handicap menu's grid (`$83:DD22`) called `$83:DD4E` and `$83:DD5C`, and the
+sprite queue called `$80:8ED8`; these and what they call are now C. The animation
+scripts called native routines and channel callbacks in bank `$87` through a pointer;
+they are now handed to the outer interpreter, which enters C again when they return.
+`scenarios/handicap.json` opens the handicap menu and changes settings. WRAM matched
+`--fallback` on all 1,900 frames from the menu to the course introduction. A callback in
+bank `$87` ran in 369 frames of a two-player shot, which also matched on every frame.
+
+The test now reads every call out of a recovered unit, near or far, and fails on a
+target it cannot resolve to a replaced routine. The oracle also fails if C calls such a
+routine while it runs. The task dispatcher is the one exception.
 
 ## Verification
 

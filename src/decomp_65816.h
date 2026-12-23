@@ -636,7 +636,9 @@ static inline RecompReturn JslBody(CpuState *cpu, uint16_t pc, uint8_t bank,
     if (result == RECOMP_RETURN_NORMAL) cpu->PB = caller_bank;
     return result;
 }
-/* Calls to any other routine, recovered or not, through the runtime. */
+/* Calls to a recovered routine of another unit, through the runtime. The interpreter
+ * below C charges no HDMA time, so original code is never called from here: hand it
+ * over with GuestResumeOriginal. tests/test_decomp_guest_units.py checks targets. */
 static inline RecompReturn JslGuest(CpuState *cpu, uint16_t pc, uint32_t target) {
     uint32_t site = ((uint32_t)cpu->PB << 16) | pc;
     uint8_t caller_bank = cpu->PB;
@@ -647,24 +649,13 @@ static inline RecompReturn JslGuest(CpuState *cpu, uint16_t pc, uint32_t target)
     if (result == RECOMP_RETURN_NORMAL) cpu->PB = caller_bank;
     return result;
 }
-static inline RecompReturn JsrGuest(CpuState *cpu, uint16_t pc, uint16_t target) {
+/* The target's bank is the running one, spelled out for the reader and for the
+ * test that checks every target; a mirror of it may be running. */
+static inline RecompReturn JsrGuest(CpuState *cpu, uint16_t pc, uint32_t target) {
     uint32_t bank = (uint32_t)cpu->PB << 16;
     PushNearFrame(cpu, pc);
-    GuestBoundary(cpu, target);
-    return cpu_dispatch_call_pc_pushed(cpu, bank | target, bank | pc, 2, NULL);
-}
-/* A routine entered by a jump, with the return frame it will pop already on the
- * stack: a tail call (frame_size of the running routine) or a pushed address.
- * PB stays the running routine's, as after any other call. */
-static inline RecompReturn JumpGuest(CpuState *cpu, uint16_t pc, uint32_t target,
-                                     uint8_t frame_size) {
-    uint8_t bank = cpu->PB;
-    cpu->PB = (uint8_t)(target >> 16);
-    GuestBoundary(cpu, (uint16_t)target);   /* the callee may not sample one */
-    RecompReturn result = cpu_dispatch_call_pc_pushed(
-        cpu, target, ((uint32_t)bank << 16) | pc, frame_size, NULL);
-    if (result == RECOMP_RETURN_NORMAL) cpu->PB = bank;
-    return result;
+    GuestBoundary(cpu, (uint16_t)target);
+    return cpu_dispatch_call_pc_pushed(cpu, bank | (uint16_t)target, bank | pc, 2, NULL);
 }
 
 #endif

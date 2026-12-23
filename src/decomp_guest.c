@@ -41,7 +41,8 @@ bool GuestDeadlineDue(CpuState *cpu) {
 static uint64_t RegisterClockLead(const CpuState *cpu, uint32_t ea, bool byte,
                                   bool write) {
     const uint64_t speed = cpu_region_speed(ea);
-    if ((uint16_t)ea >= 0x2140 && (uint16_t)ea < 0x2180)
+    /* A word at $213F has its high byte in the first audio port. */
+    if ((uint16_t)ea >= (byte ? 0x2140 : 0x213f) && (uint16_t)ea < 0x2180)
         return cpu->master_cycles - g_guest_op_start_master + (byte ? 1 : 2) * speed;
     return write ? 0 : speed;
 }

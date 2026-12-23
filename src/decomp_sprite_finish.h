@@ -5,6 +5,7 @@
 
 RecompReturn KdcHleOamFinish(CpuState *cpu);
 RecompReturn KdcHleBallsSubmit(CpuState *cpu);
+RecompReturn KdcHleBallsSubmitNear(CpuState *cpu);
 RecompReturn KdcHleBallOverlayBefore(CpuState *cpu);
 RecompReturn KdcHleBallOverlayAfter(CpuState *cpu);
 RecompReturn KdcHleBallOverlaySubmit(CpuState *cpu);

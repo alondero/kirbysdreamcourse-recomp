@@ -36,10 +36,10 @@ enum {
 #define LAYER_TILES 0x00210bu
 
 /* Recovered in decomp_aim_preview.c; called in bank $81. */
-#define PREVIEW_REFRESH 0xa956u
-#define PREVIEW_IDLE 0xa98fu
-#define BALL_TO_START 0xbb18u
-#define SPIN_FROM_CHOICE 0xc1d5u
+#define PREVIEW_REFRESH 0x81a956u
+#define PREVIEW_IDLE 0x81a98fu
+#define BALL_TO_START 0x81bb18u
+#define SPIN_FROM_CHOICE 0x81c1d5u
 
 #define LONG_JUMP 0x80843eu
 #define UPLOAD_LIST 0x808696u

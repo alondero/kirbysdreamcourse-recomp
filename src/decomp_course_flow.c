@@ -533,13 +533,134 @@ static RecompReturn CourseSelect(CpuState *cpu) {
 }
 BLOCK(KdcFlowCourseSelect, 0xd518, CourseSelect)
 
+/* The handicap grid. A row's settings choose the palettes of its tiles. */
+enum {
+    GRID_ROW = 0x40, GRID_PALETTE = 0xb6, GRID_KEEP = 0xb8, GRID_SETTING = 0xbc,
+    GRID_SETTING_BANK = 0xbe, GRID_OFFSET = 0xb0,
+};
+#define GRID_SETTINGS 0x83de42u
+#define GRID_PALETTES 0x83dea1u
+#define GRID_TILES 0x83df64u
+
+/* $83:DF35. Give palette X to A tiles from $7F:Y, in three rows. */
+static RecompReturn GridPaint(CpuState *cpu) {
+    StxDp(cpu, 0xdf35, GRID_PALETTE);
+    Phb(cpu, 0xdf37);
+    Pea(cpu, 0xdf38, 0x7f7f);
+    Plb(cpu, 0xdf3b);
+    Plb(cpu, 0xdf3c);
+    do {
+        Pha(cpu, 0xdf3d);
+        for (unsigned i = 0; i < 3; ++i) {
+            const uint16_t pc = (uint16_t)(0xdf3e + 10 * i), tile = (uint16_t)(0x40 * i);
+            LdaAbsY(cpu, pc, tile);
+            AndDp(cpu, (uint16_t)(pc + 3), GRID_KEEP);
+            OraDp(cpu, (uint16_t)(pc + 5), GRID_PALETTE);
+            StaAbsY(cpu, (uint16_t)(pc + 7), tile);
+        }
+        Iny(cpu, 0xdf5c);
+        Iny(cpu, 0xdf5d);
+        Pla(cpu, 0xdf5e);
+        DecA(cpu, 0xdf5f);
+    } while (Bne(cpu, 0xdf60));
+    Plb(cpu, 0xdf62);
+    return Rts(cpu, 0xdf63);
+}
+
+/* $83:DE48. Player X's setting in the row picks three palettes, for 3, 4 and 3 tiles. */
+static RecompReturn GridSetting(CpuState *cpu) {
+    Txy(cpu, 0xde48);
+    LdaImm(cpu, 0xde49, 0x007e);
+    StaDp(cpu, 0xde4c, GRID_SETTING_BANK);
+    LdaDp(cpu, 0xde4e, GRID_ROW);
+    AslA(cpu, 0xde50);
+    Tax(cpu, 0xde51);
+    LdaLongX(cpu, 0xde52, GRID_SETTINGS);
+    StaDp(cpu, 0xde56, GRID_SETTING);
+    LdaDpLongY(cpu, 0xde58, GRID_SETTING);
+    AslA(cpu, 0xde5a);
+    AslA(cpu, 0xde5b);
+    AslA(cpu, 0xde5c);
+    Tax(cpu, 0xde5d);
+    LdaLongX(cpu, 0xde5e, GRID_PALETTES);
+    StaDp(cpu, 0xde62, 0x00);
+    LdaLongX(cpu, 0xde64, GRID_PALETTES + 2);
+    StaDp(cpu, 0xde68, 0x02);
+    LdaLongX(cpu, 0xde6a, GRID_PALETTES + 4);
+    StaDp(cpu, 0xde6e, 0x06);
+    LdaDp(cpu, 0xde70, GRID_ROW);
+    AslA(cpu, 0xde72);
+    Tax(cpu, 0xde73);
+    LdaLongX(cpu, 0xde74, GRID_TILES);
+    Tyx(cpu, 0xde78);
+    if (!Beq(cpu, 0xde79)) {
+        StaDp(cpu, 0xde7b, GRID_OFFSET);
+        LdaImm(cpu, 0xde7d, 0x0020);
+        Clc(cpu, 0xde80);
+        AdcDp(cpu, 0xde81, GRID_OFFSET);
+    }
+    Tay(cpu, 0xde83);
+    LdaImm(cpu, 0xde84, 0xf3ff);
+    StaDp(cpu, 0xde87, GRID_KEEP);
+    LdxDp(cpu, 0xde89, 0x00);
+    LdaImm(cpu, 0xde8b, 3);
+    GUEST_CALL(JsrBody(cpu, 0xde8e, GridPaint));
+    LdxDp(cpu, 0xde91, 0x02);
+    LdaImm(cpu, 0xde93, 4);
+    GUEST_CALL(JsrBody(cpu, 0xde96, GridPaint));
+    LdxDp(cpu, 0xde99, 0x06);
+    LdaImm(cpu, 0xde9b, 3);
+    JmpAbs(cpu, 0xde9e);
+    return GridPaint(cpu);
+}
+
+/* $83:DF0E. Mark row A for both players with the bits in X. */
+static RecompReturn GridMark(CpuState *cpu) {
+    StxDp(cpu, 0xdf0e, 0x00);
+    AslA(cpu, 0xdf10);
+    Tax(cpu, 0xdf11);
+    LdaLongX(cpu, 0xdf12, GRID_TILES);
+    StaDp(cpu, 0xdf16, 0x02);
+    Tay(cpu, 0xdf18);
+    LdaImm(cpu, 0xdf19, 0xf7ff);
+    StaDp(cpu, 0xdf1c, GRID_KEEP);
+    LdxDp(cpu, 0xdf1e, 0x00);
+    LdaImm(cpu, 0xdf20, 10);
+    GUEST_CALL(JsrBody(cpu, 0xdf23, GridPaint));
+    LdaImm(cpu, 0xdf26, 0x0020);
+    Clc(cpu, 0xdf29);
+    AdcDp(cpu, 0xdf2a, 0x02);
+    Tay(cpu, 0xdf2c);
+    LdxDp(cpu, 0xdf2d, 0x00);
+    LdaImm(cpu, 0xdf2f, 10);
+    JmpAbs(cpu, 0xdf32);
+    return GridPaint(cpu);
+}
+
+/* $83:DD4E. The settings of both players in row A. */
+static RecompReturn GridRowSettings(CpuState *cpu) {
+    StaDp(cpu, 0xdd4e, GRID_ROW);
+    LdxImm(cpu, 0xdd50, 0);
+    GUEST_CALL(JsrBody(cpu, 0xdd53, GridSetting));
+    LdxImm(cpu, 0xdd56, 2);
+    JmpAbs(cpu, 0xdd59);
+    return GridSetting(cpu);
+}
+
+/* $83:DD5C */
+static RecompReturn GridRowMark(CpuState *cpu) {
+    LdxImm(cpu, 0xdd5c, 0x0800);
+    JmpAbs(cpu, 0xdd5f);
+    return GridMark(cpu);
+}
+
 /* $83:DD22: draw both halves of the handicap grid's three rows. */
 static RecompReturn HandicapGrid(CpuState *cpu) {
     REACH_ENTRY(0xdd22, 2);
     for (unsigned i = 0; i < 6; ++i) {
         uint16_t pc = (uint16_t)(0xdd22 + 6 * i);
         LdaImm(cpu, pc, (uint16_t)(i % 3));
-        GUEST_CALL(JsrGuest(cpu, (uint16_t)(pc + 3), i < 3 ? 0xdd4e : 0xdd5c));
+        GUEST_CALL(JsrBody(cpu, (uint16_t)(pc + 3), i < 3 ? GridRowSettings : GridRowMark));
     }
     LdaImm(cpu, 0xdd46, 0xdedf);
     GUEST_CALL(JslGuest(cpu, 0xdd49, UPLOAD_LIST));
@@ -547,6 +668,21 @@ static RecompReturn HandicapGrid(CpuState *cpu) {
 }
 RecompReturn KdcFlowHandicapGrid(CpuState *cpu) {
     return GuestEnter(cpu, 0xdd22, 2, true, HandicapGrid);
+}
+RecompReturn KdcHleGridRowSettings(CpuState *cpu) {
+    return GuestEnter(cpu, 0xdd4e, 2, GuestNative16(cpu), GridRowSettings);
+}
+RecompReturn KdcHleGridRowMark(CpuState *cpu) {
+    return GuestEnter(cpu, 0xdd5c, 2, GuestNative16(cpu), GridRowMark);
+}
+RecompReturn KdcHleGridSetting(CpuState *cpu) {
+    return GuestEnter(cpu, 0xde48, 2, GuestNative16(cpu), GridSetting);
+}
+RecompReturn KdcHleGridMark(CpuState *cpu) {
+    return GuestEnter(cpu, 0xdf0e, 2, GuestNative16(cpu), GridMark);
+}
+RecompReturn KdcHleGridPaint(CpuState *cpu) {
+    return GuestEnter(cpu, 0xdf35, 2, GuestNative16(cpu), GridPaint);
 }
 
 /* $83:DFC0: put the current player's handicap settings into play. */

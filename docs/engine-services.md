@@ -88,6 +88,7 @@ interpreter at their original PC. It models the bus stall and idle polling.
 | --- | ---: | ---: | --- |
 | `$80:8866` OAM finish | 436 | 2 | `KdcHleOamFinish` |
 | `$81:9FC3` Ball sprite submission | 199 | 1 | `KdcHleBallsSubmit` |
+| `$80:8ED8` The same, called from the queue's consumer | 5 | 1 | `KdcHleBallsSubmitNear` |
 | `$81:A08A` Ball overlay, before balls | 11 | 2 | `KdcHleBallOverlayBefore` |
 | `$81:A095` Ball overlay, after balls | 11 | 2 | `KdcHleBallOverlayAfter` |
 | `$81:A0A0` Ball overlay submission | 27 | 2 | `KdcHleBallOverlaySubmit` |
@@ -158,6 +159,11 @@ saved word; the replacement keeps that asymmetry.
 | `$80:D851` Alternate course palette | 24 | `KdcHleCoursePaletteAlt` |
 | `$83:D4F6` Hole score store | 34 | `KdcHleScoreStore` |
 | `$83:DD22` Handicap grid layout | 44 | `KdcFlowHandicapGrid` |
+| `$83:DD4E` Handicap grid row settings | 14 | `KdcHleGridRowSettings` |
+| `$83:DD5C` Handicap grid row mark | 6 | `KdcHleGridRowMark` |
+| `$83:DE48` Handicap grid player setting | 89 | `KdcHleGridSetting` |
+| `$83:DF0E` Handicap grid mark | 39 | `KdcHleGridMark` |
+| `$83:DF35` Handicap grid tile palette | 47 | `KdcHleGridPaint` |
 | `$83:DFC0` Handicap apply | 43 | `KdcFlowHandicapApply` |
 
 The other functions there, and in `src/decomp_enemy_effects.c`, recover single

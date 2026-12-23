@@ -33,6 +33,7 @@ static RecompReturn ArrowTurnMinusY(CpuState *cpu);
 static RecompReturn ArrowTurnPlusX(CpuState *cpu);
 static RecompReturn ArrowTurnPlusY(CpuState *cpu);
 static RecompReturn ArrowTurnMinusX(CpuState *cpu);
+static RecompReturn ArrowTurnX(CpuState *cpu);
 static RecompReturn ArrowTurnY(CpuState *cpu);
 static RecompReturn VelocityRotate(CpuState *cpu);
 static RecompReturn VectorRotate(CpuState *cpu);
@@ -419,17 +420,17 @@ static RecompReturn ArrowTurnY(CpuState *cpu) {
 static RecompReturn ArrowTurnPlusX(CpuState *cpu) {
     LdaImm(cpu, 0xed23, 0);
     Bra(cpu, 0xed26);
-    Sec(cpu, 0xed2b);
-    SbcAbs(cpu, 0xed2c, HEADING);
-    GUEST_CALL(JslBody(cpu, 0xed2f, 0x82, VelocityRotate));
-    StzAbs(cpu, 0xed33, VELOCITY_Y);
-    GUEST_CALL(JslGuest(cpu, 0xed36, HEADING_UPDATE));
-    return Rtl(cpu, 0xed3a);
+    return ArrowTurnX(cpu);
 }
 
 /* $82:ED28 */
 static RecompReturn ArrowTurnMinusX(CpuState *cpu) {
     LdaImm(cpu, 0xed28, 0x00b4);
+    return ArrowTurnX(cpu);
+}
+
+/* $82:ED2B */
+static RecompReturn ArrowTurnX(CpuState *cpu) {
     Sec(cpu, 0xed2b);
     SbcAbs(cpu, 0xed2c, HEADING);
     GUEST_CALL(JslBody(cpu, 0xed2f, 0x82, VelocityRotate));

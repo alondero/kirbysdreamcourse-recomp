@@ -1,4 +1,5 @@
 """Original bytes versus C, with DRAM refresh and NMI deadlines modeled."""
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
@@ -21,6 +22,37 @@ def compiled_call_targets():
             for pc in re.findall(r'^hle_func\s+([0-9a-f]{4})\s', config.read_text(encoding='utf-8'), re.M)]
 
 
+DEFINE = re.compile(r'#define (\w+) (0x[0-9a-f]+)u?\b')
+CALLS = {'JslGuest': 2, 'JsrGuest': 2, 'cpu_dispatch_call_pc_pushed': 1}      # the target's place
+
+
+def call_arguments(source, start):
+    """The top-level arguments of a call whose opening parenthesis ends at start."""
+    arguments, depth = [''], 1
+    for character in source[start:]:
+        depth += (character == '(') - (character == ')')
+        if not depth:
+            return [' '.join(argument.split()) for argument in arguments]
+        if character == ',' and depth == 1:
+            arguments.append('')
+        else:
+            arguments[-1] += character
+    raise ValueError('unbalanced call')
+
+
+def unrecovered_calls(source, names, replaced, seen):
+    """Each call out of a unit whose target is not a full address of a replaced routine."""
+    for match in re.finditer(r'\b(\w+)\(', source):
+        if match[1] not in CALLS:
+            continue
+        seen[match[1]] += 1
+        target = call_arguments(source, match.end())[CALLS[match[1]]]
+        name = target.removeprefix('bank | (uint16_t)')
+        address = re.fullmatch(r'0x([0-9a-f]{6})u?', names.get(name, name))
+        if not address or int(address[1], 16) & 0x7fffff not in replaced:
+            yield match[1], target
+
+
 class DecompGuestUnitsTest(NativeTest):
     def test_recovered_units_match_original_65816_oracle(self):
         rom = self.usa_rom()
@@ -37,21 +69,37 @@ class DecompGuestUnitsTest(NativeTest):
 
     def test_recovered_code_calls_only_recovered_routines(self):
         """The interpreter below a recovered body does not charge HDMA time, so a call from
-        C to a routine without a replacement loses clocks on every scanline it crosses."""
+        C to a routine without a replacement loses clocks on every scanline it crosses.
+        A target this cannot read counts as missing."""
         root = Path(__file__).resolve().parents[1]
-        define = re.compile(r'#define (\w+) (0x[0-9a-f]{6})u')
-        shared = dict(define.findall((root / 'src/decomp_ball_state.h').read_text(encoding='utf-8')))
         replaced = {int(pc, 16) for pc in compiled_call_targets()}
-        missing = set()
-        for unit in UNITS:
-            source = (root / f'src/decomp_{unit}.c').read_text(encoding='utf-8')
-            names = shared | dict(define.findall(source))
-            for match in re.finditer(r'JslGuest\(cpu, (?:\([^()]*\([^()]*\)\)|\(uint16_t\)\([^()]*\)|[^,()]*), (\w+)\)', source):
-                target = names.get(match[1], match[1]).rstrip('u')
-                if target.startswith('0x') and int(target, 16) & 0x7fffff not in replaced:
-                    missing.add((unit, target))
+        header = (root / 'src/decomp_65816.h').read_text(encoding='utf-8')
+        shared = dict(DEFINE.findall((root / 'src/decomp_ball_state.h').read_text(encoding='utf-8')))
+        missing, seen = set(), Counter()
+        for path in sorted((root / 'src').glob('decomp_*.c')):
+            source = path.read_text(encoding='utf-8')
+            for call, target in unrecovered_calls(source, shared | dict(DEFINE.findall(source)),
+                                                  replaced, seen):
+                missing.add((path.stem.removeprefix('decomp_'), call, target))
         # The dispatcher runs tasks for whole frames; it is entered and left by its own rules.
-        self.assertEqual(missing, {('task_scheduler', '0x80e434')})
+        self.assertEqual(missing, {('task_scheduler', 'JslGuest', 'TASK_DISPATCHER')})
+        self.assertEqual(set(seen), set(CALLS))
+        # The two wrappers are the only other way to the runtime's dispatch.
+        self.assertEqual(header.count('cpu_dispatch_call_pc_pushed('), 2)
+
+    def test_unrecovered_calls_are_found(self):
+        def found(body):
+            return [target for _, target in unrecovered_calls(
+                body, {'KNOWN': '0x808000', 'NEAR': '0x8000', 'OTHER': '0x818000'}, {0x008000}, Counter())]
+        self.assertEqual(found('JslGuest(cpu, (uint16_t)(pc + F(1, 2)), KNOWN); JsrGuest(cpu, 1, 0x808000u);'), [])
+        self.assertEqual(found('cpu_dispatch_call_pc_pushed(cpu, bank | (uint16_t)KNOWN, 1, 2, NULL);'), [])
+        for target in ('OTHER', '0x818000', 'NEAR', '0x8000', 'target', 'UNKNOWN',
+                       'i < 3 ? KNOWN : OTHER', 'KNOWN + 1'):
+            for call in CALLS:
+                with self.subTest(call=call, target=target):
+                    self.assertEqual(found(f'{call}(cpu,\n  Pc(i, 1), {target})'
+                                           if call.endswith('Guest') else f'{call}(cpu, {target}, 1, 2, NULL)'),
+                                     [target])
 
 
 if __name__ == '__main__':

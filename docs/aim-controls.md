@@ -65,7 +65,7 @@ python tools/run_game_scenario.py scenarios/aim-controls.json
 python tools/run_game_scenario.py scenarios/leave-hole.json
 ```
 
-The test runs 95,876 cases over all recovered units, original against replacement, with
+The test runs 96,677 cases over all recovered units, original against replacement, with
 no difference. It enters this code at every address in the table and runs up to five
 waits from there, with random buttons. Every reachable original byte is executed.
 

@@ -120,6 +120,10 @@ palettes and play sounds. A channel follows a state variable in WRAM and restart
 with another script when it changes. The opcode handlers are one C function each and
 count as fragments of `$87:808E`.
 
+A script can call a native routine in bank `$87`, and a channel can have a callback there
+that runs every pass. Those routines are not recovered: C hands over to the interpreter,
+which enters C again at the next opcode (`$87:80E9`) or channel (`$87:80A7`).
+
 ## Ball physics
 
 `src/decomp_ball_physics.c`, `$81:801C`-`$81:9C23`

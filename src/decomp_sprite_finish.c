@@ -8,6 +8,7 @@
 #include "decomp_65816.h"
 
 #define SPRITE_ENQUEUE 0x808b09u
+#define SPRITE_QUEUE_CONSUME 0x808c08u
 #define COURSE_ACTOR_SUBMIT 0x809ebdu
 #define TERRAIN_OCCLUSION 0x8798c9u      /* returns A = queue bucket */
 
@@ -137,7 +138,7 @@ static RecompReturn OamFinish(CpuState *cpu) {
         STORES = 0x8887, STORES_END = 0x8a07,
     };
     Php(cpu, 0x8866);
-    GUEST_CALL(JsrGuest(cpu, 0x8867, 0x8c08));
+    GUEST_CALL(JsrGuest(cpu, 0x8867, SPRITE_QUEUE_CONSUME));
     Phd(cpu, 0x886a);
     Pea(cpu, 0x886b, 0);
     Pld(cpu, 0x886e);
@@ -730,6 +731,15 @@ RecompReturn KdcHleOamFinish(CpuState *cpu) {
 
 RecompReturn KdcHleBallsSubmit(CpuState *cpu) {
     return GuestEnter(cpu, 0x9fc3, 3, GuestNative16(cpu), BallsSubmit);
+}
+
+/* $80:8ED8, called at the start of the queue's consumer. */
+static RecompReturn BallsSubmitNear(CpuState *cpu) {
+    GUEST_CALL(JslBody(cpu, 0x8ed8, 0x81, BallsSubmit));
+    return Rts(cpu, 0x8edc);
+}
+RecompReturn KdcHleBallsSubmitNear(CpuState *cpu) {
+    return GuestEnter(cpu, 0x8ed8, 2, GuestNative16(cpu), BallsSubmitNear);
 }
 
 RecompReturn KdcHleBallOverlayBefore(CpuState *cpu) {

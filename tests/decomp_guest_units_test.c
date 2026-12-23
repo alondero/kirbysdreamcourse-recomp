@@ -185,8 +185,10 @@ static void apu_command(Hardware *h, uint8_t value) {
     if (!h->apu_pending) h->apu_polls = value % 3;
     h->apu_pending = true;
 }
+static uint64_t g_port_clock;        /* when an audio port was last touched */
 static bool hardware_read(uint16_t addr, uint8_t *value) {
     Hardware *h = &g_m->hw;
+    if (addr >= 0x2140 && addr < 0x2180) g_port_clock = g_m->cpu.master_cycles;
     switch (addr) {
     case 0x2134: case 0x2135: case 0x2136:
         *value = (uint8_t)(h->product24 >> 8 * (addr - 0x2134)); return true;
@@ -211,6 +213,7 @@ static bool hardware_read(uint16_t addr, uint8_t *value) {
 }
 static bool hardware_write(uint16_t addr, uint8_t value) {
     Hardware *h = &g_m->hw;
+    if (addr >= 0x2140 && addr < 0x2180) g_port_clock = g_m->cpu.master_cycles;
     switch (addr) {
     case 0x2140: case 0x2141: case 0x2142: case 0x2143:
         h->apu_writes = (h->apu_writes ^ ((uint32_t)addr << 8 | value)) * 1099511628211ull;
@@ -278,12 +281,16 @@ void cpu_write8_paced(CpuState *cpu, uint8 bank, uint16 addr, uint8 value) {
 }
 
 uint16 cpu_read16_paced(CpuState *cpu, uint8 bank, uint16 addr) {
-    uint8_t low = cpu_read8_paced(cpu, bank, addr);
-    return (uint16)(low | cpu_read8_paced(cpu, bank, (uint16)(addr + 1)) << 8);
+    const uint32_t low = (uint32_t)bank << 16 | addr, high = (uint32_t)bank << 16 | (uint16_t)(addr + 1);
+    cpu->master_cycles += speed(low) + speed(high);     /* both, then the access */
+    uint8_t value = bus_read(low);
+    return (uint16)(value | bus_read(high) << 8);
 }
 void cpu_write16_paced(CpuState *cpu, uint8 bank, uint16 addr, uint16 value) {
-    cpu_write8_paced(cpu, bank, addr, (uint8)value);
-    cpu_write8_paced(cpu, bank, (uint16)(addr + 1), (uint8)(value >> 8));
+    const uint32_t low = (uint32_t)bank << 16 | addr, high = (uint32_t)bank << 16 | (uint16_t)(addr + 1);
+    cpu->master_cycles += speed(low) + speed(high);
+    bus_write(low, (uint8_t)value);
+    bus_write(high, (uint8_t)(value >> 8));
 }
 
 /* ---- Framework services the replacements use ---------------------------------- */
@@ -605,10 +612,10 @@ static unsigned g_saved;
  * outermost level an interrupt or a C yield unwinds to that level. */
 /* Below a compiled caller the port decodes a whole stream in one step and runs
  * past the frame's deadline. C hands such calls to the interpreter instead. */
-enum { STREAM_DECODER = 0x809f18 };
+enum { STREAM_DECODER = 0x809f18, TASK_DISPATCHER = 0x80e434 };
 static unsigned g_dispatched;    /* calls C has made and is waiting for */
 static bool g_compiled_call;     /* a compiled caller, not the interpreter, enters next */
-static uint32_t g_called[256];   /* PCs replaced for compiled callers */
+static uint32_t g_called[512];   /* PCs replaced for compiled callers */
 static unsigned g_called_count;
 static bool is_called(uint32_t pc) {
     for (unsigned i = 0; i < g_called_count; ++i)
@@ -685,6 +692,10 @@ RecompReturn cpu_dispatch_call_pc_pushed(CpuState *cpu, uint32 pc24, uint32 site
                                          uint8 frame, uint32 *ret) {
     (void)cpu; (void)site; (void)ret;
     g_m->pc = pc24;
+    if (((pc24 ^ TASK_DISPATCHER) & 0x7fffff) != 0 && !find_unit(pc24)) {
+        if (!g_m->failed) fprintf(stderr, "C called $%06X, which is not recovered\n", (unsigned)pc24);
+        g_m->failed = true;
+    }
     ++g_dispatched;
     g_compiled_call = g_use_replacements && is_called(pc24);
     RecompReturn r = run_frame(frame, false, false);
@@ -1193,6 +1204,13 @@ static void setup_flow(void) {
     start()->X = player; start()->Y = (uint16_t)(2 * below(SLOTS));
     start()->P = (uint8_t)((start()->P & ~(CPU_P_Z | CPU_P_N)) | (chance(60) ? CPU_P_Z : 0));
     cpu_p_to_mirrors(start());
+}
+static void setup_grid(void) {
+    setup_flow();
+    start()->A = (uint16_t)(1 + below(g_start.pc == 0x83df35 ? 12 : 2));
+    if (g_start.pc != 0x83df35 && chance(30)) start()->A = 0;
+    start()->Y = (uint16_t)(rnd() & 0xfffe);
+    put(start()->D + 0x40u, below(3));
 }
 static void setup_frame_step(void) {
     setup_flow();
@@ -1897,7 +1915,14 @@ static void setup_controls(void) {
     uint16_t pressed = chance(60) ? 0 : kPresses[below(8)];
     uint16_t held = (uint16_t)((rnd() & rnd() & 0x0f00) | pressed | (chance(25) ? 0x4000 : 0) | (chance(40) ? 0x8000 : 0));
     put(0x0067, held); put(0x006b, pressed);
-    for (unsigned i = 0; i < 4; ++i) put(0x6b48 + 2 * i, chance(60) ? some_task() : some_task());
+    /* The shot's task exists throughout; its helpers may be $FFFF, none. Only $C100
+     * checks that, so the spin window's task is there whenever the window is open
+     * or a shot is being set. */
+    for (unsigned i = 0; i < 4; ++i) put(0x6b48 + 2 * i, some_task());
+    if (pc == 0x81c100 || (pc >= 0x81a619 && pc < 0x81a956 && !get(0xea80)))
+        if (chance(40)) put(0x6b4a, 0xffff);
+    if (chance(40)) put(0x6b4c, 0xffff);
+    if (chance(40)) put(0x6b4e, 0xffff);
     put(0x38ac, 0x100 + below(0x200)); put(0x38ae, 0x100 + below(0x200));
     put(0x6ab2, 0x80 + below(0x300)); put(0x6ab4, below(0x300)); put(0x6ab6, below(0x300)); put(0x6ab8, 0x80 + below(0x300));
     upload_state(); start()->DB = 0x7e;
@@ -1906,7 +1931,6 @@ static void setup_controls(void) {
     /* The window's upload list as the game sets it up. */
     put(0x1811, 0); put(0x1812, 0x280); put(0x1814, 0xe75c); put(0x1816, 0x7e);
     put(0x1817, 0x3c00 + 32 * below(20)); put(0x1819, 0xff);
-    if (pc == 0x81c100) for (unsigned i = 1; i < 4; ++i) if (chance(50)) put(0x6b48 + 2 * i, 0xffff);
     if (pc == 0x81b6c3) start()->A = chance(50) ? 45 : 0xffd3;
     /* What the routine pushed before it waited: the frames left of a slide. */
     if (pc == 0x81bd1f || pc == 0x81bd44) {
@@ -2034,6 +2058,7 @@ const Unit kUnits[] = {
     { "oam finish", 0x808866, 3, KdcHleOamFinish, setup_oam, ONE(0x8866, 0x8a1a), 200 },
     { "oam upload", 0x8082a8, 2, KdcHleOamUpload, setup_oam_upload, ONE(0x82a8, 0x82ce), 60 },
     { "oam upload start", 0x8082ca, 2, KdcHleOamUploadStart, setup_oam_upload_start, ONE(0x82ca, 0x82ce), 60 },
+    { "balls submit near", 0x808ed8, 2, KdcHleBallsSubmitNear, setup_balls, ONE(0x8ed8, 0x8edd), 300 },
     { "balls submit", 0x819fc3, 3, KdcHleBallsSubmit, setup_balls, ONE(0x9fc3, 0xa08a), 800 },
     { "overlay before", 0x81a08a, 2, KdcHleBallOverlayBefore, setup_overlay, ONE(0xa08a, 0xa095), 60 },
     { "overlay after", 0x81a095, 2, KdcHleBallOverlayAfter, setup_overlay, ONE(0xa095, 0xa0a0), 60 },
@@ -2143,6 +2168,11 @@ const Unit kUnits[] = {
     { "score stored", 0x83d50a, 3, KdcFlowScoreStored, setup_flow, ONE(0xd50a, 0xd50b), 20 },
     { "course select", 0x83d518, 3, KdcFlowCourseSelect, setup_flow, ONE(0xd518, 0xd535), 40, true },
     { "handicap grid", 0x83dd22, 2, KdcFlowHandicapGrid, setup_flow, ONE(0xdd22, 0xdd4e), 400 },
+    { "handicap row settings", 0x83dd4e, 2, KdcHleGridRowSettings, setup_grid, ONE(0xdd4e, 0xdd5c), 100 },
+    { "handicap row mark", 0x83dd5c, 2, KdcHleGridRowMark, setup_grid, ONE(0xdd5c, 0xdd62), 100 },
+    { "handicap setting", 0x83de48, 2, KdcHleGridSetting, setup_grid, ONE(0xde48, 0xdea1), 100 },
+    { "handicap mark", 0x83df0e, 2, KdcHleGridMark, setup_grid, ONE(0xdf0e, 0xdf35), 100 },
+    { "handicap tiles", 0x83df35, 2, KdcHleGridPaint, setup_grid, ONE(0xdf35, 0xdf64), 100 },
     { "handicap apply", 0x83dfc0, 3, KdcFlowHandicapApply, setup_flow, ONE(0xdfc0, 0xdfeb), 400 },
     { "palette scripts", 0x8482b2, 3, KdcFlowPaletteScripts, setup_flow, ONE(0x82b2, 0x82c3), 40, true },
     { "weather select", 0x84cd38, 3, KdcFlowWeatherSelect, setup_flow, ONE(0xcd38, 0xcd42), 40, true },
@@ -2491,6 +2521,42 @@ static unsigned indexed_timing(void) {
     return failures;
 }
 
+/* The audio side runs up to the clock at which a port is touched. That is the start
+ * of the instruction, whatever the port's place in the operand. */
+static unsigned port_clock(void) {
+    static const struct { uint16_t address; bool byte; } kAccess[] = {
+        { 0x2140, true }, { 0x217f, true }, { 0x213f, false }, { 0x2140, false }, { 0x2142, false },
+    };
+    static Machine other;
+    unsigned failures = 0;
+    g_use_replacements = false;
+    g_trace = NULL;
+    for (unsigned i = 0; i < 2 * sizeof(kAccess) / sizeof(kAccess[0]); ++i) {
+        const uint16_t address = kAccess[i / 2].address;
+        make_case(&kUnits[0], i);
+        g_start.nmi_period = 0;
+        CpuState *c = start();
+        c->PB = 0x7e; c->DB = 0x80;
+        c->P = kAccess[i / 2].byte ? CPU_P_M : 0;
+        cpu_p_to_mirrors(c);
+        g_start.pc = 0x7e4000;
+        g_start.wram[0x4000] = i & 1 ? 0x8d : 0xad;     /* STA, LDA */
+        put(0x4001, address);
+        other = g_start;
+        g_port_clock = 0;
+        g_m = &g_start; step_original();
+        const uint64_t expected = g_port_clock;
+        g_port_clock = 0;
+        g_m = &other;
+        if (i & 1) StaAbs(&other.cpu, 0x4000, address); else LdaAbs(&other.cpu, 0x4000, address);
+        if (expected && g_port_clock == expected) continue;
+        fprintf(stderr, "audio port in a %s of $%04X: clock %llu/%llu\n", i & 1 ? "store" : "load",
+                address, (unsigned long long)expected, (unsigned long long)g_port_clock);
+        ++failures;
+    }
+    return failures;
+}
+
 /* HDMA takes bus time. When that crosses a deadline the boundary must yield
  * before the observer runs, or resuming at the same PC observes twice. */
 static unsigned hdma_boundary(void) {
@@ -2642,7 +2708,7 @@ int main(int argc, char **argv) {
     }
     if (!index_units()) return 2;
     index_task_types();
-    unsigned failures = shard == 0 ? indexed_timing() + hdma_boundary() : 0, total = 0;
+    unsigned failures = shard == 0 ? indexed_timing() + port_clock() + hdma_boundary() : 0, total = 0;
     for (unsigned u = 0; u < kUnitCount; ++u) {
         if (u % shards != shard) continue;
         const Unit *unit = &kUnits[u];

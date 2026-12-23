@@ -314,7 +314,8 @@ static RecompReturn TakeChannel(CpuState *cpu, uint16_t pc, uint16_t channel,
     GUEST_CALL(JsrBody(cpu, (uint16_t)(pc + 6), EffectClaim));
     *refused = Bcc(cpu, (uint16_t)(pc + 9));
     if (*refused) return RECOMP_RETURN_NORMAL;
-    return JsrBody(cpu, (uint16_t)(pc + 11), EffectReserve);
+    GUEST_CALL(JsrBody(cpu, (uint16_t)(pc + 11), EffectReserve));
+    return RECOMP_RETURN_NORMAL;
 }
 
 /* $80:B542. A = effect; zero frees the channels and sends no effect. Returns

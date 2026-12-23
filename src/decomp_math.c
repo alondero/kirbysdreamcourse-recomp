@@ -229,7 +229,7 @@ static void RunCommand(CpuState *cpu) {
         if (Beq(cpu, 0xa2e6)) { CopyReversed(cpu); return; }
         CmpImm(cpu, 0xa2e8, 0xc0);
         if (Beq(cpu, 0xa2ea)) { CopyBackwards(cpu); return; }
-        CopyForwards(cpu);
+        CopyForwards(cpu);    /* 111, the long form of $FC-$FE: the original falls through */
         return;
     }
     CmpImm(cpu, 0xa276, 0x20);

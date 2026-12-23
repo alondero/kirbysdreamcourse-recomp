@@ -10,6 +10,7 @@ python tools/run_game_scenario.py scenarios/hole-shot.json
 python tools/run_game_scenario.py scenarios/menu-to-hole.json
 python tools/run_game_scenario.py scenarios/aim-controls.json
 python tools/run_game_scenario.py scenarios/leave-hole.json
+python tools/run_game_scenario.py scenarios/handicap.json
 ```
 
 `hole-shot` starts on Course 1 Hole 1, plays a shot and checks that Kirby moves

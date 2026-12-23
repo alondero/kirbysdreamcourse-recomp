@@ -1708,9 +1708,9 @@ static RecompReturn Dispatch(CpuState *cpu, uint16_t pc, uint32_t table) {
             cpu->PB = 0x81;
             return kDefaults[i].body(cpu);
         }
-    /* A special floor may hold the ball for many frames, running the game from
-     * inside its handler. Only the interpreter can wait there. It also finishes
-     * this step, except for the routines it calls. */
+    /* A special floor: decomp_special_floors.c. Its handler may hold the ball for
+     * many frames and gives every wait to the interpreter, so it is entered from
+     * there, which also finishes this step, except for the routines it calls. */
     cpu->PB = (uint8_t)(target >> 16);
     return GuestResumeOriginal(cpu, (uint16_t)target);
 }

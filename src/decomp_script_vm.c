@@ -242,16 +242,16 @@ static RecompReturn OpJumpSelected(CpuState *cpu, Stage *stage) {
     StaDp(cpu, 0x819b, DP_CURSOR);
     return NextOpcode(cpu, 0x819d, stage);
 }
-/* Call a native routine in bank $87 that ends in RTS. */
+/* Call a native routine in bank $87 that ends in RTS. It is not recovered, so the
+ * interpreter runs it, returns to $81B0 and enters C again at $80E9. */
 static RecompReturn OpCallNative(CpuState *cpu, Stage *stage) {
+    (void)stage;
     LdaDpLong(cpu, 0x81a0, DP_CURSOR);
     StaAbs(cpu, 0x81a2, JUMP_TARGET);
     SkipWord(cpu, 0x81a5);
     LdaImm(cpu, 0x81a9, 0x81af);
     Pha(cpu, 0x81ac);
-    uint32_t target = (uint32_t)cpu->PB << 16 | JmpInd(cpu, 0x81ad, JUMP_TARGET);
-    GUEST_CALL(JumpGuest(cpu, 0x81ad, target, 2));
-    return NextOpcode(cpu, 0x81b0, stage);
+    return GuestResumeOriginal(cpu, JmpInd(cpu, 0x81ad, JUMP_TARGET));
 }
 static RecompReturn OpStore(CpuState *cpu, Stage *stage) {
     ReadPointer(cpu, 0x81b3);
@@ -689,7 +689,9 @@ static RecompReturn RunOpcode(CpuState *cpu, Stage *stage) {
     return GuestResumeOriginal(cpu, target);     /* not an opcode */
 }
 
-/* $80A7: call each channel's callback, whether or not the channel is in use. */
+/* $80A7: call each channel's callback, whether or not the channel is in use. The
+ * callbacks are not recovered: the interpreter runs one, returns to $80B8 and
+ * enters C again here for the next channel. */
 static RecompReturn RunCallbacks(CpuState *cpu) {
     do {
         StxDp(cpu, 0x80a7, DP_CHANNEL);
@@ -698,8 +700,7 @@ static RecompReturn RunCallbacks(CpuState *cpu) {
             LdyImm(cpu, 0x80ae, 0x80b7);
             Phy(cpu, 0x80b1);
             StaAbs(cpu, 0x80b2, JUMP_TARGET);
-            uint32_t target = (uint32_t)cpu->PB << 16 | JmpInd(cpu, 0x80b5, JUMP_TARGET);
-            GUEST_CALL(JumpGuest(cpu, 0x80b5, target, 2));
+            return GuestResumeOriginal(cpu, JmpInd(cpu, 0x80b5, JUMP_TARGET));
         }
         LdxDp(cpu, 0x80b8, DP_CHANNEL);
         Inx(cpu, 0x80ba);

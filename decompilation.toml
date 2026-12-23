@@ -539,6 +539,16 @@ verification = "python -m unittest tests.test_decomp_guest_units - independent i
 notes = "Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
+symbol = "KdcFn_808ED8"
+label = "Ball sprite submission, near entry"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
 symbol = "KdcFn_81A08A"
 label = "Ball overlay, before balls"
 unit = "sprite-finish"
@@ -827,6 +837,56 @@ source = "src/decomp_course_flow.c"
 documentation = "docs/engine-services.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
 notes = "Announces the handicap-grid flow point. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83DD4E"
+label = "Handicap grid row settings"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83DD5C"
+label = "Handicap grid row mark"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83DE48"
+label = "Handicap grid player setting"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83DF0E"
+label = "Handicap grid mark"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_83DF35"
+label = "Handicap grid tile palette"
+unit = "course-flow"
+status = "behavioral"
+source = "src/decomp_course_flow.c"
+documentation = "docs/engine-services.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, observer and flow-point order, I/O writes, the instruction trace, and state at every simulated NMI deadline; every original byte of the entry executes. HDMA is not modeled there."
+notes = "Unsupported processor states delegate to the original interpreter."
 
 [[replacement]]
 symbol = "KdcFn_83DFC0"

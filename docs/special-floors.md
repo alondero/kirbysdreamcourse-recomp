@@ -69,7 +69,7 @@ address appended, for example `CupAppear_8be1`.
 
 `src/recovered_entries.c` registers all 76 handlers and 50 of these points from the
 table `kdc_special_floor_entries`. Points that only return are left to the
-interpreter. Fifteen routines that other code calls are `hle_func`s in
+interpreter. Sixteen routines that other code calls are `hle_func`s in
 `recomp/bank*.cfg`.
 
 ## Verification
