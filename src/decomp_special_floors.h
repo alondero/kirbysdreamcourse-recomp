@@ -27,5 +27,6 @@ RecompReturn KdcHleFloorBeltHalfFar(CpuState *cpu);                   /* $82:9E9
 RecompReturn KdcHleFloorFindTee(CpuState *cpu);                       /* $82:ACBF */
 RecompReturn KdcHleFloorTasks5E(CpuState *cpu);                       /* $82:AF90 */
 RecompReturn KdcHleFloorCupDirection(CpuState *cpu);                  /* $82:AFB0 */
+RecompReturn KdcHleFloorOverWater(CpuState *cpu);                     /* $82:C85F */
 
 #endif

@@ -6,7 +6,7 @@
 RecompReturn KdcHleBallStep(CpuState *cpu);
 RecompReturn KdcHleBallAirborneFloor(CpuState *cpu);
 RecompReturn KdcHleBallGroundFloor(CpuState *cpu);
-RecompReturn KdcHleBallObjectContactMaintain(CpuState *cpu);
+RecompReturn KdcHleBallWaterMaintain(CpuState *cpu);
 RecompReturn KdcHleBallAirMove(CpuState *cpu);
 RecompReturn KdcHleBallAirCollide(CpuState *cpu);
 RecompReturn KdcHleBallGravity(CpuState *cpu);

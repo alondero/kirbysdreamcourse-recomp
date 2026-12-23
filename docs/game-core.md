@@ -129,7 +129,7 @@ count as fragments of `$87:808E`.
 | `$81:801C` Physics step | 2 | `KdcHleBallStep` |
 | `$81:811B` Airborne floor | 7 | `KdcHleBallAirborneFloor` |
 | `$81:8436` Ground floor | 1 | `KdcHleBallGroundFloor` |
-| `$81:87FB` Object contact maintain | 3 | `KdcHleBallObjectContactMaintain` |
+| `$81:87FB` Water maintain | 3 | `KdcHleBallWaterMaintain` |
 | `$81:8805` Air move | 1 | `KdcHleBallAirMove` |
 | `$81:88AF` Air collide | 7 | `KdcHleBallAirCollide` |
 | `$81:899F` Gravity | 2 | `KdcHleBallGravity` |
@@ -180,8 +180,9 @@ some hold the ball for many frames and run the game from inside. Hit stops
 (`$81:8C95`) wait for frames in the same way.
 
 `$81:8BE1` and `$81:8D53` have no callers and were not recovered.
-`src/decomp_aiming.c` is an earlier port of the aiming preview's own copy of these
-rules. The game build does not use it, and it was left alone.
+The aiming preview has its own copy of these rules, recovered in
+[`src/decomp_aim_preview.c`](aim-preview.md). `src/decomp_aiming.c` is an earlier port
+of it. The game build does not use that one, and it was left alone.
 
 `$81:9479` and `$81:92AC` had replacements in `src/course_collision.c` that charged
 their whole cost at once, so an interrupt in the middle came late. The versions
@@ -190,7 +191,7 @@ aiming port.
 
 ## What the port required
 
-Running these units in the game found three timing rules the unit test does not
+Running these units in the game found four timing rules the unit test does not
 model. All are now in the shared layer or in the unit:
 
 - **Audio ports.** The interpreter makes a 16-bit port access in one go, and brings
@@ -203,6 +204,9 @@ model. All are now in the shared layer or in the unit:
 - **Waiting below C.** An interpreter run started from C does not see the frame's
   deadline. A routine that may wait for a frame must be handed over with
   `GuestResumeOriginal`, not called.
+- **HDMA below C.** That interpreter run does not charge HDMA's bus time either, so
+  recovered code may call only recovered routines. A test checks this; see the
+  [aiming preview](aim-preview.md#calls-to-code-that-is-not-recovered).
 
 ## Verification
 

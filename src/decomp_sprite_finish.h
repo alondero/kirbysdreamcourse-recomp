@@ -20,5 +20,6 @@ RecompReturn KdcHleMarkerOccluder(CpuState *cpu);
 RecompReturn KdcHleTrailTerrain(CpuState *cpu);
 RecompReturn KdcHleTrailOccluder(CpuState *cpu);
 RecompReturn KdcHleTrailExtra(CpuState *cpu);
+RecompReturn KdcHleTerrainOcclusion(CpuState *cpu);
 
 #endif

@@ -187,14 +187,15 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `168` independent entries: five covering
+- **Complete behavioral replacements:** `187` independent entries: five covering
   the course collision loader/query pipeline, nine covering the sprite queue
   and layout expansion pipeline, two covering the core 3D projection and
   terrain-occlusion classification path, nine covering the viewport-culling
   draw callbacks, position update and sprite producers, 53 covering the
   [engine services](engine-services.md), 71 covering the
-  [frame core, math, sound, scripts and ball physics](game-core.md), and 19 covering
-  the [special floors](special-floors.md) and their obstacle geometry, with 141
+  [frame core, math, sound, scripts and ball physics](game-core.md), 19 covering
+  the [special floors](special-floors.md) and their obstacle geometry, and 19 covering
+  the [aiming preview](aim-preview.md) and routines it brought in, with 175
   overlapping dispatch or split fragments absorbed. The 76 special floor handlers
   are recovered too, but the inventory does not list them, so they are not counted.
 - **Hooks:** the USA game runs with no instruction hooks. The recompiler

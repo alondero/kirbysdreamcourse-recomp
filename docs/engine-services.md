@@ -247,6 +247,6 @@ change. Two tests that failed on both builds then,
 
 ## Next candidates
 
-1. The aiming preview, `$81:A9B8` and `$81:AF82`, a second copy of the physics that
-   already calls the recovered [special floor](special-floors.md) tests.
+1. The aiming controls around the recovered [preview](aim-preview.md): `$81:A619`,
+   `$81:A815` and `$81:B555`.
 2. The NMI handler shell `$80:819E`, which needs RTI support in recovered bodies.

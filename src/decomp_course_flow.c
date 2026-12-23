@@ -12,6 +12,7 @@
 #include "decomp_course_flow.h"
 
 #include "decomp_65816.h"
+#include "decomp_aim_preview.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_upload_queue.h"
 #include "flow_points.h"
@@ -273,10 +274,10 @@ BLOCK(KdcFlowSceneryTilesB, 0xd718, SceneryTilesB)
 BLOCK(KdcFlowSceneryMapA, 0xd703, SceneryMapA)
 BLOCK(KdcFlowSceneryMapB, 0xd733, SceneryMapB)
 
-/* The course's ordinary and alternate palettes: two copies of one routine. */
+/* The course's ordinary and alternate palettes: two copies of one routine. The
+ * interpreter runs the copy and the RTL after it. */
 static RecompReturn CopyCoursePalette(CpuState *cpu, uint16_t pc) {
-    GUEST_CALL(JslGuest(cpu, pc, PALETTE_COPY_COURSE));
-    return Rtl(cpu, (uint16_t)(pc + 0x4));
+    return CallOriginal(cpu, pc, PALETTE_COPY_COURSE);
 }
 static RecompReturn SelectCoursePalette(CpuState *cpu, uint16_t pc, uint32_t table) {
     REACH(pc);
@@ -324,7 +325,7 @@ static RecompReturn PredictionLength(CpuState *cpu) {
     LdaAbs(cpu, 0xaa0e, 0x6ad8);
     EorImm(cpu, 0xaa11, 1);
     StaAbs(cpu, 0xaa14, 0xd9ec);
-    return GuestResumeOriginal(cpu, 0xaa17);
+    return KdcAimPreviewFollow(cpu);
 }
 BLOCK(KdcFlowPredictionLength, 0xaa0e, PredictionLength)
 

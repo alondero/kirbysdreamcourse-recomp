@@ -41,7 +41,7 @@ enum {                                           /* direct page */
 #define TASK_CREATE_WORLD 0x80e4f2u
 #define BALL_SNAPSHOT_TAKE 0x818751u
 #define BALL_SNAPSHOT_RESTORE 0x8187b2u
-#define OBJECT_CONTACT_TEST 0x82c85fu
+#define WATER_FLOOR_TEST 0x82c85fu
 
 #define SINE_TABLE 0x80a5a2u
 #define COSINE_TABLE 0x80a656u
@@ -549,10 +549,10 @@ static RecompReturn GroundMove(CpuState *cpu) {
     return Rtl(cpu, 0x8a02);
 }
 
-/* $81:87FB. Contact with a flying object ends once $82:C85F finds none. */
-static RecompReturn ObjectContactMaintain(CpuState *cpu) {
-    GUEST_CALL(JslGuest(cpu, 0x87fb, OBJECT_CONTACT_TEST));
-    if (!Bcs(cpu, 0x87ff)) StzAbs(cpu, 0x8801, OBJECT_CONTACT);
+/* $81:87FB. A ball that has left the water floors is no longer in water. */
+static RecompReturn WaterMaintain(CpuState *cpu) {
+    GUEST_CALL(JslGuest(cpu, 0x87fb, WATER_FLOOR_TEST));
+    if (!Bcs(cpu, 0x87ff)) StzAbs(cpu, 0x8801, IN_WATER);
     return Rtl(cpu, 0x8804);
 }
 
@@ -1729,7 +1729,7 @@ static RecompReturn AirStep(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0x8041, 0x81, HeadingUpdate));
     IncAbs(cpu, 0x8045, AIR_STEPS);
     GUEST_CALL(JslBody(cpu, 0x8048, 0x81, CellUpdate));
-    GUEST_CALL(JslBody(cpu, 0x804c, 0x81, ObjectContactMaintain));
+    GUEST_CALL(JslBody(cpu, 0x804c, 0x81, WaterMaintain));
     LdaAbs(cpu, 0x8050, DEFAULT_BOUNCE_SPEED);
     StaAbs(cpu, 0x8053, BOUNCE_SPEED);
     LdaAbs(cpu, 0x8056, DEFAULT_BOUNCE_HEIGHT);
@@ -1787,7 +1787,7 @@ static RecompReturn GroundStep(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0x80b5, 0x81, GroundMove));
     GUEST_CALL(JslBody(cpu, 0x80b9, 0x81, HeadingUpdate));
     GUEST_CALL(JslBody(cpu, 0x80bd, 0x81, CellUpdate));
-    GUEST_CALL(JslBody(cpu, 0x80c1, 0x81, ObjectContactMaintain));
+    GUEST_CALL(JslBody(cpu, 0x80c1, 0x81, WaterMaintain));
     /* Friction depends on the surface and the active effect; shapes 8-11 use
      * one surface entry of their own. */
     LdaAbs(cpu, 0x80c5, SURFACE);
@@ -1859,8 +1859,8 @@ RecompReturn KdcHleBallAirborneFloor(CpuState *cpu) {
 RecompReturn KdcHleBallGroundFloor(CpuState *cpu) {
     return GuestEnter(cpu, 0x8436, 3, GuestNative16(cpu), GroundFloor);
 }
-RecompReturn KdcHleBallObjectContactMaintain(CpuState *cpu) {
-    return GuestEnter(cpu, 0x87fb, 3, GuestNative16(cpu), ObjectContactMaintain);
+RecompReturn KdcHleBallWaterMaintain(CpuState *cpu) {
+    return GuestEnter(cpu, 0x87fb, 3, GuestNative16(cpu), WaterMaintain);
 }
 RecompReturn KdcHleBallAirMove(CpuState *cpu) {
     return GuestEnter(cpu, 0x8805, 3, GuestNative16(cpu), AirMove);

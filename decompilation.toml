@@ -1853,3 +1853,196 @@ source = "src/decomp_special_floors.c"
 documentation = "docs/special-floors.md"
 verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that drop the ball on special floors match the interpreter in every frame."
 notes = "The rolling and airborne handlers of $82:8000-$82:B0A3 are recovered entries (kdc_special_floor_entries); the static inventory does not list them, so byte counts leave them out. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81A956"
+label = "Preview refresh"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81A98F"
+label = "Preview draw and growth"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81A9B8"
+label = "Preview path"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+absorbs = ["KdcFn_81AA44", "KdcFn_81AA9A", "KdcFn_81AA9D", "KdcFn_81AAA2", "KdcFn_81AAA5", "KdcFn_81AAC7", "KdcFn_81AACA", "KdcFn_81AACD", "KdcFn_81AAF1", "KdcFn_81AB41", "KdcFn_81AB43", "KdcFn_81AB47", "KdcFn_81AB49", "KdcFn_81ABA1", "KdcFn_81ABA4", "KdcFn_81ABA7", "KdcFn_81ABCB", "KdcFn_81AC0F", "KdcFn_81AC1E", "KdcFn_81AC21"]
+notes = "The three path loops are its dispatch targets. The code from $81:AA0E is entered through the flow point KdcFlowPredictionLength. Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81AC3D"
+label = "Preview leaves the course"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81AC93"
+label = "Preview point"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81AD97"
+label = "Preview marker"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81AF82"
+label = "Preview physics step"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81BA0B"
+label = "Launch velocity"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81BA0E"
+label = "Launch velocity at a given strength"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81BA63"
+label = "Horizontal part of the launch velocity"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81BB18"
+label = "Ball to the start of the shot"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81BB3D"
+label = "Ball to the floor"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81BB4A"
+label = "View angle of the aim"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81BB62"
+label = "Sprite order of a preview point"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81C1D5"
+label = "Spin of the shot"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_81C2E9"
+label = "Strength of the shot"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82E26B"
+label = "Sprite order of a point behind objects"
+unit = "aim-preview"
+status = "behavioral"
+source = "src/decomp_aim_preview.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+absorbs = ["KdcFn_82E4B9", "KdcFn_82E4D0", "KdcFn_82E4E2", "KdcFn_82E4F4", "KdcFn_82E506", "KdcFn_82E50B", "KdcFn_82E51D", "KdcFn_82E522", "KdcFn_82E534", "KdcFn_82E539", "KdcFn_82E54B", "KdcFn_82E550", "KdcFn_82E5E5"]
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_82C85F"
+label = "Ball over water test"
+unit = "special-floors"
+status = "behavioral"
+source = "src/decomp_special_floors.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+notes = "Unsupported processor states delegate to the original interpreter."
+
+[[replacement]]
+symbol = "KdcFn_8798C9"
+label = "Draw order around moving terrain"
+unit = "sprite-finish"
+status = "behavioral"
+source = "src/decomp_sprite_finish.c"
+documentation = "docs/aim-preview.md"
+verification = "python -m unittest tests.test_decomp_guest_units - independent interp816 oracle: randomized cases compare full WRAM, registers/flags, CPU cycles, master clocks with DRAM refresh, I/O writes, the instruction trace, and state at every simulated NMI deadline; every reachable original byte executes. Recorded gameplay and 24 runs that turn, loft and spin the aim were compared with the interpreter; docs/aim-preview.md lists the results."
+absorbs = ["KdcFn_8799DE"]
+notes = "Unsupported processor states delegate to the original interpreter."

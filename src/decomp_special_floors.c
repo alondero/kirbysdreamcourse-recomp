@@ -476,7 +476,7 @@ static RecompReturn WaterEnterRolling(CpuState *cpu) {
         if (!Bcs(cpu, 0x808e)) {
             LdaImm(cpu, 0x8090, 0xffff);
             StaAbs(cpu, 0x8093, SKIPS_LEFT);
-            LdaAbs(cpu, 0x8096, OBJECT_CONTACT);
+            LdaAbs(cpu, 0x8096, IN_WATER);
             if (!Bne(cpu, 0x8099)) {
                 GUEST_CALL(JslBody(cpu, 0x809b, 0x82, WaterDepth));
                 if (!Bne(cpu, 0x809f)) {
@@ -486,7 +486,7 @@ static RecompReturn WaterEnterRolling(CpuState *cpu) {
                 GUEST_CALL(JsrBody(cpu, 0x80a8, SplashSlow));
                 StzAbs(cpu, 0x80ab, VELOCITY_Z);
                 LdaImm(cpu, 0x80ae, 1);
-                StaAbs(cpu, 0x80b1, OBJECT_CONTACT);
+                StaAbs(cpu, 0x80b1, IN_WATER);
                 StopSpin(cpu, 0x80b4);
                 GUEST_CALL(JsrBody(cpu, 0x80bd, Splash));
                 GUEST_CALL(JsrBody(cpu, 0x80c0, SplashRipples));
@@ -501,7 +501,7 @@ static RecompReturn WaterEnterRolling(CpuState *cpu) {
                 GUEST_CALL(JslBody(cpu, 0x80da, 0x82, WaterDragUnder));
                 return JumpOut(cpu, 0x80de, ROLL);
             }
-            StzAbs(cpu, 0x80e2, OBJECT_CONTACT);
+            StzAbs(cpu, 0x80e2, IN_WATER);
             GUEST_CALL(JsrBody(cpu, 0x80e5, Splash));
             return JumpOut(cpu, 0x80e8, ROLL);
         }
@@ -538,7 +538,7 @@ static RecompReturn WaterFly(CpuState *cpu) {
 static RecompReturn WaterFlySurface(CpuState *cpu) {
     LdaAbs(cpu, 0x8121, WATER_FROZEN);
     if (!Beq(cpu, 0x8124)) {
-        LdaAbs(cpu, 0x8126, OBJECT_CONTACT);
+        LdaAbs(cpu, 0x8126, IN_WATER);
         if (Bne(cpu, 0x8129)) return JumpOut(cpu, 0x8163, LANDING);
         Bra(cpu, 0x812b);
         return IceLand(cpu);
@@ -575,7 +575,7 @@ static RecompReturn IceLand(CpuState *cpu) {
 
 /* $82:8167 */
 static RecompReturn WaterCrossSurface(CpuState *cpu) {
-    LdaAbs(cpu, 0x8167, OBJECT_CONTACT);
+    LdaAbs(cpu, 0x8167, IN_WATER);
     if (!Beq(cpu, 0x816a)) {
         JmpAbs(cpu, 0x816c);
         return WaterFlyUnder(cpu);
@@ -618,7 +618,7 @@ static RecompReturn WaterFallIn(CpuState *cpu) {
     LdaAbs(cpu, 0x81c2, WATER_DEPTH);
     GUEST_CALL(JsrBody(cpu, 0x81c5, SplashSlow));
     LdaImm(cpu, 0x81c8, 1);
-    StaAbs(cpu, 0x81cb, OBJECT_CONTACT);
+    StaAbs(cpu, 0x81cb, IN_WATER);
     StopSpin(cpu, 0x81ce);
     GUEST_CALL(JsrBody(cpu, 0x81d7, Splash));
     GUEST_CALL(JsrBody(cpu, 0x81da, SplashRipples));
@@ -639,7 +639,7 @@ static RecompReturn WaterFlyUnder(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0x81f9, 0x82, WaterHeight));
     CompareLong(cpu, 0x81fd, Z_LEVEL, WATER_LEVEL, Z_FRACTION, WATER_FRACTION);
     if (!Bcc(cpu, 0x820b)) {
-        StzAbs(cpu, 0x820d, OBJECT_CONTACT);
+        StzAbs(cpu, 0x820d, IN_WATER);
         GUEST_CALL(JsrBody(cpu, 0x8210, SkipsFromSpin));
         GUEST_CALL(JsrBody(cpu, 0x8213, Splash));
         LdaImm(cpu, 0x8216, 0x0049);
@@ -1204,7 +1204,7 @@ static RecompReturn Splash(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0x8621, TASK_CREATE_WORLD));
     LdaAbs(cpu, 0x8625, PLAYER);
     StaAbsY(cpu, 0x8628, TASK_WORD_B);
-    LdaAbs(cpu, 0x862b, OBJECT_CONTACT);
+    LdaAbs(cpu, 0x862b, IN_WATER);
     AslA(cpu, 0x862e);
     Tax(cpu, 0x862f);
     LdaAbs(cpu, 0x8630, PLAYER_INDEX);
@@ -6161,7 +6161,7 @@ static RecompReturn PickRandom(CpuState *cpu) {
 
 /* $82:AC4C. Turn the spin with the launch direction A. */
 static RecompReturn WarpTurnSpin(CpuState *cpu) {
-    LdxAbs(cpu, 0xac4c, WARP_KEEPS_SPIN);
+    LdxAbs(cpu, 0xac4c, SHOT_ROLLS);
     if (!Bne(cpu, 0xac4f)) {
         AslA(cpu, 0xac51);
         Tax(cpu, 0xac52);
@@ -6783,6 +6783,24 @@ static RecompReturn CupDirection(CpuState *cpu) {
     return Rtl(cpu, 0xafe8);
 }
 
+/* $82:C85F. Carry set: the ball is over a water floor, and there is water. */
+static RecompReturn OverWater(CpuState *cpu) {
+    LdaAbs(cpu, 0xc85f, WATER_OFF);
+    if (!Bne(cpu, 0xc862)) {
+        LdaAbs(cpu, 0xc864, FLOOR_KIND);
+        CmpImm(cpu, 0xc867, 0x0060);
+        if (!Bcc(cpu, 0xc86a)) {
+            CmpImm(cpu, 0xc86c, 0x0070);
+            if (!Bcs(cpu, 0xc86f)) {
+                Sec(cpu, 0xc871);
+                return Rtl(cpu, 0xc872);
+            }
+        }
+    }
+    Clc(cpu, 0xc873);
+    return Rtl(cpu, 0xc874);
+}
+
 /* ---- Entries ------------------------------------------------------------------ */
 
 /* Handlers, and the points after each wait. X(PC, bytes its return pops, body). */
@@ -6970,4 +6988,7 @@ RecompReturn KdcHleFloorTasks5E(CpuState *cpu) {
 }
 RecompReturn KdcHleFloorCupDirection(CpuState *cpu) {
     return GuestEnter(cpu, 0xafb0, 3, GuestNative16(cpu), CupDirection);
+}
+RecompReturn KdcHleFloorOverWater(CpuState *cpu) {
+    return GuestEnter(cpu, 0xc85f, 3, GuestNative16(cpu), OverWater);
 }

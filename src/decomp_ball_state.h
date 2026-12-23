@@ -15,7 +15,7 @@ enum {
     LAST_HEADING = 0xd9e2,
     WALL_SIDE = 0xd9e4, EDGE_SIDE = 0xd9e6,      /* negative: none */
     FENCE_RESPONSE = 0xd9e8,
-    AIRBORNE = 0xd9ec, OBJECT_CONTACT = 0xd9ee,
+    AIRBORNE = 0xd9ec, IN_WATER = 0xd9ee,
     X_FRACTION = 0xd9f0, X_CELL = 0xd9f2, Y_FRACTION = 0xd9f4, Y_CELL = 0xd9f6,
     Z_FRACTION = 0xd9f8, Z_LEVEL = 0xd9fa,
     CELL = 0xd9fc, SHAPE = 0xd9fe, ELEVATION = 0xda00, ORIENTATION = 0xda02,
@@ -94,7 +94,7 @@ enum {
     ON_SPINNER_SWITCH = 0x6a2c, IS_NIGHT = 0x6a2e, SKY_CHANGE_STEP = 0x6a30,
     PLAYER_SKY_SWITCH = 0x6a32, SKY_SWITCH_USES = 0x6a3a, SKY_CHANGING = 0x6a3c,
     PLAYER_HIDDEN = 0x6a3e, WARPING = 0x6a48, PAUSED_TASKS = 0x6a4a, PAUSED_TASKS_TOP = 0x6a54,
-    WARP_KEEPS_SPIN = 0x6ad8, GORDO_COUNT = 0xb6b8, GORDO_OBJECTS = 0xb6ba,
+    SHOT_ROLLS = 0x6ad8, GORDO_COUNT = 0xb6b8, GORDO_OBJECTS = 0xb6ba,
 
     /* The cup and its scene. */
     CUP_FLAG_TASK = 0x693c, CUP_X_FRACTION = 0x6b6c, CUP_X_CELL = 0x6b6e, CUP_Y_FRACTION = 0x6b70,

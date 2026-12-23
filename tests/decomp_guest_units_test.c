@@ -39,6 +39,7 @@
 #include "decomp_sound.h"
 #include "decomp_obstacle.h"
 #include "decomp_special_floors.h"
+#include "decomp_aim_preview.h"
 #include "decomp_sprite_finish.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_sprite_submit.h"
@@ -397,7 +398,7 @@ uint32_t KdcFlowReach(CpuState *cpu, uint32_t pc) {
 
 /* ---- Units ------------------------------------------------------------------- */
 
-enum { RANGES = 6 };
+enum { RANGES = 12 };
 typedef struct Unit {
     const char *name;
     uint32_t pc;
@@ -1769,6 +1770,103 @@ static void setup_pair(void) { setup_minimum(); if (chance(50)) start()->A = (ui
 /* Code of the special floors, by group. Left out are data, $840E (kinds $60, $62
  * and $63 stop the game there), $8F5B (see SandApply) and $A979 (its angle never
  * gives that much). */
+/* The aiming preview: a shot from the ball's place on a course with a good share of
+ * bumpers and water, the two special floors that the preview knows. */
+static void put_shot(void) {
+    unsigned kind = chance(35) ? 0x28 + below(6) : chance(50) ? 0x64 + below(12) : floor_kind();
+    put_floor(kind, chance(50));
+    const unsigned special = chance(50) ? 0 : 10 + below(60);
+    for (unsigned i = 0; i < 0x120; ++i)
+        if (chance(special)) g_start.wram[0x8390 + i] = (uint8_t)(chance(50) ? 0x28 + below(6) : 0x64 + below(12));
+    for (unsigned i = 0; i < 6; ++i) put(0x6ae2 + 2 * i, get(0xd9f0 + 2 * i));
+    if (chance(80)) { put(0x6aea, get(0xda06)); put(0x6aec, get(0xda08)); }
+    put(0xd9b4, below(360)); put(0xd9b6, chance(40) ? 0 : chance(50) ? 45 : 1 + below(89));
+    put(0xd9b8, below(13)); put(0xd9ba, below(13)); put(0x6b50, below(13)); put(0x6b52, below(13));
+    put(0x6b3c, below(0x40)); put(0x6adc, below(0x2400));
+    put(0x1801, chance(30)); put(0xed07, chance(20));
+    put(0x6abe, chance(40) ? below(0x30) : below(360));
+    put(0xda0c, chance(60) ? get(0xd9ec) : below(2)); put(0x6a7a, chance(70) ? 0 : below(4));
+    put(0xda24, below(9)); put(0xda1e, chance(30) ? 0x10 : below(29));
+
+    const unsigned markers = below(3);
+    put(0x6ad6, below(3)); put(0x6ad8, chance(50));
+    put(0x6aca, markers); put(0x6ace, 1 + below(3)); put(0x6acc, 1 + below(3));
+    put(0x6ad0, chance(30)); put(0x6aee, below(0x90)); put(0x6b30, below(0x90));
+    put(0x6ac6, below(5)); put(0x6ac8, below(6));
+    put(0xb744, below(30)); put(0x6ad2, 20 + below(60)); put(0x6ad4, 1 + below(5));
+    put(0x6ada, chance(40) ? 1 : below(0x10)); put(0x6ae0, chance(40));
+    for (unsigned at = 0x6af4; at < 0x6b30; at += 2) put(at, below(MAP_SIDE));
+    for (unsigned i = 0; i < 3; ++i) put(0x6af4 + 2 * i, 0x8f57);
+    for (unsigned p = 0; p < 4; p += 2) {        /* the balls as marshalled */
+        put(0xd8aa + p, rnd()); put(0xd8ae + p, below(MAP_SIDE));
+        put(0xd8b2 + p, rnd()); put(0xd8b6 + p, below(MAP_SIDE));
+    }
+    put(0x8b9a, 0x100 + below(0x200));
+}
+static void setup_aim_step(void) {
+    put_shot();
+    if (chance(30)) { put(0xd9d0, 1); put(0xd9cc, range(-0x200, 0x200)); }
+    if (chance(15)) { put(0xd9d4, range(-8, 8)); put(0xd9d6, range(-8, 8)); }
+    if (!get(0xd9ec) && chance(50)) put(0xd9d8, 0);
+}
+static void setup_aim_point(void) {
+    put_shot();
+    put_long(0x1e40, 0x1e42, near_ball(0xd9f0, 0x8000)); put_long(0x1e44, 0x1e46, near_ball(0xd9f4, 0x8000));
+    if (chance(50)) { put(0xd8b2, get(0xd9f4)); put(0xd8b6, get(0xd9f6)); put(0xd8b4, get(0xd9f4)); put(0xd8b8, get(0xd9f6)); }
+    if (chance(30)) { put(0xd8aa, get(0xd9f0)); put(0xd8ae, get(0xd9f2)); }
+    if (chance(50)) { put(0xd8b2, get(0x1e44)); put(0xd8b6, get(0x1e46)); put(0xd8b4, get(0x1e44)); put(0xd8b8, get(0x1e46)); }
+    if (chance(10)) { put(0xda06, 0); put(0xda08, 0); }
+    if (chance(20)) put(0xd9fa, 0xffff);
+    if (chance(30)) put(0xd9fe, 0);
+}
+/* A whole path, of any kind, over open or crowded ground. */
+static void setup_aim_path(void) {
+    put_shot();
+    setup_course_objects();                      /* the path is then drawn */
+    const unsigned kind = below(3);
+    put(0x6ad6, kind); put(0x6ad8, kind == 0 ? chance(90) : chance(kind == 1 ? 60 : 5));
+    if (get(0x6ad8) == 0 && kind == 0) put(0xd9b6, 45);
+    if (chance(20)) put(0x6b3c, below(8));
+    put(0x6a18, 0);
+    if (g_start.pc == 0x81aa0e) {
+        put(0xb744, 0); put(0x6aca, 0); put(0x6aee, 0); put(0x6ad0, 0); put(0x6ad4, 1); put(0x6ac8, 0);
+        put(0x6ad2, kind == 2 ? 0x1f0 : 1 + below(0x50));
+        if (chance(70)) { put(0xd9d4, range(-0x1800, 0x1800)); put(0xd9d6, range(-0x1800, 0x1800)); }
+        put(0xd9d8, chance(60) ? range(0, 0x1800) : 0);
+    }
+}
+/* A point among course objects of every size, on and around the screen. */
+static void setup_object_order(void) {
+    put_shot();
+    static const uint8_t kSized[] = { 0x02, 0x08, 0x42, 0x4d, 0x4e, 0x4f, 0x50, 0x51, 0x52, 0x90, 0xac };
+    const unsigned count = below(9);
+    put(0x0fbe, 0x100); put(0x0fc6, 0x100);
+    start()->X = (uint16_t)(0x120 + below(0xa0)); start()->Y = (uint16_t)(0x120 + below(0xa0));
+    for (unsigned i = 0; i < count; ++i) {
+        put(0xb4b8 + 2 * i, chance(80) ? kSized[below(sizeof(kSized))] : below(0x100));
+        put(0xb638 + 2 * i, chance(80) ? (uint32_t)start()->X - below(0x50) : below(0x300));
+        put(0xb678 + 2 * i, chance(80) ? (uint32_t)start()->Y + below(0x60) - 0x10 : below(0x300));
+    }
+    put(0xb4b8 + 2 * count, 0xffff);
+    put_long(0x1e40, 0x1e42, below(MAP_SIDE << 16)); put_long(0x1e44, 0x1e46, below(MAP_SIDE << 16));
+}
+/* A point near a base point and two moving objects. */
+static void setup_terrain_occlusion(void) {
+    put_shot();
+    put_long(0x1e40, 0x1e42, below(MAP_SIDE << 16)); put_long(0x1e44, 0x1e46, below(MAP_SIDE << 16));
+    if (chance(10)) put(chance(50) ? 0x1e42 : 0x1e46, 0xffff);
+    put_long(0xed2f, 0xed31, near_ball(0x1e40, 0x8000)); put_long(0xed33, 0xed35, near_ball(0x1e44, 0x8000));
+    put(0xed51, some_task()); put(0xed53, some_task());
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned task = get(0xed51 + 2 * i);
+        put_long(0x581c + task, 0x589c + task, near_ball(0x1e40, 0x8000));
+        put_long(0x591c + task, 0x599c + task, near_ball(0x1e44, 0x8000));
+        if (chance(20)) { put(0x589c + task, get(0x1e42)); put(0x599c + task, get(0x1e46)); }
+    }
+}
+static void setup_aim_angle(void) { put_shot(); start()->A = (uint16_t)below(0x2400); put(0x1e02, below(0x2400)); }
+static void setup_aim_power(void) { put_shot(); start()->A = (uint16_t)below(0x40); }
+
 static const struct { const char *name; uint16_t from, to; unsigned cases; } kFloorGroups[] = {
     { "water", 0x8000, 0x8656, 600 },
     { "kracko", 0x8656, 0x8963, 900 },
@@ -1932,7 +2030,7 @@ const Unit kUnits[] = {
     { "alternate palette select", 0x80d85b, 3, KdcFlowPaletteAltSelect, setup_flow, ONE(0xd85b, 0xd869), 40 },
     { "turn begin", 0x81a619, 3, KdcFlowTurnBegin, setup_flow, ONE(0xa619, 0xa61c), 20, true },
     { "aim frame", 0x81a680, 3, KdcFlowAimFrame, setup_flow, ONE(0xa680, 0xa683), 20, true },
-    { "prediction length", 0x81aa0e, 3, KdcFlowPredictionLength, setup_flow, ONE(0xaa0e, 0xaa17), 40, true },
+    { "prediction length", 0x81aa0e, 3, KdcFlowPredictionLength, setup_aim_path, { { 0xaa0e, 0xaa29 }, { 0xaa2b, 0xaa34 }, { 0xaa3a, 0xaa3e }, { 0xaa44, 0xaa8b }, { 0xaa8d, 0xaa92 }, { 0xaa9a, 0xaab6 }, { 0xaab8, 0xaabd }, { 0xaaca, 0xaae0 }, { 0xaae3, 0xaaf1 } }, 400 },
     { "spin frame", 0x81bfa9, 3, KdcFlowSpinFrame, setup_flow, ONE(0xbfa9, 0xbfac), 20, true },
     { "spin buttons", 0x81bfb5, 3, KdcFlowSpinButtons, setup_flow, ONE(0xbfb5, 0xbfe1), 200, true },
     { "power frame", 0x81c005, 3, KdcFlowPowerFrame, setup_flow, { { 0xc005, 0xc038 }, { 0xbffe, 0xc001 } }, 300, true },
@@ -2026,7 +2124,7 @@ const Unit kUnits[] = {
     { "ball step", 0x81801c, 3, KdcHleBallStep, setup_ball, ONE(0x801c, 0x811b), 3000 },
     { "airborne floor", 0x81811b, 3, KdcHleBallAirborneFloor, setup_landing, ONE(0x811b, 0x8136), 200 },
     { "ground floor", 0x818436, 3, KdcHleBallGroundFloor, setup_rolling, ONE(0x8436, 0x8451), 200 },
-    { "object contact", 0x8187fb, 3, KdcHleBallObjectContactMaintain, setup_moved, ONE(0x87fb, 0x8805), 60 },
+    { "object contact", 0x8187fb, 3, KdcHleBallWaterMaintain, setup_moved, ONE(0x87fb, 0x8805), 60 },
     { "air move", 0x818805, 3, KdcHleBallAirMove, setup_ball, ONE(0x8805, 0x88af), 200 },
     { "air collide", 0x8188af, 3, KdcHleBallAirCollide, setup_collision, ONE(0x88af, 0x88f9), 300 },
     { "landing plain", 0x8188f9, 3, KdcHleBallLandingPlain, setup_landing, ONE(0x88f9, 0x8905), 60 },
@@ -2069,6 +2167,28 @@ const Unit kUnits[] = {
     { "water drag sinking", 0x82836e, 3, KdcHleFloorWaterDragSinking, setup_water, ONE(0x836e, 0x83ab), 60 },
     { "water height", 0x8283b9, 3, KdcHleFloorWaterHeight, setup_water, ONE(0x83b9, 0x83dd), 60 },
     { "water depth", 0x8283dd, 3, KdcHleFloorWaterDepth, setup_water, { { 0x83dd, 0x83ee }, { 0x8410, 0x84db } }, 1000 },
+    /* Aiming preview: decomp_aim_preview.c. Left out: branches at $AA29, $AA8B, $AAB6,
+     * $AB32, $AB90 and $ABFE that stop the game, and two that a rolling ball cannot
+     * take, a bounce ($AAC7) and a repeated test of whether it flies ($AAE0). */
+    { "preview path", 0x81a9b8, 3, KdcHleAimPath, setup_aim_path, { { 0xa9b8, 0xaa29 }, { 0xaa2b, 0xaa34 }, { 0xaaf1, 0xab32 }, { 0xab34, 0xab39 }, { 0xab41, 0xab90 }, { 0xab92, 0xab97 }, { 0xaba1, 0xabfe }, { 0xac00, 0xac05 }, { 0xac0f, 0xac3d } }, 500 },
+    { "preview refresh", 0x81a956, 2, KdcHleAimRefresh, setup_aim_path, ONE(0xa956, 0xa9b8), 100 },
+    { "preview idle", 0x81a98f, 2, KdcHleAimIdle, setup_aim_path, ONE(0xa98f, 0xa9b8), 200 },
+    { "preview leaves course", 0x81ac3d, 2, KdcHleAimLeaveCourse, setup_aim_point, ONE(0xac3d, 0xac93), 300 },
+    { "preview point", 0x81ac93, 2, KdcHleAimAddPoint, setup_aim_point, ONE(0xac93, 0xad75), 400 },
+    { "preview marker", 0x81ad97, 2, KdcHleAimAddMarker, setup_aim_point, ONE(0xad97, 0xae36), 300 },
+    { "preview step", 0x81af82, 2, KdcHleAimStep, setup_aim_step, { { 0xaf82, 0xb0be }, { 0xb0c4, 0xb455 } }, 4000 },
+    { "launch velocity", 0x81ba0b, 3, KdcHleAimLaunch, setup_aim_angle, ONE(0xba0b, 0xba8a), 300 },
+    { "launch velocity at", 0x81ba0e, 3, KdcHleAimLaunchAt, setup_aim_angle, ONE(0xba0e, 0xba8a), 300 },
+    { "horizontal part", 0x81ba63, 2, KdcHleAimHorizontalPart, setup_reflect, ONE(0xba63, 0xba8a), 200 },
+    { "ball to start", 0x81bb18, 2, KdcHleAimBallToStart, setup_aim_point, ONE(0xbb18, 0xbb3d), 40 },
+    { "ball to floor", 0x81bb3d, 3, KdcHleAimBallToFloor, setup_aim_point, ONE(0xbb3d, 0xbb4a), 40 },
+    { "view angle", 0x81bb4a, 3, KdcHleAimViewAngle, setup_aim_angle, ONE(0xbb4a, 0xbb62), 100 },
+    { "point priority", 0x81bb62, 2, KdcHleAimPointPriority, setup_aim_point, ONE(0xbb62, 0xbbc5), 600 },
+    { "object order", 0x82e26b, 3, KdcHleAimObjectOrder, setup_object_order, { { 0xe26b, 0xe2b2 }, { 0xe2b4, 0xe2b9 }, { 0xe4b9, 0xe5b1 }, { 0xe5e5, 0xe608 } }, 1000 },
+    { "terrain occlusion", 0x8798c9, 3, KdcHleTerrainOcclusion, setup_terrain_occlusion, { { 0x98c9, 0x9965 }, { 0x99de, 0x99fe } }, 400 },
+    { "over water", 0x82c85f, 3, KdcHleFloorOverWater, setup_water, ONE(0xc85f, 0xc875), 200 },
+    { "chosen spin", 0x81c1d5, 2, KdcHleAimSpin, setup_aim_angle, ONE(0xc1d5, 0xc2e6), 400 },
+    { "shot speed", 0x81c2e9, 3, KdcHleAimShotSpeed, setup_aim_power, ONE(0xc2e9, 0xc310), 200 },
     { "bumper test", 0x829019, 3, KdcHleFloorBumperTest, setup_bumper, { { 0x9019, 0x911c }, { 0x9122, 0x913e }, { 0x914a, 0x91f6 }, { 0x92c2, 0x92d0 }, { 0x92dc, 0x9342 } }, 1500 },
     { "cup ball task", 0x82ad13, 3, KdcHleFloorCupBallTask, setup_cup, ONE(0xad13, 0xad36), 60 },
     { "cup depth", 0x82afe9, 3, KdcHleFloorCupDepthAt, setup_cup, ONE(0xafe9, 0xb027), 60 },
