@@ -35,34 +35,67 @@ When the CPU's aiming turn starts it keeps still while it plans, then turns
 the aim cursor with held and tapped Left/Right, waits briefly, and plays the
 spin and power meters through the original controls.
 
-Planning is off-screen. Once per frame, at the start of the frame, the CPU
-takes a private rollback snapshot, copies a fixed planning image of work RAM
-into place, writes one candidate shot's angle, loft, spin and power, runs the
-game's own aiming preview (`$81:A9B8`) in the interpreter, reads the predicted
-path and restores the snapshot. The frame then runs as if nothing happened:
-end-of-turn work RAM, video RAM and audio RAM were byte-identical with and
-without planning in the prototype comparison. The budget is a fixed count of
-one preview per frame, never a clock, which keeps runs repeatable. Planning
-latency therefore depends on the candidate count, not on host speed.
+Planning has two parts, and both use the game's own code:
 
-The planner's private snapshot is taken and restored in the same frame from
-host memory, so it skips the snapshot guard's identity envelope and its
-whole-snapshot CRC32. Other snapshots, such as save states, rewind and
-netplay, keep the guard.
+1. **The guide.** The game's aiming preview (`$81:A9B8`) runs for each candidate shot.
+   It knows the course, but no abilities, moving enemies or collisions.
+2. **Rollouts.** Medium and Hard then play the best shots to their end on an
+   [off-screen course](#the-off-screen-course). The same controller code that will play the
+   shot plays it there, from the aim to the last frame of the flight. Bounces off enemies
+   and the other ball, moving enemies, water, special floors and abilities therefore happen
+   as they will in the game. What happened decides, not where the guide pointed.
 
-Measured on a Ryzen 9 3900X (Release build, Hard, course 1 hole 1,
-77 previews; 2026-12-17):
+Every budget is a count, never a clock. A turn repeats exactly, and planning takes the same
+number of frames on a slow computer. The CPU starts to turn its aim after exactly that many
+frames, even when it has finished early: rollouts wait just as long, so that whatever moves
+on the course is in the same place. In flight the controller counts the game's own frames.
+The game drops frames in heavy moments, and the off-screen course never does.
 
-| Planning cost per Hard turn | Median |
-| --- | --- |
-| One preview (fast runner, about 99,000 guest instructions) | about 2 ms |
-| All previews | about 180-200 ms |
-| Snapshot save, restore, planning-image copy and scoring | 17.6 ms (was 40.6 ms with the guard's CRC32) |
-| The same previews through the bridge interpreter (`KDC_CPU_PREVIEW_BRIDGE=1`) | 12.7-18.7 s |
+| Difficulty | Guides a frame | Rollouts | Off-screen frames a frame | Thinking time |
+| --- | --- | --- | --- | --- |
+| Easy | 4 | none | none | 16 frames |
+| Medium | 8 | best 3 shots | 120 | 28 frames |
+| Hard | 16 | best 8 shots, then ability timings | 160 | 36 frames |
 
-Inside a preview, the hardware multiply/divide registers the game uses take
-about 2% of sampled time. The interpreter core and the preview's own memory
-reads take the rest.
+A rollout is worth 1000 for the CPU's own hole, -1000 for holing the other ball, 120 for
+each star won, 60 for each star the human loses, -400 for a fall and 8 for an ability in hand
+afterwards, less 10 for each cell between the resting place and the nearest target.
+
+### The off-screen course
+
+[`src/offscreen.c`](../src/offscreen.c) is a private console: its own work RAM, processor
+state, multiplier, divider and controllers. It has no picture, no sound and no clock.
+Planning copies the running game's work RAM and never writes to it. No rollback snapshot is
+needed, so none can leak.
+
+Selected [recovered units](decompilation.md) are compiled a second time for it, against the
+untimed layer in `src/offscreen_guest.h`. `KDC_OFFSCREEN_UNITS` in `CMakeLists.txt` lists
+them; run `python tools/build_offscreen_names.py` after changing that list. Everything else
+is interpreted from the ROM, so an off-screen frame is complete whatever the list holds.
+Only the work of queueing sprites for the picture is left out. Code that does not finish
+its frame within 200,000 steps ends the run, and the planner drops that rollout.
+
+### Cost
+
+Measured on 2026-12-24 on a 4-core cloud virtual machine, optimized Linux build, four games
+at once. Times are the whole planning of a turn, from `KDC_CPU_PROFILE=1`; the old and new
+builds ran on the same machine.
+
+| | Before | Now |
+| --- | --- | --- |
+| One guide | 1.6-1.9 ms, interpreted | 0.19-0.23 ms |
+| Hard: thinking time | 79-109 frames | 36 frames |
+| Hard: computing | 140-350 ms, guides only | 19-241 ms, with up to 5760 off-screen frames |
+| Hard: longest frame | not measured | 5-19 ms |
+| Medium: thinking time | 27-44 frames | 28 frames |
+| Medium: computing | 29-74 ms, guides only | 14-120 ms |
+| An off-screen frame of flight | not available | about 0.03 ms |
+
+Snapshots were the other cost ([issue 107](https://github.com/alondero/kirbysdreamcourse-recomp/issues/107)).
+On a Ryzen 9 3900X, a Hard turn spent 17.6 ms on saving, restoring, copying and scoring
+beside 180-200 ms of guides (2026-12-17). Saving and restoring are gone. One 128 KiB copy
+of work RAM remains for each guide, and one for each rollout and
+[checkpoint](#ability-controls).
 
 The handicap's guide level also sets how far ahead the CPU can judge a roll:
 the whole roll (240 preview ticks) for Hard, about half (120) for Medium and
@@ -71,11 +104,11 @@ path in a straight line at the slowdown the guide shows. That guess cannot see
 walls or slopes, which is what makes the shorter guides weaker. Lofted previews
 stop after the handicap's bounce count, as the on-screen guide does.
 
-| Difficulty | Candidates | Typical planning |
-| --- | --- | --- |
-| Easy | Direct ground shots at up to three nearest targets, neutral spin. Only the initial straight, forward part of a path counts. Coarse 4° refinement. | about 0.4 s |
-| Medium | Up to four targets, ground and 30° loft, then side spin (and top/backspin for lofts). 2° refinement. | about 0.5-1 s |
-| Hard | Up to four targets plus banks 45° either side, ground, 30° and 60° loft, spin. 1° refinement. | about 1-2 s |
+| Difficulty | Candidates for the guide |
+| --- | --- |
+| Easy | Direct ground shots at up to three nearest targets, neutral spin. Only the initial straight, forward part of a path counts. Coarse 4° refinement. |
+| Medium | Up to four targets, ground and 30° loft, then side spin (and top/backspin for lofts). 2° refinement. |
+| Hard | Up to four targets plus banks 45° either side, ground, 30° and 60° loft, spin. 1° refinement. With an ability in hand, rollouts also try full power at the nearest target. |
 
 Once a cup opens, the search and scoring focus exclusively on entering it;
 nearby stars cannot displace it from the candidate budget or outweigh it with
@@ -87,7 +120,8 @@ passes and paths ending outside the map are penalized, and modest power wins tie
 of the live cap and the cap are tried for each direction and loft, then the
 best is refined over angle and power.
 
-There is no random aim error. The CPU's execution slips by at most one frame:
+There is no random aim error. The planner does not know of the slips that follow, so a shot
+can still miss its plan. The CPU's execution slips by at most one frame:
 the power meter moves one unit a frame, so the shot's power can be one unit
 off; on lofted shots the vertical spin marker can stop one step off, more often
 with the faster marker of a more handicapped column. Slips come from a
@@ -116,16 +150,17 @@ glides. The target list refreshes during flight, including when a new cup opens.
 B is released between attempts, and unavailable abilities, finished shots,
 demos and the human's turn are excluded.
 
-Hard also plans Stone drops: when carrying usable Stone, it can choose a
-lofted guide that passes directly above the cup and activate over it. This
-opportunity scores below a predicted ordinary entry; extrapolated guide points
-do not qualify. A synthetic regression requires Hard to choose this otherwise
-poor loft only when it has Stone, then request the drop over the objective.
+Those rules act during any flight. Hard also plans with the ability it holds. It first plays
+its best shots without touching the ability and keeps a checkpoint every 64 frames of flight.
+Then it plays them again from the nearest checkpoint with B pressed: at the moment the rules
+would press, just before the closest approach to a target, and at four moments spread over
+the flight. Half of the off-screen frames left after the guides and the wait to aim are kept for this. The best result decides
+the shot and the press together: by the rules, in one exact frame, or not at all. So the CPU
+can aim a shot that only its ability completes, and saves the ability when it does not help.
 
-The aiming preview does **not** simulate ability effects. Stone planning and
-live position/velocity feedback are heuristics, not a search of complete
-ability-assisted trajectories. Terrain-specific tactics and measured success
-rates remain unqualified.
+The guide itself knows nothing of abilities. One exception brings such shots to the rollouts:
+with usable Stone, a lofted guide that passes directly above the cup counts almost as much as
+an ordinary entry.
 
 ## USA integration evidence
 
@@ -198,14 +233,16 @@ ordinary slow and fast rolls and compares it with the planner's scoring.
 
 ROM-free tests cover the difficulty menu, entry into the original two-player
 path, save isolation and both ways of ending a match, the planner's
-one-preview-per-frame budget and invisibility, look-ahead per guide level,
+budget per frame, fixed thinking time and invisibility, look-ahead per guide level,
 the candidates each difficulty considers, the aim glide through Left/Right,
 spin and power confirmation, scorecard ownership and the HUD name box. Target
 regressions cover a cup competing with four closer stars, a cup whose previous
 task is gone, and ability enemies versus ordinary enemies and collected stars.
 Flight fixtures exercise all ten abilities, ownership and activation guards,
 steering, mid-shot cup conversion, input-only mutation and repeatable difficulty
-frequencies across 128 shots per difficulty.
+frequencies across 128 shots per difficulty. A stand-in course requires Hard to find a
+Stone drop that no plain shot matches. `tests/test_offscreen.py` checks the off-screen
+console's bus, registers, frames and isolation, with recovered code and without.
 Real-ROM checks are opt-in:
 
 ```powershell
@@ -224,24 +261,50 @@ two-player screens are driven by frame offsets, but the order roll rolls its
 dice before it accepts the press that confirms it, so the fixture waits for
 the guest's settle flag (`$23`/`$25`) instead of guessing an offset. A natural
 Hard match now continues through the open-cup second turn and advances to the
-next map. A separate controlled fixture grants Fireball during that first shot
-without changing its position, velocity, cup or activation fields; the game
-must activate and consume it through CPU controller input. Its resulting WRAM
-must match a repeat and an interpreter-only run.
+next map.
 
-On Windows, the Release build and the CPU ROM-free, natural-turn, preview-oracle,
-Fireball activation and open-hole progression checks were exercised against the
-verified USA ROM for this change. The practice menu/save lifecycle fixture also
-passes. CPU-controlled play has no equivalent reference-emulator opponent;
-comparisons here use this project's interpreter as the preview/execution oracle.
-Stone-drop selection and timing are covered synthetically; a successful live
-Stone landing and general ability success rates are not established.
+Three environment variables check planning in a real match:
 
-This is a heuristic opponent. Real-course ability success rates, moving-target
-prediction, water-specific strategy and measured win rates are not qualified.
-The preview does not model all effects of hitting an enemy or the other
-player. CPU planning state is host-owned, which is why ordinary snapshots stay
-disabled during a match.
+- `KDC_CPU_PREVIEW_VERIFY=1` runs every guide twice and compares the paths: recovered code
+  against the original `$81:A9B8`, interpreted in the running game inside a private rollback
+  snapshot. `KDC_CPU_PREVIEW_BRIDGE=1` plans with the original alone.
+- `KDC_CPU_PLAN_VERIFY=1` turns the execution slips off and compares each shot's rollout with
+  the shot that was played: winner, fall, stars and the resting place to the last bit.
+
+The oracle test uses the first two on two holes. Plan tests use the third with the interpreter
+as a second reference:
+
+| Hard's plan | Shown by |
+| --- | --- |
+| Fireball wins the first hole of course 1 in one shot; no plain shot tried does | granted ability |
+| Needle ends a shot nearer to a target than the plain shots | granted ability |
+| Freeze, met in flight, is used in the same shot | natural play on course 2 |
+| Parasol, collected in turn 1, is opened in one chosen frame of turn 2's flight | natural play on course 4 |
+| Parasol opens in its frame although the game has dropped five frames of that flight | natural play on course 3 |
+
+Further checks on the same Linux machine, 2026-12-24, with the verified USA ROM:
+
+- One Hard and one Medium match on each of the four courses, first holes, no pokes: all 19
+  shots that finished matched their rollouts.
+- 810 flights from nine recorded positions, with each of the ten abilities pressed at various
+  moments: going on from a checkpoint left the same work RAM as playing the whole shot.
+- 270 such flights with recovered code and with the interpreter alone: the same outcomes, 142
+  of them with an ability in effect. Only leftovers of drawing differed in work RAM.
+
+CPU-controlled play has no equivalent reference-emulator opponent; comparisons
+here use this project's interpreter as the preview/execution oracle.
+
+Limits:
+
+- The planner chooses among a few shots and moments; it does not search all of them.
+- It looks one shot ahead and does not consider the human's reply.
+- Slips are not planned for. Win rates and ability success rates are not measured.
+- Ability plans have live fixtures for Fireball, Needle, Freeze and Parasol. A successful live Stone
+  landing is still not established.
+- CPU planning state is host-owned, which is why ordinary snapshots stay disabled during a
+  match.
+- Practice mode's guide is unchanged. A full predicted flight there could use the same
+  off-screen course.
 
 CPU behavior intentionally differs from the reference game, which has no CPU
 opponent. No reference-emulator equivalence claim is made for CPU-controlled

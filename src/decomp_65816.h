@@ -22,11 +22,15 @@
 
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
+#ifdef KDC_OFFSCREEN
+#include "offscreen_guest.h"         /* the same names, without clocks */
+#else
 #include "decomp_guest.h"
 #include "snes/snes.h"
 #include "snes/snes_cycles.h"
 
 extern Snes *g_snes;
+#define GUEST_COMPOSE_P(cpu) ((void)0)       /* SetFlag keeps it up to date */
 
 /* ---- Instruction boundaries -------------------------------------------- */
 
@@ -44,13 +48,6 @@ static inline void GuestBoundary(CpuState *cpu, uint16_t pc) {
  * for deadlines and for paths that wait on an interrupt handler. */
 static inline RecompReturn GuestResumeOriginal(CpuState *cpu, uint16_t pc) {
     return interp_bridge_lle_yield_unwind(cpu, ((uint32_t)cpu->PB << 16) | pc);
-}
-
-static inline bool GuestNative(const CpuState *cpu) {
-    return !cpu->emulation && !cpu->_flag_D;
-}
-static inline bool GuestNative16(const CpuState *cpu) {
-    return GuestNative(cpu) && !cpu->m_flag && !cpu->x_flag;
 }
 
 /* ---- Charging ----------------------------------------------------------- */
@@ -141,6 +138,15 @@ static inline void BusStore(CpuState *cpu, uint32_t ea, bool bank0, bool byte,
     if (!byte) BusWrite(cpu, NextByte(ea, bank0), (uint8_t)(value >> 8));
 }
 
+#endif /* KDC_OFFSCREEN */
+
+static inline bool GuestNative(const CpuState *cpu) {
+    return !cpu->emulation && !cpu->_flag_D;
+}
+static inline bool GuestNative16(const CpuState *cpu) {
+    return GuestNative(cpu) && !cpu->m_flag && !cpu->x_flag;
+}
+
 static inline uint32_t EaDp(CpuState *cpu, uint8_t d) {
     return (uint16_t)(cpu->D + d);
 }
@@ -164,8 +170,10 @@ static inline uint32_t EaAbsY(CpuState *cpu, uint16_t a) {
  * stores and read-modify-writes, which use EaAbsX/EaAbsY directly. */
 static inline uint32_t EaIndexedRead(CpuState *cpu, uint16_t a, uint16_t index) {
     if (cpu->x_flag && (a & 0xff) + index > 0xff) {
+#ifndef KDC_OFFSCREEN
         ++cpu->cycles;
         ++g_guest_op_internal_cycles;
+#endif
     }
     return (EaAbs(cpu, a) + index) & 0xffffffu;
 }
@@ -190,7 +198,10 @@ static inline uint32_t EaDpPointerY(CpuState *cpu, uint8_t d) {
 /* ---- Registers and flags ------------------------------------------------ */
 
 static inline void SetFlag(CpuState *cpu, uint8_t bit, uint8_t *mirror, bool on) {
+#ifndef KDC_OFFSCREEN                /* there, P is composed when it is read */
     cpu->P = (uint8_t)(on ? cpu->P | bit : cpu->P & ~bit);
+#endif
+    (void)cpu; (void)bit;
     *mirror = on;
 }
 static inline void SetC(CpuState *cpu, bool on) {
@@ -549,7 +560,7 @@ GUEST_IMPLIED(Phk, 0x4b, PushByte(cpu, cpu->PB))
 GUEST_IMPLIED(Plb, 0xab, cpu->DB = PopByte(cpu); SetNZ(cpu, cpu->DB, true))
 GUEST_IMPLIED(Phd, 0x0b, PushWord(cpu, cpu->D))
 GUEST_IMPLIED(Pld, 0x2b, cpu->D = PopWord(cpu); SetNZ(cpu, cpu->D, false))
-GUEST_IMPLIED(Php, 0x08, PushByte(cpu, cpu->P))
+GUEST_IMPLIED(Php, 0x08, GUEST_COMPOSE_P(cpu); PushByte(cpu, cpu->P))
 
 static inline void ApplyStatus(CpuState *cpu, uint8_t p) {
     cpu->P = p;
@@ -558,10 +569,10 @@ static inline void ApplyStatus(CpuState *cpu, uint8_t p) {
 }
 GUEST_IMPLIED(Plp, 0x28, ApplyStatus(cpu, PopByte(cpu)))
 static inline void Rep(CpuState *cpu, uint16_t pc, uint8_t bits) {
-    GUEST_OP(0xc2, ApplyStatus(cpu, (uint8_t)(cpu->P & ~bits)));
+    GUEST_OP(0xc2, GUEST_COMPOSE_P(cpu); ApplyStatus(cpu, (uint8_t)(cpu->P & ~bits)));
 }
 static inline void Sep(CpuState *cpu, uint16_t pc, uint8_t bits) {
-    GUEST_OP(0xe2, ApplyStatus(cpu, (uint8_t)(cpu->P | bits)));
+    GUEST_OP(0xe2, GUEST_COMPOSE_P(cpu); ApplyStatus(cpu, (uint8_t)(cpu->P | bits)));
 }
 static inline void Pea(CpuState *cpu, uint16_t pc, uint16_t value) {
     GUEST_OP(0xf4, PushWord(cpu, value));
@@ -693,7 +704,12 @@ static inline RecompReturn JslGuest(CpuState *cpu, uint16_t pc, uint32_t target)
     PushLongFrame(cpu, pc, (uint8_t)(target >> 16));
     cpu->PB = (uint8_t)(target >> 16);
     GuestBoundary(cpu, (uint16_t)target);   /* an older callee does not sample one */
+#ifdef KDC_OFFSCREEN
+    (void)site;
+    RecompReturn result = KdcOffscreenCallBody(cpu, target);
+#else
     RecompReturn result = cpu_dispatch_call_pc_pushed(cpu, target, site, 3, NULL);
+#endif
     if (result == RECOMP_RETURN_NORMAL) cpu->PB = caller_bank;
     return result;
 }
@@ -703,7 +719,11 @@ static inline RecompReturn JsrGuest(CpuState *cpu, uint16_t pc, uint32_t target)
     uint32_t bank = (uint32_t)cpu->PB << 16;
     PushNearFrame(cpu, pc);
     GuestBoundary(cpu, (uint16_t)target);
+#ifdef KDC_OFFSCREEN
+    return KdcOffscreenCallBody(cpu, bank | (uint16_t)target);
+#else
     return cpu_dispatch_call_pc_pushed(cpu, bank | (uint16_t)target, bank | pc, 2, NULL);
+#endif
 }
 
 #endif

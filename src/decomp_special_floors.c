@@ -882,10 +882,14 @@ static RecompReturn WaterDepth(CpuState *cpu) {
     }
 }
 
-/* $82:840E */
+/* $82:840E: branches to itself for ever. */
 static RecompReturn WaterDepthNone(CpuState *cpu) {
+#ifdef KDC_OFFSCREEN
+    return GuestResumeOriginal(cpu, 0x840e);     /* its runner gives up */
+#else
     Bra(cpu, 0x840e);
     return WaterDepthNone(cpu);
+#endif
 }
 
 /* $82:8410 */

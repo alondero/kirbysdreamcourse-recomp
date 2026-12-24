@@ -1069,6 +1069,7 @@ static RecompReturn PointPriority(CpuState *cpu) {
     return Rts(cpu, 0xbbc4);
 }
 
+#ifndef KDC_OFFSCREEN
 /* A = the picture of a point, by the leg of the path it is on; true: the ball is in
  * the water there, where all legs look the same. */
 static bool PointArt(CpuState *cpu, uint16_t pc, uint16_t wet, uint32_t table) {
@@ -1083,6 +1084,7 @@ static bool PointArt(CpuState *cpu, uint16_t pc, uint16_t wet, uint32_t table) {
     LdaLongX(cpu, (uint16_t)(pc + 0x15), table);
     return false;
 }
+#endif
 
 /* $81:AC93. Record a point of the path, its place on the screen and its shadow on the
  * floor. */
@@ -1113,6 +1115,10 @@ static RecompReturn AddPoint(CpuState *cpu) {
     StaAbsX(cpu, 0xaccd, POINT_FLOOR_FRACTION);
     LdaAbs(cpu, 0xacd0, FLOOR_LEVEL);
     StaAbsX(cpu, 0xacd3, POINT_FLOOR);
+#ifdef KDC_OFFSCREEN                     /* the rest is how the point looks */
+    IncAbs(cpu, 0xad71, POINT_COUNT);
+    return Rts(cpu, 0xad74);
+#else
     LdaAbs(cpu, 0xacd6, AIRBORNE);
     if (!Beq(cpu, 0xacd9)) {
         if (!PointArt(cpu, 0xacdb, ART_POINT_AIR_WET, POINT_ART_AIR)) Bra(cpu, 0xacf4);
@@ -1162,6 +1168,7 @@ static RecompReturn AddPoint(CpuState *cpu) {
     }
     IncAbs(cpu, 0xad71, POINT_COUNT);
     return Rts(cpu, 0xad74);
+#endif
 }
 
 /* $81:AD97. End a leg of the path with a marker: where the ball is, or where it left the

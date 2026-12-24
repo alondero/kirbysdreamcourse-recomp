@@ -10,6 +10,7 @@
 #include "course_pack.h"
 #include "dev_start.h"
 #include "cpu_opponent.h"
+#include "cpu_preview.h"
 #include "netplay.h"
 #include "common_rtl.h"
 #include "cpu_state.h"

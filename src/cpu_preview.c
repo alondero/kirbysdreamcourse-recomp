@@ -1,172 +1,113 @@
-/* Fast isolated 65816 runner for the CPU planner's off-screen trajectory
- * preview ($81:A9B8). Runs the exact same Interp816 core as interp_bridge_run
- * over a direct WRAM/LoROM bus without diagnostic rings, quiescent detection,
- * or per-opcode bridge overhead, falling back to cpu_read8/cpu_write8 for
- * hardware multiply/divide or any other non-RAM/ROM access. */
-#include "common_cpu_infra.h"
+#include "cpu_preview.h"
 #include "common_rtl.h"
-#include "cpu_state.h"
-#include "snes/cart.h"
-#include "snes/interp816.h"
+#include "offscreen.h"
 #include "snes/interp_bridge.h"
-#include "snes/snes.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define PREVIEW_STEP_CAP 2000000u
+enum { WRAM_SIZE = KDC_OFFSCREEN_RAM, PREVIEW = 0x81a9b8,
+       POINT_COUNT = 0x6aee, POINTS = 0xb746, POINTS_END = 0xcf46 };
 
-typedef struct {
-    CpuState *cpu;
-    uint8_t *ram;
-    const uint8_t *rom;
-    uint32_t rom_mask;
-} PreviewBus;
+static uint8_t *native_ram, *bridge_ram, *snapshot;
+static size_t snapshot_capacity;
+static bool planning;
+static unsigned bridge_horizon, checked, matched;
 
-static inline bool PreviewIsLoRom(uint8_t bank, uint16_t addr)
+bool KdcCpuPlanning(void) { return planning; }
+const char *KdcCpuSnapshotIdentity(const char *identity) { return planning ? NULL : identity; }
+void KdcCpuPreviewObserve(uint8_t *r)
 {
-    uint8_t b = bank & 0x7Fu;
-    return (b < 0x40u && addr >= 0x8000u) || (b >= 0x40u && b < 0x70u);
+    if (planning && !KdcCpuWord(r, 0x6ad6)) KdcCpuPut(r, 0x6ad2, bridge_horizon);
 }
 
-static inline uint32_t PreviewLoRomOffset(uint8_t bank, uint16_t addr, uint32_t mask)
+static bool Flag(const char *name)
 {
-    return ((((uint32_t)(bank & 0x7Fu) << 15) | (addr & 0x7FFFu)) & mask);
+    const char *v = getenv(name);
+    return v && !strcmp(v, "1");
+}
+static uint8_t *Allocate(size_t size)
+{
+    uint8_t *p = malloc(size);
+    if (!p) { fputs("CPU planner: out of memory\n", stderr); abort(); }
+    return p;
 }
 
-static uint8_t PreviewRead(void *mem, uint32_t adr)
+static void Choose(uint8_t *r, const KdcCpuShot *s, unsigned bounces)
 {
-    PreviewBus *b = (PreviewBus *)mem;
-    uint8_t bank = (uint8_t)(adr >> 16);
-    uint16_t addr = (uint16_t)adr;
-    if ((bank & 0xFEu) == 0x7Eu)
-        return b->ram[((uint32_t)(bank & 1u) << 16) | addr];
-    if ((bank & 0x7Fu) < 0x40u && addr < 0x2000u)
-        return b->ram[addr];
-    if (b->rom && PreviewIsLoRom(bank, addr))
-        return b->rom[PreviewLoRomOffset(bank, addr, b->rom_mask)];
-    return cpu_read8(b->cpu, bank, addr);
+    KdcCpuPut(r, 0xd9b4, s->angle);
+    KdcCpuPut(r, 0xd9b6, s->loft);
+    KdcCpuPut(r, 0xd9b8, s->spin_x);
+    KdcCpuPut(r, 0xd9ba, s->spin_y);
+    KdcCpuPut(r, 0x6ad6, s->loft ? 2 : 0);
+    KdcCpuPut(r, 0x6ad8, s->loft ? 0 : 1);
+    KdcCpuPut(r, 0x6b3c, s->power); /* The guide takes its power from here. */
+    KdcCpuPut(r, 0x6ace, bounces);  /* A patient player's full lofted guide. */
 }
 
-static void PreviewWrite(void *mem, uint32_t adr, uint8_t val)
+static const uint8_t *Native(const CpuState *regs, const uint8_t *image, const KdcCpuShot *shot,
+                             unsigned horizon, unsigned bounces)
 {
-    PreviewBus *b = (PreviewBus *)mem;
-    uint8_t bank = (uint8_t)(adr >> 16);
-    uint16_t addr = (uint16_t)adr;
-    if ((bank & 0xFEu) == 0x7Eu) {
-        b->ram[((uint32_t)(bank & 1u) << 16) | addr] = val;
-        return;
-    }
-    if ((bank & 0x7Fu) < 0x40u && addr < 0x2000u) {
-        b->ram[addr] = val;
-        return;
-    }
-    cpu_write8(b->cpu, bank, addr, val);
+    KdcOffscreen console;
+    if (!native_ram) native_ram = Allocate(WRAM_SIZE);
+    KdcOffscreenBegin(&console, native_ram, regs, image, PREVIEW);
+    Choose(native_ram, shot, bounces);
+    console.horizon = (uint16_t)horizon;
+    return KdcOffscreenCall(&console) ? native_ram : NULL;
 }
 
-static bool PreviewReadWord(void *mem, uint32_t adrl, uint32_t adrh, uint16_t *out)
+/* The original code, in the running game's own memory: the snapshot takes it all back. */
+static const uint8_t *Bridge(const CpuState *regs, const uint8_t *image, const KdcCpuShot *shot,
+                             unsigned horizon, unsigned bounces)
 {
-    if (adrh != adrl + 1u) return false;
-    PreviewBus *b = (PreviewBus *)mem;
-    uint8_t bank = (uint8_t)(adrl >> 16);
-    uint16_t addr = (uint16_t)adrl;
-    if ((bank & 0xFEu) == 0x7Eu && addr < 0xFFFFu) {
-        uint32_t off = ((uint32_t)(bank & 1u) << 16) | addr;
-        *out = (uint16_t)b->ram[off] | ((uint16_t)b->ram[off + 1u] << 8);
-        return true;
+    if (!bridge_ram) {
+        bridge_ram = Allocate(WRAM_SIZE);
+        snapshot_capacity = RtlRollbackSnapshotBound();
+        snapshot = Allocate(snapshot_capacity);
     }
-    if ((bank & 0x7Fu) < 0x40u && addr < 0x1FFFu) {
-        *out = (uint16_t)b->ram[addr] | ((uint16_t)b->ram[addr + 1u] << 8);
-        return true;
-    }
-    if (b->rom && PreviewIsLoRom(bank, addr) && (addr & 0x7FFFu) < 0x7FFFu) {
-        uint32_t off = PreviewLoRomOffset(bank, addr, b->rom_mask);
-        *out = (uint16_t)b->rom[off] | ((uint16_t)b->rom[off + 1u] << 8);
-        return true;
-    }
-    return false;
+    planning = true;
+    bridge_horizon = horizon;
+    const size_t size = RtlRollbackSaveToMemory(snapshot, snapshot_capacity);
+    if (!size) { fputs("CPU planner: snapshot unavailable\n", stderr); abort(); }
+    memcpy(g_cpu.ram, image, WRAM_SIZE);
+    Choose(g_cpu.ram, shot, bounces);
+    CpuState cpu = *regs;
+    cpu.ram = g_cpu.ram;
+    const bool ok = interp_bridge_run(&cpu, PREVIEW) == 1;
+    memcpy(bridge_ram, g_cpu.ram, WRAM_SIZE);
+    const bool restored = RtlRollbackLoadFromMemory(snapshot, size);
+    planning = false;
+    /* A failed restore would leave preview scratch in live guest state. */
+    if (!restored) { fputs("CPU planner: rollback failed\n", stderr); abort(); }
+    return ok ? bridge_ram : NULL;
 }
 
-static bool PreviewWriteWord(void *mem, uint32_t adrl, uint32_t adrh, uint16_t val, bool reversed)
+const uint8_t *KdcCpuPreview(const CpuState *regs, const uint8_t *image, const KdcCpuShot *shot,
+                             unsigned horizon, unsigned bounces)
 {
-    (void)reversed;
-    if (adrh != adrl + 1u) return false;
-    PreviewBus *b = (PreviewBus *)mem;
-    uint8_t bank = (uint8_t)(adrl >> 16);
-    uint16_t addr = (uint16_t)adrl;
-    if ((bank & 0xFEu) == 0x7Eu && addr < 0xFFFFu) {
-        uint32_t off = ((uint32_t)(bank & 1u) << 16) | addr;
-        b->ram[off] = (uint8_t)val;
-        b->ram[off + 1u] = (uint8_t)(val >> 8);
-        return true;
+    static int bridge = -1, verify;
+    if (bridge < 0) {
+        bridge = Flag("KDC_CPU_PREVIEW_BRIDGE");
+        verify = Flag("KDC_CPU_PREVIEW_VERIFY");
     }
-    if ((bank & 0x7Fu) < 0x40u && addr < 0x1FFFu) {
-        b->ram[addr] = (uint8_t)val;
-        b->ram[addr + 1u] = (uint8_t)(val >> 8);
-        return true;
+    if (bridge) return Bridge(regs, image, shot, horizon, bounces);
+    const uint8_t *path = Native(regs, image, shot, horizon, bounces);
+    if (verify) {
+        const uint8_t *oracle = Bridge(regs, image, shot, horizon, bounces);
+        ++checked;
+        if (!path == !oracle && (!path ||
+            (!memcmp(path + POINT_COUNT, oracle + POINT_COUNT, 2) &&
+             !memcmp(path + POINTS, oracle + POINTS, POINTS_END - POINTS)))) ++matched;
+        else fprintf(stderr, "CPU verify MISMATCH: angle %u loft %u spin %u/%u power %u\n",
+                     shot->angle, shot->loft, shot->spin_x, shot->spin_y, shot->power);
     }
-    return false;
+    return path;
 }
 
-bool KdcCpuRunPreview(CpuState *cpu, uint32_t entry_pc, unsigned horizon)
+void KdcCpuPreviewReport(void)
 {
-    static int force_bridge = -1;
-    if (force_bridge < 0) {
-        const char *env = getenv("KDC_CPU_PREVIEW_BRIDGE");
-        force_bridge = (env && env[0] == '1' && env[1] == '\0') ? 1 : 0;
-    }
-    if (force_bridge || !g_rom || !g_snes || !g_snes->cart ||
-        g_snes->cart->type != CART_LOROM || g_snes->cart->romSize == 0 ||
-        (g_snes->cart->romSize & (g_snes->cart->romSize - 1u)) != 0) {
-        return interp_bridge_run(cpu, entry_pc) == 1;
-    }
-
-    PreviewBus bus = {
-        .cpu = cpu,
-        .ram = cpu->ram,
-        .rom = g_rom,
-        .rom_mask = g_snes->cart->romSize - 1u,
-    };
-    Interp816 in;
-    memset(&in, 0, sizeof(in));
-    in.mem = &bus;
-    in.read = PreviewRead;
-    in.write = PreviewWrite;
-    in.read_word = PreviewReadWord;
-    in.write_word = PreviewWriteWord;
-    in.brkHookEnabled = false;
-
-    in.a = cpu->A;
-    in.x = cpu->X;
-    in.y = cpu->Y;
-    in.sp = cpu->S;
-    in.dp = cpu->D;
-    in.db = cpu->DB;
-    in.c = cpu->_flag_C;
-    in.z = cpu->_flag_Z;
-    in.v = cpu->_flag_V;
-    in.n = cpu->_flag_N;
-    in.i = cpu->_flag_I;
-    in.d = cpu->_flag_D;
-    in.mf = cpu->m_flag;
-    in.xf = cpu->x_flag;
-    in.e = cpu->emulation;
-    in.k = (uint8_t)((entry_pc >> 16) & 0xFFu);
-    in.pc = (uint16_t)(entry_pc & 0xFFFFu);
-
-    uint16_t s_enter = cpu->S;
-    uint8_t *r = cpu->ram;
-    for (unsigned steps = 0; steps < PREVIEW_STEP_CAP; ++steps) {
-        uint32_t pc24 = (((uint32_t)in.k << 16) | in.pc) & 0x7FFFFFu;
-        if (pc24 == 0x01AA0Eu && (r[0x6AD6] | ((unsigned)r[0x6AD7] << 8)) == 0u) {
-            r[0x6AD2] = (uint8_t)horizon;
-            r[0x6AD3] = (uint8_t)(horizon >> 8);
-        }
-        int cyc = interp816_runOpcode(&in);
-        cpu->cycles += (uint64_t)cyc;
-        if (in.sp > s_enter)
-            return true;
-        if (in.waiting || in.stopped)
-            return false;
-    }
-    return false;
+    if (checked)
+        fprintf(stderr, "CPU verify: %u/%u candidates matched oracle ($6AEE + $B746..$CF45), "
+                "mismatches=%u\n", matched, checked, checked - matched);
+    checked = matched = 0;
 }

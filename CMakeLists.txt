@@ -139,10 +139,27 @@ target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
     src/recovered_entries.c src/flow_points.c
     src/course_camera.c src/course_geometry.c src/course_collision.c src/course_orbit.c src/course_camera_host.c src/course_hud.c
     src/course_orbit_correspondence.c
-    src/course_sprite_view.c src/cpu_opponent.c src/cpu_preview.c src/cpu_label.c
+    src/course_sprite_view.c src/cpu_opponent.c src/cpu_plan.c src/cpu_preview.c src/cpu_seat.c src/cpu_label.c
     src/hd_scaler.c src/hd_tile_source.c src/hd_textures.c src/hd_pack.c src/course_checker.c
     src/course_terrain.c src/hd_image.c src/host_parallel.c src/transitions.c
     src/rom_region.c src/regional_scenes.c src/netplay.c)
+# Recovered units that off-screen runs use too, compiled again without clocks: src/offscreen.h.
+# After a change here, run tools/build_offscreen_names.py. course_flow must stay out: the
+# planner watches PCs that it owns, and only interpreted code can be watched.
+set(KDC_OFFSCREEN_UNITS
+    math ball_physics special_floors aim_preview player_state obstacle shot abilities reactions
+    task_scheduler task_helpers actor_engine script_vm frame_core sprite_finish upload_queue
+    camera_scroll camera_follow status_bar ball_picture course_foes enemy_effects battle_minions
+    gordos color_tasks scenery_animation)
+list(TRANSFORM KDC_OFFSCREEN_UNITS REPLACE "(.+)" "src/decomp_\\1.c" OUTPUT_VARIABLE KDC_OFFSCREEN_SOURCES)
+add_library(kdc_offscreen OBJECT src/offscreen.c ${KDC_OFFSCREEN_SOURCES})
+target_compile_definitions(kdc_offscreen PRIVATE KDC_OFFSCREEN
+    $<TARGET_PROPERTY:KirbyDreamCourseRecomp,COMPILE_DEFINITIONS>)
+target_include_directories(kdc_offscreen PRIVATE
+    $<TARGET_PROPERTY:KirbyDreamCourseRecomp,INCLUDE_DIRECTORIES>)
+target_compile_options(kdc_offscreen PRIVATE $<TARGET_PROPERTY:KirbyDreamCourseRecomp,COMPILE_OPTIONS>)
+set_target_properties(kdc_offscreen PROPERTIES POSITION_INDEPENDENT_CODE ON) # Android links a library
+target_sources(KirbyDreamCourseRecomp PRIVATE $<TARGET_OBJECTS:kdc_offscreen>)
 snesrecomp_rom_identity(KirbyDreamCourseRecomp ${CMAKE_SOURCE_DIR}/rom_identity.txt)
 set(KDC_GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated" CACHE PATH "Local generated game code")
 set(KDC_FUNCTIONS_DIR "${CMAKE_SOURCE_DIR}/recomp" CACHE PATH "Local generated function declarations")
