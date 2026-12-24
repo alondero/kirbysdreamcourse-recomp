@@ -479,7 +479,6 @@ at_e86d:
     Tax(cpu, 0xe8be);
     JmpLong(cpu, 0xe8bf, 0x80);
     return JumpAway(cpu, 0x80843e);
-    return Rtl(cpu, 0xe8c3);
     }
 }
 

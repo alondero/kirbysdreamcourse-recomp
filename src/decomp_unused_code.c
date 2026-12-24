@@ -281,9 +281,6 @@ static RecompReturn OrderStepByDiagonal(CpuState *cpu) {
         DecDp(cpu, 0xe5d8, ORDER_SHIFT);
         JmpAbs(cpu, 0xe5da);
         return JumpAway(cpu, 0x82e4c8);
-        IncDp(cpu, 0xe5dd, ORDER_SHIFT);
-        JmpAbs(cpu, 0xe5df);
-        return JumpAway(cpu, 0x82e4c8);
     }
     JmpAbs(cpu, 0xe5e2);
     return JumpAway(cpu, 0x82e4b9);

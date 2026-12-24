@@ -4,10 +4,11 @@ import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 from tests.native import ROOT, NativeTest
 from tools import scene_lifter
-from tools.scene_lifter import emit, rom as rom_module
+from tools.scene_lifter import emit, ownership as ownership_module, rom as rom_module
 from tools.scene_lifter.ownership import maintained_scenes
 from tools.scene_lifter.routines import MODE_SHELL
 
@@ -33,6 +34,29 @@ class SceneLifterTests(NativeTest):
         self.assertEqual((narrow.arg, narrow.next), (0x34, 0x808002))
         self.assertEqual(rom.decode(0x808003, 0, 0).arg, 0x808000)
         self.assertEqual(rom.decode(0x808005, 0, 0).arg, 0x823456)
+
+    def test_a_unit_that_only_cmake_would_find_is_refused(self):
+        row = '    { 0x808000, 3, 0, Start, 0 },\n'
+        with tempfile.TemporaryDirectory() as directory:
+            unit = Path(directory) / 'src/decomp_unit.c'
+            unit.parent.mkdir()
+            with mock.patch.object(ownership_module, 'ROOT', Path(directory)):
+                unit.write_text(f'const KdcRoutine kdc_unit_routines[] = {{\n{row}}};\n', encoding='utf-8')
+                self.assertEqual([(name, rows) for name, _, rows in maintained_scenes()],
+                                 [('unit', {0x808000: (3, 'Start')})])
+                unit.write_text(f'const KdcRoutine kdc_unit_table[] = {{\n{row}}};\n', encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'decomp_unit.c: a KdcRoutine table is not readable'):
+                    list(maintained_scenes())
+
+    def test_comments_are_not_read_as_calls(self):
+        source = '/* return A(cpu);\n */ return B(cpu); // return C(cpu);\nf("/* \\" D"); return E(cpu);'
+        self.assertEqual(emit._without_comments(source).split(),
+                         ['return', 'B(cpu);', 'f("");', 'return', 'E(cpu);'])
+
+    def test_the_last_line_of_a_macro_does_not_continue(self):
+        self.assertEqual(emit._define('#define ROWS(X)', ['X(1)', 'X(2)']),
+                         ['#define ROWS(X) \\', '    X(1) \\', '    X(2)'])
+        self.assertEqual(emit._define('#define ROWS(X)', []), ['#define ROWS(X)'])
 
     def test_generated_source_is_not_committed(self):
         tracked = subprocess.run(['git', 'ls-files', '*.c', '*.h'], cwd=ROOT, text=True,

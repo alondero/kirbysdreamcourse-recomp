@@ -675,8 +675,6 @@ RecompReturn ReturnAtCupCheck(CpuState *cpu) {
     }
     Clc(cpu, 0xf183);
     return Rtl(cpu, 0xf184);
-    Sec(cpu, 0xf185);
-    return Rtl(cpu, 0xf186);
 }
 
 /* $85:F187: Update: take the place of the task in $531C. */

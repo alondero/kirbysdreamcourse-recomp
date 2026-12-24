@@ -1421,9 +1421,6 @@ static RecompReturn ActorOpLeaveIfZero(CpuState *cpu) {
         return Rts(cpu, 0x9b8e);
     }
     return ActorLoopLeave(cpu);
-    Iny(cpu, 0x9b8c);
-    Iny(cpu, 0x9b8d);
-    return Rts(cpu, 0x9b8e);
 }
 
 /* $80:9B7E: X = thread, Y = place of an address. Drop the innermost loop from the stack and

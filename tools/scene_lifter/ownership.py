@@ -41,8 +41,11 @@ def maintained_scenes():
     """[(unit, path, {PC: (frame size, C function)})] of the KdcRoutine tables in src/."""
     for path in sorted((ROOT / 'src').glob('decomp_*.c')):
         source = path.read_text(encoding='utf-8')
-        for unit, table in re.findall(r'^const KdcRoutine kdc_(\w+)_routines\[\] = \{\n(.*?)^\};',
-                                      source, re.M | re.S):
+        tables = re.findall(r'^const KdcRoutine kdc_(\w+)_routines\[\] = \{\n(.*?)^\};', source, re.M | re.S)
+        # CMakeLists.txt compiles every file with such a line, so none may be left out here.
+        if len(tables) != len(re.findall(r'^const KdcRoutine ', source, re.M)):
+            raise ValueError(f'{path.name}: a KdcRoutine table is not readable')
+        for unit, table in tables:
             rows = re.findall(r'^    \{ 0x([0-9a-f]{6}), (\d), \w+, (\w+),', table, re.M)
             if len(rows) != len(re.findall(r'^ *\{', table, re.M)):
                 raise ValueError(f'{path.name}: a row of kdc_{unit}_routines is not readable')

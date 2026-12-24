@@ -608,8 +608,6 @@ RecompReturn MenuTextDraw(CpuState *cpu) {
         StaDp(cpu, 0xbb34, 0x44);
         Bra(cpu, 0xbb36);
     }
-    IncDp(cpu, 0xbb38, 0x42);
-    return Rtl(cpu, 0xbb3a);
 }
 
 /* $83:BB44: A:Y = menu (address, bank), MENU_CURSOR = first entry. Show the menu and move

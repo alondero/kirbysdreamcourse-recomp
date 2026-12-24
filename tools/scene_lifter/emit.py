@@ -182,10 +182,22 @@ def _services_source(routines, names):
                     '    sizeof(kdc_task_services_routines) / sizeof(kdc_task_services_routines[0]);']
 
 
+def _without_comments(source):
+    """C source with its comments, and the contents of its strings, left out."""
+    return re.sub(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"',
+                  lambda match: '""' if match[0][0] == '"' else ' ', source, flags=re.S)
+
+
+def _define(head, rows):
+    """The lines of a macro with one row per line."""
+    lines = [head, *(f'    {row}' for row in rows)]
+    return [f'{line} \\' for line in lines[:-1]] + lines[-1:]
+
+
 def _called_from(paths, routines, names):
     """The lifted routines that maintained scene units mention, and the older units that
     they continue in."""
-    source = '\n'.join(path.read_text(encoding='utf-8') for path in paths)
+    source = '\n'.join(_without_comments(path.read_text(encoding='utf-8')) for path in paths)
     words = set(re.findall(r'\b\w+\b', source))
     ends = set(re.findall(r'\breturn (\w+)\(cpu\);', source))
     public = {head for head in routines.code
@@ -219,9 +231,10 @@ def sources(routines, ownership):
                    *(f'    {name} = 0x{address:x},' for address, name in memory), '};', '']
     header += ['/* Called from other files. */',
               *(f'RecompReturn {names.routine(head)}(CpuState *cpu);' for head in sorted(public)), '',
-              '/* Hand-written routines that lifted code continues at. */', '#define KDC_SCENE_TAILS(X) \\',
-              *(f'    X({name}, 0x{pc:06x}) \\' for pc, name in sorted(routines.callable_units.items())
-                if name in tails), '',
+              '/* Hand-written routines that lifted code continues at. */',
+              *_define('#define KDC_SCENE_TAILS(X)',
+                       [f'X({name}, 0x{pc:06x})' for pc, name in sorted(routines.callable_units.items())
+                        if name in tails]), '',
               '#define KDC_DECLARE_TAIL(name, pc) RecompReturn name(CpuState *cpu);',
               'KDC_SCENE_TAILS(KDC_DECLARE_TAIL)', '', '#endif']
     index = [f'/* {COPYRIGHT_NOTE} */', '#include "scene_entries.h"', '']

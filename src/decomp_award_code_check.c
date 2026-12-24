@@ -52,7 +52,6 @@ RecompReturn AwardCodeCheck(CpuState *cpu) {
     StzAbs(cpu, 0x8030, 0x9e);
     StzAbs(cpu, 0x8033, 0x4b);
     return Halt(cpu, 0x8036);
-    return Rtl(cpu, 0x8038);
 }
 
 const KdcRoutine kdc_award_code_check_routines[] = {

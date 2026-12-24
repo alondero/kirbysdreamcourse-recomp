@@ -405,7 +405,6 @@ static RecompReturn FireballFlameUpdate(CpuState *cpu) {
     LdyDp(cpu, 0x83dc, DP_TASK);
     JmpLong(cpu, 0x83de, 0x80);
     return KdcHleTaskFree(cpu);
-    return Rtl(cpu, 0x83e2);
 }
 
 /* $85:83E3: Draw callback of a flame: nothing while the ball is hidden. */
@@ -468,7 +467,6 @@ static RecompReturn TornadoUpdate(CpuState *cpu) {
     LdyDp(cpu, 0x8469, DP_TASK);
     JmpLong(cpu, 0x846b, 0x80);
     return KdcHleTaskFree(cpu);
-    return Rtl(cpu, 0x846f);
 }
 
 /* $85:8470: Task $22, the sand that a tornado whirls up. TASK_WORD_B = player word. Waits
@@ -520,9 +518,6 @@ static RecompReturn TornadoSandTask(CpuState *cpu) {
         SetAbsY(cpu, 0x84cf, TASK_CALLBACK_PC, 0);
         Bra(cpu, 0x84d5);
     }
-    LdyDp(cpu, 0x84d7, DP_TASK);
-    JmpLong(cpu, 0x84d9, 0x80);
-    return KdcHleTaskFree(cpu);
     }
 }
 
@@ -616,7 +611,6 @@ static RecompReturn FreezeRayUpdate(CpuState *cpu) {
     LdyDp(cpu, 0x85a8, DP_TASK);
     JmpLong(cpu, 0x85aa, 0x80);
     return KdcHleTaskFree(cpu);
-    return Rtl(cpu, 0x85ae);
     }
 }
 
@@ -1045,7 +1039,6 @@ static RecompReturn SandPuffUpdate(CpuState *cpu) {
     OraAbs(cpu, 0x8a3e, SAND_CLOUD_ENDS);
     if (Beq(cpu, 0x8a41)) return Rtl(cpu, 0x8a49);
     return SandCloudEnd(cpu);
-    return Rtl(cpu, 0x8a49);
 }
 
 /* $85:8A43: End the running task. */

@@ -1069,9 +1069,6 @@ static RecompReturn AnyKindBetween(CpuState *cpu) {
     Rep(cpu, 0xbd21, 0x20);
     Clc(cpu, 0xbd23);
     return Rts(cpu, 0xbd24);
-    Rep(cpu, 0xbd25, 0x20);
-    Sec(cpu, 0xbd27);
-    return Rts(cpu, 0xbd28);
 }
 
 /* $82:BD29: the task that animates boosters, or else warps. */
@@ -1193,10 +1190,6 @@ RecompReturn FindFloorKind(CpuState *cpu) {
     Rep(cpu, 0xef14, 0x20);
     LdaImm(cpu, 0xef16, 0xffff);
     return Rtl(cpu, 0xef19);
-    Rep(cpu, 0xef1a, 0x20);
-    LdaAbsX(cpu, 0xef1c, CELL_ELEVATIONS);
-    AndImm(cpu, 0xef1f, 0xff);
-    return Rtl(cpu, 0xef22);
 }
 
 const KdcRoutine kdc_course_objects_routines[] = {
