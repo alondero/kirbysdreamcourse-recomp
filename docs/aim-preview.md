@@ -51,8 +51,10 @@ The [aiming controls](aim-controls.md) around it are C too.
 
 `$81:AA0E`, where the length of the path is known, stays a
 [flow point](decompilation.md#recovered-entries). `KdcFlowPredictionLength` announces
-it and goes on into `KdcAimPreviewFollow`. The [CPU opponent](cpu-opponent.md) runs
-the original preview in its own interpreter and does not use this code.
+it and goes on into `KdcAimPreviewFollow`. The [CPU opponent](cpu-opponent.md) plans
+with a second copy of this code, compiled for
+[off-screen runs](cpu-opponent.md#the-off-screen-course). There the length of the path is
+the CPU's own, and `AddPoint` records where a point is but not how it looks.
 
 ### Calls to code that is not recovered
 

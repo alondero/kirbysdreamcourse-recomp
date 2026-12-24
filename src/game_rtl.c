@@ -57,6 +57,7 @@
 #include "practice.h"
 #include "replay.h"
 #include "cpu_opponent.h"
+#include "cpu_preview.h"
 #include "cpu_label.h"
 #include "flow_points.h"
 #include "recovered_entries.h"

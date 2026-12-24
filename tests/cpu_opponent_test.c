@@ -1,12 +1,13 @@
-/* ROM-free check of the CPU opponent's turn lifecycle. A stand-in for the
- * guest preview draws a straight, slowing roll; a stand-in for rollback
- * snapshots copies work RAM. */
+/* ROM-free check of the CPU opponent's turn lifecycle. A stand-in for the game's aiming
+ * guide draws a straight, slowing roll, and a stand-in for the off-screen course plays it. */
 #include "cpu_opponent.h"
-#include "common_rtl.h"
+#include "cpu_plan.h"
+#include "cpu_preview.h"
+#include "offscreen.h"
 #include "cpu_state.h"
 #include "snes_overlay_draw.h"
 #include "flow_points.h"
-#include "snes/interp_bridge.h"
+#include "snes/snes.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,12 +15,14 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "CHECK %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 
 #define DECEL 0.0016
-static uint8_t ram[0x20000], before[0x20000], saved[0x20000];
+static uint8_t ram[0x20000], before[0x20000], guide[0x20000];
 static uint32_t sites[16];
 static KdcFlowHandler hooks[16];
-static unsigned count, previews, max_loft, horizon_seen;
-static bool saved_valid, stone_course;
+static unsigned count, previews, rolled, max_loft, horizon_seen, bounces_seen;
+static bool stone_course;
 CpuState g_cpu;
+const uint8_t *g_rom;
+Snes *g_snes;
 
 bool KdcFlowOn(uint32_t pc, KdcFlowHandler hook)
 { CHECK(count < 16); sites[count] = pc; hooks[count++] = hook; return true; }
@@ -34,61 +37,146 @@ static void At(CpuState *cpu, uint32_t pc)
     CHECK(0);
 }
 
-static const char kIdentity[] = "kirby-test-v1";
-size_t RtlRollbackSnapshotBound(void) { return sizeof(saved); }
-size_t RtlRollbackSaveToMemory(void *data, size_t capacity)
-{
-    CHECK(KdcCpuPlanning() && capacity >= sizeof(saved));
-    /* The private snapshot never leaves this frame: no envelope or checksum. */
-    CHECK(KdcCpuSnapshotIdentity(kIdentity) == NULL);
-    memcpy(data, ram, sizeof(saved));
-    memcpy(saved, ram, sizeof(saved));
-    saved_valid = true;
-    return sizeof(saved);
-}
-bool RtlRollbackLoadFromMemory(const void *data, size_t size)
-{
-    CHECK(KdcCpuPlanning() && saved_valid && size == sizeof(saved));
-    CHECK(KdcCpuSnapshotIdentity(kIdentity) == NULL);
-    CHECK(!memcmp(data, saved, sizeof(saved)));
-    memcpy(ram, data, size);
-    saved_valid = false;
-    return true;
-}
 
-bool KdcCpuRunPreview(CpuState *cpu, uint32_t entry_pc, unsigned horizon)
-{
-    (void)horizon;
-    return interp_bridge_run(cpu, entry_pc) == 1;
-}
+void KdcCpuPreviewObserve(uint8_t *r) { (void)r; CHECK(0); }
+void KdcCpuPreviewReport(void) {}
+bool KdcCpuPlanning(void) { return false; }
 
 /* Where a shot from (2.5, 2.5) comes to rest along its angle. */
-static double Roll(unsigned power) { double v = power * 0.0025; return v * v / (2 * DECEL); }
+static double Speed(unsigned loft, unsigned power) { return power * 0.0025 * (stone_course && loft ? 1.4 : 1); }
+static double Roll(unsigned power) { double v = Speed(0, power); return v * v / (2 * DECEL); }
 
-int interp_bridge_run(CpuState *cpu, uint32_t pc)
+const uint8_t *KdcCpuPreview(const CpuState *regs, const uint8_t *image, const KdcCpuShot *shot,
+                             unsigned horizon, unsigned bounces)
 {
-    CHECK(pc == 0x81a9b8 && KdcCpuPlanning() && saved_valid && cpu->ram == ram);
+    CHECK(regs->ram == ram && image != ram && !memcmp(image, before, sizeof(before)));
     ++previews;
-    if (Word(0xd9b6) > max_loft) max_loft = Word(0xd9b6);
-    Put(0x6ad2, 40);
-    At(cpu, 0x81aa0e); /* The guide's tick limit, as the guest reaches it. */
-    unsigned ticks = Word(0x6ad2);
-    if (stone_course && Word(0xd9b6)) ticks = 240;
-    if (!Word(0x6ad6)) horizon_seen = ticks;
-    double a = Word(0xd9b4) * 3.14159265358979323846 / 180, v = Word(0x6b3c) * 0.0025;
-    if (stone_course && Word(0xd9b6)) v *= 1.4;
-    double x = 2.5, y = 2.5;
+    memcpy(guide, image, sizeof(guide));
+    if (shot->loft > max_loft) max_loft = shot->loft;
+    if (!shot->loft) horizon_seen = horizon;
+    bounces_seen = bounces;
+    const bool high = stone_course && shot->loft;
+    const unsigned ticks = high ? 240 : horizon;
+    const double a = shot->angle * 3.14159265358979323846 / 180;
+    double v = Speed(shot->loft, shot->power), x = 2.5, y = 2.5;
     unsigned n = 0;
-    for (; n < ticks / 3 && n < 512 && v > 0; ++n, v -= DECEL) {
-        Fixed(0xb746 + n * 2, 0xbb46 + n * 2, x);
-        Fixed(0xbf46 + n * 2, 0xc346 + n * 2, y);
-        Put(0xc746 + n * 2, 0); Put(0xcb46 + n * 2, stone_course && Word(0xd9b6) ? 4 : 0);
+    uint8_t *r = guide;
+    for (; n < ticks / 3 && v > 0; ++n, v -= DECEL) {
+        KdcCpuPut(r, 0xbb46 + n * 2, (unsigned)(int)floor(x));
+        KdcCpuPut(r, 0xb746 + n * 2, (unsigned)((x - floor(x)) * 65536));
+        KdcCpuPut(r, 0xc346 + n * 2, (unsigned)(int)floor(y) & 0xffff);
+        KdcCpuPut(r, 0xbf46 + n * 2, (unsigned)((y - floor(y)) * 65536));
+        KdcCpuPut(r, 0xc746 + n * 2, 0);
+        KdcCpuPut(r, 0xcb46 + n * 2, high ? 4 : 0);
         x += cos(a) * v; y += sin(a) * v;
     }
-    Put(0x6aee, n);
-    Put(0x1234, 0xdead); /* Preview scratch the rollback must remove. */
-    return 1;
+    KdcCpuPut(r, 0x6aee, n);
+    return guide;
 }
+
+/* ---- A course to play off-screen ---- */
+enum { TOY = 0x1000 };                           /* 0 aim, 1 spin, 2 power, 3 flight, 4 over */
+static void ToyFixed(uint8_t *r, unsigned lo, unsigned hi, double v)
+{ KdcCpuPut(r, hi, (unsigned)(int)floor(v) & 0xffff); KdcCpuPut(r, lo, (unsigned)((v - floor(v)) * 65536)); }
+static void ToyFlight(uint8_t *r, bool b)
+{
+    const double a = KdcCpuWord(r, 0xd9b4) * 3.14159265358979323846 / 180;
+    double v = KdcCpuWord(r, TOY + 2) / 65536.0;
+    double x = KdcCpuFixed(r, 0xd9f0, 0xd9f2), y = KdcCpuFixed(r, 0xd9f4, 0xd9f6);
+    if (b && KdcCpuWord(r, 0xd9c4) == 1 && !KdcCpuWord(r, 0xd9ca)) {
+        KdcCpuPut(r, 0xd9ca, 0xffff);            /* Stone drops straight down. */
+        KdcCpuPut(r, 0xd9ec, 0);
+        v = 0;
+    }
+    x += cos(a) * v; y += sin(a) * v;
+    ToyFixed(r, 0xd9f0, 0xd9f2, x); ToyFixed(r, 0xd9f4, 0xd9f6, y);
+    KdcCpuTargets t;
+    KdcCpuCollectTargets(r, &t);
+    for (unsigned i = 0; i < t.count; ++i) {
+        const double d = hypot(t.at[i].x - x, t.at[i].y - y);
+        if (!KdcCpuWord(r, 0xd9ec) && (t.cup[i] ? v <= DECEL && d < 0.5 : !t.open && d < 0.2)) {
+            if (t.cup[i]) { KdcCpuPut(r, 0x6b84, 1); continue; }
+            for (unsigned o = 0; o < 64; o += 2) {
+                if (KdcCpuWord(r, 0xb538 + o) != (unsigned)t.at[i].x ||
+                    KdcCpuWord(r, 0xb578 + o) != (unsigned)t.at[i].y) continue;
+                const unsigned slot = KdcCpuWord(r, 0xb4f8 + o);
+                KdcCpuPut(r, 0x539c + slot, 1);
+                KdcCpuPut(r, 0x6a12, KdcCpuWord(r, 0x6a12) + 1);
+                if (t.gives_ability[i]) KdcCpuPut(r, 0xd9c4, KdcCpuWord(r, 0x531c + slot));
+                break;
+            }
+        }
+    }
+    v = v > DECEL ? v - DECEL : 0;
+    KdcCpuPut(r, TOY + 2, (unsigned)(v * 65536));
+    if (v > 0) return;
+    KdcCpuPut(r, TOY, 4);
+    KdcCpuPut(r, 0xd844, 1);
+    memcpy(r + 0xd8ac, r + 0xd9f0, 4); memcpy(r + 0xd8b0, r + 0xd9f2, 2);
+    memcpy(r + 0xd8b4, r + 0xd9f4, 2); memcpy(r + 0xd8b8, r + 0xd9f6, 2);
+}
+static bool ToyFrame(KdcOffscreen *c, KdcOffscreenWatcher watcher, void *context)
+{
+    uint8_t *r = c->cpu.ram;
+    CHECK(r != ram);
+    ++rolled;
+    switch (KdcCpuWord(r, TOY)) {
+    case 0:
+        watcher(context, c, 0x81a680);
+        if (KdcCpuWord(r, 0x67) == 0x200) KdcCpuPut(r, 0xd9b4, (KdcCpuWord(r, 0xd9b4) + 1) % 360);
+        if (KdcCpuWord(r, 0x67) == 0x100) KdcCpuPut(r, 0xd9b4, (KdcCpuWord(r, 0xd9b4) + 359) % 360);
+        if (KdcCpuWord(r, 0x6b)) { KdcCpuPut(r, TOY, 1); KdcCpuPut(r, 0x6b50, 6); }
+        break;
+    case 1:
+        watcher(context, c, 0x81bfa9);
+        if (KdcCpuWord(r, 0x67) == 0x100) KdcCpuPut(r, 0x6b50, KdcCpuWord(r, 0x6b50) + 1);
+        if (KdcCpuWord(r, 0x67) == 0x200) KdcCpuPut(r, 0x6b50, KdcCpuWord(r, 0x6b50) - 1);
+        KdcCpuPut(r, 0x6b52, (KdcCpuWord(r, 0x6b52) + 1) % 13);
+        watcher(context, c, 0x81bfb5);
+        if (KdcCpuWord(r, 0x6b)) { KdcCpuPut(r, TOY, 2); KdcCpuPut(r, 0x6b3a, 0); }
+        break;
+    case 2:
+        KdcCpuPut(r, 0x6b3a, KdcCpuWord(r, 0x6b3a) + 1);
+        watcher(context, c, 0x81c005);
+        if (!KdcCpuWord(r, 0x6b)) break;
+        watcher(context, c, 0x81c04c);
+        KdcCpuPut(r, TOY, 3);
+        KdcCpuPut(r, 0x180b, 2);
+        KdcCpuPut(r, 0xd842, 1); KdcCpuPut(r, 0xd844, 0);
+        ToyFixed(r, 0xd9f0, 0xd9f2, 2.5); ToyFixed(r, 0xd9f4, 0xd9f6, 2.5);
+        KdcCpuPut(r, TOY + 2, (unsigned)(Speed(KdcCpuWord(r, 0xd9b6), KdcCpuWord(r, 0x6b3a)) * 65536));
+        if (stone_course && KdcCpuWord(r, 0xd9b6)) {
+            KdcCpuPut(r, 0xd9ec, 1); KdcCpuPut(r, 0xd9fa, 4);
+        }
+        break;
+    case 3: ToyFlight(r, c->pads[1] == 0x8000); break;
+    default: CHECK(0);                           /* The planner stops when the shot is over. */
+    }
+    return true;
+}
+bool KdcOffscreenSetRom(const uint8_t *image, size_t size) { return image && size; }
+void KdcOffscreenWatch(const uint32_t *pcs, unsigned n)
+{ CHECK(pcs == kdc_cpu_seat_sites && n == KDC_CPU_SEAT_SITES); }
+void KdcOffscreenBegin(KdcOffscreen *c, uint8_t *own, const CpuState *cpu, const uint8_t *work, uint32_t pc)
+{
+    CHECK(own != ram && pc == 0x81a680);
+    memset(c, 0, sizeof(*c));
+    c->cpu = *cpu;
+    c->cpu.ram = own;
+    memcpy(own, work, KDC_OFFSCREEN_RAM);
+    KdcCpuPut(own, TOY, 0);
+}
+void KdcOffscreenCopy(KdcOffscreen *to, const KdcOffscreen *from)
+{
+    uint8_t *own = to->cpu.ram;
+    *to = *from;
+    to->cpu.ram = own;
+    memcpy(own, from->cpu.ram, KDC_OFFSCREEN_RAM);
+}
+bool KdcOffscreenFinishFrame(KdcOffscreen *c, KdcOffscreenWatcher watcher, void *context)
+{ return ToyFrame(c, watcher, context); }
+bool KdcOffscreenFrame(KdcOffscreen *c, KdcOffscreenWatcher watcher, void *context)
+{ return ToyFrame(c, watcher, context); }
 
 static void Course(unsigned d)
 {
@@ -110,6 +198,7 @@ static void Course(unsigned d)
     Put(0x6b3c, caps[level]);
     Put(0x6acc, 3 - level);
     Put(0x6b5e, 3 - level);
+    Put(0x6b84, 0xffff);
     Put(0xd9b4, 300); /* The previous aim, well away from the cup. */
 }
 
@@ -117,6 +206,7 @@ static unsigned ChooseAngle(CpuState *cpu)
 {
     Put(0x1803, 2);
     At(cpu, 0x81a619);
+    memcpy(before, ram, sizeof(ram));
     At(cpu, 0x81a680);
     for (unsigned f = 0; f < 800; ++f) {
         uint32_t input = 0;
@@ -233,9 +323,8 @@ static void PlannedStoneDrop(CpuState *cpu)
         Put(0xd9c4, ability);
         unsigned a = ChooseAngle(cpu);
         CHECK(a < 10 || a > 350);
-        /* Ground rolls cannot reach this cup. A loft crosses high above it.
-         * Only Stone makes that otherwise-poor trajectory worth choosing. */
-        if (!ability) { CHECK(!Word(0xd9b6)); continue; }
+        /* Ground rolls cannot reach this cup. A loft crosses high above it, and only
+         * Stone can end it there. */
         CHECK(Word(0xd9b6));
         Put(0x180b, 2); Put(0xd9ec, 1);
         Fixed(0xd9f8, 0xd9fa, 4); Put(0xd9d8, 0xff00);
@@ -246,7 +335,7 @@ static void PlannedStoneDrop(CpuState *cpu)
         Fixed(0xd9f0, 0xd9f2, 12.29);
         CHECK(!Pad());
         Fixed(0xd9f0, 0xd9f2, 12.31);
-        CHECK(Pad() == SNES_PAD_B);
+        CHECK(Pad() == (ability ? SNES_PAD_B : 0));
     }
     stone_course = false;
 }
@@ -353,24 +442,25 @@ int main(void)
 
         Put(0x1803, 2);
         At(&cpu, 0x81a619);
-        previews = max_loft = horizon_seen = 0;
-        unsigned frames = 0;
+        previews = rolled = max_loft = horizon_seen = 0;
+        unsigned frames = 1;
         for (;; ++frames) {
-            CHECK(frames < 200); /* Hard's search fits in about two seconds. */
-            unsigned start = previews;
+            CHECK(frames <= KdcCpuPlanFrames(d) + 1); /* Under a second, and always the same. */
+            unsigned start = previews, rolled_before = rolled;
             memcpy(before, ram, sizeof(ram));
             input = 0;
             KdcCpuFrame(&input);
             /* Planning is invisible: live RAM is exactly as it was. */
-            CHECK(!memcmp(before, ram, sizeof(ram)) && !KdcCpuPlanning());
-            /* Every other snapshot keeps the game's identity guard. */
-            CHECK(KdcCpuSnapshotIdentity(kIdentity) == kIdentity);
-            CHECK(previews - start <= 1);
+            CHECK(!memcmp(before, ram, sizeof(ram)));
+            CHECK(previews - start <= (d == 3 ? 16u : d == 2 ? 8u : 4u));
+            CHECK(rolled - rolled_before <= (d == 3 ? 160u : 120u));
             At(&cpu, 0x81a680);
             if (Word(0x67)) break; /* Decided: the cursor starts to move. */
             CHECK(Word(0xd9b4) == 300 && !Word(0x6b));
         }
-        CHECK(previews >= 15);
+        CHECK(frames == KdcCpuPlanFrames(d) + 1 && frames < 60);
+        CHECK(previews >= 15 && (d == 1 ? !rolled : rolled > 200));
+        CHECK(bounces_seen == 4 - (KdcCpuHandicap(d) + 1));
         CHECK(horizon_seen == (d == 3 ? 240u : d == 2 ? 120u : 40u));
         CHECK(max_loft == (d == 1 ? 0u : d == 2 ? 30u : 60u));
 

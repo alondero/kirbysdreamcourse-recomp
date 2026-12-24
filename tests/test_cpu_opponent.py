@@ -8,7 +8,7 @@ from tests.native import NativeTest
 
 class CpuOpponentTest(NativeTest):
     def test_controller_ownership_search_and_shot_lifecycle(self):
-        self.run_fixture('cpu_opponent_test', 'src/cpu_opponent.c')
+        self.run_fixture('cpu_opponent_test', 'src/cpu_opponent.c', 'src/cpu_plan.c', 'src/cpu_seat.c')
 
     def test_runner_takes_snapshot_identity_through_planner_policy(self):
         root = Path(__file__).resolve().parents[1]
@@ -18,9 +18,6 @@ class CpuOpponentTest(NativeTest):
 
     def test_player_two_name_box(self):
         self.run_fixture('cpu_label_test', 'src/cpu_label.c', framework=False)
-
-    def test_preview_bus_lorom_mirror_boundaries(self):
-        self.run_fixture('cpu_preview_test', 'src/cpu_preview.c', 'runner/snes/interp816.c')
 
 
 @unittest.skipUnless(os.environ.get('KDC_TEST_CPU') == '1', 'set KDC_TEST_CPU=1 for real-ROM CPU checks')
@@ -162,31 +159,6 @@ class CpuRuntimeTest(unittest.TestCase):
         self.assertNotEqual(word(opened, 0xabb2), word(after, 0xabb2),
                             'play must advance past the open hole')
 
-    def test_cpu_activates_a_useful_ability_through_guest_controls(self):
-        from test_practice import PracticeRuntimeTest
-        tap = PracticeRuntimeTest.tap
-        entry = ('wait 500\n' + tap('start') + 'wait 120\n' + tap('down') * 1 +
-                 tap('a') + 'wait 60\n' + (tap('down') + 'wait 12\n') * 2 + tap('a'))
-        setup = (('wait 90\n' + tap('a')) * 2 + 'until 0023 == 1 3000\n' + tap('a') +
-                 'wait 90\n' + tap('a') + 'wait 400\n' + (tap('down') + 'wait 20\n') * 3 + tap('a'))
-        shot = tap('a') + 'wait 30\n' + tap('a') + 'wait 18\n' + tap('a')
-        # The CPU's first shot has naturally opened the cup and is about to
-        # bank toward it. Give Fireball to P2; do not patch activation,
-        # velocity, position, ownership or the hole. Its controller must B.
-        script = (entry + setup + 'wait 1700\n' + shot + 'wait 120\ndump before\n' +
-                  'poke d854 0300\npoke d9c4 0300\nwait 4\ndump activated\n')
-        first, _ = PracticeRuntimeTest.run_case(self, script, frames=6500)
-        word = lambda data, a: int.from_bytes(data[a:a + 2], 'little')
-        before, activated = first['before.wram.bin'], first['activated.wram.bin']
-        self.assertEqual(word(before, 0x1803), 2)
-        self.assertEqual(word(before, 0xd9c8), 0)
-        self.assertEqual(word(activated, 0xd9c8), 3, 'guest must activate Fireball')
-        self.assertEqual(word(activated, 0xd9ca), 0xffff, 'guest must consume activation')
-        repeated, _ = PracticeRuntimeTest.run_case(self, script, frames=6500)
-        fallback, _ = PracticeRuntimeTest.run_case(self, script, bounce='0', frames=6500)
-        self.assertEqual(activated, repeated['activated.wram.bin'])
-        self.assertEqual(activated, fallback['activated.wram.bin'])
-
     def test_preview_runner_matches_bridge_oracle_across_holes(self):
         import re
         from test_practice import PracticeRuntimeTest
@@ -214,7 +186,7 @@ class CpuRuntimeTest(unittest.TestCase):
                 seen_maps.add(map_id)
                 fast_turn = [l for l in fast_log.splitlines() if 'CPU HARD: turn 1 ' in l]
                 oracle_turn = [l for l in oracle_log.splitlines() if 'CPU HARD: turn 1 ' in l]
-                self.assertEqual(len(fast_turn), 1)
+                self.assertEqual(len(fast_turn), 2, 'the shot, then its rollouts')
                 self.assertEqual(fast_turn, oracle_turn)
                 turn_m = re.search(r'\((\d+) previews over (\d+) frames\)', fast_turn[0])
                 self.assertIsNotNone(turn_m, fast_turn[0])
@@ -232,3 +204,64 @@ class CpuRuntimeTest(unittest.TestCase):
                 self.assertEqual(fast['after.wram.bin'], oracle['after.wram.bin'])
                 self.assertEqual(fast['after.sram.bin'], oracle['after.sram.bin'])
         self.assertGreaterEqual(total_checked, 128)
+
+    def check_plans(self, course, script, frames):
+        """Play Hard without its slips. {turn: (press, score, score without, effect)} of its
+        shots, which must all end as the plan's off-screen run did."""
+        import re
+        from test_practice import PracticeRuntimeTest
+        tap = PracticeRuntimeTest.tap
+        entry = ('wait 500\n' + tap('start') + 'wait 120\n' + tap('down') + tap('a') + 'wait 60\n' +
+                 (tap('down') + 'wait 12\n') * 2 + tap('a') + 'wait 90\n' + tap('a') + 'wait 90\n' +
+                 (tap('right') + 'wait 12\n') * course + tap('a') + 'until 0023 == 1 3000\n' + tap('a') +
+                 'wait 90\n' + tap('a') + 'wait 400\n' + (tap('down') + 'wait 20\n') * 3 + tap('a'))
+        runs = [PracticeRuntimeTest.run_case(self, entry + script + 'dump end\n', frames=frames,
+                                             bounce=bounce, extra_env={'KDC_CPU_PLAN_VERIFY': '1'})
+                for bounce in ('1', '0')]
+        self.assertEqual(runs[0][0]['end.wram.bin'], runs[1][0]['end.wram.bin'], 'interpreter')
+        log = runs[0][1]
+        scores = dict(re.findall(r'CPU HARD: turn (\d+) angle .* score (\S+) ', log))
+        presses = {turn: (press, without) for turn, press, without in re.findall(
+            r'CPU HARD: turn (\d+) rollouts .* press (\w+ \d+), without (\S+)', log)}
+        played = re.findall(r'CPU plan: turn (\d+) ability \d+ effect (\d+) (\w+) .*', log)
+        self.assertTrue(played, log)
+        self.assertEqual({result for _, _, result in played}, {'MATCH'}, log)
+        return {int(turn): (presses[turn][0], float(scores[turn]), float(presses[turn][1]), int(effect))
+                for turn, effect, _ in played}, log
+
+    def grant(self, ability):
+        # The hole's setup clears the abilities: repeat until the CPU's first turn begins.
+        return f'poke d854 {ability:02x}00\nwait 8\n' * 200 + 'wait 900\n'
+
+    def test_fireball_plan_wins_a_hole_that_no_plain_shot_wins(self):
+        plans, log = self.check_plans(0, self.grant(3), 6000)
+        press, score, without, effect = plans[1]
+        self.assertEqual((press, effect), ('rules 0', 3))
+        self.assertGreater(score, 900)
+        self.assertLess(without, 900)
+        self.assertRegex(log, r'CPU plan: turn 1 .* played winner 0001 ')
+
+    def test_needle_plan_beats_the_plain_shots(self):
+        press, score, without, effect = self.check_plans(0, self.grant(4), 6000)[0][1]
+        self.assertEqual((press, effect), ('rules 0', 4))
+        self.assertGreater(score, without)
+
+    def test_natural_parasol_press_is_timed_by_the_plan(self):
+        from test_practice import PracticeRuntimeTest
+        tap = PracticeRuntimeTest.tap
+        # No pokes: the CPU collects its Parasol in turn 1 and chooses the moment in turn 2.
+        shot = tap('a') + 'wait 30\n' + tap('a') + 'wait 18\n' + tap('a') + 'wait 900\n'
+        plans, _ = self.check_plans(3, 'wait 1700\n' + shot * 4, 12000)
+        press, score, without, effect = plans[2]
+        self.assertRegex(press, r'^at [1-9]')
+        self.assertEqual(effect, 2)
+        self.assertGreater(score, without)
+
+    def test_ability_met_in_flight_is_used_in_the_same_shot(self):
+        from test_practice import PracticeRuntimeTest
+        tap = PracticeRuntimeTest.tap
+        # No pokes: the ball collects Freeze on its way, and the CPU reacts to what it meets.
+        shot = tap('a') + 'wait 30\n' + tap('a') + 'wait 18\n' + tap('a') + 'wait 1300\n'
+        plans, _ = self.check_plans(1, 'wait 1700\n' + shot, 6500)
+        press, _, _, effect = plans[1]
+        self.assertEqual((press, effect), ('rules 0', 9))
