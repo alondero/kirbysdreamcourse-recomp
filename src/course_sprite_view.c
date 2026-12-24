@@ -1,6 +1,7 @@
 #include "course_sprite_view.h"
 #include "course_sprites.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Verified USA-ROM table addresses; see docs/orbit-camera.md. */
@@ -133,6 +134,132 @@ static unsigned TileSource(const Transfers *list, unsigned address)
     return 0;
 }
 
+/* Script-driven ability poses of $87:9ADE (player 1) and $87:B990 (player 2):
+ * 16 directions, one upload-list table per animation phase, and the drawing
+ * layout chosen with it. Layouts come in exact mirror pairs, so a table entry
+ * equal to the mirrored layout is the OBJ mirror flag. The layout entries are
+ * bytes or little-endian words; the low byte is enough. */
+typedef struct AbilityPhase { unsigned uploads[2], layouts[2], stride, mirrored; } AbilityPhase;
+static const AbilityPhase kFireball[] = {
+    {{0xa55d, 0xc3e3}, {0xa537, 0xc3bd}, 2, 0x0b},
+    {{0xa583, 0xc409}, {0xa537, 0xc3bd}, 2, 0x0b},
+};
+/* The first wheel phase shows the turning spokes: it repeats every half turn
+ * and has a layout table of its own. */
+static const AbilityPhase kWheel[] = {
+    {{0xa7de, 0xc654}, {0xa7c8, 0xc63e}, 1, 0x07},
+    {{0xa840, 0xc6b6}, {0xa82a, 0xc6a0}, 1, 0x07},
+    {{0xa74d, 0xc5c3}, {0xa82a, 0xc6a0}, 1, 0x07},
+};
+/* Pose 18, then the phases of pose 19. Getting up (poses 06 and 07) shows the
+ * same images in another order. */
+static const AbilityPhase kHiJump[] = {
+    {{0xa8cc, 0xc742}, {0xa2f9, 0xc19e}, 1, 0x07},
+    {{0xa8f3, 0xc769}, {0xa2f9, 0xc19e}, 1, 0x07},
+    {{0xa919, 0xc78f}, {0xa2f9, 0xc19e}, 1, 0x07},
+    {{0xa93f, 0xc7b5}, {0xa2f9, 0xc19e}, 1, 0x07},
+    {{0xa965, 0xc7db}, {0xa2f9, 0xc19e}, 1, 0x07},
+    {{0xa98b, 0xc801}, {0xa2f9, 0xc19e}, 1, 0x07},
+    {{0xa9b1, 0xc827}, {0xa2f9, 0xc19e}, 1, 0x07},
+};
+
+static unsigned AbilityMirror(const uint8_t *rom, const AbilityPhase *phase,
+                              unsigned player, unsigned direction)
+{
+    return rom[Offset(kBallBank, phase->layouts[player] + direction * phase->stride)] == phase->mirrored;
+}
+
+/* Upload and layout follow the heading separately and can be a frame apart,
+ * so neither RAM direction is authoritative. Find the direction the resident
+ * image and the OBJ mirror show together; the nearest to the capture wins. */
+static bool ApplyAbilityView(const uint8_t *rom, const uint16_t *vram, const KdcSpriteView *view,
+                             int turn, unsigned size, KdcOrbitSprite *sprite)
+{
+    const AbilityPhase *phases;
+    unsigned count;
+    switch (view->family) {
+    case KDC_SPRITE_VIEW_FIREBALL: phases = kFireball; count = sizeof(kFireball) / sizeof(*kFireball); break;
+    case KDC_SPRITE_VIEW_WHEEL: phases = kWheel; count = sizeof(kWheel) / sizeof(*kWheel); break;
+    case KDC_SPRITE_VIEW_HIJUMP: phases = kHiJump; count = sizeof(kHiJump) / sizeof(*kHiJump); break;
+    default: return false;
+    }
+    const unsigned player = view->player / 2, mirror = ObjMirror(sprite->attributes);
+    const unsigned tile = sprite->attributes & 0x1ff;
+    for (; count > 0; --count, ++phases) {
+        int shown = -1, best = 16;
+        Transfers source, target;
+        for (unsigned d = 0; d < 16; ++d) {
+            int apart = abs((int)((d - view->direction + 8) & 15) - 8);
+            if (apart >= best || AbilityMirror(rom, phases, player, d) != mirror) continue;
+            Transfers list;
+            if (!ReadTransfers(rom, kBallBank, Word(rom, kBallBank, phases->uploads[player] + 2 * d), &list) ||
+                !Matches(rom, vram, &list)) continue;
+            shown = (int)d; best = apart; source = list;
+        }
+        if (shown < 0) continue;
+        const unsigned direction = (unsigned)(shown - turn) & 15;
+        if (!ReadTransfers(rom, kBallBank,
+                Word(rom, kBallBank, phases->uploads[player] + 2 * direction), &target)) return false;
+        KdcOrbitSprite result = *sprite;
+        memset(result.view_tiles, 0, sizeof(result.view_tiles));
+        for (unsigned y = 0; y < size / 8; ++y) {
+            for (unsigned x = 0; x < size / 8; ++x) {
+                const unsigned address = kObjVramBase + (tile + y * 16 + x) * 16;
+                const unsigned offset = TileSource(&target, address);
+                if (!offset || !TileSource(&source, address)) return false;
+                result.view_tiles[y * (size / 8) + x] = offset;
+            }
+        }
+        if (AbilityMirror(rom, phases, player, direction) != mirror) {
+            result.offset_x = 2 * result.motion_x - result.offset_x - size;
+            result.attributes ^= 0x4000;
+        }
+        *sprite = result;
+        return true;
+    }
+    return false;
+}
+
+/* Poses 25 of both players: one piece whose layout ($87:AA4E/$C8C4) shows the
+ * rider in eight directions with four images, all of them resident. The
+ * script indexes that eight-entry table with $D75A, where $82:CCF6 stored half
+ * the 16-direction heading, so view->facing is already in table units. A
+ * larger value cannot belong to this pose: keep the original artwork. */
+static bool ApplyUfoView(const uint8_t *rom, const uint16_t *vram, const KdcSpriteView *view,
+                         double yaw, unsigned size, KdcOrbitSprite *sprite)
+{
+    /* Layouts 23 to 28 of $89:9295/$89:92F3. */
+    static const struct { uint8_t tile, mirror; } layouts[] =
+        {{0xc5, 0}, {0xc7, 0}, {0xc9, 0}, {0xcb, 0}, {0xc9, 1}, {0xc7, 1}};
+    const unsigned table = view->player ? 0xc8c4 : 0xaa4e;
+    const unsigned page = view->player ? 0x120 : 0x100;
+    const int turn = (int)lround(yaw * (4 / 3.14159265358979323846));
+    Transfers list;
+    if (!(turn & 7) || size != 16 || view->facing >= 8 ||
+        !ReadTransfers(rom, kBallBank, view->player ? 0xd6f7 : 0xb88a, &list) ||
+        !Matches(rom, vram, &list)) return false;
+    int shown = -1, best = 8;
+    unsigned selected[8];
+    for (unsigned d = 0; d < 8; ++d) {
+        selected[d] = Word(rom, kBallBank, table + 2 * d) - 0x23;
+        if (selected[d] >= sizeof(layouts) / sizeof(*layouts)) return false;
+        const int apart = abs((int)((d - view->facing + 4) & 7) - 4);
+        if (apart < best && layouts[selected[d]].mirror == ObjMirror(sprite->attributes) &&
+            page + layouts[selected[d]].tile == (sprite->attributes & 0x1ffu)) {
+            shown = (int)d; best = apart;
+        }
+    }
+    if (shown < 0) return false;
+    const unsigned target = selected[(shown - turn) & 7];
+    if (target == selected[shown]) return true;
+    if (layouts[target].mirror != ObjMirror(sprite->attributes))
+        sprite->offset_x = 2 * sprite->motion_x - sprite->offset_x - size;
+    sprite->attributes = (uint16_t)((sprite->attributes & ~0x41ffu) | (page + layouts[target].tile) |
+                                    layouts[target].mirror * 0x4000u);
+    memset(sprite->view_tiles, 0, sizeof(sprite->view_tiles));
+    return true;
+}
+
 bool KdcApplySpriteView(const uint8_t *rom, size_t rom_size,
                         const uint16_t *vram, KdcSpriteView view, double yaw,
                         unsigned size, KdcOrbitSprite *sprite)
@@ -142,8 +269,29 @@ bool KdcApplySpriteView(const uint8_t *rom, size_t rom_size,
         view.direction >= 16 || view.facing >= 16 || (view.player != 0 && view.player != 2))
         return false;
     const double pi = 3.14159265358979323846;
-    int turn = (int)lround(remainder(yaw, 2 * pi) * (8 / pi));
+    yaw = remainder(yaw, 2 * pi);
+    int turn = (int)lround(yaw * (8 / pi));
     if (!(turn & 15)) return false;
+    /* Every family is named here, so that a new one keeps the original
+     * artwork until it has a case, instead of matching as a plain ball. */
+    switch (view.family) {
+    case KDC_SPRITE_VIEW_BALL:
+    case KDC_SPRITE_VIEW_PARASOL_UP:
+    case KDC_SPRITE_VIEW_PARASOL_TILT:
+    case KDC_SPRITE_VIEW_PARASOL_SIDE:
+        break;
+    case KDC_SPRITE_VIEW_FIREBALL:
+    case KDC_SPRITE_VIEW_WHEEL:
+    case KDC_SPRITE_VIEW_HIJUMP:
+        if (ApplyAbilityView(rom, vram, &view, turn, size, sprite)) return true;
+        /* The pose has changed but its first upload is still queued. */
+        view.family = KDC_SPRITE_VIEW_BALL;
+        break;
+    case KDC_SPRITE_VIEW_UFO:
+        return ApplyUfoView(rom, vram, &view, yaw, size, sprite);
+    default:
+        return false;
+    }
     if (view.family == KDC_SPRITE_VIEW_PARASOL_SIDE) {
         /* $85:B62B uploads this stage once. Later motion can change D75E;
          * recover the frozen view from the latched tiles and uniform OBJ

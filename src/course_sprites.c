@@ -523,7 +523,22 @@ static KdcSpriteView PlayerView(const CpuState *cpu, unsigned player, bool attac
             return view;
         }
     }
-    return attachment ? (KdcSpriteView){0} : view;
+    if (attachment) return (KdcSpriteView){0};
+    /* $D7D4: the pose the ball's script plays. Pose 08 shows the first image
+     * of the ability in $D85A in turn with the neutral ball. */
+    unsigned ability = AbsoluteWord(cpu, 0xd85a + player);
+    switch (AbsoluteWord(cpu, 0xd7d4 + player)) {
+    case 0x15: view.family = KDC_SPRITE_VIEW_FIREBALL; break;
+    case 0x1a: case 0x1b: view.family = KDC_SPRITE_VIEW_WHEEL; break;
+    case 0x06: case 0x07: case 0x18: case 0x19: view.family = KDC_SPRITE_VIEW_HIJUMP; break;
+    case 0x25: view.family = KDC_SPRITE_VIEW_UFO; break;
+    case 0x08:
+        if (ability == 3) view.family = KDC_SPRITE_VIEW_FIREBALL;
+        else if (ability == 6) view.family = KDC_SPRITE_VIEW_WHEEL;
+        else if (ability == 8) view.family = KDC_SPRITE_VIEW_HIJUMP;
+        break;
+    }
+    return view;
 }
 
 static void Expand(const CpuState *cpu, const Request *request)

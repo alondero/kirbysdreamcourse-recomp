@@ -36,6 +36,127 @@ static void Load(unsigned source, unsigned destination, unsigned length)
 }
 static int failures;
 #define EXPECT(c) do { if (!(c)) { fprintf(stderr, "line %d: %s\n", __LINE__, #c); ++failures; } } while (0)
+/* Ability poses: direction tables, upload lists and layouts with the shape of
+ * docs/orbit-camera.md; every picture is a synthetic pattern. */
+typedef struct AbilityFixture {
+    unsigned family, uploads[2][7], layouts[2][7], phases, stride, plain, mirrored, columns, shared;
+} AbilityFixture;
+static const uint8_t kShownImage[16] = {0,1,2,3,4,5,6,5,4,3,2,1,0,7,8,7};
+static void AbilityTest(const AbilityFixture *f, unsigned player)
+{
+    const double pi = 3.14159265358979323846;
+    const unsigned p = player / 2, base = player ? 0x7e00 : 0x7c00, length = f->columns * 32;
+    /* Lists live in free space, not in the tables under test. */
+    for (unsigned phase = 0; phase < f->phases; ++phase) {
+        for (unsigned d = 0; d < 16; ++d) {
+            /* The turning wheel repeats every half turn. */
+            unsigned image = kShownImage[(f->shared && !phase) ? d & 7 : d];
+            unsigned list = 0xe000 + 0x20 * (9 * phase + image);
+            Script(0x87, list, 0x8000 + 0x200 * (9 * phase + image), base, length);
+            Script(0x87, list + 8, 0x8100 + 0x200 * (9 * phase + image), base + 0x100, length);
+            Word(0x87, f->uploads[p][phase] + 2 * d, list);
+            bool flip = f->shared && !phase ? (d & 7) < 2 || (d & 7) == 7 : d >= 7 && d <= 13;
+            rom[Offset(0x87, f->layouts[p][phase] + f->stride * d)] = flip ? f->mirrored : f->plain;
+        }
+    }
+    /* A different word everywhere, so no two images are equal. */
+    for (unsigned i = 0; i < 0x4000; ++i) Word(0x8d, 0x8000 + 2 * i, i + 1);
+    for (unsigned phase = 0; phase < f->phases; ++phase) {
+        for (unsigned d = 0; d < 16; ++d) {
+            const bool half = f->shared && !phase;
+            unsigned image = kShownImage[half ? d & 7 : d];
+            unsigned source = 0x8000 + 0x200 * (9 * phase + image);
+            Load(source, base, length); Load(source + 0x100, base + 0x100, length);
+            unsigned flip = rom[Offset(0x87, f->layouts[p][phase] + f->stride * d)] == f->mirrored;
+            const KdcOrbitSprite shown = {.attributes = (uint16_t)((player ? 0x31e2 : 0x31c2) | flip << 14),
+                .offset_x = 4, .offset_y = -17, .world = true};
+            /* The capture is right, or one step behind the heading. */
+            for (int lag = -1; lag <= 1; ++lag) {
+                KdcSpriteView view = {.family = (uint8_t)f->family, .player = (uint8_t)player,
+                    .direction = (uint8_t)((d + (unsigned)lag) & 15)};
+                for (int turn = -7; turn <= 8; ++turn) {
+                    KdcOrbitSprite s = shown;
+                    bool changed = KdcApplySpriteView(rom, sizeof(rom), vram, view, turn * pi / 8, 8, &s);
+                    if (!turn) { EXPECT(!changed && !memcmp(&s, &shown, sizeof(s))); continue; }
+                    unsigned target = (d - (unsigned)turn) & 15;
+                    unsigned next = 9 * phase + kShownImage[half ? target & 7 : target];
+                    unsigned next_flip = rom[Offset(0x87, f->layouts[p][phase] + f->stride * target)] == f->mirrored;
+                    EXPECT(changed);
+                    EXPECT(s.view_tiles[0] == Offset(0x8d, 0x8040 + 0x200 * next));
+                    EXPECT(((s.attributes >> 14) & 1) == next_flip);
+                    EXPECT(s.offset_x == (flip == next_flip ? 4 : -12) && s.offset_y == -17);
+                }
+            }
+        }
+    }
+    /* A neutral or changed picture keeps the original artwork. */
+    vram[base] ^= 1;
+    KdcOrbitSprite s = {.attributes = player ? 0x31e2 : 0x31c2, .world = true}, before = s;
+    EXPECT(!KdcApplySpriteView(rom, sizeof(rom), vram,
+        (KdcSpriteView){.family = (uint8_t)f->family, .player = (uint8_t)player}, pi / 2, 8, &s));
+    EXPECT(!memcmp(&s, &before, sizeof(s)));
+}
+
+static void UfoTest(unsigned player)
+{
+    const double pi = 3.14159265358979323846;
+    static const uint8_t layout[8] = {0x27,0x28,0x23,0x23,0x23,0x24,0x25,0x26};
+    static const uint8_t tile[6] = {5,7,9,11,9,7};
+    const unsigned base = player ? 0x7e50 : 0x7c50, first = player ? 0x31e0 : 0x31c0;
+    const unsigned list = player ? 0xd6f7 : 0xb88a;
+    Script(0x87, list, 0x8000, base, 0x140);
+    Script(0x87, list + 8, 0x8140, base + 0x100, 0x140);
+    Load(0x8000, base, 0x140); Load(0x8140, base + 0x100, 0x140);
+    for (unsigned d = 0; d < 8; ++d) Word(0x87, (player ? 0xc8c4 : 0xaa4e) + 2 * d, layout[d]);
+    for (unsigned d = 0; d < 8; ++d) {
+        for (int turn = -7; turn <= 8; ++turn) {
+            unsigned from = layout[d] - 0x23, to = layout[(d - (unsigned)turn) & 7] - 0x23;
+            KdcOrbitSprite s = {.attributes = (uint16_t)((first + tile[from]) | (from >= 4) << 14),
+                .offset_x = -8, .offset_y = -17, .world = true}, before = s;
+            bool turned = KdcApplySpriteView(rom, sizeof(rom), vram,
+                (KdcSpriteView){.family = KDC_SPRITE_VIEW_UFO, .facing = (uint8_t)d,
+                                .player = (uint8_t)player}, turn * pi / 4, 16, &s);
+            EXPECT(turned == (((unsigned)turn & 7) != 0));
+            before.attributes = (uint16_t)((first + tile[to]) | (to >= 4) << 14);
+            EXPECT(!memcmp(&s, &before, sizeof(s)));
+        }
+    }
+    /* Directions 2, 3 and 4 share one image. The capture, which can lag the
+     * drawn layout, picks among them: the nearest, or the lowest of two
+     * equally near. The eight directions wrap, so 7 is nearest to 2 and 4. */
+    static const uint8_t resolved[8] = {2,2,2,3,4,4,4,2};
+    for (unsigned facing = 0; facing < 16; ++facing) {
+        for (int turn = -3; turn <= 4; ++turn) {
+            if (!turn) continue;
+            KdcOrbitSprite s = {.attributes = (uint16_t)(first + tile[0]),
+                .offset_x = -8, .offset_y = -17, .world = true}, before = s;
+            bool turned = KdcApplySpriteView(rom, sizeof(rom), vram,
+                (KdcSpriteView){.family = KDC_SPRITE_VIEW_UFO, .facing = (uint8_t)facing,
+                                .player = (uint8_t)player}, turn * pi / 4, 16, &s);
+            /* $D75A holds heading / 2 in this pose; 8..15 is another pose's. */
+            EXPECT(turned == (facing < 8));
+            if (facing < 8) {
+                unsigned to = layout[(resolved[facing] - (unsigned)turn) & 7] - 0x23;
+                before.attributes = (uint16_t)((first + tile[to]) | (to >= 4) << 14);
+            }
+            EXPECT(!memcmp(&s, &before, sizeof(s)));
+        }
+    }
+    /* A lagging capture must not override an image only one direction has. */
+    for (unsigned lag = 0; lag < 8; ++lag) {
+        KdcOrbitSprite s = {.attributes = (uint16_t)(first + tile[1]), .offset_x = -8, .world = true};
+        EXPECT(KdcApplySpriteView(rom, sizeof(rom), vram,
+            (KdcSpriteView){.family = KDC_SPRITE_VIEW_UFO, .facing = (uint8_t)lag,
+                            .player = (uint8_t)player}, pi / 4, 16, &s));
+        EXPECT(s.attributes == first + tile[0]); /* 5 turned to 4 */
+    }
+    vram[base] ^= 1;
+    KdcOrbitSprite s = {.attributes = (uint16_t)(first + 5), .world = true};
+    EXPECT(!KdcApplySpriteView(rom, sizeof(rom), vram,
+        (KdcSpriteView){.family = KDC_SPRITE_VIEW_UFO, .facing = 2, .player = (uint8_t)player},
+        pi / 2, 16, &s));
+}
+
 int main(void)
 {
     const double pi = 3.14159265358979323846;
@@ -55,6 +176,12 @@ int main(void)
     EXPECT(s.view_tiles[0] == Offset(0x8d, 0xb240)); /* direction12, same phase */
     EXPECT(s.attributes == (original.attributes ^ 0x4000));
     EXPECT(s.offset_x == 4 && s.offset_y == -19);
+    /* A family without a case must not be matched as this resident ball. */
+    s = original;
+    view.family = KDC_SPRITE_VIEW_UFO + 1;
+    EXPECT(!KdcApplySpriteView(rom, sizeof(rom), vram, view, pi / 2, 8, &s));
+    EXPECT(!memcmp(&s, &original, sizeof(s)));
+    view.family = KDC_SPRITE_VIEW_BALL;
     s = original;
     EXPECT(!KdcApplySpriteView(rom, sizeof(rom), vram, view, 0, 8, &s));
     EXPECT(!memcmp(&s, &original, sizeof(s)));
@@ -247,6 +374,25 @@ int main(void)
                 }
             }
         }
+    }
+    static const AbilityFixture abilities[] = {
+        {KDC_SPRITE_VIEW_FIREBALL, {{0xa55d, 0xa583}, {0xc3e3, 0xc409}},
+         {{0xa537, 0xa537}, {0xc3bd, 0xc3bd}}, 2, 2, 0x09, 0x0b, 6, 0},
+        {KDC_SPRITE_VIEW_WHEEL, {{0xa7de, 0xa840, 0xa74d}, {0xc654, 0xc6b6, 0xc5c3}},
+         {{0xa7c8, 0xa82a, 0xa82a}, {0xc63e, 0xc6a0, 0xc6a0}}, 3, 1, 0x06, 0x07, 5, 1},
+        {KDC_SPRITE_VIEW_HIJUMP,
+         {{0xa8cc, 0xa8f3, 0xa919, 0xa93f, 0xa965, 0xa98b, 0xa9b1},
+          {0xc742, 0xc769, 0xc78f, 0xc7b5, 0xc7db, 0xc801, 0xc827}},
+         {{0xa2f9, 0xa2f9, 0xa2f9, 0xa2f9, 0xa2f9, 0xa2f9, 0xa2f9},
+          {0xc19e, 0xc19e, 0xc19e, 0xc19e, 0xc19e, 0xc19e, 0xc19e}}, 7, 1, 0x06, 0x07, 5, 0},
+    };
+    for (unsigned player = 0; player <= 2; player += 2) {
+        for (unsigned i = 0; i < sizeof(abilities) / sizeof(*abilities); ++i) {
+            memset(rom, 0, sizeof(rom)); memset(vram, 0, sizeof(vram));
+            AbilityTest(&abilities[i], player);
+        }
+        memset(rom, 0, sizeof(rom)); memset(vram, 0, sizeof(vram));
+        UfoTest(player);
     }
     return failures ? 1 : 0;
 }

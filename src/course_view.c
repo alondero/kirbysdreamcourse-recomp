@@ -14,12 +14,29 @@ typedef struct CourseView {
 
 static CourseView view;
 
+static bool IsLessonSelect(const Ppu *ppu)
+{
+    /* Demo Play's lesson list shares every register with a streamed course.
+     * Rows 6 and 7 of its BG3 star wallpaper start with 26 columns of plain
+     * checker, one cycle every eight, that no course scenery contains. */
+    static const uint16_t checker[2][8] = {
+        {0x8103, 0x8104, 0xc504, 0xc503, 0x8503, 0x8504, 0xc104, 0xc103},
+        {0x8101, 0x8102, 0xc502, 0xc501, 0x8501, 0x8502, 0xc102, 0xc101},
+    };
+    if (ppu->bgXsc[2] != 0x3c || ppu->bgTileAdr != 0x400 || (ppu->bgmode & 0x70)) return false;
+    const uint16_t *map = PpuRenderVram(ppu) + 0x3c00 + 6 * 32;
+    for (unsigned row = 0; row < 2; ++row)
+        for (unsigned column = 0; column < 26; ++column)
+            if (map[row * 32 + column] != checker[row][column & 7]) return false;
+    return true;
+}
+
 static bool HasCourseLayout(const Ppu *ppu)
 {
     /* The preview uses bounded $50/$58 maps, not the streamed course. */
     return PPU_mode(ppu) == 1 && ppu->bgXsc[0] == 0x51 &&
            ppu->bgXsc[1] == 0x59 && (ppu->bgTileAdr & 0xff) == 0 &&
-           !PPU_bigTiles(ppu, 0) && !PPU_bigTiles(ppu, 1);
+           !PPU_bigTiles(ppu, 0) && !PPU_bigTiles(ppu, 1) && !IsLessonSelect(ppu);
 }
 
 static bool IsCourseFinale(const Ppu *ppu)
@@ -133,7 +150,8 @@ static bool IsJapaneseStory(const Ppu *ppu)
 bool KdcCanWidenMenu(const Ppu *ppu)
 {
     return KdcIsTitle(ppu) || IsMembers(ppu) || IsCourseSelect(ppu) ||
-           IsVersusSelect(ppu) || IsCourseIntro(ppu) || IsJapaneseStory(ppu);
+           IsVersusSelect(ppu) || IsCourseIntro(ppu) || IsJapaneseStory(ppu) ||
+           (PPU_mode(ppu) == 1 && IsLessonSelect(ppu));
 }
 
 static uint16_t IntroWallpaper(const uint16_t *vram, unsigned column, unsigned row)
@@ -285,8 +303,11 @@ static void PrepareView(Ppu *ppu, const uint8_t *ram, int extra,
     bool story = IsJapaneseStory(ppu);
     bool members = IsMembers(ppu);
     bool versus = IsVersusSelect(ppu);
+    /* The lesson wallpaper scrolls over its whole 32-column map, so the
+     * live map repeats cleanly beside the centered list. */
+    bool lessons = PPU_mode(ppu) == 1 && IsLessonSelect(ppu);
     /* Scorecards retain course scenery even though terrain is not live. */
-    bool scenery = selection || story || members || versus ||
+    bool scenery = selection || story || members || versus || lessons ||
                    (usa_course && (HasCourseLayout(ppu) || finale || IsCourseDance(ppu)));
     PpuSetWidescreenBg3Widen(ppu, extra && scenery ? 1 : 0);
     /* This ROM still emits ordinary signed 9-bit OAM coordinates. Do not
@@ -300,7 +321,7 @@ static void PrepareView(Ppu *ppu, const uint8_t *ram, int extra,
     unsigned clamp = 0;
     if (extra && !world_scene && !(japanese_title && KdcIsTitle(ppu)) &&
         !(usa_course && IsGameOver(ppu)))
-        clamp = members || versus || story || finale ? 3 : 1;
+        clamp = members || versus || story || finale || lessons ? 3 : 1;
     PpuSetWidescreenLayerClamp(ppu, clamp);
 }
 

@@ -682,14 +682,22 @@ static int Scenarios(void)
     Word(0xdadc + 2 * (12 * 32 + 31), 0);
     ppu.cgram[13] = 0;
 
-    /* OBJ priority masks follow the original artwork at every angle: e.g.
+    /* OBJ priority masks that belong to the artwork hold at every angle: e.g.
      * the cup's priority-0 interior shows only through the transparent
      * hole in the floor tiles. (2,2,1) projects natively to (128,96), so
      * this 8x8 piece covers terrain tiles 15-16 in rows 11-12. */
-    static const unsigned masks[][3] = {
-        /* tile word, OBJ priority, visible */
-        {0x0001, 0, 0}, {0x0000, 0, 1}, {0x0001, 1, 0}, {0x0001, 2, 1},
-        {0x2001, 2, 0}, {0x2001, 3, 1},
+    static const unsigned masks[][6] = {
+        /* tile word, OBJ priority, motion identity, sunk below the floor,
+         * visible at the original angle, visible once turned */
+        {0x0001, 0, 0, 0, 0, 0}, {0x0000, 0, 0, 0, 1, 1}, {0x0001, 1, 0, 0, 0, 0},
+        {0x0001, 2, 0, 0, 1, 1}, {0x2001, 3, 0, 0, 1, 1},
+        /* Priority 2, and priority 1 for the ball, say that terrain is in
+         * front of the original camera: depth decides from other angles. */
+        {0x2001, 2, 0, 0, 0, 1}, {0x0001, 1, 0x100, 0, 0, 1}, {0x0001, 1, 0x302, 0, 0, 1},
+        {0x2001, 2, 0x102, 0, 0, 1},
+        /* Below the floor the mask is part of the artwork, as in the cup. */
+        {0x2001, 2, 0, 1, 0, 0}, {0x0001, 1, 0x100, 1, 0, 0},
+        {0x0001, 0, 0x100, 0, 0, 0},
     };
     for (unsigned m = 0; m < sizeof(masks) / sizeof(masks[0]); ++m) {
         for (unsigned row = 11; row <= 12; ++row)
@@ -697,14 +705,20 @@ static int Scenarios(void)
                 Word(0x13000 + (row * 64 + c) * 2, masks[m][0]);
         custom[0] = Body(2, 2, 1, -4);
         custom[0].attributes = (uint16_t)(masks[m][1] << 12 | 1);
+        custom[0].motion_id = masks[m][2];
+        if (masks[m][3]) {
+            /* Half a level down, raised in the picture to the same texels. */
+            custom[0].z -= 0.5;
+            custom[0].offset_y -= 8;
+        }
         custom_count = 1;
         Snapshot();
         NativeAngle();
         Draw();
-        EXPECT(CountColor(pixels, red, &cx, &cy) == 64 * masks[m][2]);
+        EXPECT(CountColor(pixels, red, &cx, &cy) == 64 * masks[m][4]);
         QuarterTurn();
         Draw();
-        EXPECT(CountColor(pixels, red, &cx, &cy) == 64 * masks[m][2]);
+        EXPECT(CountColor(pixels, red, &cx, &cy) == 64 * masks[m][5]);
     }
     for (unsigned row = 11; row <= 12; ++row)
         for (unsigned c = 15; c <= 16; ++c)
