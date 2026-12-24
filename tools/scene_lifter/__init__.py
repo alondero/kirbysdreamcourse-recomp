@@ -48,7 +48,7 @@ def coverage(routines):
     tiers = ('maintained', 'lifted', 'interpreted')
     banks = {}
     for pc in routines.map.widths:
-        tier = 'interpreted' if pc in MODE_SHELL else \
+        tier = 'interpreted' if pc in MODE_SHELL or routines.decode(pc).mn == 'BRK' else \
             'maintained' if pc in routines.owned or routines.of.get(pc) in routines.maintained else 'lifted'
         counts = banks.setdefault(pc >> 16, {name: [0, 0] for name in tiers})
         counts[tier][0] += 1

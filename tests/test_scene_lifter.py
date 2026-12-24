@@ -4,12 +4,16 @@ import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 from tests.native import ROOT, NativeTest
 from tools import scene_lifter
-from tools.scene_lifter import emit, rom as rom_module
+from tools.scene_lifter import emit, ownership as ownership_module, rom as rom_module
 from tools.scene_lifter.ownership import maintained_scenes
 from tools.scene_lifter.routines import MODE_SHELL
+
+# The BRK that an unused routine of the original runs into; the interpreter takes it.
+CRASH = 0x808f3e
 
 SHARDS = 4
 CASES = 200
@@ -31,6 +35,29 @@ class SceneLifterTests(NativeTest):
         self.assertEqual(rom.decode(0x808003, 0, 0).arg, 0x808000)
         self.assertEqual(rom.decode(0x808005, 0, 0).arg, 0x823456)
 
+    def test_a_unit_that_only_cmake_would_find_is_refused(self):
+        row = '    { 0x808000, 3, 0, Start, 0 },\n'
+        with tempfile.TemporaryDirectory() as directory:
+            unit = Path(directory) / 'src/decomp_unit.c'
+            unit.parent.mkdir()
+            with mock.patch.object(ownership_module, 'ROOT', Path(directory)):
+                unit.write_text(f'const KdcRoutine kdc_unit_routines[] = {{\n{row}}};\n', encoding='utf-8')
+                self.assertEqual([(name, rows) for name, _, rows in maintained_scenes()],
+                                 [('unit', {0x808000: (3, 'Start')})])
+                unit.write_text(f'const KdcRoutine kdc_unit_table[] = {{\n{row}}};\n', encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'decomp_unit.c: a KdcRoutine table is not readable'):
+                    list(maintained_scenes())
+
+    def test_comments_are_not_read_as_calls(self):
+        source = '/* return A(cpu);\n */ return B(cpu); // return C(cpu);\nf("/* \\" D"); return E(cpu);'
+        self.assertEqual(emit._without_comments(source).split(),
+                         ['return', 'B(cpu);', 'f("");', 'return', 'E(cpu);'])
+
+    def test_the_last_line_of_a_macro_does_not_continue(self):
+        self.assertEqual(emit._define('#define ROWS(X)', ['X(1)', 'X(2)']),
+                         ['#define ROWS(X) \\', '    X(1) \\', '    X(2)'])
+        self.assertEqual(emit._define('#define ROWS(X)', []), ['#define ROWS(X)'])
+
     def test_generated_source_is_not_committed(self):
         tracked = subprocess.run(['git', 'ls-files', '*.c', '*.h'], cwd=ROOT, text=True,
                                  capture_output=True)
@@ -50,9 +77,9 @@ class SceneLifterTests(NativeTest):
         frames = {pc: frame for pc, frame, _, resume in entries if not resume}
         # Ends in KdcHleGridPaint, whose return is an RTS.
         self.assertEqual((routines.frame_size(0x83def0), frames[0x83def0]), (2, 2))
-        # Waits with an 8-bit accumulator.
+        # Go on with an 8-bit accumulator. Each has a case in tests/scene_arrivals_test.c.
         self.assertEqual([hex(pc) for pc, _, status, resume in entries if resume and status],
-                         ['0x809ad7', '0x81d985'])
+                         ['0x808f17', '0x808f28', '0x809ad7', '0x81d985'])
 
     def test_a_frame_size_is_never_guessed(self):
         rom = self.usa_rom()
@@ -122,8 +149,9 @@ class SceneLifterTests(NativeTest):
             executed |= {pc for pc in routines.code[head]
                          if any(bank | ram + pc - head in executed
                                 for bank in (0x830000, 0x840000, 0x850000, 0x860000))}
-        self.assertEqual([hex(pc) for pc in sorted(set(routines.of) - executed)], [],
+        self.assertEqual([hex(pc) for pc in sorted(set(routines.of) - executed)], [hex(CRASH)],
                          'instructions that no run reached')
+        self.assertEqual({pc for pc in routines.of if routines.decode(pc).mn == 'BRK'}, {CRASH})
         # Nothing but the processor-mode shell is left to the interpreter.
         everything = set(routines.map.widths)
         self.assertEqual({pc for pc in everything if pc not in routines.of and

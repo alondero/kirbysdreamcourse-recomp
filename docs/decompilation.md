@@ -1,17 +1,12 @@
 # Decompilation approach
 
-Status: **Active direction**. The long-term target is complete, preservation-quality
-decompilation of Kirby's Dream Course (USA). The project has whole-ROM inventory and
-its first complete behavioral replacements across course collision, sprite queue and
-layout, projection/occlusion, viewport-culling sprite submission, and the
-[engine services](engine-services.md) (tasks, uploads, sprite finish, camera and
-player state) and the [game core](game-core.md) (frame timing, math, sound, scripts
-and ball physics), the [special floors](special-floors.md) and the rest of bank `$82`:
-[course setup](course-setup.md), [shot and abilities](shot-and-abilities.md) and the
-[lesson and MAP SELECT screens](lessons-and-map-select.md). These maintained units cover
-27.7% of the game's code bytes (**Stage 1**; `recomp/code_coverage.toml`). The rest is lifted: a tool turns it into
-structured C during a private build, with the same instruction-level proof but without the
-names and explanations that make it readable. See [Two tiers of C](#two-tiers-of-c).
+Status: **Stage 1 is complete for the code of the USA game.** Maintained C in `src/` covers
+all code that is known in the ROM, [unused routines](unused-code.md) included. The interpreter
+still runs 13 instructions: twelve depend on processor modes, namely the first ones of reset and
+the shell of the NMI, and one is a `BRK` that an unused routine runs into by mistake
+(`recomp/code_coverage.toml`). Every scene unit is compared with the original bytes
+instruction by instruction. See [What is not finished](#what-is-not-finished) for the limits
+of that statement.
 
 This page adapts the shared approach from
 [automobililamborghini-recomp](https://github.com/alondero/automobililamborghini-recomp/blob/main/docs/decompilation.md).
@@ -195,22 +190,12 @@ Current honest status:
   widths. Terminal mnemonics describe decoded control-flow exits; in partial rows
   they can include call or branch truncation sites, and `INFINITE-LOOP` marks a
   closed decoded control-flow cycle.
-- **Complete behavioral replacements:** `406` independent entries: five covering
-  the course collision loader/query pipeline, nine covering the sprite queue
-  and layout expansion pipeline, two covering the core 3D projection and
-  terrain-occlusion classification path, nine covering the viewport-culling
-  draw callbacks, position update and sprite producers, 59 covering the
-  [engine services](engine-services.md), 71 covering the
-  [frame core, math, sound, scripts and ball physics](game-core.md), 19 covering
-  the [special floors](special-floors.md) and their obstacle geometry, 19 covering
-  the [aiming preview](aim-preview.md) and routines it brought in, 16 covering
-  the [aiming controls](aim-controls.md), and 197 covering the rest of bank `$82`
-  (33 for [course entry and objects](course-setup.md), 144 for the
-  [shot, abilities and reactions](shot-and-abilities.md), 20 for the
-  [lesson and MAP SELECT screens](lessons-and-map-select.md)), with 181
-  overlapping dispatch or split fragments absorbed. The 76 special floor handlers
-  are recovered too, but the inventory does not list them, so they are not counted.
-  Nor are the six aiming routines that wait for frames, although they are recovered.
+- **Complete behavioral replacements:** see the [progress map](decompilation-progress/index.html)
+  for the count. Nine inventory entries are not counted. The vectors `I_RESET` and `I_NMI`, and
+  `KdcFn_808000` and `KdcFn_80819E` behind them, begin with the processor-mode instructions of reset and the NMI. `KdcFn_80D8A6`,
+  `KdcFn_81CD9C`, `KdcFn_81D29C`, `KdcFn_82A96B` and `KdcFn_82AD6B` are not functions: the
+  static scan read past the ends of jump tables, and the addresses hold data or the middle of
+  an instruction.
 - **Hooks:** the USA game runs with no instruction hooks. The recompiler
   configuration has no `entry_hook` lines, and the host stops at startup if a
   feature subscribes to a PC outside recovered code. Two cases still use
@@ -221,18 +206,31 @@ Current honest status:
   faster transitions) are port enhancements and host integrations, not retail
   65816 function replacements.
 
-### Two tiers of C
+### Two kinds of units
 
-| | Maintained | Lifted |
+| | Older units | Scene units |
 | --- | --- | --- |
-| Where | `src/decomp_*.c`, committed | below `local/`, generated from the ROM, private |
-| Written by | hand, or drafted from lifted C and then named, explained and maintained by hand | `tools/scene_lifter` |
-| Proof | `tests/test_decomp_guest_units.py`; `tests/test_scene_lifter.py` for units with a `KdcRoutine` table | `tests/test_scene_lifter.py` |
-| Counts as decompiled | yes | no |
+| Recognized by | rows in `src/recovered_entries.c` and `recomp/bank*.cfg` | a `KdcRoutine` table at the end of the file |
+| Covers | sprites, projection, physics, aiming, sound, math, special floors | everything else: boot, game flow, menus, screens, actors, abilities |
+| Proof | `tests/test_decomp_guest_units.py` | `tests/test_scene_lifter.py` |
 
-Lifted code satisfies the execution question for the whole game. It does not satisfy the
-ownership question that this page asks. Work moves a routine from the right column to the
-left; [scene-lifter.md](scene-lifter.md) describes the steps.
+Both are committed, named and maintained by hand. The scene units were drafted from lifted C:
+a private tool put in the names, notes, comments and constants that were written for each
+routine after reading it, and folded repeated instructions into loops. The files are now the
+source; nothing generates them again.
+
+### What is not finished
+
+- **The C is written at the level of the processor.** One call stands for one instruction, so
+  that registers, cycles and frame deadlines stay exact. Names, comments and control flow
+  explain the logic, but it is not yet address-free C with types of its own. That is Stage 4.
+- **Names rest on reading.** The oracle proves what the code does, not what we call it. Each
+  page in `docs/` lists its open questions, such as actors whose picture was never identified.
+- **No byte match.** No entry is `matching`; there is no 65816 build of the source.
+- **Unreached code was found by hand.** The gaps between the known routines were read; a small
+  routine could still hide among data. See [unused-code.md](unused-code.md).
+- **Data is not decompiled.** Graphics, maps, music and scripts are read from the ROM.
+- **Kirby Bowl** (Japan) runs through the interpreter.
 
 ### Recovered entries
 
@@ -247,7 +245,7 @@ recovered C owns however the interpreter arrives:
 - a body can decline, for example in an unsupported processor state. The
   interpreter then runs the original instruction;
 - one owner per PC. Registration failure stops the host. `src/scene_entries.c` adds the
-  entries of the lifted code, which skips every PC that a maintained unit owns.
+  entries of the scene units, which skip every PC that an older unit owns.
 
 The seam is `patches/snesrecomp-recovered-entry.patch`; the framework's HLE
 function guide, which it extends, specifies it.

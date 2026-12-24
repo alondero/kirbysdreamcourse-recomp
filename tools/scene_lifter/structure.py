@@ -18,12 +18,13 @@ SUFFIX = {'immm': 'Imm', 'immx': 'Imm', 'dp': 'Dp', 'abs': 'Abs', 'absx': 'AbsX'
           'long': 'Long', 'longx': 'LongX', 'dpx': 'DpX', 'dpy': 'DpY', 'dpi': 'DpInd',
           'dpil': 'DpLong', 'dpily': 'DpLongY', 'dpiy': 'DpIndY', 'sr': 'Stack', 'acc': 'A'}
 DIRECT_PAGE = {'dp', 'dpx', 'dpy', 'dpi', 'dpil', 'dpily', 'dpiy'}
+# Operands: b a byte, w a word, s a signed word.
 SERVICES = {0x1018: ('TASK_CLONE', 'b'), 0x105e: ('TASK_PLACE', 'ww'),
-            0x1084: ('TASK_VELOCITY_X', 's'), 0x10a3: ('TASK_VELOCITY_Y', 's'),
-            0x10c2: ('TASK_VELOCITY_Z', 's'), 0x10e7: ('TASK_SET_ARGUMENTS', 'ww'),
-            0x1104: ('TASK_VELOCITY', 'sss'), 0x1151: ('TASK_HALT', ''),
-            0x116a: ('TASK_VELOCITY_XY', 'ss'), 0x119d: ('TASK_VELOCITY_XZ', 'ss'),
-            0x11d6: ('TASK_VELOCITY_YZ', 'ss')}
+            0x1084: ('TASK_HEAD', 'bs'), 0x10a3: ('TASK_RUN', 'bs'),
+            0x10c2: ('TASK_PULLED', 'bs'), 0x10e7: ('TASK_DRIFT', 'ss'),
+            0x1104: ('TASK_MOVE_PULLED', 'bsbsbs'), 0x1151: ('TASK_HALT', ''),
+            0x116a: ('TASK_MOVE', 'bsbs'), 0x119d: ('TASK_HEAD_PULLED', 'bsbs'),
+            0x11d6: ('TASK_RUN_PULLED', 'bsbs')}
 SLEEP = 0x80e445
 # Pairs of fields written with the low word and the bank of a pointer to code.
 POINTER_FIELDS = {(0x509c, 0x511c): 'SetTaskUpdate', (0x519c, 0x521c): 'SetTaskDraw',
@@ -368,8 +369,9 @@ class Structure:
         name, operands = SERVICES[service]
         values = [pc16(ins.pc)]
         for kind in operands:
-            size = {'b': 1, 'w': 2, 's': 3}[kind]
-            values.append(number(rom.bytes(at, size)))
+            size = 1 if kind == 'b' else 2
+            value = rom.bytes(at, size)
+            values.append(f'-{number(0x10000 - value)}' if kind == 's' and value > 0x7fff else number(value))
             at += size
         return f'{name}({", ".join(values)});'
 

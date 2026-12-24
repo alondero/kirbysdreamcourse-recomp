@@ -195,24 +195,31 @@ static inline RecompReturn PlayMusic(CpuState *cpu, uint16_t pc, uint16_t song) 
 /* The boot code copies $80:E732-$E96B to $1018, so that every bank can call these
  * with JSR. Their operands follow the call in the ROM; each service reads them and
  * returns behind them. The arguments here document those bytes, C does not use them.
- * Speeds are 24-bit: 8 bits of fraction below a signed word. */
+ *
+ * Most set how the mover ($80:E97C) makes the task's velocity each frame: a heading (256
+ * steps in a circle, 0 right, $40 up) that turns, a speed along it that accelerates, a pull
+ * such as gravity that adds up in a direction of its own, and a constant drift. */
 extern GuestBody const kdc_task_service_bodies[];
-enum { SERVICE_CLONE, SERVICE_SHOW_FRAME, SERVICE_PLACE, SERVICE_SPEED_X, SERVICE_SPEED_Y,
-       SERVICE_SPEED_Z, SERVICE_ARGUMENTS, SERVICE_SPEED_XYZ, SERVICE_HALT,
-       SERVICE_SPEED_XY, SERVICE_SPEED_XZ, SERVICE_SPEED_YZ };
+enum { SERVICE_CLONE, SERVICE_SHOW_FRAME, SERVICE_PLACE, SERVICE_HEAD, SERVICE_RUN,
+       SERVICE_PULLED, SERVICE_DRIFT, SERVICE_MOVE_PULLED, SERVICE_HALT,
+       SERVICE_MOVE, SERVICE_HEAD_PULLED, SERVICE_RUN_PULLED };
 #define TASK_SERVICE(pc, service) \
     GUEST_CALL(JsrBody(cpu, pc, kdc_task_service_bodies[service]))
 #define TASK_CLONE(pc, number)          TASK_SERVICE(pc, SERVICE_CLONE)
 #define TASK_PLACE(pc, x, y)            TASK_SERVICE(pc, SERVICE_PLACE)
-#define TASK_VELOCITY_X(pc, x)          TASK_SERVICE(pc, SERVICE_SPEED_X)
-#define TASK_VELOCITY_Y(pc, y)          TASK_SERVICE(pc, SERVICE_SPEED_Y)
-#define TASK_VELOCITY_Z(pc, z)          TASK_SERVICE(pc, SERVICE_SPEED_Z)
-#define TASK_SET_ARGUMENTS(pc, a, b)    TASK_SERVICE(pc, SERVICE_ARGUMENTS)
-#define TASK_VELOCITY(pc, x, y, z)      TASK_SERVICE(pc, SERVICE_SPEED_XYZ)
+#define TASK_HEAD(pc, heading, turn)    TASK_SERVICE(pc, SERVICE_HEAD)
+#define TASK_RUN(pc, speed, acceleration) TASK_SERVICE(pc, SERVICE_RUN)
+#define TASK_PULLED(pc, heading, pull)  TASK_SERVICE(pc, SERVICE_PULLED)
+#define TASK_DRIFT(pc, x, y)            TASK_SERVICE(pc, SERVICE_DRIFT)
+#define TASK_MOVE(pc, heading, turn, speed, acceleration) TASK_SERVICE(pc, SERVICE_MOVE)
+#define TASK_MOVE_PULLED(pc, heading, turn, speed, acceleration, pull_heading, pull) \
+    TASK_SERVICE(pc, SERVICE_MOVE_PULLED)
+#define TASK_HEAD_PULLED(pc, heading, turn, pull_heading, pull) \
+    TASK_SERVICE(pc, SERVICE_HEAD_PULLED)
+#define TASK_RUN_PULLED(pc, speed, acceleration, pull_heading, pull) \
+    TASK_SERVICE(pc, SERVICE_RUN_PULLED)
+/* Heading, speed and pull off; a drift stays. */
 #define TASK_HALT(pc)                   TASK_SERVICE(pc, SERVICE_HALT)
-#define TASK_VELOCITY_XY(pc, x, y)      TASK_SERVICE(pc, SERVICE_SPEED_XY)
-#define TASK_VELOCITY_XZ(pc, x, z)      TASK_SERVICE(pc, SERVICE_SPEED_XZ)
-#define TASK_VELOCITY_YZ(pc, y, z)      TASK_SERVICE(pc, SERVICE_SPEED_YZ)
 /* Show one picture for `frames` frames, while other tasks run. */
 #define SHOW_FRAME(pc, picture, frames) \
     PushNearFrame(cpu, pc); \

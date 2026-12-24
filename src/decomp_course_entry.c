@@ -26,10 +26,6 @@ enum {
 #define LAYER_4_STREAMS 0x88c270u
 #define LAYER_4_BANKS 0x88c272u
 
-/* Still lifted, or in another unit without a header for it. */
-RecompReturn Routine_80e458(CpuState *cpu);
-RecompReturn Routine_80f73b(CpuState *cpu);
-
 /* $82:8F5B: the end of a test in the sand handler that always branches over it. Nothing can
  * reach it; docs/special-floors.md. */
 static RecompReturn SandClassLeftover(CpuState *cpu) {
@@ -70,7 +66,7 @@ RecompReturn PausedTaskPush(CpuState *cpu) {
     Tya(cpu, 0xaca2);
     StaAbsX(cpu, 0xaca3, PAUSED_TASKS);
     JmpLong(cpu, 0xaca6, 0x80);
-    return Routine_80e458(cpu);
+    return TaskSuspend(cpu);
 }
 
 /* $82:B0A4: the number of the current hole among all maps, eight to a course, with its double
@@ -126,7 +122,7 @@ static RecompReturn HoleOpen(CpuState *cpu) {
 /* $82:B103: place the sprites of the player on turn at the ball. One that fell off the course
  * stays hidden. */
 RecompReturn TurnBallShow(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xb103, 0x80, Routine_80f73b));
+    GUEST_CALL(JslBody(cpu, 0xb103, 0x80, TurnBallLoad));
     LdxAbs(cpu, 0xb107, TURN_PLAYER);
     LdaAbs(cpu, 0xb10a, CAMERA_X);
     StaAbsX(cpu, 0xb10d, SPRITE_X_A);

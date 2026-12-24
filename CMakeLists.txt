@@ -147,12 +147,19 @@ snesrecomp_rom_identity(KirbyDreamCourseRecomp ${CMAKE_SOURCE_DIR}/rom_identity.
 set(KDC_GENERATED_DIR "${CMAKE_SOURCE_DIR}/generated" CACHE PATH "Local generated game code")
 set(KDC_FUNCTIONS_DIR "${CMAKE_SOURCE_DIR}/recomp" CACHE PATH "Local generated function declarations")
 snesrecomp_target_generated_code(KirbyDreamCourseRecomp "${KDC_GENERATED_DIR}")
-# Written by tools/scene_lifter from the ROM; without them the interpreter runs that code.
+# The index of the scene units, and C for code that no unit owns. tools/scene_lifter writes
+# them from the ROM; without them the interpreter runs the scenes.
 file(GLOB KDC_SCENE_SOURCES CONFIGURE_DEPENDS "${KDC_GENERATED_DIR}/scenes/*.c")
 if(KDC_SCENE_SOURCES)
-    # Units taken over from the lifter by hand; they still call lifted code, and it calls them.
-    set(KDC_MAINTAINED_SCENES src/decomp_course_entry.c src/decomp_course_objects.c src/decomp_shot.c
-        src/decomp_abilities.c src/decomp_reactions.c src/decomp_map_select.c)
+    # The units with a KdcRoutine table. The generated index lists the same ones: the scene
+    # lifter refuses a table that it cannot read (maintained_scenes in ownership.py).
+    file(GLOB KDC_MAINTAINED_SCENES CONFIGURE_DEPENDS src/decomp_*.c)
+    foreach(KDC_UNIT IN LISTS KDC_MAINTAINED_SCENES)
+        file(STRINGS ${KDC_UNIT} KDC_UNIT_TABLE REGEX "^const KdcRoutine " LIMIT_COUNT 1)
+        if(NOT KDC_UNIT_TABLE)
+            list(REMOVE_ITEM KDC_MAINTAINED_SCENES ${KDC_UNIT})
+        endif()
+    endforeach()
     target_sources(KirbyDreamCourseRecomp PRIVATE src/scene_entries.c ${KDC_MAINTAINED_SCENES} ${KDC_SCENE_SOURCES})
     target_include_directories(KirbyDreamCourseRecomp PRIVATE "${KDC_GENERATED_DIR}/scenes")
     target_compile_definitions(KirbyDreamCourseRecomp PRIVATE KDC_SCENES=1)

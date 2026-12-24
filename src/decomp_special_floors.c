@@ -551,7 +551,6 @@ static RecompReturn WaterFlySurface(CpuState *cpu) {
     LdaAbs(cpu, 0x813a, UFO_CONTACT);
     if (Bne(cpu, 0x813d)) return WaterCrossSurface(cpu);
     return IceLand(cpu);
-    return JumpOut(cpu, 0x8163, LANDING);
 }
 
 /* $82:813F. Land on the frozen surface instead of on the bed. */
@@ -6251,7 +6250,6 @@ static RecompReturn CupRoll(CpuState *cpu) {
     LdaImm(cpu, 0xad7d, 1);
     StaAbs(cpu, 0xad80, AIRBORNE);
     return JumpOut(cpu, 0xad83, GRAVITY_STEP);
-    return JumpOut(cpu, 0xad8a, ROLL);
 }
 
 /* $82:AD87 */

@@ -26,7 +26,7 @@ enum {
 #define AIRBORNE_PLAIN 0x82cdffu
 #define OCCLUDER_BUCKET 0x82e658u
 
-/* Still lifted, or in another unit without a header for it. */
+/* In another unit without a header for it. */
 RecompReturn KdcHleSoundEffectPlay(CpuState *cpu);
 
 static RecompReturn ReactionStart(CpuState *cpu);
@@ -390,7 +390,7 @@ static RecompReturn BlownAwayFlies(CpuState *cpu) {
         if (!Beq(cpu, 0xde87)) {
             StaAbsX(cpu, 0xde89, REACTION_LANDED);
             SetAbsX(cpu, 0xde8c, PLAYER_POSE, POSE_BLOWN_DOWN);
-            GUEST_CALL(CreateTask(cpu, 0xde92, TASK_LANDING_STARS));
+            GUEST_CALL(CreateTask(cpu, 0xde92, TASK_COOL_DOWN));
             LdaAbs(cpu, 0xde99, PLAYER);
             StaAbsY(cpu, 0xde9c, TASK_WORD_B);
             LdaImm(cpu, 0xde9f, TASK_LANDING_PUFF);
