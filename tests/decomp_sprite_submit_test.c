@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "beam_frame_driver.h"
 #include "cpu_state.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_sprite_submit.h"
@@ -84,8 +85,9 @@ uint32_t snes_master_clocks_until_irq(const Snes *snes) {
 
 /* Not modeled here. decomp_guest_units_test.c runs these entries with refresh. */
 void snes_refresh_charge(void) {}
-uint8_t *RomPtr(uint32_t addr) {
-    return &g_rom[((((addr >> 16) & 0x7f) << 15) | (addr & 0x7fff)) % ROM_SIZE];
+uint8_t *cart_getRomPtr(Cart *cart, uint8_t bank, uint16_t addr) {
+    (void)cart;
+    return &g_rom[(((bank & 0x7fu) << 15) | (addr & 0x7fff)) % ROM_SIZE];
 }
 uint64_t g_apu_last_sync_master;
 void RtlApuLock(void) {}
@@ -142,9 +144,9 @@ void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
     ++g_hdma_services;
     snes_beam_frame_driver_set_hdma_event(event);
 }
-bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
+SnesBeamSlot snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
     (void)init; (void)event;
-    return false;
+    return SNES_BEAM_SLOT_REFUSED;
 }
 uint64_t snes_beam_frame_driver_quiet_until(void) { return 0; }
 

@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "beam_frame_driver.h"
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
 #include "decomp_65816.h"
@@ -276,8 +277,9 @@ uint8 cpu_read8_paced(CpuState *cpu, uint8 bank, uint16 addr) {
 }
 /* The SPC must have run up to the start of the instruction that writes a port. */
 static uint64_t g_apu_synced;
-uint8_t *RomPtr(uint32_t addr) {
-    return &g_rom[((((addr >> 16) & 0x7f) << 15) | (addr & 0x7fff)) % ROM_SIZE];
+uint8_t *cart_getRomPtr(Cart *cart, uint8_t bank, uint16_t addr) {
+    (void)cart;
+    return &g_rom[(((bank & 0x7fu) << 15) | (addr & 0x7fff)) % ROM_SIZE];
 }
 uint64_t g_apu_last_sync_master;
 void RtlApuLock(void) {}
@@ -327,9 +329,9 @@ void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
     ++g_hdma_served;
 }
 static bool g_hdma_continue;
-bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
+SnesBeamSlot snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
     if (g_hdma_continue) snes_beam_frame_driver_service_hdma_event(init, event);
-    return g_hdma_continue;
+    return g_hdma_continue ? SNES_BEAM_SLOT_CONTINUE : SNES_BEAM_SLOT_REFUSED;
 }
 uint64_t snes_beam_frame_driver_quiet_until(void) { return 0; }
 int interp816_opcode_hook(uint32_t addr) { (void)addr; return 0; }

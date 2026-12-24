@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "beam_frame_driver.h"
 #include "cpu_state.h"
 #include "interp816.h"
 #include "decomp_sprite_queue.h"
@@ -96,8 +97,9 @@ void snes_refresh_charge(void) {
     }
     g_refresh_upto = g_refresh_cpu->master_cycles;
 }
-uint8_t *RomPtr(uint32_t addr) {
-    return &g_rom[((((addr >> 16) & 0x7f) << 15) | (addr & 0x7fff)) % ROM_SIZE];
+uint8_t *cart_getRomPtr(Cart *cart, uint8_t bank, uint16_t addr) {
+    (void)cart;
+    return &g_rom[(((bank & 0x7fu) << 15) | (addr & 0x7fff)) % ROM_SIZE];
 }
 uint64_t g_apu_last_sync_master;
 void RtlApuLock(void) {}
@@ -154,15 +156,31 @@ void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
     ++g_hdma_services;
     snes_beam_frame_driver_set_hdma_event(event);
 }
-bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
-    (void)init; (void)event;
-    return false;
-}
 /* What a Stage 4 span may assume. Zero keeps the instruction-level body. */
 static uint64_t g_test_quiet_until;
-uint64_t snes_beam_frame_driver_quiet_until(void) { return g_test_quiet_until; }
-
 static uint64_t g_test_master_deadline;
+/* With g_slots, slots steal bus time and recovered C continues past them. While an
+ * IRQ is armed nothing is quiet; g_slot_irqs arms one during every fourth line. */
+static bool g_slots, g_slot_irqs;
+static uint64_t g_slot_clocks;
+static bool slot_irq_armed(void) { return g_slot_irqs && g_hdma_services % 4 == 3; }
+SnesBeamSlot snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
+    if (!g_slots || event >= g_test_master_deadline) return SNES_BEAM_SLOT_REFUSED;
+    snes_beam_frame_driver_service_hdma_event(init, event);
+    g_slot_clocks = g_slot_clocks * 31 + g_refresh_cpu->master_cycles;
+    g_refresh_cpu->master_cycles += g_hdma_services * 97 % 300;
+    snes_sync_master_clock(g_snes, g_refresh_cpu->master_cycles);
+    return g_refresh_cpu->master_cycles >= g_test_master_deadline ? SNES_BEAM_SLOT_YIELD
+                                                                 : SNES_BEAM_SLOT_CONTINUE;
+}
+uint64_t snes_beam_frame_driver_quiet_until(void) {
+    bool init;
+    if (!g_slots || !g_test_quiet_until) return g_test_quiet_until;
+    if (slot_irq_armed()) return 0;
+    const uint64_t slot = snes_beam_frame_driver_next_hdma_event(&init);
+    return slot < g_test_quiet_until ? slot : g_test_quiet_until;
+}
+
 static uint32_t g_test_yield_pc;
 
 bool interp_bridge_in_interrupt_body(void) { return false; }
@@ -1341,10 +1359,11 @@ static void random_expansion(Machine *machine, CpuState *cpu, bool direct) {
 /* A Stage 4 span must be indistinguishable from its instructions wherever the
  * scheduler can look. Interrupt random expansions at random clocks: both bodies
  * have to stop before the same instruction in the same state, at the same clock.
+ * Most of them also cross HDMA slots, which must be serviced at the same clocks.
  * The instruction-level body is checked against the original code above. */
 static int native_span_case(void) {
     static Machine base, bodies[2];
-    unsigned boundaries[2] = {0, 0}, yields = 0;
+    unsigned boundaries[2] = {0, 0}, yields = 0, slots = 0;
     int failures = 0;
     memset(&g_test_snes, 0, sizeof(g_test_snes));
     for (unsigned index = 0; index < 60000 && failures < 5; ++index) {
@@ -1356,7 +1375,11 @@ static int native_span_case(void) {
         const uint64_t deadline = 1 + random_below(12000);
         const uint32_t phase = random_below(1364);
         g_memsel = (uint8_t)random_below(2);
-        g_test_snes.beamMasterLast = UINT64_MAX / 2;   /* no HDMA slot */
+        g_slots = random_below(4) != 0;
+        g_slot_irqs = random_below(4) == 0;
+        const uint16_t line = (uint16_t)random_below(262), dot = (uint16_t)random_below(1364);
+        unsigned services[2];
+        uint64_t slot_clocks[2];
         g_snes = &g_test_snes;
         for (unsigned native = 0; native < 2; ++native) {
             memcpy(&bodies[native], &base, 0x3000);
@@ -1371,19 +1394,29 @@ static int native_span_case(void) {
             g_test_yield_pc = 0;
             g_test_master_deadline = deadline;
             g_test_quiet_until = native ? deadline : 0;
+            g_test_snes.vPos = line;
+            g_test_snes.hPos = dot;
+            g_test_snes.beamMasterLast = g_slots ? 0 : UINT64_MAX / 2;
+            g_test_last_hdma = UINT64_MAX;
+            g_hdma_services = 0;
+            g_slot_clocks = 0;
             result[native] = direct ? KdcSpriteLayoutExpandDirect(&cpu[native])
                                     : KdcSpriteLayoutExpandQueued(&cpu[native]);
             resume[native] = g_test_yield_pc;
             boundaries[native] += g_boundaries;
+            services[native] = g_hdma_services;
+            slot_clocks[native] = g_slot_clocks;
         }
+        slots += services[0];
         yields += result[0] != RECOMP_RETURN_NORMAL;
         cpu[1].ram = cpu[0].ram;
         if (result[0] != result[1] || resume[0] != resume[1] ||
+            services[0] != services[1] || slot_clocks[0] != slot_clocks[1] ||
             memcmp(&cpu[0], &cpu[1], sizeof(cpu[0])) != 0 ||
             memcmp(&bodies[0], &bodies[1], sizeof(bodies[0])) != 0) {
-            printf("FAIL native-span %u direct=%d deadline=%llu result=%d/%d resume=%06X/%06X "
+            printf("FAIL native-span %u slots=%u/%u direct=%d deadline=%llu result=%d/%d resume=%06X/%06X "
                    "A=%04X/%04X X=%04X/%04X Y=%04X/%04X P=%02X/%02X master=%llu/%llu\n",
-                   index, direct, (unsigned long long)deadline, (int)result[0], (int)result[1],
+                   index, services[0], services[1], direct, (unsigned long long)deadline, (int)result[0], (int)result[1],
                    resume[0], resume[1], cpu[0].A, cpu[1].A, cpu[0].X, cpu[1].X, cpu[0].Y,
                    cpu[1].Y, cpu[0].P, cpu[1].P, (unsigned long long)cpu[0].master_cycles,
                    (unsigned long long)cpu[1].master_cycles);
@@ -1398,16 +1431,17 @@ static int native_span_case(void) {
     g_bus_machine = NULL;
     g_refresh_cpu = NULL;
     g_test_master_deadline = g_test_quiet_until = 0;
+    g_slots = g_slot_irqs = false;
     g_memsel = 0;
     /* Equal state proves nothing about spans that never ran. */
-    if (boundaries[1] * 2 > boundaries[0] || yields < 1000) {
-        printf("FAIL native-span coverage: boundaries %u/%u yields %u\n",
-               boundaries[0], boundaries[1], yields);
+    if (boundaries[1] * 2 > boundaries[0] || yields < 1000 || slots < 50000) {
+        printf("FAIL native-span coverage: boundaries %u/%u yields %u slots %u\n",
+               boundaries[0], boundaries[1], yields, slots);
         ++failures;
     }
     if (!failures)
-        printf("PASS %-30s boundaries=%u/%u yields=%u\n", "native-spans",
-               boundaries[0], boundaries[1], yields);
+        printf("PASS %-30s boundaries=%u/%u yields=%u slots=%u\n", "native-spans",
+               boundaries[0], boundaries[1], yields, slots);
     return failures;
 }
 

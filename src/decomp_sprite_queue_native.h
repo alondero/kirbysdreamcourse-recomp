@@ -22,12 +22,13 @@ enum {
 };
 
 /* Bus activity of a span: program bytes fetched, internal cycles, and bytes
- * transferred to or from WRAM and the layout. */
+ * transferred to or from WRAM and the layout. Each cost below names the
+ * instructions it adds up, as they appear in decomp_sprite_queue_expander.h. */
 typedef struct SpanCost { unsigned fetch, internal, wram, layout; } SpanCost;
 
 typedef struct LayoutSpans {
     uint8_t *ram;
-    const uint8_t *rom;         /* the data bank from $8000 up, if it holds ROM */
+    const uint8_t *rom;         /* the data bank from $8000 up, once a record needs it */
     unsigned fetch_clocks, rom_clocks;
     uint64_t quiet_until;
 } LayoutSpans;
@@ -56,7 +57,6 @@ static LayoutSpans LayoutSpansBegin(const CpuState *cpu) {
     const uint32_t bank = (uint32_t)cpu->DB << 16;
     if (cpu->D != 0) return spans;
     spans.ram = cpu->ram;
-    if ((cpu->DB & 0x7f) < 0x40) spans.rom = RomPtr(bank | 0x8000);
     spans.fetch_clocks = cpu_region_speed(((uint32_t)cpu->PB << 16) | 0x8000);
     spans.rom_clocks = cpu_region_speed(bank | 0x8000);
     return spans;
@@ -65,7 +65,7 @@ static LayoutSpans LayoutSpansBegin(const CpuState *cpu) {
 /* Most layouts are ROM data; the game builds some in WRAM. The record may not
  * overlap page zero, which holds the expander's own variables, or cross into
  * another region, and the OAM entry must be in low WRAM. */
-static bool FindRecord(const LayoutSpans *spans, const CpuState *cpu, LayoutRecord *record) {
+static bool FindRecord(LayoutSpans *spans, const CpuState *cpu, LayoutRecord *record) {
     const unsigned y = cpu->Y, end = y + SPRITE_RECORD_SIZE;
     if (!spans->ram || cpu->X < 0x100 || cpu->X >= 0x1ff0 || y < 0x100 || end > 0x10000)
         return false;
@@ -73,10 +73,16 @@ static bool FindRecord(const LayoutSpans *spans, const CpuState *cpu, LayoutReco
         *record = (LayoutRecord){spans->ram + ((size_t)(cpu->DB & 1) << 16) + y, SNES_CYC_SLOW};
         return true;
     }
+    if ((cpu->DB & 0x7f) >= 0x40) return false;
+    if (end <= 0x2000) {
+        *record = (LayoutRecord){spans->ram + y, SNES_CYC_SLOW};
+        return true;
+    }
+    if (y < 0x8000 || !g_snes) return false;
+    /* Not RomPtr, which reports an unmapped bank as a failure of the game. */
+    if (!spans->rom) spans->rom = cart_getRomPtr(g_snes->cart, cpu->DB, 0x8000);
     if (!spans->rom) return false;
-    if (end <= 0x2000) *record = (LayoutRecord){spans->ram + y, SNES_CYC_SLOW};
-    else if (y >= 0x8000) *record = (LayoutRecord){spans->rom + (y - 0x8000), spans->rom_clocks};
-    else return false;
+    *record = (LayoutRecord){spans->rom + (y - 0x8000), spans->rom_clocks};
     return true;
 }
 
@@ -126,12 +132,16 @@ static bool NativePlaceY(LayoutSpans *spans, CpuState *cpu, uint16_t pc, bool pr
     const bool on_screen = y < 0xe0;
     if (!on_screen && y < 0xffe0) return false;
 
+    /* LDA layout,Y; AND #; and unless a priority applies, CMP #; BEQ. The four
+     * layout bytes are this word and the tile word. */
     SpanCost cost = priority ? (SpanCost){6, 1, 0, 4} : (SpanCost){11, 1, 0, 4};
-    cost = dy & 0x80 ? AddCost(cost, 11, 1, 0) : AddCost(cost, 5, 1, 0);
-    cost = AddCost(cost, 5, 0, 2);
-    cost = on_screen ? AddCost(cost, 2, 1, 0) : AddCost(cost, 7, 1, 0);
-    cost = AddCost(cost, 9, 4, 4);
-    if (priority) cost = AddCost(cost, 5, 0, 2);
+    cost = dy & 0x80 ? AddCost(cost, 11, 1, 0)      /* CMP #; BCC; BEQ; ORA #; CLC */
+                     : AddCost(cost, 5, 1, 0);      /* CMP #; BCC taken */
+    cost = AddCost(cost, 5, 0, 2);                  /* ADC dp; CMP # */
+    cost = on_screen ? AddCost(cost, 2, 1, 0)       /* BCC taken */
+                     : AddCost(cost, 7, 1, 0);      /* BCC; CMP #; BCS taken */
+    cost = AddCost(cost, 9, 4, 4);                  /* STA dp,X; LDA layout,Y; STA dp,X; SEP */
+    if (priority) cost = AddCost(cost, 5, 0, 2);    /* AND #; ORA dp */
     if (!ReserveSpan(spans, cpu, pc, cost, found.clocks)) return false;
 
     uint8_t *oam = spans->ram + cpu->X;
@@ -162,10 +172,12 @@ static bool NativePlaceX(LayoutSpans *spans, CpuState *cpu, uint16_t pc) {
     const uint8_t high = (uint8_t)sum;
     if (high != 0 && high != 0xff) return false;
 
-    SpanCost cost = {5, 1, 1, 1};
-    cost = sign ? AddCost(cost, 4, 1, 2) : AddCost(cost, 2, 1, 0);
-    cost = AddCost(cost, 9, 2, 4);
-    cost = high ? AddCost(cost, 6, 0, 0) : AddCost(cost, 2, 1, 0);
+    SpanCost cost = {5, 1, 1, 1};                   /* STZ dp; LDA layout,Y */
+    cost = sign ? AddCost(cost, 4, 1, 2)            /* BPL; DEC dp */
+                : AddCost(cost, 2, 1, 0);           /* BPL taken */
+    cost = AddCost(cost, 9, 2, 4);                  /* CLC; ADC dp; STA dp,X; LDA dp; ADC dp */
+    cost = high ? AddCost(cost, 6, 0, 0)            /* BEQ; CMP #; BNE */
+                : AddCost(cost, 2, 1, 0);           /* BEQ taken */
     if (!ReserveSpan(spans, cpu, pc, cost, found.clocks)) return false;
 
     spans->ram[SPRITE_SIGN] = sign;
@@ -192,6 +204,8 @@ static bool NativePackHighBits(LayoutSpans *spans, CpuState *cpu, uint16_t pc) {
     const uint8_t packed = (uint8_t)((old >> 2) | (sign_bit << 6) | (size_bit << 7));
     const bool full = old & 2;
 
+    /* ROL; ROR dp; LDA layout,Y; ROR; ROR dp. The second layout byte is the
+     * final LDA's. */
     SpanCost cost = {9, 5, 4, 2};
     uint32_t target = 0;
     if (full) {
@@ -199,11 +213,11 @@ static bool NativePackHighBits(LayoutSpans *spans, CpuState *cpu, uint16_t pc) {
                                  ((uint32_t)ram[SPRITE_HIGH_POINTER + 2] << 16);
         target = pointer & 0xffff;
         if ((pointer >> 16) != 0 || target < 0x100 || target >= 0x2000) return false;
-        cost = AddCost(cost, 12, 1, 8);
+        cost = AddCost(cost, 12, 1, 8);     /* BCC; LDA dp; STA [dp]; INC dp; LDA #; STA dp */
     } else {
-        cost = AddCost(cost, 2, 1, 0);
+        cost = AddCost(cost, 2, 1, 0);      /* BCC taken */
     }
-    cost = AddCost(cost, 7, 5, 0);
+    cost = AddCost(cost, 7, 5, 0);          /* INX four times; LDA layout,Y */
     if (!ReserveSpan(spans, cpu, pc, cost, found.clocks)) return false;
 
     if (full) {
@@ -226,6 +240,7 @@ static bool NativeAdvance(LayoutSpans *spans, CpuState *cpu, uint16_t pc) {
     if (!spans->ram || cpu->_flag_N) return false;
     const uint16_t limit = Word(spans->ram + SPRITE_OAM_LIMIT);
     if (cpu->X >= limit) return false;
+    /* BMI; CPX dp; BCC taken; INY five times; REP */
     if (!ReserveSpan(spans, cpu, pc, (SpanCost){13, 7, 2, 0}, 0)) return false;
     cpu->Y = (uint16_t)(cpu->Y + SPRITE_RECORD_SIZE);
     cpu->open_bus = (uint8_t)(limit >> 8);

@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "beam_frame_driver.h"
 #include "apu.h"
 #include "cpu_state.h"
 #include "decomp_guest.h"
@@ -126,12 +127,11 @@ void snes_sync_master_clock(Snes *snes, uint64_t clock) { (void)snes; (void)cloc
 void cart_sync_coprocessors(Cart *cart, uint64_t clock) { (void)cart; (void)clock; }
 uint64_t snes_beam_frame_driver_next_hdma_event(bool *init) { *init = false; return UINT64_MAX; }
 void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) { (void)init; (void)event; }
-bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
+SnesBeamSlot snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
     (void)init; (void)event;
-    return false;
+    return SNES_BEAM_SLOT_REFUSED;
 }
 uint64_t snes_beam_frame_driver_quiet_until(void) { return 0; }
-uint8_t *RomPtr(uint32_t addr) { return at((uint8_t)(addr >> 16), (uint16_t)addr); }
 void wlog_scope_enter(const char *tag) { (void)tag; }
 void wlog_scope_exit(void) {}
 void cpu_interrupt_context_enter(void) {}

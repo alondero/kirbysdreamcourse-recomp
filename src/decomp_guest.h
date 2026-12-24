@@ -39,7 +39,11 @@ bool GuestDeadlineDue(CpuState *cpu);
 /* For Stage 4 code, right after GuestDeadlineDue returned false: the guest clock
  * up to which nothing can observe or interrupt the CPU. A span that ends before
  * it and touches only WRAM may commit its memory, registers and clocks at once.
- * Zero when there is no such span. The next boundary charges the DRAM refresh. */
+ * Zero when there is no such span.
+ *
+ * One DRAM refresh may fall inside the window. It is allowed for, not excluded:
+ * the window ends early enough to fit its 40 clocks, and the next boundary
+ * charges it. */
 uint64_t GuestQuietUntil(const CpuState *cpu);
 
 /* Entry point of a recovered routine. The caller's return frame is already on

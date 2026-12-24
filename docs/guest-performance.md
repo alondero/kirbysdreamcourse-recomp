@@ -820,7 +820,7 @@ instruction boundaries in recovered C.
 
 - **Bodies continue past a slot.** `GuestDeadlineDue` asks the frame driver to
   service the slot and move the deadline, and unwinds only at the end of the
-  field or for an interrupt. The driver side is
+  field, for an interrupt, or after a DMA that passed a slot. The driver side is
   `patches/snesrecomp-hdma-slot-continue.patch`. Every recovered unit benefits.
 - **The sprite expander has a Stage 4 form**, `src/decomp_sprite_queue_native.h`.
   The pattern is described in [decompilation.md](decompilation.md#stage-4-spans).
@@ -862,6 +862,9 @@ by instruction.
 - `aim-controls`, `gordo-reload`, `handicap`, `hole-shot`, `leave-hole`,
   `menu-to-hole` and `solo-finale`: the same per-frame traces equal the baseline
   over all 20,903 frames, under both policies.
+- `tests/test_beam_slot.py`, without a ROM: random programs with DMA, raster IRQs,
+  late NMIs and HDMA produce the same hardware timeline, clock for clock, whether
+  they unwind at each slot, continue past it, or also use Stage 4 spans.
 - `validate_high_refresh.py --rates 120` against the baseline: state is equal.
 - `--full-state` against an older build reports `checkpoint.sav` at byte 305947.
   162 bytes differ: the host return-frame marker, the block-count estimate, the

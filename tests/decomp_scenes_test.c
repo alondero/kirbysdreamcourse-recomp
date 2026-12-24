@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "beam_frame_driver.h"
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
 #include "scene_entries.h"
@@ -237,9 +238,9 @@ uint32_t interp_bridge_recovered_pc(void) { return g_arrival; }
 void interp_bridge_run_original_next(uint32_t pc24) { (void)pc24; }
 uint64_t snes_beam_frame_driver_next_hdma_event(bool *init) { *init = false; return UINT64_MAX; }
 void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) { (void)init; (void)event; }
-bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
+SnesBeamSlot snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
     (void)init; (void)event;
-    return false;
+    return SNES_BEAM_SLOT_REFUSED;
 }
 uint64_t snes_beam_frame_driver_quiet_until(void) { return 0; }
 void snes_sync_master_clock(Snes *snes, uint64_t clock) { (void)snes; (void)clock; }

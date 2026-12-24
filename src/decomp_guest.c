@@ -19,13 +19,14 @@ uint64_t g_guest_op_start_master;
  * there would leave the rest of the routine to the interpreter on 224 lines of a
  * frame, so continue past it unless the driver has something to decide. The SPC
  * catches up here as it does when a body unwinds. */
-static bool ContinuePastSlot(CpuState *cpu, bool init, uint64_t event) {
-    if (!snes_beam_frame_driver_continue_past_slot(init, event)) return false;
+static SnesBeamSlot ContinuePastSlot(CpuState *cpu, bool init, uint64_t event) {
+    const SnesBeamSlot slot = snes_beam_frame_driver_continue_past_slot(init, event);
+    if (slot != SNES_BEAM_SLOT_CONTINUE) return slot;
     RtlApuLock();
     g_apu_last_sync_master = cpu->master_cycles;
     rtl_sync_apu_to_cpu_locked();
     RtlApuUnlock();
-    return true;
+    return slot;
 }
 
 /* Refresh is 40 clocks per scanline. Charging it late would sample a deadline
@@ -49,7 +50,10 @@ bool GuestDeadlineDue(CpuState *cpu) {
         /* The beam can stop short of the slot at an IRQ latch. */
         const bool reached = cpu->master_cycles >= event &&
                              g_snes->beamMasterLast >= event && serviced < 8;
-        if (reached && ContinuePastSlot(cpu, init, event)) continue;
+        const SnesBeamSlot slot = reached ? ContinuePastSlot(cpu, init, event)
+                                          : SNES_BEAM_SLOT_REFUSED;
+        if (slot == SNES_BEAM_SLOT_CONTINUE) continue;
+        /* Also marks the unwind as one for the driver. */
         if (interp_bridge_lle_master_deadline_reached(cpu)) return true;
         if (!reached) return false;
         snes_beam_frame_driver_service_hdma_event(init, event);
