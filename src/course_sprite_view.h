@@ -24,7 +24,12 @@ enum KdcSpriteViewFamily {
  * ball they are not authoritative. aim is the active player's $D9DE, valid
  * when aimed: among the views VRAM and the OBJ show, the aim is preferred,
  * then direction. The ability families recover the shown direction from VRAM
- * and the OBJ as well, and use the capture only to choose between equals. */
+ * and the OBJ as well, and use the capture only to choose between equals.
+ *
+ * direction and facing count 16 directions, with one exception: for
+ * KDC_SPRITE_VIEW_UFO facing counts eight (0..7). Entering pose 25, the game
+ * stores half the heading in $D75A ($82:CCF6), and the pose's drawing script
+ * indexes an eight-entry table with it. Larger values are rejected. */
 typedef struct KdcSpriteView {
     uint8_t family, direction, facing, player;
     bool attachment;

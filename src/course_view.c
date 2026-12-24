@@ -23,7 +23,7 @@ static bool IsLessonSelect(const Ppu *ppu)
         {0x8103, 0x8104, 0xc504, 0xc503, 0x8503, 0x8504, 0xc104, 0xc103},
         {0x8101, 0x8102, 0xc502, 0xc501, 0x8501, 0x8502, 0xc102, 0xc101},
     };
-    if (ppu->bgXsc[2] != 0x3c || ppu->bgTileAdr != 0x400) return false;
+    if (ppu->bgXsc[2] != 0x3c || ppu->bgTileAdr != 0x400 || (ppu->bgmode & 0x70)) return false;
     const uint16_t *map = PpuRenderVram(ppu) + 0x3c00 + 6 * 32;
     for (unsigned row = 0; row < 2; ++row)
         for (unsigned column = 0; column < 26; ++column)

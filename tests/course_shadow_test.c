@@ -308,6 +308,10 @@ int main(void)
     assert(PpuWidescreenLayerExtra(p, 2, 80, 272) == 272);
     for (int layer = 0; layer < 3; ++layer)
         assert(WsShadowResolveTile8x8(layer, 256, 96, 0, 0, 0x6789) == 0x6789);
+    /* Large tiles would give the same map another meaning. */
+    p->bgmode = 0x49;
+    assert(!KdcCanWidenMenu(p));
+    p->bgmode = 9;
     /* The next lesson replaces the wallpaper: a course again. */
     p->vram[0x3c00 + 7 * 32 + 25] ^= 1;
     KdcPrepareCourseView(p, ram, 272);

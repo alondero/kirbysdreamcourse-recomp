@@ -221,7 +221,10 @@ static bool ApplyAbilityView(const uint8_t *rom, const uint16_t *vram, const Kdc
 }
 
 /* Poses 25 of both players: one piece whose layout ($87:AA4E/$C8C4) shows the
- * rider in eight directions with four images, all of them resident. */
+ * rider in eight directions with four images, all of them resident. The
+ * script indexes that eight-entry table with $D75A, where $82:CCF6 stored half
+ * the 16-direction heading, so view->facing is already in table units. A
+ * larger value cannot belong to this pose: keep the original artwork. */
 static bool ApplyUfoView(const uint8_t *rom, const uint16_t *vram, const KdcSpriteView *view,
                          double yaw, unsigned size, KdcOrbitSprite *sprite)
 {
@@ -232,7 +235,7 @@ static bool ApplyUfoView(const uint8_t *rom, const uint16_t *vram, const KdcSpri
     const unsigned page = view->player ? 0x120 : 0x100;
     const int turn = (int)lround(yaw * (4 / 3.14159265358979323846));
     Transfers list;
-    if (!(turn & 7) || size != 16 ||
+    if (!(turn & 7) || size != 16 || view->facing >= 8 ||
         !ReadTransfers(rom, kBallBank, view->player ? 0xd6f7 : 0xb88a, &list) ||
         !Matches(rom, vram, &list)) return false;
     int shown = -1, best = 8;
@@ -269,12 +272,25 @@ bool KdcApplySpriteView(const uint8_t *rom, size_t rom_size,
     yaw = remainder(yaw, 2 * pi);
     int turn = (int)lround(yaw * (8 / pi));
     if (!(turn & 15)) return false;
-    if (view.family == KDC_SPRITE_VIEW_UFO)
-        return ApplyUfoView(rom, vram, &view, yaw, size, sprite);
-    if (view.family >= KDC_SPRITE_VIEW_FIREBALL) {
+    /* Every family is named here, so that a new one keeps the original
+     * artwork until it has a case, instead of matching as a plain ball. */
+    switch (view.family) {
+    case KDC_SPRITE_VIEW_BALL:
+    case KDC_SPRITE_VIEW_PARASOL_UP:
+    case KDC_SPRITE_VIEW_PARASOL_TILT:
+    case KDC_SPRITE_VIEW_PARASOL_SIDE:
+        break;
+    case KDC_SPRITE_VIEW_FIREBALL:
+    case KDC_SPRITE_VIEW_WHEEL:
+    case KDC_SPRITE_VIEW_HIJUMP:
         if (ApplyAbilityView(rom, vram, &view, turn, size, sprite)) return true;
         /* The pose has changed but its first upload is still queued. */
         view.family = KDC_SPRITE_VIEW_BALL;
+        break;
+    case KDC_SPRITE_VIEW_UFO:
+        return ApplyUfoView(rom, vram, &view, yaw, size, sprite);
+    default:
+        return false;
     }
     if (view.family == KDC_SPRITE_VIEW_PARASOL_SIDE) {
         /* $85:B62B uploads this stage once. Later motion can change D75E;

@@ -153,7 +153,9 @@ Fireball, wheel, hi-jump and the matching get-up poses use the same method.
 `KdcApplySpriteView` recovers the direction on screen from the resident image
 and the OBJ mirror bit, choosing the one nearest the captured direction when
 several share an image, then subtracts the camera yaw. The UFO's rider has all
-its directions resident, so only its tile and flip change. An image that
+its directions resident, so only its tile and flip change. In that pose
+`$D75A` holds half the 16-direction heading (`$82:CCF6`), an index into an
+eight-entry table; other values keep the original artwork. An image that
 matches no known record keeps the original artwork.
 `$87:AB24` uploads the normal ball's `$D75E` image and stores its `$D75A`
 mirror flag. While aiming, the shot code copies the aim `$D9DE` into both
@@ -523,17 +525,21 @@ non-player pieces.
 On normal 1:1 with the ability granted by a script poke, fireball, wheel and
 hi-jump captures at 90 and 180 degrees change to the matching direction; the
 UFO rider's change is subtle. A ball placed in a hidden cell shows only a
-sliver at 180 degrees in the old build and is whole in the new one. A ball
-sinking into a poked cup is pixel-identical to the old build at 0, 90 and 180
-degrees.
+sliver at 180 degrees in the old build and is whole in the new one.
 
 For each of the four abilities, frames 620-999 of guest WRAM and the final
 SRAM match the previous build with orbit at 180 degrees, with a 32:9 view, and
 with both off; with both off the images match too. Generated-bounce and
 interpreter-fallback runs give the same images and WRAM. The opt-in
-`test_course_camera_runtime.py` passes. The mask change was inspected on the
-real ROM with the CPU renderer only; OpenGL has fixture coverage. Player two's
-abilities were not captured on the real ROM.
+`test_course_camera_runtime.py` passes.
+
+Follow-up on the real ROM: player two's fireball, wheel and hi-jump tables
+match player one's in all 16 directions, differing only in the VRAM page, and
+the UFO's eight-entry tables are equal. Player two's four abilities were
+captured in a versus game at 0, 90 and 180 degrees; the wheel shows the turn
+most clearly. With HD textures on, the OpenGL compositor (confirmed active in
+the log, Mesa software rendering) and the CPU compositor presented identical
+frames for the ball behind a wall at 90 degrees, where the old build differs.
 
 ## Limits
 
@@ -556,8 +562,7 @@ fireball, wheel, hi-jump, get-up poses and the UFO rider. The wheel's crash
 pose is directional but not covered. Stone, needle, tornado, freeze and the
 rolling and bouncing poses have no heading-based artwork in the ROM, so they
 keep the original images. Detached closing effects also retain their original
-artwork. Both players have synthetic coverage; the runtime view checks
-exercise player one only.
+artwork.
 
 The [rolling artwork investigation](orbit-rolling-artwork.md) recovered the
 two-frame state-14 slow-roll loop for both players, including a genuine P2

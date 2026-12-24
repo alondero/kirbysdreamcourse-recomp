@@ -121,6 +121,35 @@ static void UfoTest(unsigned player)
             EXPECT(!memcmp(&s, &before, sizeof(s)));
         }
     }
+    /* Directions 2, 3 and 4 share one image. The capture, which can lag the
+     * drawn layout, picks among them: the nearest, or the lowest of two
+     * equally near. The eight directions wrap, so 7 is nearest to 2 and 4. */
+    static const uint8_t resolved[8] = {2,2,2,3,4,4,4,2};
+    for (unsigned facing = 0; facing < 16; ++facing) {
+        for (int turn = -3; turn <= 4; ++turn) {
+            if (!turn) continue;
+            KdcOrbitSprite s = {.attributes = (uint16_t)(first + tile[0]),
+                .offset_x = -8, .offset_y = -17, .world = true}, before = s;
+            bool turned = KdcApplySpriteView(rom, sizeof(rom), vram,
+                (KdcSpriteView){.family = KDC_SPRITE_VIEW_UFO, .facing = (uint8_t)facing,
+                                .player = (uint8_t)player}, turn * pi / 4, 16, &s);
+            /* $D75A holds heading / 2 in this pose; 8..15 is another pose's. */
+            EXPECT(turned == (facing < 8));
+            if (facing < 8) {
+                unsigned to = layout[(resolved[facing] - (unsigned)turn) & 7] - 0x23;
+                before.attributes = (uint16_t)((first + tile[to]) | (to >= 4) << 14);
+            }
+            EXPECT(!memcmp(&s, &before, sizeof(s)));
+        }
+    }
+    /* A lagging capture must not override an image only one direction has. */
+    for (unsigned lag = 0; lag < 8; ++lag) {
+        KdcOrbitSprite s = {.attributes = (uint16_t)(first + tile[1]), .offset_x = -8, .world = true};
+        EXPECT(KdcApplySpriteView(rom, sizeof(rom), vram,
+            (KdcSpriteView){.family = KDC_SPRITE_VIEW_UFO, .facing = (uint8_t)lag,
+                            .player = (uint8_t)player}, pi / 4, 16, &s));
+        EXPECT(s.attributes == first + tile[0]); /* 5 turned to 4 */
+    }
     vram[base] ^= 1;
     KdcOrbitSprite s = {.attributes = (uint16_t)(first + 5), .world = true};
     EXPECT(!KdcApplySpriteView(rom, sizeof(rom), vram,
@@ -147,6 +176,12 @@ int main(void)
     EXPECT(s.view_tiles[0] == Offset(0x8d, 0xb240)); /* direction12, same phase */
     EXPECT(s.attributes == (original.attributes ^ 0x4000));
     EXPECT(s.offset_x == 4 && s.offset_y == -19);
+    /* A family without a case must not be matched as this resident ball. */
+    s = original;
+    view.family = KDC_SPRITE_VIEW_UFO + 1;
+    EXPECT(!KdcApplySpriteView(rom, sizeof(rom), vram, view, pi / 2, 8, &s));
+    EXPECT(!memcmp(&s, &original, sizeof(s)));
+    view.family = KDC_SPRITE_VIEW_BALL;
     s = original;
     EXPECT(!KdcApplySpriteView(rom, sizeof(rom), vram, view, 0, 8, &s));
     EXPECT(!memcmp(&s, &original, sizeof(s)));
