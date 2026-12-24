@@ -1,0 +1,218 @@
+/* Two sprite tasks of the menus and the title screen, and a screen that never ends,
+ * $84:F9E1-$84:FFFF.
+ *
+ * The tasks $E6 to $E9 of that screen are in bank $85.
+ *
+ * docs/course-actors.md. */
+#include "decomp_course_scenes.h"
+#include "decomp_scene_memory.h"
+#include "decomp_scene_ops.h"
+
+enum {
+    /* Memory and tables. */
+    PALETTES_CHANGED = 0xa0, TASK_WORD_B = 0x531c, TASK_LAYOUTS = 0x5e1c,
+    TITLE_MENU_OPEN = 0xea84, DEMO_NEXT = 0xece5, TITLE_VELOCITY_X = 0x84fab4,
+    TITLE_VELOCITY_Y = 0x84fab6,
+
+    /* Values. */
+    ALL_PALETTES = 3, EDGE_LEFT = 4, EDGE_TOP = 4, MUSIC_LAST_SCREEN = 0x80, EDGE_BOTTOM = 0x88,
+    EDGE_RIGHT = 0xfc, LAYOUTS_POINTER = 0x89d9, LAYOUTS_TITLE_BOUNCE = 0x89e1,
+};
+
+
+/* $84:F9E1: Task $04, the pointer of a menu, created at $83:B679. A loop of four pictures;
+ * the menu moves it. */
+static RecompReturn MenuPointerTask(CpuState *cpu) {
+    GUEST_RESUMABLE {
+    SetAbsY(cpu, 0xf9e1, TASK_SPRITE_BUCKET, 3);
+    SetAbsY(cpu, 0xf9e7, TASK_LAYOUTS, LAYOUTS_POINTER);
+    for (;;) {
+        SetAbsY(cpu, 0xf9ed, TASK_ANIMATION, 0);
+        SLEEP(0xf9f3, 5);
+        IncTask(cpu, 0xf9fa, TASK_ANIMATION);
+        SLEEP(0xf9fe, 7);
+        IncTask(cpu, 0xfa05, TASK_ANIMATION);
+        SLEEP(0xfa09, 7);
+        IncTask(cpu, 0xfa10, TASK_ANIMATION);
+        SLEEP(0xfa14, 7);
+        Bra(cpu, 0xfa1b);
+    }
+    }
+}
+
+/* $84:FA1D: Task $03, a sprite that flies over the title screen until TITLE_MENU_OPEN.
+ * TASK_WORD_B = its number, 0 to 2. It starts in the middle; DEMO_NEXT and the number pick
+ * its velocity. */
+static RecompReturn TitleBounceTask(CpuState *cpu) {
+    GUEST_RESUMABLE {
+    SetAbsY(cpu, 0xfa1d, TASK_SPRITE_BUCKET, 3);
+    SetAbsY(cpu, 0xfa23, TASK_LAYOUTS, LAYOUTS_TITLE_BOUNCE);
+    /* Start in the middle. */
+    SetAbsY(cpu, 0xfa29, TASK_X, 0x78);
+    Tyx(cpu, 0xfa2f);
+    StzAbsX(cpu, 0xfa30, TASK_X_FRACTION);
+    SetAbsY(cpu, 0xfa33, TASK_Y, 0x48);
+    Tyx(cpu, 0xfa39);
+    StzAbsX(cpu, 0xfa3a, TASK_Y_FRACTION);
+    SetAbsY(cpu, 0xfa3d, TASK_ANIMATION, 0);
+    SetTaskDraw(cpu, 0xfa43, 0x80e5a2);   /* KdcHleSpriteDrawScreen */
+    /* 12 bytes for each demo, 4 for each sprite. */
+    LdaAbs(cpu, 0xfa4f, DEMO_NEXT);
+    OraImm(cpu, 0xfa52, 0xc00);
+    StaLong(cpu, 0xfa55, WRMPYA);
+    LdaAbsY(cpu, 0xfa59, TASK_WORD_B);
+    AslA(cpu, 0xfa5c);
+    AslA(cpu, 0xfa5d);
+    AddLong(cpu, 0xfa5e, RDMPYL);
+    Tax(cpu, 0xfa63);
+    /* X velocity, 8.8 fixed point, split into two words. */
+    LdaLongX(cpu, 0xfa64, TITLE_VELOCITY_X);
+    Pha(cpu, 0xfa68);
+    AndImm(cpu, 0xfa69, 0xff00);
+    if (!Bpl(cpu, 0xfa6c)) OraImm(cpu, 0xfa6e, 0xff);
+    Xba(cpu, 0xfa71);
+    StaAbsY(cpu, 0xfa72, TASK_VELOCITY_X);
+    Pla(cpu, 0xfa75);
+    AndImm(cpu, 0xfa76, 0xff);
+    Xba(cpu, 0xfa79);
+    StaAbsY(cpu, 0xfa7a, TASK_VELOCITY_X_FRACTION);
+    /* The same for Y. */
+    LdaLongX(cpu, 0xfa7d, TITLE_VELOCITY_Y);
+    Pha(cpu, 0xfa81);
+    AndImm(cpu, 0xfa82, 0xff00);
+    if (!Bpl(cpu, 0xfa85)) OraImm(cpu, 0xfa87, 0xff);
+    Xba(cpu, 0xfa8a);
+    StaAbsY(cpu, 0xfa8b, TASK_VELOCITY_Y);
+    Pla(cpu, 0xfa8e);
+    AndImm(cpu, 0xfa8f, 0xff);
+    Xba(cpu, 0xfa92);
+    StaAbsY(cpu, 0xfa93, TASK_VELOCITY_Y_FRACTION);
+    SetTaskUpdate(cpu, 0xfa96, 0x84fae4);   /* TitleBounceUpdate */
+    do {
+        /* Until the title screen ends. */
+        SLEEP(0xfaa2, 0);
+        LdaAbs(cpu, 0xfaa9, TITLE_MENU_OPEN);
+    } while (Beq(cpu, 0xfaac));
+    LdyDp(cpu, 0xfaae, DP_TASK);
+    JmpLong(cpu, 0xfab0, 0x80);
+    return KdcHleTaskFree(cpu);
+    }
+}
+
+/* $84:FAE4: Update of TitleBounceTask: turn the velocity round at the edges, X 4 to 252 and
+ * Y 4 to 136. */
+static RecompReturn TitleBounceUpdate(CpuState *cpu) {
+    Tyx(cpu, 0xfae4);
+    /* Left or right edge. */
+    LdaAbsX(cpu, 0xfae5, TASK_X);
+    CmpImm(cpu, 0xfae8, EDGE_LEFT);
+    if (!Bcc(cpu, 0xfaeb)) {
+        CmpImm(cpu, 0xfaed, EDGE_RIGHT);
+        if (Bcc(cpu, 0xfaf0)) goto at_fb05;
+    }
+    LdaImm(cpu, 0xfaf2, 0);
+    SubAbsX(cpu, 0xfaf5, TASK_VELOCITY_X_FRACTION);
+    StaAbsX(cpu, 0xfaf9, TASK_VELOCITY_X_FRACTION);
+    LdaImm(cpu, 0xfafc, 0);
+    SbcAbsX(cpu, 0xfaff, TASK_VELOCITY_X);
+    StaAbsX(cpu, 0xfb02, TASK_VELOCITY_X);
+at_fb05:
+    /* Upper or lower edge. */
+    LdaAbsX(cpu, 0xfb05, TASK_Y);
+    CmpImm(cpu, 0xfb08, EDGE_TOP);
+    if (!Bcc(cpu, 0xfb0b)) {
+        CmpImm(cpu, 0xfb0d, EDGE_BOTTOM);
+        if (Bcc(cpu, 0xfb10)) return Rtl(cpu, 0xfb25);
+    }
+    LdaImm(cpu, 0xfb12, 0);
+    SubAbsX(cpu, 0xfb15, TASK_VELOCITY_Y_FRACTION);
+    StaAbsX(cpu, 0xfb19, TASK_VELOCITY_Y_FRACTION);
+    LdaImm(cpu, 0xfb1c, 0);
+    SbcAbsX(cpu, 0xfb1f, TASK_VELOCITY_Y);
+    StaAbsX(cpu, 0xfb22, TASK_VELOCITY_Y);
+    return Rtl(cpu, 0xfb25);
+}
+
+/* $84:FB26: A screen without an end, shown when the hole that $87:E767 plays itself is over;
+ * probably the last screen of the ending. Load picture, palette and tiles, start music and
+ * four tasks ($E6 to $E9), fade in, and wait for ever. */
+static RecompReturn LastScreenShow(CpuState *cpu) {
+    GUEST_RESUMABLE {
+    /* A clean screen in its own display mode, without sound. */
+    GUEST_CALL(JslBody(cpu, 0xfb26, 0x80, SceneReset));
+    LdaImm(cpu, 0xfb2a, 0x13);
+    GUEST_CALL(JslBody(cpu, 0xfb2d, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslGuest(cpu, 0xfb31, 0x80b5d6));   /* KdcHleSoundSilence */
+    GUEST_CALL(JslGuest(cpu, 0xfb35, 0x80b5f1));   /* KdcHleVolumeFull */
+    /* Two compressed pieces, one upload. */
+    LdaImm(cpu, 0xfb39, 0x92);
+    LdxImm(cpu, 0xfb3c, 0xc1f2);
+    JSL_AWAY(0xfb3f, 0x80ca9c);   /* GraphicsDecode */
+    LdaImm(cpu, 0xfb43, 0x8c);
+    LdxImm(cpu, 0xfb46, 0xfb5d);
+    LdyImm(cpu, 0xfb49, 0xc00);
+    JSL_AWAY(0xfb4c, 0x80ca9f);   /* GraphicsDecodeTo */
+    GUEST_CALL(QueueUpload(cpu, 0xfb50, 0xfbf6));
+    /* A third one. */
+    LdaImm(cpu, 0xfb57, 0x8e);
+    LdxImm(cpu, 0xfb5a, 0x9fee);
+    JSL_AWAY(0xfb5d, 0x80ca9c);   /* GraphicsDecode */
+    GUEST_CALL(QueueUpload(cpu, 0xfb61, 0xfc0f));
+    /* The whole palette. */
+    LdaImm(cpu, 0xfb68, 0x200);
+    LdxImm(cpu, 0xfb6b, 0xb129);
+    LdyImm(cpu, 0xfb6e, 0x400);
+    Phb(cpu, 0xfb71);
+    Mvn(cpu, 0xfb72, 0x94, 0x00);
+    Plb(cpu, 0xfb75);
+    SetAbs(cpu, 0xfb76, PALETTES_CHANGED, ALL_PALETTES);
+    /* First task, and three tilemap rows it starts with. */
+    GUEST_CALL(CreateTask(cpu, 0xfb7c, 0xe6));
+    Phb(cpu, 0xfb83);
+    LdaImm(cpu, 0xfb84, 0x10);
+    LdxImm(cpu, 0xfb87, 0xfc5a);
+    LdyImm(cpu, 0xfb8a, 0x154d);
+    Mvn(cpu, 0xfb8d, 0x84, 0x00);
+    LdaImm(cpu, 0xfb90, 0x10);
+    LdxImm(cpu, 0xfb93, 0xfc49);
+    LdyImm(cpu, 0xfb96, 0x156d);
+    Mvn(cpu, 0xfb99, 0x84, 0x00);
+    LdaImm(cpu, 0xfb9c, 0x20);
+    LdxImm(cpu, 0xfb9f, 0xfc28);
+    LdyImm(cpu, 0xfba2, 0x159d);
+    Mvn(cpu, 0xfba5, 0x84, 0x00);
+    Plb(cpu, 0xfba8);
+    /* Layers and color math. */
+    LdaImm(cpu, 0xfba9, 0x17);
+    StaLong(cpu, 0xfbac, TM);
+    LdaImm(cpu, 0xfbb0, 0);
+    StaLong(cpu, 0xfbb3, TMW);
+    LdaImm(cpu, 0xfbb7, 0x10);
+    StaLong(cpu, 0xfbba, CGWSEL);
+    /* State of the tasks: $ED9D is their signal, $ED9F the half of the tilemap in use. */
+    SetAbs(cpu, 0xfbbe, 0xed9d, 1);
+    SetAbs(cpu, 0xfbc4, 0xed9f, 0);
+    /* Fade in slowly with the music. */
+    SetAbs(cpu, 0xfbca, 0x7f, 0x102);
+    GUEST_CALL(PlayMusic(cpu, 0xfbd0, MUSIC_LAST_SCREEN));
+    JSL_AWAY(0xfbd7, 0x808fc8);   /* ScreenFadeInWait */
+    /* The other tasks. */
+    GUEST_CALL(CreateTask(cpu, 0xfbdb, 0xe7));
+    GUEST_CALL(CreateTask(cpu, 0xfbe2, 0xe8));
+    GUEST_CALL(CreateTask(cpu, 0xfbe9, 0xe9));
+    for (;;) {
+        /* Nothing ends this. */
+        JSL_AWAY(0xfbf0, 0x808f5b);
+        Bra(cpu, 0xfbf4);
+    }
+    }
+}
+
+const KdcRoutine kdc_title_sprites_routines[] = {
+    { 0x84f9e1, 0, 0, MenuPointerTask, RESUMES(0xf9fa, 0xfa05, 0xfa10, 0xfa1b) },
+    { 0x84fa1d, 3, 0, TitleBounceTask, RESUMES(0xfaa9) },
+    { 0x84fae4, 3, 0, TitleBounceUpdate, NULL },
+    { 0x84fb26, 0, 0, LastScreenShow, RESUMES(0xfb43, 0xfb50, 0xfb61, 0xfbdb, 0xfbf4) },
+};
+const unsigned kdc_title_sprites_routine_count =
+    sizeof(kdc_title_sprites_routines) / sizeof(kdc_title_sprites_routines[0]);

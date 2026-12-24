@@ -45,7 +45,7 @@ enum {
 #define ELEVATION_FRACTIONS 0x888000u
 #define ELEVATION_LEVELS 0x8880c8u
 
-/* Still lifted, or in another unit without a header for it. */
+/* In another unit without a header for it. */
 RecompReturn KdcHleObstacleVelocityRotate(CpuState *cpu);
 RecompReturn KdcHleSoundEffectPlay(CpuState *cpu);
 
@@ -574,7 +574,7 @@ static RecompReturn UfoStart(CpuState *cpu) {
     SetAbsY(cpu, 0xcd04, PLAYER_POSE, POSE_UFO);
     StzAbs(cpu, 0xcd0a, ABILITY_MODE);
     SetAbsY(cpu, 0xcd0d, PLAYER_IMAGE, 0);
-    GUEST_CALL(CreateTask(cpu, 0xcd13, TASK_UFO_BEAM));
+    GUEST_CALL(CreateTask(cpu, 0xcd13, TASK_UFO));
     SetAbsY(cpu, 0xcd1a, TASK_WORD_B, 0xffff);
     Phy(cpu, 0xcd20);
     GUEST_CALL(CreateTask(cpu, 0xcd21, TASK_UFO_LIGHT));
@@ -903,7 +903,7 @@ static RecompReturn FireballRuns(CpuState *cpu) {
     SetAbs(cpu, 0xd006, BALL_LAYER, 0);
     LdxAbs(cpu, 0xd00c, PLAYER);
     SetAbsX(cpu, 0xd00f, PLAYER_POSE, POSE_ROLLING);
-    GUEST_CALL(CreateTask(cpu, 0xd015, TASK_LANDING_STARS));
+    GUEST_CALL(CreateTask(cpu, 0xd015, TASK_COOL_DOWN));
     LdaAbs(cpu, 0xd01c, PLAYER);
     StaAbsY(cpu, 0xd01f, TASK_WORD_B);
     LdaImm(cpu, 0xd022, TASK_LANDING_PUFF);
@@ -2154,7 +2154,7 @@ static RecompReturn AbilityAnnounce(CpuState *cpu) {
 
 /* $82:DA15: with a task of its own. */
 static RecompReturn AnnounceParasol(CpuState *cpu) {
-    GUEST_CALL(CreateTask(cpu, 0xda15, TASK_STONE_FALLS));
+    GUEST_CALL(CreateTask(cpu, 0xda15, TASK_PARASOL_LOOSE));
     SetAbsY(cpu, 0xda1c, TASK_WORD_B, 0);
     Bra(cpu, 0xda22);
     return AnnounceByHeading(cpu);

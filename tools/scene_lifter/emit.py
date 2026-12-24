@@ -15,15 +15,15 @@ SERVICES = {
     'Clone': (0x80e732, 0x1018, "Clone the running task. Operand: the clone's number."),
     'ShowFrame': (0x80e78d, 0x1030, 'Show a picture ($FF: none), then sleep. Operands: picture, frames.'),
     'Place': (0x80e7bb, 0x105e, 'Operands: X, Y. Clears the fractions.'),
-    'SpeedX': (0x80e7e1, 0x1084, 'Operand: X speed.'),
-    'SpeedY': (0x80e800, 0x10a3, 'Operand: Y speed.'),
-    'SpeedZ': (0x80e81f, 0x10c2, 'Operand: Z speed. Clears its extension.'),
-    'Arguments': (0x80e844, 0x10e7, 'Operands: two words that the task type interprets.'),
-    'SpeedXyz': (0x80e861, 0x1104, 'Operands: X, Y and Z speed.'),
-    'Halt': (0x80e8ae, 0x1151, 'Clear all speeds.'),
-    'SpeedXy': (0x80e8c7, 0x116a, 'Operands: X and Y speed.'),
-    'SpeedXz': (0x80e8fa, 0x119d, 'Operands: X and Z speed.'),
-    'SpeedYz': (0x80e933, 0x11d6, 'Operands: Y and Z speed.'),
+    'Head': (0x80e7e1, 0x1084, 'Operands: heading, turn.'),
+    'Run': (0x80e800, 0x10a3, 'Operands: speed, acceleration.'),
+    'Pulled': (0x80e81f, 0x10c2, 'Operands: heading of the pull, pull. It starts from rest.'),
+    'Drift': (0x80e844, 0x10e7, 'Operands: X and Y of a constant velocity.'),
+    'MovePulled': (0x80e861, 0x1104, 'Operands: those of Head, Run and Pulled.'),
+    'Halt': (0x80e8ae, 0x1151, 'Clear heading, speed and pull.'),
+    'Move': (0x80e8c7, 0x116a, 'Operands: those of Head and Run.'),
+    'HeadPulled': (0x80e8fa, 0x119d, 'Operands: those of Head and Pulled.'),
+    'RunPulled': (0x80e933, 0x11d6, 'Operands: those of Run and Pulled.'),
 }
 SERVICE_ROM_PCS = {entry[0] for entry in SERVICES.values()}
 
@@ -183,11 +183,14 @@ def _services_source(routines, names):
 
 
 def _called_from(paths, routines, names):
-    """The lifted routines and older units that maintained scene units mention."""
-    words = {word for path in paths for word in re.findall(r'\b\w+\b', path.read_text(encoding='utf-8'))}
+    """The lifted routines that maintained scene units mention, and the older units that
+    they continue in."""
+    source = '\n'.join(path.read_text(encoding='utf-8') for path in paths)
+    words = set(re.findall(r'\b\w+\b', source))
+    ends = set(re.findall(r'\breturn (\w+)\(cpu\);', source))
     public = {head for head in routines.code
               if head not in routines.maintained and names.routine(head) in words}
-    return public, {name for name in routines.callable_units.values() if name in words}
+    return public, {name for name in routines.callable_units.values() if name in ends}
 
 
 def sources(routines, ownership):
@@ -204,13 +207,17 @@ def sources(routines, ownership):
                 structures[head] = structure, structure.render()
     files = {f'scene_{unit.name}.c': _unit_source(unit, routines, names, structures, registered)
              for unit in units}
-    files['scene_task_services.c'] = _services_source(routines, names)
-    tables = ['task_services', *(unit.name for unit in units), *ownership.scene_units]
+    tables = [*(unit.name for unit in units), *ownership.scene_units]
+    if 'task_services' not in tables:
+        files['scene_task_services.c'] = _services_source(routines, names)
+        tables.insert(0, 'task_services')
     header = [f'/* {COPYRIGHT_NOTE} */', '#ifndef KDC_SCENES_H', '#define KDC_SCENES_H', '',
-              '#include "decomp_scene_ops.h"', '', '/* Named in recomp/scene_names.toml. */', 'enum {',
-              *(f'    {name} = 0x{address:x},' for address, name in sorted(
-                  [*names.memory_names.items(), *names.page_names.items()])),
-              '};', '', '/* Called from other files. */',
+              '#include "decomp_scene_ops.h"', '']
+    memory = sorted([*names.memory_names.items(), *names.page_names.items()])
+    if memory:
+        header += ['/* Named in recomp/scene_names.toml. */', 'enum {',
+                   *(f'    {name} = 0x{address:x},' for address, name in memory), '};', '']
+    header += ['/* Called from other files. */',
               *(f'RecompReturn {names.routine(head)}(CpuState *cpu);' for head in sorted(public)), '',
               '/* Hand-written routines that lifted code continues at. */', '#define KDC_SCENE_TAILS(X) \\',
               *(f'    X({name}, 0x{pc:06x}) \\' for pc, name in sorted(routines.callable_units.items())

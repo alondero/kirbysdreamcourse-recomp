@@ -46,6 +46,8 @@ def maintained_scenes():
             rows = re.findall(r'^    \{ 0x([0-9a-f]{6}), (\d), \w+, (\w+),', table, re.M)
             if len(rows) != len(re.findall(r'^ *\{', table, re.M)):
                 raise ValueError(f'{path.name}: a row of kdc_{unit}_routines is not readable')
+            # The task services run from RAM and are listed by the PC they are copied from too.
+            rows += re.findall(r'^    SERVICE\(bank, 0x([0-9a-f]{6}), 0x[0-9a-f]{4}, (\d), (\w+)\)', source, re.M)
             yield unit, path, {_hex(pc): (int(size), name) for pc, size, name in rows}
 
 
@@ -77,6 +79,8 @@ class Ownership:
         for symbol in inventory['func']:
             bank = (symbol.get('bank', 0) | 0x80) << 16
             pc = bank | _hex(symbol['addr'])
+            if symbol['name'] in traced and pc not in self.maintained:
+                continue                  # part of a routine that the walk finds; no entry
             if symbol['name'] in replaced:
                 self.inventory[pc] = symbol['entry_m'], symbol['entry_x']
                 if symbol['name'] in traced:

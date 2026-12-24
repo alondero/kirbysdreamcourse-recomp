@@ -65,14 +65,6 @@ static void BallsToSpheres(CpuState *cpu, uint16_t pc) {
     }
 }
 
-/* Still lifted, or in another unit without a header for it. */
-RecompReturn Routine_80f8f9(CpuState *cpu);
-RecompReturn Routine_81a121(CpuState *cpu);
-RecompReturn Routine_81a23e(CpuState *cpu);
-RecompReturn Routine_81a406(CpuState *cpu);
-RecompReturn Routine_81a5cd(CpuState *cpu);
-RecompReturn Routine_87eeee(CpuState *cpu);
-
 static RecompReturn BallsTouchAtStart(CpuState *cpu);
 static RecompReturn LaunchEffects(CpuState *cpu);
 static RecompReturn HurtTimes(CpuState *cpu);
@@ -143,13 +135,13 @@ static RecompReturn ShotRun(CpuState *cpu) {
             StaAbs(cpu, 0xc04f, OTHER_PLAYER);
             GUEST_CALL(JslGuest(cpu, 0xc052, PLAYER_STATE_LOAD));
             GUEST_CALL(JslGuest(cpu, 0xc056, BALL_STEP));
-            GUEST_CALL(JslBody(cpu, 0xc05a, 0x87, Routine_87eeee));
+            GUEST_CALL(JslBody(cpu, 0xc05a, 0x87, BattleBallHitsBoss));
             JSL_AWAY(0xc05e, ABILITY_UPDATE);
             JSL_AWAY(0xc062, REACTION_UPDATE);
-            GUEST_CALL(JslBody(cpu, 0xc066, 0x81, Routine_81a121));
-            GUEST_CALL(JslBody(cpu, 0xc06a, 0x81, Routine_81a23e));
+            GUEST_CALL(JslBody(cpu, 0xc066, 0x81, BallPictureUpdate));
+            GUEST_CALL(JslBody(cpu, 0xc06a, 0x81, BallShadowUpdate));
             GUEST_CALL(JslGuest(cpu, 0xc06e, TERRAIN_OCCLUSION));
-            GUEST_CALL(JslBody(cpu, 0xc072, 0x81, Routine_81a5cd));
+            GUEST_CALL(JslBody(cpu, 0xc072, 0x81, BallStopTest));
             JSL_AWAY(0xc076, ABILITY_CHECK);
             /* It fell off the course in this step. With two players that costs energy. */
             LdaAbs(cpu, 0xc07a, FELL_OUT);
@@ -168,7 +160,7 @@ static RecompReturn ShotRun(CpuState *cpu) {
                     }
                 }
             }
-            GUEST_CALL(JslBody(cpu, 0xc09d, 0x81, Routine_81a406));
+            GUEST_CALL(JslBody(cpu, 0xc09d, 0x81, BallEdgeStar));
             GUEST_CALL(JslGuest(cpu, 0xc0a1, PLAYER_STATE_STORE));
             LdxImm(cpu, 0xc0a5, 0);
             /* A foe hit it: start the reaction it asked for. */
@@ -199,10 +191,10 @@ static RecompReturn ShotRun(CpuState *cpu) {
             GUEST_CALL(JslGuest(cpu, 0xc0e3, BALL_STEP));
             JSL_AWAY(0xc0e7, ABILITY_UPDATE);
             JSL_AWAY(0xc0eb, REACTION_UPDATE);
-            GUEST_CALL(JslBody(cpu, 0xc0ef, 0x81, Routine_81a121));
-            GUEST_CALL(JslBody(cpu, 0xc0f3, 0x81, Routine_81a23e));
+            GUEST_CALL(JslBody(cpu, 0xc0ef, 0x81, BallPictureUpdate));
+            GUEST_CALL(JslBody(cpu, 0xc0f3, 0x81, BallShadowUpdate));
             GUEST_CALL(JslGuest(cpu, 0xc0f7, TERRAIN_OCCLUSION));
-            GUEST_CALL(JslBody(cpu, 0xc0fb, 0x81, Routine_81a5cd));
+            GUEST_CALL(JslBody(cpu, 0xc0fb, 0x81, BallStopTest));
             JSL_AWAY(0xc0ff, ABILITY_CHECK);
             LdaAbs(cpu, 0xc103, FELL_OUT);
             AndAbs(cpu, 0xc106, PLAYER_FELL_OUT + 2);
@@ -217,7 +209,7 @@ static RecompReturn ShotRun(CpuState *cpu) {
                     GUEST_CALL(JsrBody(cpu, 0xc11e, HurtTimes));
                 }
             }
-            GUEST_CALL(JslBody(cpu, 0xc121, 0x81, Routine_81a406));
+            GUEST_CALL(JslBody(cpu, 0xc121, 0x81, BallEdgeStar));
             GUEST_CALL(JslGuest(cpu, 0xc125, PLAYER_STATE_STORE));
             LdaAbs(cpu, 0xc129, PLAYER_REACTION + 2);
             if (!Beq(cpu, 0xc12c)) {
@@ -234,7 +226,7 @@ static RecompReturn ShotRun(CpuState *cpu) {
         LdaAbs(cpu, 0xc140, TWO_PLAYERS);
         if (!Beq(cpu, 0xc143)) {
             JSL_AWAY(0xc145, BALLS_CONTACT);
-            GUEST_CALL(JslBody(cpu, 0xc149, 0x80, Routine_80f8f9));
+            GUEST_CALL(JslBody(cpu, 0xc149, 0x80, NoEnergyMarksUpdate));
         }
         JSL_AWAY(0xc14d, FRAME_WAIT);
         LdaAbs(cpu, 0xc151, SHOT_CUT_SHORT);
@@ -491,7 +483,7 @@ static RecompReturn ContactDamage(CpuState *cpu) {
                 Pla(cpu, 0xc3e4);
                 DecA(cpu, 0xc3e5);
             } while (Bne(cpu, 0xc3e6));
-            GUEST_CALL(JslBody(cpu, 0xc3e8, 0x80, Routine_80f8f9));
+            GUEST_CALL(JslBody(cpu, 0xc3e8, 0x80, NoEnergyMarksUpdate));
             Bra(cpu, 0xc3ec);
         } else {
             Txa(cpu, 0xc3ee);

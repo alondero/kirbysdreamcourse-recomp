@@ -40,12 +40,15 @@ typedef struct Case {
     uint16_t a, x;
     int saved_x;                 /* pushed above the return frame; -1: nothing */
     uint32_t enters[3];          /* entries whose C has to run */
+    uint8_t count;               /* at $40 of the direct page; 0: 2, a row of the handicap grid */
 } Case;
 static const Case kCases[] = {
     { "JSR to a routine that ends in KdcHleGridPaint", 0x83debc, 2, 0x00, 3, 0x0c00, -1, { 0x83def0 } },
     { "the routine around it", 0x83deb7, 2, 0x00, 0, 0, -1, { 0x83deb7, 0x83def0 } },
     { "wait in a loop with 8-bit A", 0x81d985, 2, CPU_P_M, 0x1234, 0, 0x37, { 0x81d985 } },
     { "indirect call with 8-bit A", 0x809ad7, 2, CPU_P_M, 0x1234, 0, -1, { 0x809ad7 } },
+    { "last random place with 8-bit A and X", 0x808f17, 3, CPU_P_M | CPU_P_X, 0x1234, 0x56, -1, { 0x808f17 } },
+    { "last of 256 random places", 0x808f28, 3, CPU_P_M | CPU_P_X, 0x1234, 0x56, -1, { 0x808f28 }, 0xff },
 };
 
 /* ---- The machine ---- */
@@ -191,7 +194,7 @@ static void start(const Case *c) {
     for (unsigned i = 0; i < WRAM_SIZE; ++i) g_m.wram[i] = (uint8_t)(i * 7 + (i >> 8) * 13);
     memset(g_m.wram, 0, 0x100);                  /* no uploads are queued */
     memset(g_m.wram + TASK_PAGE, 0, 0x100);
-    g_m.wram[TASK_PAGE + 0x40] = 2;              /* rows of the handicap grid */
+    g_m.wram[TASK_PAGE + 0x40] = c->count ? c->count : 2;    /* rows of the handicap grid */
     g_m.wram[TASK_PAGE + 0x42] = 3;
     g_m.wram[FLAG] = 0;
     cpu->S = STACK;

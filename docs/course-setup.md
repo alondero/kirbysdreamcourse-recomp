@@ -2,8 +2,7 @@
 
 `src/decomp_course_entry.c` (`$82:B0A4-$82:B2EA`) and `src/decomp_course_objects.c`
 (`$82:B2EB-$82:BDBB`, `$82:EEED-$82:EF22`) prepare a hole. The course loader in bank `$80`
-and the routines that it shares with the menus are still lifted; see
-[scene-lifter.md](scene-lifter.md).
+is described in [hole-flow.md](hole-flow.md).
 
 ## Order of events
 

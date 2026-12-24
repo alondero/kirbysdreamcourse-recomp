@@ -69,17 +69,6 @@ enum {
 #define SCORE_CAMERA 0x83c8a0u
 #define SCORE_MUSIC 0x83d2abu
 
-/* Still lifted, or in another unit without a header for it. */
-RecompReturn Routine_80c025(CpuState *cpu);
-RecompReturn Routine_80c036(CpuState *cpu);
-RecompReturn Routine_80c12c(CpuState *cpu);
-RecompReturn Routine_80c2f5(CpuState *cpu);
-RecompReturn Routine_80c342(CpuState *cpu);
-RecompReturn Routine_80c4ff(CpuState *cpu);
-RecompReturn Routine_80c611(CpuState *cpu);
-RecompReturn Routine_80cabc(CpuState *cpu);
-RecompReturn Routine_80f6fe(CpuState *cpu);
-
 static RecompReturn LessonChecksum(CpuState *cpu);
 static RecompReturn LessonMarkSeen(CpuState *cpu);
 static RecompReturn RowTilesLoad(CpuState *cpu);
@@ -109,9 +98,9 @@ static void SumSavedWords(CpuState *cpu, uint16_t pc) {
 static RecompReturn LessonSelect(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JslGuest(cpu, 0xf5ba, SOUND_SILENCE));
-    GUEST_CALL(JslBody(cpu, 0xf5be, 0x80, Routine_80c025));
+    GUEST_CALL(JslBody(cpu, 0xf5be, 0x80, SceneReset));
     LdaImm(cpu, 0xf5c2, 0xd);
-    GUEST_CALL(JslBody(cpu, 0xf5c5, 0x80, Routine_80cabc));
+    GUEST_CALL(JslBody(cpu, 0xf5c5, 0x80, DisplayLayoutLoad));
     /* Damaged or never used save memory starts empty. */
     GUEST_CALL(JslBody(cpu, 0xf5c9, 0x82, LessonChecksum));
     CmpLong(cpu, 0xf5cd, SAVED_CHECKSUM);
@@ -411,8 +400,8 @@ RecompReturn LessonProgressClear(CpuState *cpu) {
 static RecompReturn MapSelect(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0xf903, 0x11);
-    GUEST_CALL(JslBody(cpu, 0xf906, 0x80, Routine_80cabc));
-    GUEST_CALL(JslBody(cpu, 0xf90a, 0x80, Routine_80c025));
+    GUEST_CALL(JslBody(cpu, 0xf906, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xf90a, 0x80, SceneReset));
     GUEST_CALL(JslGuest(cpu, 0xf90e, SOUND_SILENCE));
     GUEST_CALL(JslGuest(cpu, 0xf912, VOLUME_FULL));
     LdaImm(cpu, 0xf916, 0x92);
@@ -784,7 +773,7 @@ static RecompReturn SingleHolePlay(CpuState *cpu) {
     }
     StzAbs(cpu, 0xfc0a, TWO_PLAYERS);
     StzAbs(cpu, 0xfc0d, 0x6a58);
-    GUEST_CALL(JslBody(cpu, 0xfc10, 0x80, Routine_80c036));
+    GUEST_CALL(JslBody(cpu, 0xfc10, 0x80, GameStateReset));
     LdaAbs(cpu, 0xfc14, CHOSEN_SET);
     /* Courses 8 to 15 are the extra set. */
     StaAbs(cpu, 0xfc17, EXTRA_SET);
@@ -800,12 +789,12 @@ static RecompReturn SingleHolePlay(CpuState *cpu) {
     AslA(cpu, 0xfc2e);
     StaAbs(cpu, 0xfc2f, HOLE_WORD);
     LdaImm(cpu, 0xfc32, 1);
-    GUEST_CALL(JslBody(cpu, 0xfc35, 0x80, Routine_80f6fe));
-    GUEST_CALL(JslBody(cpu, 0xfc39, 0x80, Routine_80c12c));
+    GUEST_CALL(JslBody(cpu, 0xfc35, 0x80, BuiltInPictureLoad));
+    GUEST_CALL(JslBody(cpu, 0xfc39, 0x80, HoleOrderChoose));
     JSL_AWAY(0xfc3d, COURSE_BEGIN);
-    GUEST_CALL(JslBody(cpu, 0xfc41, 0x80, Routine_80c2f5));
+    GUEST_CALL(JslBody(cpu, 0xfc41, 0x80, LastHoleCheck));
     JSL_AWAY(0xfc45, COURSE_GRAPHICS);
-    GUEST_CALL(JslBody(cpu, 0xfc49, 0x80, Routine_80c342));
+    GUEST_CALL(JslBody(cpu, 0xfc49, 0x80, HoleBallsPlace));
     JSL_AWAY(0xfc4d, COURSE_OBJECTS);
     JSL_AWAY(0xfc51, COURSE_READY);
     for (;;) {
@@ -826,7 +815,7 @@ static RecompReturn SingleHolePlay(CpuState *cpu) {
         JSL_AWAY(0xfc74, FIRST_SHOT_INTRO);
         StzAbs(cpu, 0xfc78, SPRITES_HELD);
         JSL_AWAY(0xfc7b, TURN_WAKE);
-        GUEST_CALL(JslBody(cpu, 0xfc7f, 0x80, Routine_80c4ff));
+        GUEST_CALL(JslBody(cpu, 0xfc7f, 0x80, TurnCountAndPrepare));
         StzAbs(cpu, 0xfc83, SPIN_DELAY);
         for (;;) {
             /* Sprites that still move in. */
@@ -857,7 +846,7 @@ static RecompReturn SingleHolePlay(CpuState *cpu) {
         LdaAbs(cpu, 0xfcc4, CHOSEN_SPIN_AHEAD);
         StaAbs(cpu, 0xfcc7, PLAYER_SPIN_AHEAD);
         GUEST_CALL(JslBody(cpu, 0xfcca, 0x82, ReturnPointsSave));
-        GUEST_CALL(JslBody(cpu, 0xfcce, 0x80, Routine_80c611));
+        GUEST_CALL(JslBody(cpu, 0xfcce, 0x80, ShotBallPrepare));
         JSL_AWAY(0xfcd2, SHOT_RUN);
         StzAbs(cpu, 0xfcd6, SHOT_STARTED);
         IncAbs(cpu, 0xfcd9, SHOT_COUNT);

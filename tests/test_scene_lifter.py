@@ -11,6 +11,9 @@ from tools.scene_lifter import emit, rom as rom_module
 from tools.scene_lifter.ownership import maintained_scenes
 from tools.scene_lifter.routines import MODE_SHELL
 
+# The BRK that an unused routine of the original runs into; the interpreter takes it.
+CRASH = 0x808f3e
+
 SHARDS = 4
 CASES = 200
 # Paths that few random machines take: {entry: runs}.
@@ -50,9 +53,9 @@ class SceneLifterTests(NativeTest):
         frames = {pc: frame for pc, frame, _, resume in entries if not resume}
         # Ends in KdcHleGridPaint, whose return is an RTS.
         self.assertEqual((routines.frame_size(0x83def0), frames[0x83def0]), (2, 2))
-        # Waits with an 8-bit accumulator.
+        # Go on with an 8-bit accumulator. Each has a case in tests/scene_arrivals_test.c.
         self.assertEqual([hex(pc) for pc, _, status, resume in entries if resume and status],
-                         ['0x809ad7', '0x81d985'])
+                         ['0x808f17', '0x808f28', '0x809ad7', '0x81d985'])
 
     def test_a_frame_size_is_never_guessed(self):
         rom = self.usa_rom()
@@ -122,8 +125,9 @@ class SceneLifterTests(NativeTest):
             executed |= {pc for pc in routines.code[head]
                          if any(bank | ram + pc - head in executed
                                 for bank in (0x830000, 0x840000, 0x850000, 0x860000))}
-        self.assertEqual([hex(pc) for pc in sorted(set(routines.of) - executed)], [],
+        self.assertEqual([hex(pc) for pc in sorted(set(routines.of) - executed)], [hex(CRASH)],
                          'instructions that no run reached')
+        self.assertEqual({pc for pc in routines.of if routines.decode(pc).mn == 'BRK'}, {CRASH})
         # Nothing but the processor-mode shell is left to the interpreter.
         everything = set(routines.map.widths)
         self.assertEqual({pc for pc in everything if pc not in routines.of and

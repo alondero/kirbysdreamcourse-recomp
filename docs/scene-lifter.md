@@ -1,20 +1,20 @@
 # Scene lifter
 
-`tools/scene_lifter` translates the game code that no hand-written unit owns into
-structured C. `tools/setup.py` runs it during every build with a ROM, writes the result
-to `local/<name>/generated/scenes/` and compiles it into the game. The output is
-generated game source: it stays private and is never committed or uploaded.
+`tools/scene_lifter` follows the game's code through the verified ROM. It has two jobs:
 
-With it the whole game runs from C, except twelve instructions that depend on processor
-modes: the reset code up to its `REP #$30`, and the `JMP`, `PHP`, `REP` and `RTI` of the NMI.
-The interpreter runs those. It also finishes a routine that a frame's end interrupts, up
-to the next PC where C can be entered, as it does for hand-written units.
+- **Check.** It knows every routine, its register widths, its return frame and where it waits.
+  From that, `tests/test_scene_lifter.py` proves that the maintained scene units in
+  `src/decomp_*.c` behave like the original and leave nothing out, and
+  `recomp/code_coverage.toml` counts who owns each instruction.
+- **Fill in.** Code that no unit owns is translated to structured C in
+  `local/<name>/generated/scenes/`. Today no such code is left, and `tools/setup.py` gets only
+  the index of the units from it. If a unit is taken out of `src/`, the build still works. Such
+  C is generated game source: it stays private and is never committed or uploaded.
 
-This is a step towards decompilation, not the end of it. Lifted C has the original's
-control flow as loops and conditions and uses named helpers for waits, tasks, uploads and
-sounds, but most routines and fields still have addresses for names. A unit counts as
-decompiled once it is maintained source in `src/`; see [decompilation.md](decompilation.md).
-The [progress report](decompilation-progress/index.html) shows both shares.
+The whole game runs from C, except 13 instructions: the reset code up to its `REP #$30`, the
+`JMP`, `PHP`, `REP` and `RTI` of the NMI, which depend on processor modes, and a `BRK` in a
+routine that is never used. The interpreter runs those. It also finishes a routine that a frame's end interrupts, up to the
+next PC where C can be entered.
 
 ## Stages
 
@@ -25,7 +25,7 @@ The [progress report](decompilation-progress/index.html) shows both shares.
 | `code_map.py` | Follows control flow from the task table, calls, jump tables, callbacks and `recomp/scene_entries.txt`, with the register widths of each instruction. |
 | `routines.py` | Divides the unowned instructions into routines and finds those that wait or leave through a pointer. |
 | `structure.py` | Writes one routine as C. |
-| `emit.py` | Writes the files, their tables of entry points and the task services that the game copies to RAM. |
+| `emit.py` | Writes the files, their tables of entry points and the index of all scene units. |
 
 `src/decomp_65816.h` and `src/decomp_scene_ops.h` hold the helpers that the C uses.
 `src/scene_entries.c` registers every routine and resume point as a recovered entry.
@@ -67,8 +67,8 @@ a hand-written unit.
    evidence supports, explain what is not obvious, and document the unit. Replace
    instruction sequences by what they compute only where the exact timing survives.
 3. End the file with the `KdcRoutine` table of its routines, `kdc_<unit>_routines`, in the
-   format of the generated files. Add the file to `KDC_MAINTAINED_SCENES` in
-   `CMakeLists.txt` and declare what other files call in a header.
+   format of the generated files. `CMakeLists.txt` finds the file by
+   that table. Declare what other files call in `src/decomp_course_scenes.h`.
 4. Remove the routines' names from `recomp/scene_names.toml`, add rows to
    `decompilation.toml`, and update the coverage and the report.
 
@@ -77,14 +77,62 @@ and registers their entries, but still follows their code. So the test below com
 maintained scene unit with the original like lifted code, and it also fails if a table lists
 an address that is not code.
 
-The units of bank `$82` were made this way: `course_entry`, `course_objects`, `shot`,
-`abilities`, `reactions` and `map_select`. A private script drafted them from the lifted C
-with the names and comments that were written for each routine. It put in names of memory,
-calls and poses, and folded repeated stores into loops. The files are now the source;
-nothing generates them again.
+All scene units were made this way. A private script drafted them from the lifted C with the
+names, notes, comments and constants that were written for each routine, and folded repeated
+stores into loops. The files are now the source; nothing generates them again.
 
-Names for routines and memory that stay lifted go to `recomp/scene_names.toml`, with their
-source.
+`src/decomp_scene_memory.h` names the memory that many scene units share. What one unit owns
+is named in that unit. The words `TASK_WORD_A` to `TASK_WORD_J` belong to the running task,
+and the comments of a unit say what they hold.
+
+`src/decomp_task_services.c` is special: the game copies those routines to RAM, so its table
+lists them once for every bank that calls them.
+
+## Scene units by topic
+
+Each unit `<name>` is `src/decomp_<name>.c`. Its page tells what the code does, how sure the
+names are and what is still open.
+
+| Page | Units |
+| --- | --- |
+| [The actor engine](actor-engine.md) | `actor_engine` |
+| [The award ceremony](award-ceremony.md) | `award_ceremony` |
+| [Sounds and marks that accompany a ball](ball-effects.md) | `ball_effects` |
+| [Ball picture and the end of a shot](ball-picture.md) | `ball_picture` |
+| [Kirby's pictures by direction, and the script calls of the ball](ball-pictures-by-direction.md) | `ball_script_calls`, `kirby_pictures` |
+| [The warning screen at reset](boot-warning.md) | `copy_warning` |
+| [Tasks that animate colors](color-tasks.md) | `color_tasks` |
+| [Actors of a course: tasks of bank $84, $BA95-$FFFF](course-actors.md) | `ball_marks`, `cup_scene`, `gordos`, `hole_in_one`, `kracko`, `scenery_animation`, `sky_switch`, `title_sprites` |
+| [The foes on the course](course-foes.md) | `course_foes` |
+| [The course introduction](course-introduction.md) | `course_intro`, `intro_actors`, `intro_solo_a`, `intro_solo_b`, `intro_versus_first`, `intro_versus_second` |
+| [The course map](course-map.md) | `course_map`, `course_map_actors` |
+| [Entering a hole and building its objects](course-setup.md) | `course_entry` |
+| [The dances of the award ceremony](dances.md) | `award_dance`, `award_scene`, `award_tie_dance` |
+| [The ending scenes](ending-scenes.md) | `ending_scenes` |
+| [The way back after a fall](fall-return.md) | `fall_return` |
+| [Pictures of the save files and their editor](file-pictures.md) | `file_pictures`, `picture_editor` |
+| [The final battle](final-battle.md) | `battle_boss`, `battle_minions`, `final_battle` |
+| [Game over: the title and the choice](game-over.md) | `game_over_choice`, `game_over_scenes` |
+| [Graphics and palette sets](graphics-sets.md) | `graphics_sets`, `palette_sets` |
+| [From reset to the end of a course](hole-flow.md) | `camera_follow`, `game_flow`, `hole_setup` |
+| [A lost life, and bubbles](last-breath-and-bubbles.md) | `last_breath_and_bubbles` |
+| [Lesson texts, and the return of a lost ball](lesson-script.md) | `ball_return`, `lesson_script` |
+| [Lessons and MAP SELECT](lessons-and-map-select.md) | `map_select` |
+| [Title screen, menus and course select](menus.md) | `course_result_message`, `match_course_select`, `menu_window`, `mode_menu` |
+| [Order and handicap screen, recorded demos](order-and-demo.md) | `demo_playback`, `order_handicap` |
+| [The Order Roll](order-roll.md) | `order_roll` |
+| [The second check of the program](save-check.md) | `award_code_check` |
+| [Save files, score records and their screens](save-files.md) | `file_screen`, `file_window`, `save_files`, `score_records` |
+| [The end of a hole: cup scene, score card, game over](score-cards.md) | `cup_camera`, `game_over`, `score_card` |
+| [Frames, screens and task helpers](screen-and-tasks.md) | `background_work`, `engine_entries`, `screen_services`, `task_helpers`, `task_services` |
+| [The shot, abilities and reactions](shot-and-abilities.md) | `abilities`, `reactions`, `shot` |
+| [Effects of a shot, the UFO and the parasol](shot-effects.md) | `ability_effects`, `impact_effects`, `ufo_and_parasol` |
+| [The shot panel, the shot number and the status bar](shot-panel-and-status-bar.md) | `shot_panel`, `status_bar` |
+| [Special floors](special-floors.md) | `course_objects` |
+| [The ride on a star](star-ride.md) | `ready_sign`, `star_ride` |
+| [The contents of the status bar](status-numbers.md) | `status_numbers` |
+| [Unused code](unused-code.md) | `unused_code` |
+| [Stars at warps and boosters](warp-and-booster-effects.md) | `warp_and_booster_effects` |
 
 ## Evidence
 

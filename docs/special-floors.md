@@ -56,7 +56,8 @@ The names follow the hole editor (`src/editor_parts.c`). Findings from the code:
   No course uses them.
 - **Spinners** `$72`, `$73` and `$76`-`$7B` are in no course.
 - **Sun and moon switches** and the **Transformer** are only in two-player courses.
-- Task type `$5E`, started by `$82:AF90`, has no known role.
+- Task type `$5E`, started by `$82:AF90`, is the mark that rises from the cup; see
+  [course-actors.md](course-actors.md).
 
 ## Waiting inside a handler
 

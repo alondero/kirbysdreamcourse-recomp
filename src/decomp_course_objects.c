@@ -31,7 +31,7 @@ enum {
     /* Task types. */
     TASK_BELTS = 0x70, TASK_WATER = 0x71, TASK_WARPS = 0x72, TASK_BOOSTERS = 0x73,
     TASK_SKY_SWITCH = 0x74, TASK_SPINNER_SWITCH = 0x75, TASK_WATER_SWITCH = 0x76,
-    TASK_FOE_ART = 0x77, TASK_SPINNERS = 0x7f, TASK_MAP_FOE = 0xc3,
+    TASK_FOE_ART = 0x77, TASK_SPINNERS = 0x7f, TASK_INTRO_FOE = 0xc3,
 
     /* Directions in which a piece of Gordo path is open. */
     PATH_UP = 1, PATH_RIGHT = 2, PATH_DOWN = 4, PATH_LEFT = 8,
@@ -57,10 +57,6 @@ enum {
 /* Task type by floor kind. $FFFF: no object, but a warp is noted. $8000: no task. */
 #define OBJECT_TASKS 0x82bdbcu
 #define BALL_CELL_UPDATE 0x819479u
-
-/* Still lifted, or in another unit without a header for it. */
-RecompReturn Routine_84dd34(CpuState *cpu);
-RecompReturn Routine_8597ba(CpuState *cpu);
 
 static RecompReturn ObjectAdd(CpuState *cpu);
 static RecompReturn WarpAdd(CpuState *cpu);
@@ -277,9 +273,9 @@ static RecompReturn ObjectHeight(CpuState *cpu) {
     return Rts(cpu, 0xb476);
 }
 
-/* $82:B497: the foes on the course map, from a list at Y:A. An entry is a kind with a second
- * byte, a delay and a place. Ends at a negative word. */
-RecompReturn MapFoesBuild(CpuState *cpu) {
+/* $82:B497: the foes of a course's introduction, from a list at Y:A. An entry is a kind with
+ * a second byte, a delay and a place. Ends at a negative word. */
+RecompReturn IntroFoesBuild(CpuState *cpu) {
     StaDp(cpu, 0xb497, 0x00);
     StyDp(cpu, 0xb499, 0x02);
     StzDp(cpu, 0xb49b, 0x04);
@@ -325,7 +321,7 @@ RecompReturn MapFoesBuild(CpuState *cpu) {
         StyAbs(cpu, 0xb525, FOE_COUNT);
         SubImm(cpu, 0xb528, 0xfffc);
         Tay(cpu, 0xb52c);
-        LdaImm(cpu, 0xb52d, TASK_MAP_FOE);
+        LdaImm(cpu, 0xb52d, TASK_INTRO_FOE);
         GUEST_CALL(JslGuest(cpu, 0xb530, TASK_CREATE_WORLD));
         StyDp(cpu, 0xb534, 0x52);
         Tya(cpu, 0xb536);
@@ -647,7 +643,7 @@ static RecompReturn FoeArtUpload(CpuState *cpu) {
     StaDpLongY(cpu, 0xb904, 0xbc);
     Rep(cpu, 0xb906, 0x20);
     LdaDp(cpu, 0xb908, 0xbc);
-    GUEST_CALL(JslBody(cpu, 0xb90a, 0x85, Routine_8597ba));
+    GUEST_CALL(JslBody(cpu, 0xb90a, 0x85, FoeImageUpload));
     return Rts(cpu, 0xb90e);
 }
 
@@ -682,7 +678,7 @@ static RecompReturn GordosBuild(CpuState *cpu) {
                     StaAbsY(cpu, 0xb9f8, GORDO_OBJECTS);
                     IncAbs(cpu, 0xb9fb, GORDO_COUNT);
                     LdyDp(cpu, 0xb9fe, 0x00);
-                    GUEST_CALL(JslBody(cpu, 0xba00, 0x84, Routine_84dd34));
+                    GUEST_CALL(JslBody(cpu, 0xba00, 0x84, GordoSetup));
                     LdxAbsY(cpu, 0xba04, TASK_WORD_A);
                     Bra(cpu, 0xba07);
                 } else {
@@ -1208,7 +1204,7 @@ const KdcRoutine kdc_course_objects_routines[] = {
     { 0x82b3af, 2, 0, ObjectAdd, NULL },
     { 0x82b42f, 2, 0, ObjectPlace, NULL },
     { 0x82b44b, 2, 0, ObjectHeight, NULL },
-    { 0x82b497, 3, 0, MapFoesBuild, NULL },
+    { 0x82b497, 3, 0, IntroFoesBuild, NULL },
     { 0x82b5bf, 2, 0, FoesBuild, NULL },
     { 0x82b70e, 2, 0, FoeCellShape, NULL },
     { 0x82b730, 2, 0, FoeArtLoad, NULL },
