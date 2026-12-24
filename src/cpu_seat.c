@@ -113,8 +113,13 @@ bool KdcCpuAbilityUsable(const uint8_t *r)
 
 unsigned KdcCpuSeatPad(KdcCpuSeat *s, const uint8_t *r)
 {
-    if (s->phase != KDC_SEAT_FLIGHT || !KdcCpuOwnTurn(r) || KdcCpuWord(r, 0x180b) != 2) return 0;
+    if (s->phase != KDC_SEAT_FLIGHT || !KdcCpuOwnTurn(r) || KdcCpuWord(r, 0x180b) != 2)
+        return s->flight_pad = 0;
+    /* $4B: the game is late with its last frame. Heavy moments inside a shot drop several;
+     * off-screen nothing is ever late. So count the game's frames, not the host's. */
+    if (r[0x4b]) return s->flight_pad;
     ++s->flight_frames;
+    s->flight_pad = 0;
     if (s->cooldown) { --s->cooldown; return 0; }
     if (s->press == KDC_PRESS_NEVER || !KdcCpuAbilityUsable(r)) return 0;
     unsigned pad = 0;
@@ -124,7 +129,7 @@ unsigned KdcCpuSeatPad(KdcCpuSeat *s, const uint8_t *r)
         pad = KdcCpuRulesPad(s->difficulty, s->flight_frames, r);
     }
     if (pad == SNES_PAD_B) s->cooldown = PRESS_GAP;
-    return pad;
+    return s->flight_pad = pad;
 }
 
 /* Turn the aim with the held and tapped Left/Right a person uses: one degree,
@@ -207,7 +212,7 @@ void KdcCpuSeatObserve(KdcCpuSeat *s, uint8_t *r, uint32_t pc)
     }
     case 0x01c04c:
         s->phase = KDC_SEAT_FLIGHT;
-        s->flight_frames = s->cooldown = 0;
+        s->flight_frames = s->cooldown = s->flight_pad = 0;
         break;
     }
 }

@@ -17,7 +17,7 @@ class OffscreenTest(NativeTest):
 
     def test_console_runs_programs_apart_from_the_game(self):
         units = [f'src/decomp_{unit}.c' for unit in build_offscreen_names.units()]
-        self.run_fixture('offscreen_test', 'src/offscreen.c', *units, 'runner/snes/interp816.c',
+        self.run_fixture('offscreen_test', 'src/offscreen.c', 'src/cpu_seat.c', *units, 'runner/snes/interp816.c',
                          flags=['-DKDC_OFFSCREEN', '-Wno-implicit-fallthrough'], includes=['runner/snes'], jobs=4)
 
 

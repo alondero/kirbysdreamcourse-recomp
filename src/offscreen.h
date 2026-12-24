@@ -43,8 +43,10 @@ typedef struct KdcOffscreen {
 
 /* The ROM image, a power of two in size. Returns false if off-screen runs are unavailable. */
 bool KdcOffscreenSetRom(const uint8_t *rom, size_t size);
-/* Watch these PCs, in banks $00-$07 or their mirrors. */
-void KdcOffscreenWatch(const uint32_t *pcs, unsigned count);
+/* Watch these PCs, in banks $00-$07 or their mirrors, after KdcOffscreenSetRom. Only
+ * interpreted code is watched: recovered units call each other in C, unseen. False, and
+ * nothing is watched, if a PC is an entry of recovered code. */
+bool KdcOffscreenWatch(const uint32_t *pcs, unsigned count);
 
 /* Start from a processor state and its work RAM. `ram` is the private copy's storage. */
 void KdcOffscreenBegin(KdcOffscreen *console, uint8_t *ram, const CpuState *cpu,

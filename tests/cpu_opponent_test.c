@@ -155,8 +155,8 @@ static bool ToyFrame(KdcOffscreen *c, KdcOffscreenWatcher watcher, void *context
     return true;
 }
 bool KdcOffscreenSetRom(const uint8_t *image, size_t size) { return image && size; }
-void KdcOffscreenWatch(const uint32_t *pcs, unsigned n)
-{ CHECK(pcs == kdc_cpu_seat_sites && n == KDC_CPU_SEAT_SITES); }
+bool KdcOffscreenWatch(const uint32_t *pcs, unsigned n)
+{ return pcs == kdc_cpu_seat_sites && n == KDC_CPU_SEAT_SITES; }
 void KdcOffscreenBegin(KdcOffscreen *c, uint8_t *own, const CpuState *cpu, const uint8_t *work, uint32_t pc)
 {
     CHECK(own != ram && pc == 0x81a680);
@@ -347,7 +347,11 @@ static void AbilityControls(CpuState *cpu)
     memcpy(before, ram, sizeof(ram));
     CHECK(Pad() == SNES_PAD_B);
     CHECK(!memcmp(before, ram, sizeof(ram))); /* Controls, never patched physics. */
+    ram[0x4b] = 1;                               /* The game is late: hold, and do not count. */
+    for (unsigned f = 0; f < 20; ++f) CHECK(Pad() == SNES_PAD_B);
+    ram[0x4b] = 0;
     for (unsigned f = 0; f < 12; ++f) CHECK(!Pad());
+    CHECK(Pad() == SNES_PAD_B);
     Put(0xd9ca, 0xffff); CHECK(!Pad()); /* Guest consumed it. */
     Flight(cpu, 3); Put(0x180b, 0); CHECK(!Pad());
     Flight(cpu, 3); Put(0x1803, 0); CHECK(!Pad());

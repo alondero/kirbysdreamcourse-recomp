@@ -265,3 +265,14 @@ class CpuRuntimeTest(unittest.TestCase):
         plans, _ = self.check_plans(1, 'wait 1700\n' + shot, 6500)
         press, _, _, effect = plans[1]
         self.assertEqual((press, effect), ('rules 0', 9))
+
+    def test_plan_holds_when_the_game_drops_frames(self):
+        from test_practice import PracticeRuntimeTest
+        tap = PracticeRuntimeTest.tap
+        # Turn 2 on course 3 holds the ball for 500 frames, of which the game drops five,
+        # and then opens the Parasol.
+        shot = tap('a') + 'wait 30\n' + tap('a') + 'wait 18\n' + tap('a') + 'wait 900\n'
+        plans, _ = self.check_plans(2, 'wait 1700\n' + shot * 3, 9500)
+        press, _, _, effect = plans[2]
+        self.assertRegex(press, r'^at [56]\d\d$')
+        self.assertEqual(effect, 2)

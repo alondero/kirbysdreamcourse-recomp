@@ -1,6 +1,7 @@
 /* ROM-free check of the off-screen console with small programs: its bus, registers, frames,
  * watched PCs and isolation. Whether it plays the course as the game does needs the ROM:
  * tests/test_cpu_opponent.py. */
+#include "cpu_seat.h"
 #include "offscreen.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,7 +84,7 @@ static void Frames(void)
     Place(0x818100, passed, sizeof(passed));
     Place(0x809000, blank, sizeof(blank));
     rom[0x7fea] = 0x00; rom[0x7feb] = 0x90;
-    KdcOffscreenWatch(pcs, 1);
+    CHECK(KdcOffscreenWatch(pcs, 1));
     watched = 0;
     Begin(0x808471);
     CHECK(KdcOffscreenFinishFrame(&console, Watch, &watched) && !watched && !Word(own, 0x14));
@@ -98,6 +99,23 @@ static void Frames(void)
     CHECK(copy.cpu.ram == other && !memcmp(other, own, sizeof(own)));
     CHECK(KdcOffscreenFrame(&console, Watch, &watched));
     CHECK(Word(own, 0x14) == 4 && Word(other, 0x14) == 3);
+}
+
+/* The stand-in for $80:E5E2 leaves memory, A and the flags as its original would. */
+static void MovedTask(void)
+{
+    static const uint16_t set[][2] = {{0xd2, 4}, {0x60a0, 0xffff}, {0x62a0, 1}, {0x5fa0, 1}, {0x61a0, 2},
+                                      {0x6020, 0xffff}, {0x6220, 1}, {0x5f20, 0x7fff}};
+    for (unsigned i = 0; i < sizeof(set) / sizeof(set[0]); ++i) {
+        work[set[i][0]] = (uint8_t)set[i][1];
+        work[set[i][0] + 1] = (uint8_t)(set[i][1] >> 8);
+    }
+    /* DB = $7E; JSL $80E5E2; PHP; STA $0030; the flags to $0032 */
+    CHECK(CALL(0x818180, 0xa9, 0x7e, 0x7e, 0x48, 0xab, 0xab, 0x22, 0xe2, 0xe5, 0x80, 0x08, 0x8d, 0x30, 0x00,
+               0xe2, 0x20, 0x68, 0x8d, 0x32, 0x00, 0xc2, 0x20, 0x6b));
+    CHECK(!Word(own, 0x60a0) && Word(own, 0x5fa0) == 4 && !Word(own, 0x6020) && Word(own, 0x5f20) == 0x8000);
+    CHECK(Word(own, 0x30) == 0x8000 && console.cpu.X == 4);
+    CHECK((own[0x32] & 0xc3) == 0xc0);           /* N and V, not Z or C */
 }
 
 int main(void)
@@ -119,6 +137,11 @@ int main(void)
         CHECK(!CALL(0x818140, 0x80, 0xfe));
         CHECK(!CALL(0x818140, 0xdb));
     }
+    interpret = false;
+    MovedTask();
+    /* What the planner watches must stay interpreted; an entry of recovered code cannot be watched. */
+    CHECK(KdcOffscreenWatch(kdc_cpu_seat_sites, KDC_CPU_SEAT_SITES));
+    CHECK(!KdcOffscreenWatch((const uint32_t[]){0x80e5e2}, 1));
     /* $81:AA0E sets how far a level guide looks. RTL */
     interpret = true;
     Place(0x81aa0e, (const uint8_t[]){0x6b}, 1);

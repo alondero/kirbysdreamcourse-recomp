@@ -259,6 +259,7 @@ static Retry retries[MAX_FINALISTS * 6];
 static unsigned finalist_count, played, retry_count, retried;
 static bool retrying;
 static double closest;
+static unsigned plain_end;            /* off-screen frames after which an ability gets the rest */
 static enum { PREVIEWS, BASE, NEXT, PLAY, DONE } stage;
 
 bool KdcCpuShotOver(const KdcCpuSeat *seat, const uint8_t *r, bool *moved)
@@ -390,9 +391,11 @@ static void ChooseRetries(void)
         const Finalist *f = order[i];
         unsigned at[5] = {f->closest_frame > 4 ? f->closest_frame - 4 : 1};
         for (unsigned j = 1; j < 5; ++j) at[j] = 1 + f->flight_frames * (j - 1) / 5;
-        for (unsigned j = 0; j < 5 && j < policy->timings; ++j)
-            if (at[j] != f->rules_frame && (!j || at[j] != at[0]))
-                retries[retry_count++] = (Retry){order[i], KDC_PRESS_AT, at[j]};
+        for (unsigned j = 0; j < 5 && j < policy->timings; ++j) {
+            bool fresh = at[j] != f->rules_frame;
+            for (unsigned k = 0; k < j; ++k) fresh &= at[j] != at[k];
+            if (fresh) retries[retry_count++] = (Retry){order[i], KDC_PRESS_AT, at[j]};
+        }
     }
 }
 
@@ -426,9 +429,7 @@ static void Next(void)
 {
     stage = PLAY;
     if (plan.simulated && plan.outcome.winner == 1) { stage = DONE; return; }
-    /* With an ability in hand, half of the time is for that. */
-    const unsigned all = policy->rollout * policy->frames;
-    if (!retrying && played < finalist_count && !(HasAbility() && plan.simulated_frames > all / 2)) {
+    if (!retrying && played < finalist_count && !(HasAbility() && plan.simulated_frames > plain_end)) {
         finalist = &finalists[played++];
         finalist->checkpoint_count = finalist->rules_frame = finalist->closest_frame = 0;
         closest = 1e20;
@@ -516,7 +517,7 @@ static void BeginBase(void)
     }
     if (!policy->finalists) { stage = DONE; return; }
     ChooseFinalists();
-    KdcOffscreenWatch(kdc_cpu_seat_sites, KDC_CPU_SEAT_SITES);
+    if (!KdcOffscreenWatch(kdc_cpu_seat_sites, KDC_CPU_SEAT_SITES)) { stage = DONE; return; }
     memset(&base.seat, 0, sizeof(base.seat));
     base.moved = false;
     base.seat.difficulty = difficulty;
@@ -545,7 +546,12 @@ const KdcCpuPlan *KdcCpuPlanStep(void)
         while (stage != DONE && plan.simulated_frames < end) {
             if (stage == BASE) {
                 if (!PlayFrame(&base)) stage = DONE;
-                else if (base.seat.thought == base.seat.think_frames) stage = NEXT;
+                else if (base.seat.thought == base.seat.think_frames) {
+                    /* Half of what this turn has left. */
+                    plain_end = plan.simulated_frames +
+                        (end - plan.simulated_frames + (policy->frames - plan.frames) * policy->rollout) / 2;
+                    stage = NEXT;
+                }
             } else if (stage == NEXT) {
                 Next();
             } else {

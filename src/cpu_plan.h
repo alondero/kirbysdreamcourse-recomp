@@ -14,7 +14,7 @@ typedef struct {
     unsigned winner;                             /* word offset / 2, or $FFFF */
     unsigned stars[2];
     bool fell;
-    uint8_t place[24];                           /* player two's saved position */
+    uint8_t place[12];                           /* player two's saved position */
 } KdcCpuOutcome;
 
 typedef struct {

@@ -77,7 +77,9 @@ static void SetWord(CpuState *cpu, unsigned at, unsigned v)
 }
 
 /* Queueing sprites and laying them out takes most of a frame. It reads the game, feeds the
- * picture and does nothing else, so it is left out. */
+ * picture and does nothing else, so it is left out. BodyAt lets these run with 16-bit
+ * registers only, as the originals do. They leave A, X, Y and the flags as they were, which
+ * the originals do not: no caller may use what a draw leaves in them. */
 static RecompReturn SkipJsl(CpuState *cpu)
 {
     cpu->S += 3;
@@ -91,16 +93,21 @@ static RecompReturn SkipJsr(CpuState *cpu)
 /* $80:E5E2, and the draws at $80:E55A and $80:E5A2 that begin with it: move a task. */
 static RecompReturn TaskMove(CpuState *cpu)
 {
-    static const uint16_t parts[2][4] = {{0x609c, 0x629c, 0x5f9c, 0x619c},
-                                         {0x601c, 0x621c, 0x5f1c, 0x611c}};
-    cpu->X = WordAt(cpu, (uint16_t)(cpu->D + 0xd2));
-    for (unsigned i = 0; i < 2; ++i) {
-        const uint16_t *at = parts[i];
-        const uint32_t fraction = (uint32_t)WordAt(cpu, at[0] + cpu->X) + WordAt(cpu, at[1] + cpu->X);
-        SetWord(cpu, at[0] + cpu->X, fraction);
-        SetWord(cpu, at[2] + cpu->X, WordAt(cpu, at[2] + cpu->X) + WordAt(cpu, at[3] + cpu->X) +
-                                     (fraction >> 16));
-    }
+    LdxDp(cpu, 0xe5e2, 0xd2);
+    LdaAbsX(cpu, 0xe5e4, 0x609c);
+    Clc(cpu, 0xe5e7);
+    AdcAbsX(cpu, 0xe5e8, 0x629c);
+    StaAbsX(cpu, 0xe5eb, 0x609c);
+    LdaAbsX(cpu, 0xe5ee, 0x5f9c);
+    AdcAbsX(cpu, 0xe5f1, 0x619c);
+    StaAbsX(cpu, 0xe5f4, 0x5f9c);
+    LdaAbsX(cpu, 0xe5f7, 0x601c);
+    Clc(cpu, 0xe5fa);
+    AdcAbsX(cpu, 0xe5fb, 0x621c);
+    StaAbsX(cpu, 0xe5fe, 0x601c);
+    LdaAbsX(cpu, 0xe601, 0x5f1c);
+    AdcAbsX(cpu, 0xe604, 0x611c);
+    StaAbsX(cpu, 0xe607, 0x5f1c);
     return SkipJsl(cpu);
 }
 static void AddBodies(void)
@@ -126,6 +133,13 @@ static void AddBodies(void)
 #include "offscreen_entries.h"
 #undef ENTRY
 #undef TABLE
+}
+
+/* The three bytes above a stack pointer; the stack wraps in bank 0. */
+static uint32_t ReturnFrame(const CpuState *cpu, uint16_t stack)
+{
+    return (uint32_t)(cpu->ram[(uint16_t)(stack + 1)] | cpu->ram[(uint16_t)(stack + 2)] << 8 |
+                      cpu->ram[(uint16_t)(stack + 3)] << 16);
 }
 
 /* 0: none. */
@@ -154,12 +168,14 @@ bool KdcOffscreenSetRom(const uint8_t *image, size_t size)
     return usable;
 }
 
-void KdcOffscreenWatch(const uint32_t *pcs, unsigned count)
+bool KdcOffscreenWatch(const uint32_t *pcs, unsigned count)
 {
     for (unsigned i = 0; i < count; ++i) {
-        uint16_t *mark = Mark(pcs[i]);
-        if (mark) *mark |= WATCHED;
+        const uint16_t *mark = Mark(pcs[i]);
+        if (!mark || *mark & BODY) return false;
     }
+    for (unsigned i = 0; i < count; ++i) *Mark(pcs[i]) |= WATCHED;
+    return true;
 }
 
 /* ---- Registers --------------------------------------------------------------------- */
@@ -297,9 +313,9 @@ static RunEnd Run(KdcOffscreen *c, uint16_t stack, bool waited)
                     c->pc = kdc_offscreen_resume;
                 } else {
                     /* What the return has popped is still below the stack. */
-                    const uint8_t *frame = &cpu->ram[(uint16_t)(cpu->S - kdc_offscreen_frame + 1)];
-                    const uint16_t at = (uint16_t)((frame[0] | frame[1] << 8) + 1);
-                    if (kdc_offscreen_frame == 3) cpu->PB = frame[2];
+                    const uint32_t frame = ReturnFrame(cpu, (uint16_t)(cpu->S - kdc_offscreen_frame));
+                    const uint16_t at = (uint16_t)(frame + 1);
+                    if (kdc_offscreen_frame == 3) cpu->PB = (uint8_t)(frame >> 16);
                     c->pc = (uint32_t)cpu->PB << 16 | at;
                 }
                 interpret = c->pc == pc && result != RECOMP_RETURN_NORMAL;
@@ -330,8 +346,7 @@ RecompReturn KdcOffscreenCallBody(CpuState *cpu, uint32_t pc)
 {
     KdcOffscreen *c = Console(cpu);
     const uint16_t stack = cpu->S;
-    const uint8_t *frame = &cpu->ram[(uint16_t)(stack + 1)];
-    const uint32_t from = (uint32_t)(frame[0] | frame[1] << 8 | frame[2] << 16);
+    const uint32_t from = ReturnFrame(cpu, stack);
     const unsigned number = BodyAt(cpu, pc);
     c->pc = pc;
     if (number) {

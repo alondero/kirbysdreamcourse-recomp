@@ -144,7 +144,8 @@ target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
     src/course_terrain.c src/hd_image.c src/host_parallel.c src/transitions.c
     src/rom_region.c src/regional_scenes.c src/netplay.c)
 # Recovered units that off-screen runs use too, compiled again without clocks: src/offscreen.h.
-# After a change here, run tools/build_offscreen_names.py.
+# After a change here, run tools/build_offscreen_names.py. course_flow must stay out: the
+# planner watches PCs that it owns, and only interpreted code can be watched.
 set(KDC_OFFSCREEN_UNITS
     math ball_physics special_floors aim_preview player_state obstacle shot abilities reactions
     task_scheduler task_helpers actor_engine script_vm frame_core sprite_finish upload_queue

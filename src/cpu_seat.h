@@ -39,7 +39,8 @@ typedef struct {
     unsigned press_frame;
     bool applied;
     unsigned settle, tap, last_pad;
-    unsigned flight_frames, cooldown;            /* counted while player two's ball moves */
+    unsigned flight_frames, cooldown;            /* the game's frames while player two's ball moves */
+    unsigned flight_pad;                         /* held while the game is late */
 } KdcCpuSeat;
 
 static inline unsigned KdcCpuWord(const uint8_t *r, unsigned a)

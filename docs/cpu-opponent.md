@@ -48,7 +48,8 @@ Planning has two parts, and both use the game's own code:
 Every budget is a count, never a clock. A turn repeats exactly, and planning takes the same
 number of frames on a slow computer. The CPU starts to turn its aim after exactly that many
 frames, even when it has finished early: rollouts wait just as long, so that whatever moves
-on the course is in the same place.
+on the course is in the same place. In flight the controller counts the game's own frames.
+The game drops frames in heavy moments, and the off-screen course never does.
 
 | Difficulty | Guides a frame | Rollouts | Off-screen frames a frame | Thinking time |
 | --- | --- | --- | --- | --- |
@@ -84,8 +85,8 @@ builds ran on the same machine.
 | --- | --- | --- |
 | One guide | 1.6-1.9 ms, interpreted | 0.19-0.23 ms |
 | Hard: thinking time | 79-109 frames | 36 frames |
-| Hard: computing | 140-350 ms, guides only | 19-183 ms, with up to 5760 off-screen frames |
-| Hard: longest frame | not measured | 5-11 ms |
+| Hard: computing | 140-350 ms, guides only | 19-241 ms, with up to 5760 off-screen frames |
+| Hard: longest frame | not measured | 5-19 ms |
 | Medium: thinking time | 27-44 frames | 28 frames |
 | Medium: computing | 29-74 ms, guides only | 14-120 ms |
 | An off-screen frame of flight | not available | about 0.03 ms |
@@ -153,7 +154,7 @@ Those rules act during any flight. Hard also plans with the ability it holds. It
 its best shots without touching the ability and keeps a checkpoint every 64 frames of flight.
 Then it plays them again from the nearest checkpoint with B pressed: at the moment the rules
 would press, just before the closest approach to a target, and at four moments spread over
-the flight. Half of the turn's off-screen frames are kept for this. The best result decides
+the flight. Half of the off-screen frames left after the guides and the wait to aim are kept for this. The best result decides
 the shot and the press together: by the rules, in one exact frame, or not at all. So the CPU
 can aim a shot that only its ability completes, and saves the ability when it does not help.
 
@@ -279,6 +280,7 @@ as a second reference:
 | Needle ends a shot nearer to a target than the plain shots | granted ability |
 | Freeze, met in flight, is used in the same shot | natural play on course 2 |
 | Parasol, collected in turn 1, is opened in one chosen frame of turn 2's flight | natural play on course 4 |
+| Parasol opens in its frame although the game has dropped five frames of that flight | natural play on course 3 |
 
 Further checks on the same Linux machine, 2026-12-24, with the verified USA ROM:
 
