@@ -789,3 +789,103 @@ not change guest timing behavior.
 
 Raw results are in `local/guest-profile-7b6d_f8j/results.json`; per-run stacks
 and logs are in the case directories below it.
+
+## Recovered C on the bridge (issue #223)
+
+With the USA game recovered as C, hot routines should no longer be interpreted.
+In the `shot` benchmark they still were, for one reason that had nothing to do
+with the routines themselves.
+
+### What the profile showed
+
+The beam reaches an HDMA slot on every visible line, and the frame driver's
+deadline is never later than the next slot. A recovered body therefore unwound
+at almost every slot, and the interpreter finished the routine until it reached
+the next recovered entry. That happened about 127 times a frame. Of the roughly
+4,800 instructions interpreted per frame (frames 350–1100):
+
+| Code | Share |
+| --- | ---: |
+| `$80:8D89` sprite layout expander | 50.4% |
+| `$80:8463` frame wait | 13.3% |
+| `$80:E150` task dispatcher | 12.5% |
+| `$80:8C08` sprite queue consumer | 5.9% |
+| `$80:9F18` decoder | 4.4% |
+
+The math, ball physics, projection and aim preview units, which the issue
+suggests to migrate first, are negligible here. Projection is under 1% of the
+instruction boundaries in recovered C.
+
+### What changed
+
+- **Bodies continue past a slot.** `GuestDeadlineDue` asks the frame driver to
+  service the slot and move the deadline, and unwinds only at the end of the
+  field, for an interrupt, or after a DMA that passed a slot. The driver side is
+  `patches/snesrecomp-hdma-slot-continue.patch`. Every recovered unit benefits.
+- **The sprite expander has a Stage 4 form**, `src/decomp_sprite_queue_native.h`.
+  The pattern is described in [decompilation.md](decompilation.md#stage-4-spans).
+
+### Results
+
+Intel Xeon at 2.30 GHz (4 virtual cores), Linux 6.18, GCC 13.3, ordinary release
+flags with `-g`. Baseline is `64a02a8`. Medians of four paired runs, frames
+350–1100, milliseconds of guest time per frame:
+
+| Scenario | Policy | Baseline | Changed | Paired difference |
+| --- | --- | ---: | ---: | ---: |
+| shot | recovered C | 1.488 | 1.014 | −31.9% |
+| still | recovered C | 1.401 | 0.968 | −30.8% |
+| orbit | recovered C | 1.602 | 1.049 | −34.5%, ranges overlap |
+| shot | fallback | 1.968 | 1.972 | +0.2%, ranges overlap |
+| still | fallback | 1.848 | 1.962 | +6.1%, ranges overlap |
+
+Host instructions per guest frame in `shot`, frames 380–500, from Callgrind:
+
+| Build | Total | Audio processor | Everything else | Interpreted 65816 instructions |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 17.20 M | 4.06 M | 13.13 M | 4,394 |
+| Bodies continue past slots | 12.15 M | | | 1,342 |
+| And the Stage 4 expander | 11.23 M | 4.02 M | 7.21 M | 1,342 |
+
+With the fallback policy the count goes from 24,334,518 to 24,338,184
+(+0.02%), so its timing differences above are noise.
+
+Most of the gain comes from continuing past slots; the expander adds 7.6%. Four
+in five of its spans run natively. The rest contain a slot and run instruction
+by instruction.
+
+### Validation
+
+- `shot`, `still` and `orbit`: per-frame CPU registers and WRAM CRC, clock and
+  resume-PC logs and final SRAM equal the baseline, with recovered C and with
+  the interpreter. For `shot`, all 751 full WRAM dumps are equal too.
+- `aim-controls`, `gordo-reload`, `handicap`, `hole-shot`, `leave-hole`,
+  `menu-to-hole` and `solo-finale`: the same per-frame traces equal the baseline
+  over all 20,903 frames, under both policies.
+- `tests/test_beam_slot.py`, without a ROM: random programs with DMA, raster IRQs,
+  late NMIs and HDMA produce the same hardware timeline, clock for clock, whether
+  they unwind at each slot, continue past it, or also use Stage 4 spans.
+- `validate_high_refresh.py --rates 120` against the baseline: state is equal.
+- `--full-state` against an older build reports `checkpoint.sav` at byte 305947.
+  162 bytes differ: the host return-frame marker, the block-count estimate, the
+  interpreter's poll-detection counters and the CRC. They record how the frame
+  was executed, so they change whenever less of it is interpreted. The game,
+  PPU, DMA and audio sections are equal.
+
+Not measured: Windows, Android arm64, Steam Deck, and the cost of rollback
+resimulation. Resimulation runs the same guest frame, but nobody has timed it.
+
+### Reproduce
+
+Build each revision with `CFLAGS=-g python tools/setup.py --release-defaults
+--name <name>`, then:
+
+```bash
+python tools/profile_guest.py --baseline <old> --executable <new> --scenario shot --repeat 4 --modes timing
+python tools/profile_guest.py --baseline <old> --executable <new> --scenario shot --modes validate --validate
+python tools/count_guest_instructions.py --jobs 4 <old> <new>
+```
+
+`count_guest_instructions.py` needs Valgrind. Its counts repeat to within a few
+instructions, which makes it the better judge of a small change. It also shows
+whether a new path runs at all; equal state does not.

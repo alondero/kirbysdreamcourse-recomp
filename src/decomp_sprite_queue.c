@@ -4,6 +4,7 @@
 #include <setjmp.h>
 
 #include "decomp_guest.h"
+#include "common_rtl.h"
 #include "course_sprites.h"
 #include "snes/snes.h"
 #include "snes/snes_cycles.h"
@@ -184,6 +185,7 @@ static void WriteAbsX16(CpuState *cpu, uint16 addr, uint16 value) {
 }
 
 #include "decomp_sprite_queue_ops.h"
+#include "decomp_sprite_queue_native.h"
 #include "decomp_sprite_queue_expander.h"
 
 /* Yield first: a yield after observing would resume at this PC, whose recovered

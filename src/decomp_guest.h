@@ -36,6 +36,15 @@ void GuestRegisterWrite(CpuState *cpu, uint32_t ea, bool byte, uint16_t value);
  * deadline is due, in which case the caller must yield before executing or
  * observing the next instruction. */
 bool GuestDeadlineDue(CpuState *cpu);
+/* For Stage 4 code, right after GuestDeadlineDue returned false: the guest clock
+ * up to which nothing can observe or interrupt the CPU. A span that ends before
+ * it and touches only WRAM may commit its memory, registers and clocks at once.
+ * Zero when there is no such span.
+ *
+ * One DRAM refresh may fall inside the window. It is allowed for, not excluded:
+ * the window ends early enough to fit its 40 clocks, and the next boundary
+ * charges it. */
+uint64_t GuestQuietUntil(const CpuState *cpu);
 
 /* Entry point of a recovered routine. The caller's return frame is already on
  * the guest stack; frame_size is 2 for JSR and 3 for JSL. An entry state the

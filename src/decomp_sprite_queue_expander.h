@@ -325,9 +325,11 @@ static inline int QueuedPriority(CpuState *cpu) {
 
 /* Expand one layout into the low OAM buffer. This is a structured translation
  * of the shared record loop. `direct` selects the $7F selector command used by
- * the direct expander; queued mode treats $7E as a priority-indirection command. */
+ * the direct expander; queued mode treats $7E as a priority-indirection command.
+ * Each Native call runs the instructions up to its label, or none of them. */
 static inline int ExpansionLoop(CpuState *cpu, int direct) {
     int priority = 0;
+    LayoutSpans spans = LayoutSpansBegin(cpu);
 
     for (;;) {
         int priority_loop = !direct && priority;
@@ -336,6 +338,9 @@ static inline int ExpansionLoop(CpuState *cpu, int direct) {
         uint16 advance_pc = direct ? 0x8a66 : (priority_loop ? 0x8e32 : 0x8db2);
         uint16 reject_pc = direct ? 0x8a91 : (priority_loop ? 0x8e58 : 0x8ddd);
         uint16 reject_branch_pc = direct ? 0x8a96 : (priority_loop ? 0x8e5d : 0x8de2);
+
+        uint16 xbase = direct ? 0x8aa1 : (priority ? 0x8e6d : 0x8ded);
+        if (NativePlaceY(&spans, cpu, loop_pc, priority)) goto place_x;
 
         OpLdaAbsY(cpu, loop_pc, 0);
         OpAndImm(cpu, (uint16)(loop_pc + 3), 0x00ff);
@@ -398,7 +403,8 @@ static inline int ExpansionLoop(CpuState *cpu, int direct) {
         OpStaDpX(cpu, direct ? 0x8a9d : (priority ? 0x8e69 : 0x8de9), 2);
         OpSep(cpu, direct ? 0x8a9f : (priority ? 0x8e6b : 0x8deb), CPU_P_M);
 
-        uint16 xbase = direct ? 0x8aa1 : (priority ? 0x8e6d : 0x8ded);
+    place_x:
+        if (NativePlaceX(&spans, cpu, xbase)) goto pack_high_bits;
         OpStzDp(cpu, xbase, 0x3a);
         OpLdaAbsY(cpu, (uint16)(xbase + 2), 3);
         int positive_dx = !cpu->_flag_N;
@@ -430,6 +436,8 @@ static inline int ExpansionLoop(CpuState *cpu, int direct) {
             }
         }
 
+    pack_high_bits:
+        if (NativePackHighBits(&spans, cpu, (uint16)(xbase + 24))) goto advance;
         OpRolA8(cpu, (uint16)(xbase + 24));
         OpRorDp8(cpu, (uint16)(xbase + 25), 0x31);
         OpLdaAbsY(cpu, (uint16)(xbase + 27), 4);
@@ -450,6 +458,8 @@ static inline int ExpansionLoop(CpuState *cpu, int direct) {
         OpInx(cpu, (uint16)(xbase + 47));
         OpInx(cpu, (uint16)(xbase + 48));
         OpLdaAbsY(cpu, (uint16)(xbase + 49), 4);
+    advance:
+        if (NativeAdvance(&spans, cpu, (uint16)(xbase + 52))) continue;
         int end_record = cpu->_flag_N;
         OpBranch(cpu, (uint16)(xbase + 52), 0x30, end_record); /* BMI */
         if (end_record)

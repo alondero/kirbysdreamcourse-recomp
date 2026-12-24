@@ -131,6 +131,31 @@ runtime plumbing. A complete decompilation can initially continue through
 with native objects is a separate architectural migration and should not be
 pretended to happen automatically at 100% source coverage.
 
+#### Stage 4 spans
+
+Recovered C charges and checks the clock before each instruction, because an HDMA
+slot, NMI or IRQ may fall between any two. A hot loop can do without that where
+the beam has nothing to say. `src/decomp_sprite_queue_native.h` is the example:
+
+1. **Cut the loop into spans** well below a scanline (1,364 master clocks). A span
+   may touch only WRAM and ROM, never a register.
+2. **Compute first.** Work out the result and the exact cost in fetched bytes,
+   internal cycles and data bytes. Refuse any case the span does not model.
+3. **Reserve.** `GuestQuietUntil` gives the clock up to which nothing can observe
+   or interrupt the CPU. It leaves room for one DRAM refresh, and is zero in
+   interrupt handlers and while an IRQ is armed.
+4. **Commit everything at once**: memory, registers, flags, open bus and clocks.
+   Memory accesses keep their original order, so aliasing behaves the same.
+5. **Otherwise change nothing** and let the instruction-level body run the span.
+
+The instruction-level body stays as the reference. The oracle compares it with the
+original code, then compares both forms on random input interrupted at random
+clocks: they must stop before the same instruction in the same state. It also
+checks that the spans really ran. Interpreter fallback does not change.
+
+Profile before choosing a loop: [guest-performance.md](guest-performance.md#recovered-c-on-the-bridge-issue-223)
+shows that the busiest code was not the code we expected.
+
 ## Measurement contract
 
 The checked-in [decompilation registry](../decompilation.toml) is the source of
