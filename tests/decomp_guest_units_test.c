@@ -276,6 +276,10 @@ uint8 cpu_read8_paced(CpuState *cpu, uint8 bank, uint16 addr) {
 }
 /* The SPC must have run up to the start of the instruction that writes a port. */
 static uint64_t g_apu_synced;
+uint8_t *RomPtr(uint32_t addr) {
+    return &g_rom[((((addr >> 16) & 0x7f) << 15) | (addr & 0x7fff)) % ROM_SIZE];
+}
+uint64_t g_apu_last_sync_master;
 void RtlApuLock(void) {}
 void RtlApuUnlock(void) {}
 void rtl_sync_apu_to_cpu_locked(void) { g_apu_synced = g_m->cpu.master_cycles; }
@@ -322,6 +326,12 @@ void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
     g_hdma_event = UINT64_MAX;
     ++g_hdma_served;
 }
+static bool g_hdma_continue;
+bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
+    if (g_hdma_continue) snes_beam_frame_driver_service_hdma_event(init, event);
+    return g_hdma_continue;
+}
+uint64_t snes_beam_frame_driver_quiet_until(void) { return 0; }
 int interp816_opcode_hook(uint32_t addr) { (void)addr; return 0; }
 
 /* DRAM refresh: 40 clocks per scanline, the stall itself included. The original
@@ -2571,8 +2581,10 @@ static unsigned port_clock(void) {
 }
 
 /* HDMA takes bus time. When that crosses a deadline the boundary must yield
- * before the observer runs, or resuming at the same PC observes twice. */
-static unsigned hdma_boundary(void) {
+ * before the observer runs, or resuming at the same PC observes twice. That
+ * holds whether the driver takes the slot or lets the body continue past it,
+ * which has to bring the SPC up to date as a yield does. */
+static unsigned hdma_boundary(bool continues) {
     static Snes snes;
     make_case(&kUnits[0], 1);
     g_start.pc = 0x80dfba;
@@ -2586,13 +2598,17 @@ static unsigned hdma_boundary(void) {
     g_snes = &snes;
     g_hdma_event = 1000 + 70;            /* during the second instruction */
     g_hdma_clocks = 400; g_hdma_served = 0;
+    g_apu_synced = 0;
+    g_hdma_continue = continues;
     RecompReturn r = KdcHleTaskCreate(start());
+    g_hdma_continue = false;
     g_snes = NULL;
     g_hdma_event = UINT64_MAX;
-    if (r == YIELD && g_yield_pc == 0x80dfc0 && g_hdma_served == 1 && g_start.log_count == 0)
+    if (r == YIELD && g_yield_pc == 0x80dfc0 && g_hdma_served == 1 && g_start.log_count == 0 &&
+        (g_apu_synced != 0) == continues)
         return 0;
-    fprintf(stderr, "hdma boundary: result %d resume %06X served %u observations %u\n",
-            (int)r, g_yield_pc, g_hdma_served, g_start.log_count);
+    fprintf(stderr, "hdma boundary (%d): result %d resume %06X served %u observations %u\n",
+            continues, (int)r, g_yield_pc, g_hdma_served, g_start.log_count);
     return 1;
 }
 
@@ -2721,7 +2737,8 @@ int main(int argc, char **argv) {
     }
     if (!index_units()) return 2;
     index_task_types();
-    unsigned failures = shard == 0 ? indexed_timing() + port_clock() + hdma_boundary() : 0, total = 0;
+    unsigned failures = shard == 0 ? indexed_timing() + port_clock() +
+                                       hdma_boundary(false) + hdma_boundary(true) : 0, total = 0;
     for (unsigned u = 0; u < kUnitCount; ++u) {
         if (u % shards != shard) continue;
         const Unit *unit = &kUnits[u];

@@ -82,8 +82,24 @@ uint32_t snes_master_clocks_until_irq(const Snes *snes) {
     return 0;
 }
 
-/* Not modeled here. decomp_guest_units_test.c runs these entries with refresh. */
-void snes_refresh_charge(void) {}
+/* DRAM refresh, only while a test names the CPU that pays it. */
+static CpuState *g_refresh_cpu;
+static uint64_t g_refresh_upto, g_refresh_phase;
+static unsigned g_boundaries;
+void snes_refresh_charge(void) {
+    ++g_boundaries;
+    if (!g_refresh_cpu) return;
+    g_refresh_phase += g_refresh_cpu->master_cycles - g_refresh_upto;
+    while (g_refresh_phase >= 1364) {
+        g_refresh_phase += 40 - 1364;
+        g_refresh_cpu->master_cycles += 40;
+    }
+    g_refresh_upto = g_refresh_cpu->master_cycles;
+}
+uint8_t *RomPtr(uint32_t addr) {
+    return &g_rom[((((addr >> 16) & 0x7f) << 15) | (addr & 0x7fff)) % ROM_SIZE];
+}
+uint64_t g_apu_last_sync_master;
 void RtlApuLock(void) {}
 void RtlApuUnlock(void) {}
 void rtl_sync_apu_to_cpu_locked(void) {}
@@ -138,6 +154,13 @@ void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
     ++g_hdma_services;
     snes_beam_frame_driver_set_hdma_event(event);
 }
+bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
+    (void)init; (void)event;
+    return false;
+}
+/* What a Stage 4 span may assume. Zero keeps the instruction-level body. */
+static uint64_t g_test_quiet_until;
+uint64_t snes_beam_frame_driver_quiet_until(void) { return g_test_quiet_until; }
 
 static uint64_t g_test_master_deadline;
 static uint32_t g_test_yield_pc;
@@ -1257,6 +1280,137 @@ static int beam_guard_deadline_yield_case(void) {
     return 0;
 }
 
+static uint32_t g_random = 0x4b444331;
+static uint32_t random_below(uint32_t limit) {
+    g_random ^= g_random << 13;
+    g_random ^= g_random >> 17;
+    g_random ^= g_random << 5;
+    return g_random % limit;
+}
+
+/* A layout of plausible records with commands and links, or whatever ROM data
+ * the pointer lands on. The deadline ends a run that loops through links. */
+static void random_expansion(Machine *machine, CpuState *cpu, bool direct) {
+    static const uint8_t banks[] = {0x7e, 0x7f, 0x89, 0x00, 0x8f, 0x3f};
+    memset(cpu, 0, sizeof(*cpu));
+    for (unsigned i = 0; i < 0x3000; i += 2)
+        write_word(machine, i, (uint16_t)random_below(0x10000));
+    write_word(machine, 0x2c, (uint16_t)(random_below(16) ? 0x600 + random_below(128) * 4
+                                                           : random_below(0x2100)));
+    write_word(machine, 0x2e, (uint16_t)(random_below(16) ? 0x800 + random_below(32)
+                                                           : random_below(0x10000)));
+    machine->wram[0x30] = random_below(16) ? 0 : 0x7e;
+    write_word(machine, 0x32, (uint16_t)(random_below(8) ? 0x800 : 0x600 + random_below(0x200)));
+    write_word(machine, 0x36, (uint16_t)(random_below(0x140) - 0x20));
+    write_word(machine, 0x38, (uint16_t)(random_below(0x120) - 0x20));
+    const uint8_t bank = banks[random_below(sizeof(banks))];
+    uint16_t layout = (uint16_t)(random_below(8) ? 0x1000 + random_below(0x400)
+                                                 : random_below(0x10000));
+    if (bank != 0x7e && bank != 0x7f && random_below(2)) layout |= 0x8000;
+    const int at = machine_wram_offset(bank, layout);
+    if (at >= 0 && at < 0x1f000) {
+        const unsigned records = 1 + random_below(12);
+        for (unsigned i = 0; i < records; ++i) {
+            uint8_t *record = machine->wram + at + i * 5;
+            for (unsigned j = 0; j < 5; ++j) record[j] = (uint8_t)random_below(256);
+            if (random_below(4)) record[0] = (uint8_t)(random_below(64) - 32);
+            record[4] = (uint8_t)((i + 1 == records ? 0x80 : 0) | random_below(2));
+        }
+        if (random_below(4) == 0) {
+            machine->wram[at] = direct ? 0x7f : 0x7e;
+            write_word(machine, (uint32_t)at + 1, (uint16_t)random_below(0x2000));
+        }
+    }
+    cpu->A = (uint16_t)random_below(0x10000);
+    cpu->Y = layout;
+    cpu->S = 0x1feb;
+    cpu->DB = bank;
+    cpu->PB = 0x80;
+    cpu->P = (uint8_t)(0x04 | (random_below(0x100) &
+                               (CPU_P_N | CPU_P_V | CPU_P_Z | CPU_P_C)));
+    if (direct) {
+        cpu->A = layout;
+        cpu->X = (uint16_t)(random_below(0x140) - 0x20);
+        cpu->Y = (uint16_t)(random_below(0x120) - 0x20);
+        cpu->DB = 0x7e;
+        machine->wram[0x41] = bank;
+    }
+    cpu_p_to_mirrors(cpu);
+}
+
+/* A Stage 4 span must be indistinguishable from its instructions wherever the
+ * scheduler can look. Interrupt random expansions at random clocks: both bodies
+ * have to stop before the same instruction in the same state, at the same clock.
+ * The instruction-level body is checked against the original code above. */
+static int native_span_case(void) {
+    static Machine base, bodies[2];
+    unsigned boundaries[2] = {0, 0}, yields = 0;
+    int failures = 0;
+    memset(&g_test_snes, 0, sizeof(g_test_snes));
+    for (unsigned index = 0; index < 60000 && failures < 5; ++index) {
+        const bool direct = random_below(3) == 0;
+        CpuState start, cpu[2];
+        RecompReturn result[2];
+        uint32_t resume[2];
+        random_expansion(&base, &start, direct);
+        const uint64_t deadline = 1 + random_below(12000);
+        const uint32_t phase = random_below(1364);
+        g_memsel = (uint8_t)random_below(2);
+        g_test_snes.beamMasterLast = UINT64_MAX / 2;   /* no HDMA slot */
+        g_snes = &g_test_snes;
+        for (unsigned native = 0; native < 2; ++native) {
+            memcpy(&bodies[native], &base, 0x3000);
+            memcpy(&bodies[native].wram[0x10000], &base.wram[0x10000], 0x3000);
+            cpu[native] = start;
+            cpu[native].ram = bodies[native].wram;
+            g_bus_machine = &bodies[native];
+            g_refresh_cpu = &cpu[native];
+            g_refresh_upto = 0;
+            g_refresh_phase = phase;
+            g_boundaries = 0;
+            g_test_yield_pc = 0;
+            g_test_master_deadline = deadline;
+            g_test_quiet_until = native ? deadline : 0;
+            result[native] = direct ? KdcSpriteLayoutExpandDirect(&cpu[native])
+                                    : KdcSpriteLayoutExpandQueued(&cpu[native]);
+            resume[native] = g_test_yield_pc;
+            boundaries[native] += g_boundaries;
+        }
+        yields += result[0] != RECOMP_RETURN_NORMAL;
+        cpu[1].ram = cpu[0].ram;
+        if (result[0] != result[1] || resume[0] != resume[1] ||
+            memcmp(&cpu[0], &cpu[1], sizeof(cpu[0])) != 0 ||
+            memcmp(&bodies[0], &bodies[1], sizeof(bodies[0])) != 0) {
+            printf("FAIL native-span %u direct=%d deadline=%llu result=%d/%d resume=%06X/%06X "
+                   "A=%04X/%04X X=%04X/%04X Y=%04X/%04X P=%02X/%02X master=%llu/%llu\n",
+                   index, direct, (unsigned long long)deadline, (int)result[0], (int)result[1],
+                   resume[0], resume[1], cpu[0].A, cpu[1].A, cpu[0].X, cpu[1].X, cpu[0].Y,
+                   cpu[1].Y, cpu[0].P, cpu[1].P, (unsigned long long)cpu[0].master_cycles,
+                   (unsigned long long)cpu[1].master_cycles);
+            ++failures;
+        }
+        /* Undo writes that landed outside the randomized pages. */
+        if (memcmp(&bodies[0].wram[0x3000], &base.wram[0x3000], 0xd000) != 0 ||
+            memcmp(&bodies[0].wram[0x13000], &base.wram[0x13000], 0xd000) != 0)
+            bodies[0] = bodies[1] = base;
+    }
+    g_snes = NULL;
+    g_bus_machine = NULL;
+    g_refresh_cpu = NULL;
+    g_test_master_deadline = g_test_quiet_until = 0;
+    g_memsel = 0;
+    /* Equal state proves nothing about spans that never ran. */
+    if (boundaries[1] * 2 > boundaries[0] || yields < 1000) {
+        printf("FAIL native-span coverage: boundaries %u/%u yields %u\n",
+               boundaries[0], boundaries[1], yields);
+        ++failures;
+    }
+    if (!failures)
+        printf("PASS %-30s boundaries=%u/%u yields=%u\n", "native-spans",
+               boundaries[0], boundaries[1], yields);
+    return failures;
+}
+
 static int queued_priority_deadline_yield_pc_case(void) {
     Machine machine;
     CpuState cpu;
@@ -1374,6 +1528,7 @@ int main(int argc, char **argv) {
         return run_snapshot_file(argv[2]);
 
     int failures = 0;
+    failures += native_span_case();
     failures += beam_guard_deadline_yield_case();
     failures += queued_priority_deadline_yield_pc_case();
     failures += queued_normal_epilogue_deadline_yield_pc_case();

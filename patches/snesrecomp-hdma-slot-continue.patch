@@ -1,0 +1,99 @@
+diff --git a/runner/src/beam_frame_driver.c b/runner/src/beam_frame_driver.c
+index e63a9a8..951749a 100644
+--- a/runner/src/beam_frame_driver.c
++++ b/runner/src/beam_frame_driver.c
+@@ -91,6 +91,35 @@ void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) {
+   service_hdma_event(init, event);
+ }
+ 
++static bool irq_wanted(void);
++static bool cart_irq_pending(void);
++
++/* End of the field while its CPU slice runs, otherwise zero, and the slot that
++ * the slice runs up to. */
++static uint64_t s_slice_field_end, s_slice_hdma_event;
++static bool s_slice_hdma_init;
++
++bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
++  if (!s_slice_field_end || event >= s_slice_field_end ||
++      g_snes->lateNmiQueued || irq_wanted())
++    return false;
++  service_hdma_event(init, event);
++  s_slice_hdma_event = next_hdma_event(&s_slice_hdma_init);
++  interp_bridge_set_master_deadline(s_slice_hdma_event < s_slice_field_end
++                                        ? s_slice_hdma_event : s_slice_field_end);
++  return true;
++}
++
++uint64_t snes_beam_frame_driver_quiet_until(void) {
++  bool init;
++  uint64_t event;
++  if (!s_slice_field_end || g_snes->lateNmiQueued || g_snes->inIrq ||
++      g_snes->hIrqEnabled || g_snes->vIrqEnabled || cart_irq_pending())
++    return 0;
++  event = next_hdma_event(&init);
++  return event < s_slice_field_end ? event : s_slice_field_end;
++}
++
+ static uint64_t s_handler_hdma_event;
+ static bool s_handler_hdma_init;
+ static uint64_t s_interrupt_handler_deadline;
+@@ -149,8 +178,12 @@ static uint32_t nmi_vector(void) { return read_vector(0x00FFEAu); }
+ 
+ static void update_resume_pc(void) {
+   uint32_t resume = interp_bridge_lle_resume_pc();
+-  if (resume)
++  if (resume) {
+     s_resume_pc = resume;
++    /* A nested HLE body that yields at the end of the slice leaves the bank of
++     * its outermost caller here. */
++    g_cpu.PB = (uint8_t)(resume >> 16);
++  }
+ }
+ 
+ /* A cartridge coprocessor holding the CPU IRQ line. The bridge yields to this
+@@ -356,11 +389,23 @@ void snes_beam_frame_driver_run_frame(void) {
+     }
+     if (!s_wai_halted && !irq_wanted()) {
+       interp_bridge_set_master_deadline(cpu_deadline);
++      s_slice_field_end = frame_end;
++      s_slice_hdma_event = hdma_event;
++      s_slice_hdma_init = hdma_init;
+       (void)interp_bridge_run_until_quiescent(&g_cpu, s_resume_pc);
++      s_slice_field_end = 0;
+       interp_bridge_set_master_deadline(0);
+       update_resume_pc();
++      /* The slice may have continued past slots. Take over the slot it was
++       * heading for, which a DMA may have passed, and its deadline: parking
++       * below must not return to one that the slice has left behind. */
++      hdma_event = s_slice_hdma_event;
++      hdma_init = s_slice_hdma_init;
+       if (s_last_hdma_event != UINT64_MAX && hdma_event <= s_last_hdma_event)
+         hdma_event = next_hdma_event(&hdma_init);
++      cpu_deadline = hdma_event < frame_end ? hdma_event : frame_end;
++      if (g_snes->lateNmiQueued && g_snes->lateNmiDue < cpu_deadline)
++        cpu_deadline = g_snes->lateNmiDue;
+       if (interp_bridge_lle_took_wai())
+         s_wai_halted = true;
+     }
+diff --git a/runner/src/beam_frame_driver.h b/runner/src/beam_frame_driver.h
+index 6f535de..2a54f11 100644
+--- a/runner/src/beam_frame_driver.h
++++ b/runner/src/beam_frame_driver.h
+@@ -44,5 +44,16 @@ void snes_beam_frame_driver_set_hdma_event(uint64_t event);
+  * watermark and DMA side effects remains here. */
+ uint64_t snes_beam_frame_driver_next_hdma_event(bool *init);
+ void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event);
++/* For an HLE body whose frame deadline is due because the beam reached this slot:
++ * service it as the driver would, move the deadline to the next slot or the end
++ * of the field, and return true to continue the body. Returns false, having done
++ * nothing, when the driver must decide: outside a field's CPU slice, at the end
++ * of the field, or with an interrupt to deliver. */
++bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event);
++/* Clock before which nothing on the beam timeline can concern the CPU slice that
++ * is running: no HDMA slot, field end, NMI or IRQ. Zero when no slice is running
++ * or an interrupt could arrive. Valid right after the beam has caught up with
++ * the CPU, until the guest writes a register. DRAM refresh is not included. */
++uint64_t snes_beam_frame_driver_quiet_until(void);
+ 
+ #endif /* SNESRECOMP_BEAM_FRAME_DRIVER_H */

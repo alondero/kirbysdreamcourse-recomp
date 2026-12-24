@@ -122,6 +122,7 @@ uint8 cpu_read8_paced(CpuState *cpu, uint8 bank, uint16 addr) {
 }
 /* The SPC must have run up to the start of the instruction that writes a port. */
 static uint64_t g_apu_synced;
+uint64_t g_apu_last_sync_master;
 void RtlApuLock(void) {}
 void RtlApuUnlock(void) {}
 void rtl_sync_apu_to_cpu_locked(void) { g_apu_synced = g_m->cpu.master_cycles; }
@@ -236,6 +237,11 @@ uint32_t interp_bridge_recovered_pc(void) { return g_arrival; }
 void interp_bridge_run_original_next(uint32_t pc24) { (void)pc24; }
 uint64_t snes_beam_frame_driver_next_hdma_event(bool *init) { *init = false; return UINT64_MAX; }
 void snes_beam_frame_driver_service_hdma_event(bool init, uint64_t event) { (void)init; (void)event; }
+bool snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event) {
+    (void)init; (void)event;
+    return false;
+}
+uint64_t snes_beam_frame_driver_quiet_until(void) { return 0; }
 void snes_sync_master_clock(Snes *snes, uint64_t clock) { (void)snes; (void)clock; }
 
 /* Called before every instruction. The record is of the state after refresh. */
