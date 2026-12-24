@@ -539,7 +539,12 @@ the UFO's eight-entry tables are equal. Player two's four abilities were
 captured in a versus game at 0, 90 and 180 degrees; the wheel shows the turn
 most clearly. With HD textures on, the OpenGL compositor (confirmed active in
 the log, Mesa software rendering) and the CPU compositor presented identical
-frames for the ball behind a wall at 90 degrees, where the old build differs.
+frames for the ball behind a wall at 90 and 180 degrees, where the old build
+differs, and for player two's wheel at 90 degrees. In `solo-finale`, with the
+camera turned just before the ball drops into the real cup of normal 1:8,
+frames 7046-7074 are identical in both compositors and in the old build. At 90
+degrees the ball is seen sinking behind the rim; at 180 degrees terrain hides
+the cup and only the hidden-player cue shows.
 
 ## Limits
 
