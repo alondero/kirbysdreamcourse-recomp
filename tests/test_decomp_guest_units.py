@@ -74,7 +74,9 @@ class DecompGuestUnitsTest(NativeTest):
         root = Path(__file__).resolve().parents[1]
         replaced = {int(pc, 16) for pc in compiled_call_targets()}
         header = (root / 'src/decomp_65816.h').read_text(encoding='utf-8')
-        shared = dict(DEFINE.findall((root / 'src/decomp_ball_state.h').read_text(encoding='utf-8')))
+        shared = {}
+        for name in ('decomp_ball_state.h', 'decomp_shot_state.h'):
+            shared |= dict(DEFINE.findall((root / 'src' / name).read_text(encoding='utf-8')))
         missing, seen = set(), Counter()
         for path in sorted((root / 'src').glob('decomp_*.c')):
             source = path.read_text(encoding='utf-8')

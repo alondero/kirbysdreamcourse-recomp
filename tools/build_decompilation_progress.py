@@ -41,6 +41,8 @@ ENTRY_HOOK_RE = re.compile(r"^\s*entry_hook\s+([0-9a-fA-F]+)\s+(\S+)")
 # The general table, and two that it registers as groups.
 RECOVERED_ENTRIES = ("src/recovered_entries.c", "src/decomp_special_floors.c",
                      "src/decomp_aim_controls.c")
+CODE_COVERAGE = "recomp/code_coverage.toml"
+CODE_TIERS = ("maintained", "lifted", "interpreted")
 RECOVERED_ENTRY_RE = re.compile(r"^    (?:\{ |X\()0x[0-9a-f]{6},", re.MULTILINE)
 
 
@@ -106,6 +108,8 @@ class Metrics:
     section_total_bytes: int | None
     observer_hooks: list[EntryHook] = field(default_factory=list)
     recovered_entries: int = 0
+    # {tier: {bank: (instructions, bytes)}} from recomp/code_coverage.toml
+    code_tiers: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
 
 
 @dataclass
@@ -523,6 +527,14 @@ def load_project(root: Path, registry_path: Path | None = None) -> LoadedProject
         if (root / name).is_file()
     )
 
+    code_tiers = {}
+    coverage_path = root / CODE_COVERAGE
+    if coverage_path.is_file():
+        code_tiers = {
+            tier: {bank: (counts[0], counts[1]) for bank, counts in banks.items()}
+            for tier, banks in tomllib.loads(coverage_path.read_text(encoding="utf-8")).items()
+        }
+
     metrics = Metrics(
         total_declared_entries=len(symbols),
         absorbed_entries=len(absorbed_all),
@@ -542,6 +554,7 @@ def load_project(root: Path, registry_path: Path | None = None) -> LoadedProject
         section_total_bytes=section_total_bytes,
         observer_hooks=hooks,
         recovered_entries=recovered_entries,
+        code_tiers=code_tiers,
     )
 
     return LoadedProject(
@@ -583,6 +596,40 @@ def _rel_href(from_output: str, target_rel: str) -> str:
     depth = len(Path(from_output).parent.parts)
     prefix = "../" * depth
     return html.escape(prefix + target_rel.replace("\\", "/"), quote=True)
+
+
+def _render_code_tiers(tiers: dict[str, dict[str, tuple[int, int]]]) -> str:
+    """The whole game's code by who runs it; nothing without recomp/code_coverage.toml."""
+    if not tiers:
+        return ""
+    banks = sorted({bank for tier in tiers.values() for bank in tier})
+    totals = {tier: sum(size for _, size in tiers.get(tier, {}).values()) for tier in CODE_TIERS}
+    whole = sum(totals.values())
+    rows = []
+    for bank in [*banks, None]:
+        sizes = [totals[tier] if bank is None else tiers.get(tier, {}).get(bank, (0, 0))[1]
+                 for tier in CODE_TIERS]
+        label = "All" if bank is None else f"${bank.upper()}"
+        cells = "".join(f"<td>{_fmt_int(size)} ({_fmt_pct(size, sum(sizes))})</td>" for size in sizes)
+        rows.append(f"<tr><td>{label}</td><td>{_fmt_int(sum(sizes))}</td>{cells}</tr>")
+    return f"""
+  <section>
+    <h2>All game code: {_fmt_int(whole)} bytes</h2>
+    <p class="muted">Every instruction that <code>tools/scene_lifter</code> reaches from the
+    game's entry points, tasks, callbacks and scripts. <strong>Maintained</strong> code is
+    hand-written C in this repository. <strong>Lifted</strong> code is structured C that a tool
+    writes from the ROM during a private build: it runs natively and passes the same
+    instruction-by-instruction comparison, but it is not published and mostly not named, so it is
+    not finished decompilation. The entries and bytes above count only maintained code, and
+    only against the symbol inventory, which does not list all code.</p>
+    <table>
+      <thead><tr><th>Bank</th><th>Bytes</th><th>Maintained</th><th>Lifted</th><th>Interpreted only</th></tr></thead>
+      <tbody>
+        {"".join(rows)}
+      </tbody>
+    </table>
+  </section>
+"""
 
 
 def render_html(proj: LoadedProject) -> str:
@@ -836,6 +883,7 @@ def render_html(proj: LoadedProject) -> str:
     </div>
   </div>
 
+{_render_code_tiers(m.code_tiers)}
   <section>
     <h2>Complete replacements</h2>
     <table>

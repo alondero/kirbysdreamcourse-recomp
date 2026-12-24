@@ -183,6 +183,10 @@ static inline uint32_t EaDpLongPointerY(CpuState *cpu, uint8_t d) {
     return (EaDpLongPointer(cpu, d) + cpu->Y) & 0xffffffu;
 }
 
+static inline uint32_t EaDpPointerY(CpuState *cpu, uint8_t d) {
+    return (EaDpPointer(cpu, d) + cpu->Y) & 0xffffffu;
+}
+
 /* ---- Registers and flags ------------------------------------------------ */
 
 static inline void SetFlag(CpuState *cpu, uint8_t bit, uint8_t *mirror, bool on) {
@@ -332,6 +336,27 @@ static inline void CmpDpLong(CpuState *cpu, uint16_t pc, uint8_t d) {
 static inline void CmpDpX(CpuState *cpu, uint16_t pc, uint8_t d) {
     GUEST_OP(0xd5, AluCmpA(cpu, BusLoad(cpu, EaDpX(cpu, d), true, cpu->m_flag)));
 }
+static inline void LdaDpIndY(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0xb1, uint16_t base = BusLoad(cpu, EaDp(cpu, d), true, false);
+             SetA(cpu, BusLoad(cpu, EaIndexedRead(cpu, base, cpu->Y), false, cpu->m_flag)));
+}
+static inline void CmpDpLongY(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0xd7, uint32_t ea = EaDpLongPointerY(cpu, d);
+             AluCmpA(cpu, BusLoad(cpu, ea, false, cpu->m_flag)));
+}
+static inline void AdcDpLongY(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0x77, uint32_t ea = EaDpLongPointerY(cpu, d);
+             AluAdd(cpu, BusLoad(cpu, ea, false, cpu->m_flag)));
+}
+static inline void AdcDpX(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0x75, AluAdd(cpu, BusLoad(cpu, EaDpX(cpu, d), true, cpu->m_flag)));
+}
+static inline void OraDpX(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0x15, AluOr(cpu, BusLoad(cpu, EaDpX(cpu, d), true, cpu->m_flag)));
+}
+static inline void BitAbsX(CpuState *cpu, uint16_t pc, uint16_t a) {
+    GUEST_OP(0x3c, AluBit(cpu, BusLoad(cpu, EaIndexedRead(cpu, a, cpu->X), false, cpu->m_flag)));
+}
 static inline void BitAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
     GUEST_OP(0x2c, AluBit(cpu, BusLoad(cpu, EaAbs(cpu, a), false, cpu->m_flag)));
 }
@@ -372,6 +397,8 @@ GUEST_STORE_OP(StaAbsX, 0x9d, uint16_t, EaAbsX, false, m_flag, cpu->A)
 GUEST_STORE_OP(StaAbsY, 0x99, uint16_t, EaAbsY, false, m_flag, cpu->A)
 GUEST_STORE_OP(StaLongX, 0x9f, uint32_t, EaLongX, false, m_flag, cpu->A)
 GUEST_STORE_OP(StaDpLong, 0x87, uint8_t, EaDpLongPointer, false, m_flag, cpu->A)
+GUEST_STORE_OP(StaDpLongY, 0x97, uint8_t, EaDpLongPointerY, false, m_flag, cpu->A)
+GUEST_STORE_OP(StaDpIndY, 0x91, uint8_t, EaDpPointerY, false, m_flag, cpu->A)
 GUEST_STORE_OP(StaDpX, 0x95, uint8_t, EaDpX, true, m_flag, cpu->A)
 GUEST_STORE_OP(StaDpInd, 0x92, uint8_t, EaDpPointer, false, m_flag, cpu->A)
 GUEST_STORE_OP(StaStack, 0x83, uint8_t, EaStack, true, m_flag, cpu->A)
@@ -420,11 +447,17 @@ static inline void IncAbsX(CpuState *cpu, uint16_t pc, uint16_t a) {
 static inline void DecAbsX(CpuState *cpu, uint16_t pc, uint16_t a) {
     GUEST_OP(0xde, ModifyAdd(cpu, EaAbsX(cpu, a), false, -1));
 }
+static inline void ModifyShiftRight(CpuState *cpu, uint32_t ea, bool bank0) {
+    uint16_t v = BusLoad(cpu, ea, bank0, cpu->m_flag);
+    ModifyStore(cpu, ea, bank0, (uint16_t)(v >> 1));
+    SetC(cpu, v & 1);
+    SetNZ(cpu, (uint16_t)(v >> 1), cpu->m_flag);
+}
 static inline void LsrAbs(CpuState *cpu, uint16_t pc, uint16_t a) {
-    GUEST_OP(0x4e, uint32_t ea = EaAbs(cpu, a);
-             uint16_t v = BusLoad(cpu, ea, false, cpu->m_flag);
-             ModifyStore(cpu, ea, false, (uint16_t)(v >> 1));
-             SetC(cpu, v & 1); SetNZ(cpu, (uint16_t)(v >> 1), cpu->m_flag));
+    GUEST_OP(0x4e, ModifyShiftRight(cpu, EaAbs(cpu, a), false));
+}
+static inline void LsrDp(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0x46, ModifyShiftRight(cpu, EaDp(cpu, d), true));
 }
 static inline void ModifyShiftLeft(CpuState *cpu, uint32_t ea, bool bank0) {
     uint16_t v = BusLoad(cpu, ea, bank0, cpu->m_flag);
@@ -434,6 +467,9 @@ static inline void ModifyShiftLeft(CpuState *cpu, uint32_t ea, bool bank0) {
 }
 static inline void AslDp(CpuState *cpu, uint16_t pc, uint8_t d) {
     GUEST_OP(0x06, ModifyShiftLeft(cpu, EaDp(cpu, d), true));
+}
+static inline void AslDpX(CpuState *cpu, uint16_t pc, uint8_t d) {
+    GUEST_OP(0x16, ModifyShiftLeft(cpu, EaDpX(cpu, d), true));
 }
 static inline void ModifyRotateLeft(CpuState *cpu, uint32_t ea, bool bank0) {
     uint16_t v = BusLoad(cpu, ea, bank0, cpu->m_flag);
@@ -490,6 +526,7 @@ GUEST_IMPLIED(Tdc, 0x7b, cpu->A = cpu->D; SetNZ(cpu, cpu->A, false))
 GUEST_IMPLIED(Tcd, 0x5b, cpu->D = cpu->A; SetNZ(cpu, cpu->D, false))
 GUEST_IMPLIED(Tsc, 0x3b, cpu->A = cpu->S; SetNZ(cpu, cpu->A, false))
 GUEST_IMPLIED(Tcs, 0x1b, cpu->S = cpu->A)
+GUEST_IMPLIED(Txs, 0x9a, cpu->S = cpu->X)
 GUEST_IMPLIED(Xba, 0xeb, cpu->A = (uint16_t)(cpu->A >> 8 | cpu->A << 8);
               SetNZ(cpu, cpu->A, true))
 GUEST_IMPLIED(AslA, 0x0a, SetC(cpu, cpu->A & (cpu->m_flag ? 0x80 : 0x8000));
@@ -508,6 +545,7 @@ GUEST_IMPLIED(Pla, 0x68, SetA(cpu, PopSized(cpu, cpu->m_flag)))
 GUEST_IMPLIED(Plx, 0xfa, SetX(cpu, PopSized(cpu, cpu->x_flag)))
 GUEST_IMPLIED(Ply, 0x7a, SetY(cpu, PopSized(cpu, cpu->x_flag)))
 GUEST_IMPLIED(Phb, 0x8b, PushByte(cpu, cpu->DB))
+GUEST_IMPLIED(Phk, 0x4b, PushByte(cpu, cpu->PB))
 GUEST_IMPLIED(Plb, 0xab, cpu->DB = PopByte(cpu); SetNZ(cpu, cpu->DB, true))
 GUEST_IMPLIED(Phd, 0x0b, PushWord(cpu, cpu->D))
 GUEST_IMPLIED(Pld, 0x2b, cpu->D = PopWord(cpu); SetNZ(cpu, cpu->D, false))
@@ -543,8 +581,16 @@ static inline void Mvn(CpuState *cpu, uint16_t pc, uint8_t source, uint8_t dest)
 
 /* ---- Control flow -------------------------------------------------------- */
 
+/* tests/decomp_scenes_test.c decides branches itself, to reach every path, and
+ * passes over some calls. */
+#ifndef GUEST_BRANCH_PROBE
+#define GUEST_BRANCH_PROBE(cpu, pc, op) ((void)0)
+#define GUEST_SKIP_CALL(cpu, pc, frame_size) false
+#endif
+
 #define GUEST_BRANCH(Name, op, condition) \
     static inline bool Name(CpuState *cpu, uint16_t pc) { \
+        GUEST_BRANCH_PROBE(cpu, pc, op); \
         bool taken = (condition); \
         OpBegin(cpu, pc, op, taken); \
         OpEnd(cpu); \
@@ -552,6 +598,7 @@ static inline void Mvn(CpuState *cpu, uint16_t pc, uint8_t source, uint8_t dest)
 
 GUEST_BRANCH(Bpl, 0x10, !cpu->_flag_N)
 GUEST_BRANCH(Bmi, 0x30, cpu->_flag_N)
+GUEST_BRANCH(Bvs, 0x70, cpu->_flag_V)
 GUEST_BRANCH(Bcc, 0x90, !cpu->_flag_C)
 GUEST_BRANCH(Bcs, 0xb0, cpu->_flag_C)
 GUEST_BRANCH(Bne, 0xd0, !cpu->_flag_Z)
@@ -621,6 +668,7 @@ static inline void PushNearFrame(CpuState *cpu, uint16_t pc) {
 }
 static inline RecompReturn JsrBody(CpuState *cpu, uint16_t pc, GuestBody body) {
     PushNearFrame(cpu, pc);
+    if (GUEST_SKIP_CALL(cpu, pc, 2)) return RECOMP_RETURN_NORMAL;
     return body(cpu);
 }
 static inline void PushLongFrame(CpuState *cpu, uint16_t pc, uint8_t bank) {
@@ -632,7 +680,7 @@ static inline RecompReturn JslBody(CpuState *cpu, uint16_t pc, uint8_t bank,
                                    GuestBody body) {
     uint8_t caller_bank = cpu->PB;
     PushLongFrame(cpu, pc, bank);
-    RecompReturn result = body(cpu);
+    RecompReturn result = GUEST_SKIP_CALL(cpu, pc, 3) ? RECOMP_RETURN_NORMAL : body(cpu);
     if (result == RECOMP_RETURN_NORMAL) cpu->PB = caller_bank;
     return result;
 }

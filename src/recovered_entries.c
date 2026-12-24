@@ -17,6 +17,9 @@
 #include "decomp_sprite_submit.h"
 #include "decomp_task_scheduler.h"
 #include "snes/interp_bridge.h"
+#ifdef KDC_SCENES
+#include "scene_entries.h"
+#endif
 
 /* {PC, bytes its routine's return pops, flags, body}, by PC. */
 static const struct {
@@ -167,6 +170,9 @@ void KdcRecoveredEntriesInstall(void)
         const KdcAimEntry *aim = &kdc_aim_control_entries[i];
         Register(aim->pc, aim->frame_size, 0, aim->body);
     }
+#ifdef KDC_SCENES
+    KdcSceneEntriesInstall(Register);
+#endif
     installed = true;
 }
 
@@ -184,5 +190,8 @@ bool KdcRecoveredEntryActive(uint32_t pc)
         if (((kdc_special_floor_entries[i].pc ^ pc) & 0x7fffffu) == 0) return true;
     for (unsigned i = 0; installed && i < kdc_aim_control_entry_count; ++i)
         if (((kdc_aim_control_entries[i].pc ^ pc) & 0x7fffffu) == 0) return true;
+#ifdef KDC_SCENES
+    if (installed && KdcSceneEntryActive(pc)) return true;
+#endif
     return false;
 }
