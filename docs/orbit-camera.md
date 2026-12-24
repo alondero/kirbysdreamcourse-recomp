@@ -148,6 +148,13 @@ normal tables are `$87:AB5E/$C9CB`; parasol tables are
 `$85:B3BC/$B3CC`, `$B54D/$B56D`, and `$B6A1/$B6B1` for the two players.
 Camera yaw is subtracted from the game's 16-direction index. Mirroring and
 the parasol's signed attachment offsets change together with the artwork.
+
+Fireball, wheel, hi-jump and the matching get-up poses use the same method.
+`KdcApplySpriteView` recovers the direction on screen from the resident image
+and the OBJ mirror bit, choosing the one nearest the captured direction when
+several share an image, then subtracts the camera yaw. The UFO's rider has all
+its directions resident, so only its tile and flip change. An image that
+matches no known record keeps the original artwork.
 `$87:AB24` uploads the normal ball's `$D75E` image and stores its `$D75A`
 mirror flag. While aiming, the shot code copies the aim `$D9DE` into both
 (`$82:C98C`) and later clears them (`$82:CAAD`, `$82:CB3E`), so the pair
@@ -211,6 +218,18 @@ high-priority tiles and priority 3 in front. The cup's interior pieces
 renderer applies the same test at each texel's native screen position before
 depth testing, so these masks follow the artwork at any angle. Equal depths
 are compared at depth-buffer precision so original OBJ order decides ties.
+
+Two kinds of mask exist, and only one belongs to the artwork. The cup's
+priority-0 pieces and ground decals are cut by the floor tiles themselves, so
+their mask turns with the course. A mask that stands for scenery *in front of
+the original camera* is wrong once the view turns: `$82:F4FD` gives the ball
+class 1 or 2 in `$D96A` behind a tall wall or tree, and the old renderer kept
+that wall's outline cut out of the ball at every angle. `KeepsNativeMask` in
+`course_orbit.c` now keeps the mask at the original angle, for decals and
+priority 0, for priority 1 on anything but a ball, and for any piece more than
+0.125 below its floor (a ball sinking into the cup). Everything else is hidden
+by scene depth alone after turning, and the player checker still marks a
+hidden ball. The CPU and OpenGL renderers share the decision.
 
 | Object | U low/high | V low/high | Z low/high |
 | --- | --- | --- | --- |
@@ -494,6 +513,28 @@ gameplay differences remain. Captures and diagnostic scripts stay in ignored
 `local/`. Physical controllers, two-player panning and Linux/Steam Deck
 remain untested for this fix.
 
+### Ability artwork and scenery masks (issue #225)
+
+ROM-free fixtures cover every direction and quarter turn of the new families
+for both players, a capture one direction behind the resident image, unknown
+images, and the mask rule before and after turning, below the floor and for
+non-player pieces.
+
+On normal 1:1 with the ability granted by a script poke, fireball, wheel and
+hi-jump captures at 90 and 180 degrees change to the matching direction; the
+UFO rider's change is subtle. A ball placed in a hidden cell shows only a
+sliver at 180 degrees in the old build and is whole in the new one. A ball
+sinking into a poked cup is pixel-identical to the old build at 0, 90 and 180
+degrees.
+
+For each of the four abilities, frames 620-999 of guest WRAM and the final
+SRAM match the previous build with orbit at 180 degrees, with a 32:9 view, and
+with both off; with both off the images match too. Generated-bounce and
+interpreter-fallback runs give the same images and WRAM. The opt-in
+`test_course_camera_runtime.py` passes. The mask change was inspected on the
+real ROM with the CPU renderer only; OpenGL has fixture coverage. Player two's
+abilities were not captured on the real ROM.
+
 ## Limits
 
 The original game provides only projected
@@ -510,10 +551,13 @@ wall-art provenance reuse rather than the ownership rejection. Characters
 remain original 2D billboards, not newly
 modeled characters.
 Unknown sprite producers retain a conservative screen-space fallback.
-Camera-relative artwork currently covers the normal ball and active parasol
-stages. Other powers and detached closing effects retain their original
-artwork. Both players have synthetic coverage; the new runtime view checks
-exercise player one. These changes do not establish all-power compatibility.
+Camera-relative artwork covers the normal ball, active parasol stages,
+fireball, wheel, hi-jump, get-up poses and the UFO rider. The wheel's crash
+pose is directional but not covered. Stone, needle, tornado, freeze and the
+rolling and bouncing poses have no heading-based artwork in the ROM, so they
+keep the original images. Detached closing effects also retain their original
+artwork. Both players have synthetic coverage; the runtime view checks
+exercise player one only.
 
 The [rolling artwork investigation](orbit-rolling-artwork.md) recovered the
 two-frame state-14 slow-roll loop for both players, including a genuine P2
@@ -534,13 +578,15 @@ guest WRAM.
 
 Tall scenery or terrain nearer the camera can still hide other objects (for
 example the tree on hole 1-3 at 135 degrees). The player silhouette does not
-make the occluder transparent or identify non-player objects. Ground shadows
-that the original game draws as background artwork, such as tree shadows, are
-not reproduced by the orbit renderer. OBJ priority masks are tested at each
-texel's original screen position, which is correct for artwork-relative masks
-such as the cup; a priority-2 sprite behind high-priority scenery would keep
-that scenery's outline after turning. No such sprite was observed in the
-sampled aiming frames of the 64 normal holes.
+make the occluder transparent or identify non-player objects.
+
+Trees have no ground shadow to reproduce. An earlier version of this page said
+the game draws one as background artwork. A survey of the floor under all 84
+trees on the 64 normal holes found plain floor art at 76; the other eight
+differ only by boundary rails or edge variants. The one dark contact edge is
+part of the trunk sprite, which orbit draws at every angle. Ball, enemy and
+item shadows are sprites and are drawn as ground decals. No shadow artwork was
+invented for trees.
 
 Every power, moving object, two-player turn and map combination has not been
 played through. Save/load anchor recovery has fixture coverage, not a full

@@ -10,7 +10,11 @@ enum KdcSpriteViewFamily {
     KDC_SPRITE_VIEW_BALL,
     KDC_SPRITE_VIEW_PARASOL_UP,
     KDC_SPRITE_VIEW_PARASOL_TILT,
-    KDC_SPRITE_VIEW_PARASOL_SIDE
+    KDC_SPRITE_VIEW_PARASOL_SIDE,
+    KDC_SPRITE_VIEW_FIREBALL,
+    KDC_SPRITE_VIEW_WHEEL,
+    KDC_SPRITE_VIEW_HIJUMP, /* also getting up after a shot */
+    KDC_SPRITE_VIEW_UFO     /* the rider; the saucer itself is round */
 };
 
 /* Capture with the draw request, not from RAM during presentation. Direction
@@ -19,7 +23,8 @@ enum KdcSpriteViewFamily {
  * at the request; the shot code clears them to 0 while aiming, so for the
  * ball they are not authoritative. aim is the active player's $D9DE, valid
  * when aimed: among the views VRAM and the OBJ show, the aim is preferred,
- * then direction. */
+ * then direction. The ability families recover the shown direction from VRAM
+ * and the OBJ as well, and use the capture only to choose between equals. */
 typedef struct KdcSpriteView {
     uint8_t family, direction, facing, player;
     bool attachment;

@@ -1744,6 +1744,23 @@ static void SilhouetteRows(const Render *render, const Piece *piece, int band0, 
     }
 }
 
+/* Whether the original screen-space priority mask still applies to a piece.
+ * The game also lowers a body's OBJ priority when terrain hides it from the
+ * original camera: $82:F4FD gives the ball class 1 or 2 behind a wall and off
+ * the course. That mask belongs to the original viewpoint, so once the view
+ * has turned the depth buffer decides instead. Decals, priority-0 artwork and
+ * anything below the floor (a ball sinking into the cup) keep the mask: it is
+ * part of the artwork there. */
+static bool KeepsNativeMask(const Render *render, const KdcOrbitSprite *sprite, bool player)
+{
+    const unsigned priority = (sprite->attributes >> 12) & 3;
+    if (sprite->ground || priority == 0 || (priority == 1 && !player) ||
+        fabs(remainder(render->camera.yaw, 6.283185307179586)) < 1e-6) return true;
+    double floor_height;
+    return KdcCourseGeometrySample(&render->geometry, sprite->x, sprite->y, &floor_height) &&
+           sprite->z < floor_height - 0.125;
+}
+
 static Piece piece_buffer[sizeof(sprite_buffer) / sizeof(sprite_buffer[0])];
 static struct Art *art_cells[16384];
 
@@ -1770,7 +1787,7 @@ static void PreparePieces(Render *render)
             if (sprite->world) {
                 KdcCourseGeometryProject(&render->geometry, sprite->x, sprite->y, sprite->z,
                                          &piece->native[0], &piece->native[1]);
-                piece->masked = true;
+                piece->masked = KeepsNativeMask(render, sprite, piece->silhouette);
             }
             if (kind == 0) {
                 /* Screen bounds of the piece on the anchor plane, widened for slopes. */

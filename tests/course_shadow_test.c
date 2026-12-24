@@ -286,6 +286,34 @@ int main(void)
     KdcPrepareCourseView(p, ram, 272);
     assert(p->wsLayerClamp == 1 && p->wsBg3WidenY == 0);
     assert(WsShadowResolveTile8x8(2, 256, 96, 0, 0, 0x6789) == 0x6789);
+    /* The Demo Play lesson list keeps every course register, and WRAM still
+     * holds the course of the last lesson. Its live wallpaper fills the
+     * sides; terrain, scenery and course sprites must stay out. */
+    static const uint16_t checker[2][8] = {
+        {0x8103, 0x8104, 0xc504, 0xc503, 0x8503, 0x8504, 0xc104, 0xc103},
+        {0x8101, 0x8102, 0xc502, 0xc501, 0x8501, 0x8502, 0xc102, 0xc101},
+    };
+    p->bgmode = 9;
+    p->bgXsc[0] = 0x51; p->bgXsc[1] = 0x59; p->bgXsc[2] = 0x3c;
+    p->bgTileAdr = 0x400;
+    p->screenEnabled[0] = 0x17;
+    memset(p->vram + 0x3c00, 0, 0x400 * sizeof(*p->vram));
+    for (unsigned y = 0; y < 2; ++y)
+        for (unsigned x = 0; x < 26; ++x)
+            p->vram[0x3c00 + (6 + y) * 32 + x] = checker[y][x & 7];
+    KdcPrepareCourseView(p, ram, 272);
+    assert(!KdcIsCourse(p) && KdcCanWidenMenu(p));
+    assert(p->wsLayerClamp == 3 && p->wsBg3WidenY == 1);
+    assert(PpuWidescreenLayerExtra(p, 1, 80, 272) == 0);
+    assert(PpuWidescreenLayerExtra(p, 2, 80, 272) == 272);
+    for (int layer = 0; layer < 3; ++layer)
+        assert(WsShadowResolveTile8x8(layer, 256, 96, 0, 0, 0x6789) == 0x6789);
+    /* The next lesson replaces the wallpaper: a course again. */
+    p->vram[0x3c00 + 7 * 32 + 25] ^= 1;
+    KdcPrepareCourseView(p, ram, 272);
+    assert(KdcIsCourse(p) && !KdcCanWidenMenu(p));
+    assert(p->wsLayerClamp == 0);
+    assert(WsShadowResolveTile8x8(2, 256, 96, 0, 0, 0xffff) == (0x1234 ^ 0x4000));
     KdcPrepareCourseView(p, ram, 0);
     assert(!WsShadowHasTileProvider(2) && p->wsBg3WidenY == 0);
     free(p);

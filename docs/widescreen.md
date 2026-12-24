@@ -1059,3 +1059,32 @@ ignored `local/`. These are presentation comparisons against the pre-fix host,
 not a new reference-emulator equivalence claim; the documented first baseline
 WRAM mismatch at host 15/reference 16 remains unresolved. Other abilities,
 later turns/holes, save/load, live resizing and Linux were not newly qualified.
+
+## Demo Play lesson list and margin survey (issue #225)
+
+DEMOPLAY SELECT uses exactly the registers of a streamed course, so the host
+treated it as one: the sides were a flat backdrop colour, and after returning
+from a lesson they showed remains of that lesson's scenery and garbage tiles.
+`IsLessonSelect` in `course_view.c` recognizes the screen by its live BG3
+wallpaper (26 columns of plain checker in rows 6 and 7). The list stays
+centered, the scrolling 32-column wallpaper repeats into the sides, and
+course terrain, scenery and sprites are refused. `course_shadow_test.c` covers
+entry, layer clamps and the change back to a course.
+
+Inspected on the real ROM at 32:9 unless noted:
+
+- Every normal hole (64) at frame 599: no missing sprites or garbage in the
+  sides. The 16:9 and 21:9 images are exact crops of the 32:9 image on all 64.
+- Title, main menu, members list, name entry, course map, introduction card,
+  hole entry, practice, hole editor, handicap, versus course select, a versus
+  opening, two attract demos, pause and leaving a hole, from distinct frames
+  sampled at most every 20 or 40 frames across the transitions.
+- The solo finale from normal 1:8, through the star wallpaper to the start of
+  the results artwork, sampled at most every 30 frames.
+- 910 frames of guest WRAM through the lesson list, a lesson and back are
+  identical with widescreen on and off.
+
+Versus course select extends its gradient but keeps the confetti centered.
+Member ranking and erasing need a saved member and were not reached. Frames
+between the samples, versus holes other than the first, and the ending after
+the last course were not inspected.
