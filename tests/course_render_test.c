@@ -265,6 +265,7 @@ int main(void)
         PpuPixelPrioBufs pixels;
         PpuSetExtraSpace(p, extra);
         KdcPrepareCourseView(p, ram, extra);
+        assert(KdcIsSoloFinale(p, ram) && KdcHasCourseTerrain(p, ram) && KdcIsScoreScene(p));
         for (unsigned layer = 0; layer < 2; ++layer) {
             ClearBackdrop(p, &pixels);
             PpuDrawBackground_2bpp(p, &pixels, 1, false, 2, 0x5100, 0x3100);
@@ -281,6 +282,7 @@ int main(void)
         PpuPixelPrioBufs pixels;
         PpuSetExtraSpace(p, extra);
         KdcPrepareCourseView(p, ram, extra);
+        assert(!KdcIsSoloFinale(p, ram) && !KdcHasCourseTerrain(p, ram) && KdcIsScoreScene(p));
         assert(PpuWidescreenLayerExtra(p, 0, 1, extra) == 0);
         assert(PpuWidescreenLayerExtra(p, 1, 1, extra) == 0);
         for (unsigned layer = 0; layer < 2; ++layer) {
@@ -300,6 +302,34 @@ int main(void)
     KdcPrepareCourseView(p, ram, 43);
     assert(PpuWidescreenLayerExtra(p, 0, 1, 43) == 0);
     assert(WsShadowResolveTile8x8(0, 256, 0, 320, 0, 0x6789) == 0x6789);
+
+    /* Score dance: each BG2 page is its own picture. The burst mirrors about
+     * 64 pixels on the left and ends inside the page on the right; the stars
+     * repeat. Neither margin may show the neighbouring page. */
+    p->bgXsc[0] = 0x32; p->bgXsc[1] = 0x23; p->bgXsc[2] = 0x58;
+    p->bgTileAdr = 0x500; p->screenEnabled[0] = 0x17;
+    for (unsigned i = 0; i < 0x1000; ++i) p->vram[0x2000 + i] = (uint16_t)i;
+    KdcPrepareCourseView(p, ram, 43);
+    assert(KdcIsScoreScene(p) && !KdcHasCourseTerrain(p, ram));
+    assert(WsShadowResolveTile8x8(1, -8, 16, 256, 0, 0x6789) == ((0x400 + 2 * 32 + 16) ^ 0x4000));
+    assert(WsShadowResolveTile8x8(1, -8, 16, 0, 0, 0x6789) == ((2 * 32 + 16) ^ 0x4000));
+    assert(WsShadowResolveTile8x8(1, 256, 16, 256, 0, 0x6789) == 0);
+    assert(WsShadowResolveTile8x8(1, -8, 256 + 16, 0, 0, 0x6789) == 0x800 + 2 * 32 + 31);
+    assert(WsShadowResolveTile8x8(1, 256, 256 + 16, 0, 0, 0x6789) == 0x800 + 2 * 32);
+    assert(WsShadowResolveTile8x8(1, 128, 16, 0, 0, 0x6789) == 0x6789);
+
+    /* Ranking and records: the table stays centred over a backdrop that
+     * reflects past both native edges. */
+    p->bgXsc[0] = 0x53; p->bgXsc[1] = 0x5b; p->bgXsc[2] = 0x3c;
+    p->bgTileAdr = 0x400;
+    for (unsigned i = 0; i < 0x400; ++i) p->vram[0x3c00 + i] = (uint16_t)(0x100 + (i & 31));
+    KdcPrepareCourseView(p, ram, 43);
+    assert(KdcIsScoreScene(p) && !KdcHasCourseTerrain(p, ram));
+    assert(PpuWidescreenLayerExtra(p, 0, 1, 43) == 0);
+    assert(PpuWidescreenLayerExtra(p, 1, 1, 43) == 0);
+    assert(PpuWidescreenLayerExtra(p, 2, 1, 43) == 43);
+    assert(WsShadowResolveTile8x8(2, -8, 16, 0, 0, 0x6789) == (0x100 ^ 0x4000));
+    assert(WsShadowResolveTile8x8(2, 256, 16, 0, 0, 0x6789) == (0x11f ^ 0x4000));
     free(p);
     return 0;
 }

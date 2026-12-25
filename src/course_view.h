@@ -8,6 +8,17 @@
 struct Ppu;
 /* Live gameplay, excluding the finale and scorecards. */
 bool KdcIsCourse(const struct Ppu *ppu);
+/* The end of a solo course: its last hole stays on BG1/BG2 while the star
+ * wallpaper replaces the scenery and HUD in BG3. USA registers and WRAM. */
+bool KdcIsSoloFinale(const struct Ppu *ppu, const uint8_t *ram);
+/* Live course terrain, during play or behind the solo finale. */
+static inline bool KdcHasCourseTerrain(const struct Ppu *ppu, const uint8_t *ram)
+{
+    return KdcIsCourse(ppu) || KdcIsSoloFinale(ppu, ram);
+}
+/* Finish, results, score dance and records: their sprites use fixed screen
+ * positions and continue into wide margins like the background does. */
+bool KdcIsScoreScene(const struct Ppu *ppu);
 bool KdcIsTitle(const struct Ppu *ppu);
 bool KdcCanWidenMenu(const struct Ppu *ppu);
 void KdcPrepareCourseView(struct Ppu *ppu, const uint8_t *ram, int extra);

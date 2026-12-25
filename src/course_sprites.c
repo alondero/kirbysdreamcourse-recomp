@@ -32,6 +32,7 @@ typedef struct Piece {
 typedef struct DrawList {
     Piece pieces[kMaxPieces];
     unsigned count;
+    int16_t camera_x, camera_y; /* world origin of the pieces' screen positions */
     bool invalid;
 } DrawList;
 
@@ -39,6 +40,7 @@ extern Snes *g_snes;
 static DrawList building, displayed;
 typedef struct Request {
     int16_t world_x, world_y;
+    int16_t camera_x, camera_y;
     uint16_t layout;
     uint8_t bank, bucket;
     bool direct, recovered;
@@ -569,6 +571,8 @@ static void Expand(const CpuState *cpu, const Request *request)
         if (!ReadByte(cpu, bank, (uint16_t)(layout + 3), &dx) ||
             !ReadByte(cpu, bank, (uint16_t)(layout + 4), &flags)) break;
         if (building.count == kMaxPieces) break;
+        building.camera_x = request->camera_x;
+        building.camera_y = request->camera_y;
         Piece *piece = &building.pieces[building.count++];
         *piece = (Piece){
             (int16_t)(request->world_x + (int8_t)dx),
@@ -597,6 +601,8 @@ static void Capture(const CpuState *cpu, unsigned bank, uint16_t layout,
     *request = (Request){
         .world_x = (int16_t)(x + AbsoluteWord(cpu, 0x86)),
         .world_y = (int16_t)(y + AbsoluteWord(cpu, 0x88)),
+        .camera_x = (int16_t)AbsoluteWord(cpu, 0x86),
+        .camera_y = (int16_t)AbsoluteWord(cpu, 0x88),
         .layout = layout, .bank = (uint8_t)bank, .bucket = (uint8_t)bucket,
         .direct = direct, .recovered = recovered
     };
@@ -934,14 +940,16 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
     };
     PpuSetExtraObjects(ppu, NULL, 0);
     PpuSetExtraObjectMargins(ppu, false);
-    if (displayed.invalid || !KdcIsCourse(ppu) || PPU_objInterlace(ppu)) return;
+    const bool course = KdcHasCourseTerrain(ppu, ram);
+    if (displayed.invalid || (!course && !KdcIsScoreScene(ppu)) || PPU_objInterlace(ppu)) return;
     /* The complete recovered list supplies margin order independently of
      * native OAM slots. Native evaluation and center pixels stay intact. */
     PpuSetExtraObjectMargins(ppu, true);
     unsigned count = 0, order = 0;
     const uint16_t *vram = PpuRenderVram(ppu);
-    int camera_x = KdcCourseScroll(ppu->hScroll[0], KdcReadWord(ram, 0x86));
-    int camera_y = KdcCourseScroll(ppu->vScroll[0], KdcReadWord(ram, 0x88));
+    /* Score scenes scroll their backgrounds independently of the sprites. */
+    int camera_x = course ? KdcCourseScroll(ppu->hScroll[0], KdcReadWord(ram, 0x86)) : displayed.camera_x;
+    int camera_y = course ? KdcCourseScroll(ppu->vScroll[0], KdcReadWord(ram, 0x88)) : displayed.camera_y;
     for (unsigned bucket = 0; bucket < 10; ++bucket) {
         for (unsigned i = 0; i < displayed.count; ++i) {
             const Piece *piece = &displayed.pieces[i];
@@ -1011,7 +1019,7 @@ void KdcResetSprites(Ppu *ppu)
 void KdcVisitOrbitSprites(const Ppu *ppu, const uint8_t *ram,
                          KdcOrbitSpriteVisitor visitor, void *context)
 {
-    if (!ppu || !ram || !visitor || displayed.invalid || !KdcIsCourse(ppu)) return;
+    if (!ppu || !ram || !visitor || displayed.invalid || !KdcHasCourseTerrain(ppu, ram)) return;
     int camera_x = KdcCourseScroll(ppu->hScroll[0], KdcReadWord(ram, 0x86));
     int camera_y = KdcCourseScroll(ppu->vScroll[0], KdcReadWord(ram, 0x88));
     for (unsigned bucket = 0; bucket < 10; ++bucket) {

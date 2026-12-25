@@ -522,7 +522,7 @@ static void PackFace(uint32_t *dst, const KdcOrbitFace *face)
         dst[4] |= ((unsigned)face->slope_sign[edge] & 3u) << (edge * 2);
     dst[5] = face->color;
     dst[6] = face->textured;
-    dst[7] = face->texture_mode;
+    dst[7] = face->texture_mode | face->wall_side << 8;
     const double coefficient[] = {
         face->weight[0][1], face->weight[1][1], face->weight[2][1],
         face->weight[0][2], face->weight[1][2], face->weight[2][2],
@@ -530,7 +530,7 @@ static void PackFace(uint32_t *dst, const KdcOrbitFace *face)
         face->depth[0], face->depth[1], face->depth[2],
         face->u[0], face->u[1], face->u[2], face->v[0], face->v[1], face->v[2],
         face->sharp_u, face->sharp_v,
-        face->wall_limit[0], face->wall_limit[1], face->wall_limit[2],
+        face->depth_tolerance, face->wall_origin[0], face->wall_origin[1],
         face->wall_bottom[0], face->wall_bottom[1], face->wall_bottom[2],
         face->source_depth[0], face->source_depth[1], face->source_depth[2],
     };

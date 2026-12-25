@@ -6,6 +6,7 @@ Snes *g_snes;
 uint8_t g_ram[0x20000];
 
 bool KdcIsCourse(const Ppu *ppu) { (void)ppu; return true; }
+bool KdcIsSoloFinale(const Ppu *ppu, const uint8_t *ram) { (void)ppu; (void)ram; return false; }
 bool KdcHdEnabled(void) { return true; }
 bool KdcHdPackAvailable(void) { return false; }
 uint64_t KdcHdPackRevision(void) { return 0; }
@@ -50,6 +51,7 @@ static Face RectFace(int right, double u0, double u_step,
     face.source_depth[2] = source0;
     face.sharp_u = face.sharp_v = 1;
     face.color = green;
+    face.depth_tolerance = 1.5;
     face.textured = true;
     return face;
 }

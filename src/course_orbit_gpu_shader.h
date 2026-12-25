@@ -81,15 +81,7 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
     }
     int texelFloor(double value) { return int(value + 1048576.0lf) - 1048576; }
     uvec3 rgb(uint pixel) { return (uvec3(pixel) >> uvec3(16, 8, 0)) & 255u; }
-    bool wallTexel(ivec2 pos) {
-        int factor = max(1, textureSize(terrain, 0).x / max(1, textureSize(terrainMask, 0).x));
-        ivec2 mp = ivec2(texelFloor((double(pos.x) + 0.5lf) / double(factor)),
-                         texelFloor((double(pos.y) + 0.5lf) / double(factor)));
-        if (any(lessThan(mp, ivec2(0))) || any(greaterThanEqual(mp, textureSize(terrainMask, 0))))
-            return false;
-        return (texelFetch(terrainMask, mp, 0).r & 4u) != 0u;
-    }
-    bool ownedTexel(ivec2 pos, double sourceDepth) {
+    bool ownedTexel(uint base, ivec2 pos, double sourceDepth) {
         if (hasOwner == 0) return true;
         int factor = max(1, textureSize(terrain, 0).x / max(1, textureSize(terrainOwner, 0).x));
         ivec2 mp = ivec2(texelFloor((double(pos.x) + 0.5lf) / double(factor)),
@@ -98,61 +90,63 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
             return true;
         float owner = texelFetch(terrainOwner, mp, 0).r;
         if (owner < -3.0e38) return true;
-        /* Matches kOwnerDepthTolerance in course_orbit.c. */
-        return sourceDepth + 1.5lf >= double(owner);
+        return sourceDepth + coefficient(base, 20u) >= double(owner);
     }
-    uvec3 indexColor(uint index, ivec2 pos, uvec3 fallback, bool wallOnly, double sourceDepth) {
-        if ((wallOnly && !wallTexel(pos)) || (!wallOnly && !ownedTexel(pos, sourceDepth))) return fallback;
-        return index == 0u ? fallback : rgb(texelFetch(palette, ivec2(index, 0), 0).r);
+    uvec3 indexColor(uint base, uint index, ivec2 pos, uvec3 fallback, double sourceDepth) {
+        if (index == 0u || !ownedTexel(base, pos, sourceDepth)) return fallback;
+        return rgb(texelFetch(palette, ivec2(index, 0), 0).r);
     }
-    uvec3 lookup(ivec2 pos, uvec3 fallback, bool wallOnly, double sourceDepth) {
+    uvec3 nearest(uint base, double u, double v, uvec3 fallback, double sourceDepth) {
+        ivec2 pos = ivec2(texelFloor(u), texelFloor(v));
         if (any(lessThan(pos, ivec2(0))) || any(greaterThanEqual(pos, textureSize(terrain, 0))))
             return fallback;
-        return indexColor(texelFetch(terrain, pos, 0).r, pos, fallback, wallOnly, sourceDepth);
-    }
-    uvec3 nearest(double u, double v, uvec3 fallback, bool wallOnly, double wallLimit, double sourceDepth) {
-        if (wallOnly && v < wallLimit - 0.001lf) return fallback;
-        return lookup(ivec2(texelFloor(u), texelFloor(v)), fallback, wallOnly, sourceDepth);
+        return indexColor(base, texelFetch(terrain, pos, 0).r, pos, fallback, sourceDepth);
     }
     uvec3 mixRgb(uvec3 a, uvec3 b, uint w) { return (a * (256u - w) + b * w) >> 8; }
 
     double positiveMod(double value, double period) {
         return value - period * floor(value / period);
     }
-    dvec2 wallBackCoord(double u, double v, double lowerV) {
+    /* WallStripCoords in course_orbit.c. */
+    dvec2 wallStripCoord(uint base, double u, double v, double lowerV) {
         double terrainFactor = double(max(1, textureSize(terrain, 0).x / max(1, textureSize(terrainMask, 0).x)));
         double wallFactor = double(max(1, textureSize(wallArt, 0).x / 128));
-        double ax = u / terrainFactor + double(terrainOrigin.x);
-        double ay = v / terrainFactor + double(terrainOrigin.y);
-        bool foot = v >= lowerV - 16.0lf * terrainFactor;
-        return dvec2((32.0lf + positiveMod(ax, 64.0lf)) * wallFactor,
-                     ((foot ? 16.0lf : 0.0lf) + positiveMod(ay, 16.0lf)) * wallFactor);
+        uint side = word(base + 7u) >> 8;
+        dvec2 origin = dvec2(coefficient(base, 21u), coefficient(base, 22u));
+        double ax = u / terrainFactor + double(terrainOrigin.x) - origin.x;
+        double ay = v / terrainFactor + double(terrainOrigin.y) - origin.y;
+        double slant = positiveMod(ax, 32.0lf) / 2.0lf;
+        double foot = ay - (lowerV / terrainFactor + double(terrainOrigin.y) - origin.y -
+                            (side != 0u ? 16.0lf - slant : slant));
+        return dvec2(double(64u * side + 16u) + positiveMod(ax - 16.0lf, 32.0lf),
+                     foot >= 0.0lf ? 32.0lf + min(foot, 15.0lf) :
+                                     8.0lf + positiveMod(ay - 8.0lf, 16.0lf)) * wallFactor;
     }
     uvec3 wallIndexColor(uint index, ivec2 pos, uvec3 fallback) {
         if (any(lessThan(pos, ivec2(0))) || any(greaterThanEqual(pos, textureSize(wallArt, 0))))
             return fallback;
         return index == 0u ? fallback : rgb(texelFetch(palette, ivec2(index, 0), 0).r);
     }
-    uvec3 wallNearest(double u, double v, double lowerV, uvec3 fallback) {
-        dvec2 xy = wallBackCoord(u, v, lowerV);
+    uvec3 wallNearest(uint base, double u, double v, double lowerV, uvec3 fallback) {
+        dvec2 xy = wallStripCoord(base, u, v, lowerV);
         ivec2 pos = ivec2(texelFloor(xy.x), texelFloor(xy.y));
         if (any(lessThan(pos, ivec2(0))) || any(greaterThanEqual(pos, textureSize(wallArt, 0))))
             return fallback;
         return wallIndexColor(texelFetch(wallArt, pos, 0).r, pos, fallback);
     }
-    uvec3 wallSmooth(double u, double v, double lowerV, uvec3 fallback, double sharpU, double sharpV) {
-        dvec2 xy = wallBackCoord(u, v, lowerV);
+    uvec3 wallSmooth(uint base, double u, double v, double lowerV, uvec3 fallback) {
+        dvec2 xy = wallStripCoord(base, u, v, lowerV);
         double a = xy.x - 0.5lf, b = xy.y - 0.5lf;
         ivec2 cell = ivec2(texelFloor(a), texelFloor(b));
         if (any(lessThan(cell, ivec2(0))) ||
             any(greaterThanEqual(cell + 1, textureSize(wallArt, 0))))
-            return wallNearest(u, v, lowerV, fallback);
+            return wallNearest(base, u, v, lowerV, fallback);
         uint i00 = texelFetch(wallArt, cell, 0).r;
         uint i10 = texelFetch(wallArt, cell + ivec2(1, 0), 0).r;
         uint i01 = texelFetch(wallArt, cell + ivec2(0, 1), 0).r;
         uint i11 = texelFetch(wallArt, cell + ivec2(1, 1), 0).r;
-        precise double fx = (a - cell.x - 0.5lf) * sharpU + 0.5lf;
-        precise double fy = (b - cell.y - 0.5lf) * sharpV + 0.5lf;
+        precise double fx = (a - cell.x - 0.5lf) * coefficient(base, 18u) + 0.5lf;
+        precise double fy = (b - cell.y - 0.5lf) * coefficient(base, 19u) + 0.5lf;
         uint wx = uint(clamp(fx, 0.0lf, 1.0lf) * 256.0lf + 0.5lf);
         uint wy = uint(clamp(fy, 0.0lf, 1.0lf) * 256.0lf + 0.5lf);
         uvec3 c00 = wallIndexColor(i00, cell, fallback);
@@ -163,21 +157,17 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         uvec3 bottom = mixRgb(c01, c11, wx);
         return mixRgb(top, bottom, wy);
     }
-    uvec3 sampleNearest(double u, double v, uvec3 fallback, bool wallOnly, bool wallBack,
-                        double wallLimit, double wallBottom, double sourceDepth) {
-        if (wallBack) return wallNearest(u, v, wallBottom, fallback);
-        return nearest(u, v, fallback, wallOnly, wallLimit, sourceDepth);
+    uvec3 sampleNearest(uint base, double u, double v, uvec3 fallback, uint textureMode,
+                        double wallBottom, double sourceDepth) {
+        if (textureMode != 0u) fallback = wallNearest(base, u, v, wallBottom, fallback);
+        return textureMode == 2u ? fallback : nearest(base, u, v, fallback, sourceDepth);
     }
 
     uvec3 texturedColor(uint base, ivec2 p, int left, uvec3 fallback) {
-        uint textureMode = word(base + 7u);
-        bool wallOnly = textureMode == 1u;
-        bool wallBack = textureMode == 2u;
+        uint textureMode = word(base + 7u) & 255u;
         double u = along(base, 12u, p, left), v = along(base, 15u, p, left);
-        double wallLimit = along(base, 20u, p, left);
         double wallBottom = along(base, 23u, p, left);
         double sourceDepth = along(base, 26u, p, left);
-        if (wallOnly && samples == 1 && v < wallLimit - 0.001lf) return fallback;
         if (samples > 1) {
             uvec3 total = uvec3(0);
             for (int j = 0; j < samples; ++j) {
@@ -186,42 +176,39 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
                     double dy = (j + 0.5lf) / samples - 0.5lf;
                     precise double a = u + dx * coefficient(base, 12u) + dy * coefficient(base, 13u);
                     precise double b = v + dx * coefficient(base, 15u) + dy * coefficient(base, 16u);
-                    total += sampleNearest(a, b, fallback, wallOnly, wallBack, wallLimit, wallBottom,
+                    total += sampleNearest(base, a, b, fallback, textureMode, wallBottom,
                         sourceDepth + dx * coefficient(base, 26u) + dy * coefficient(base, 27u));
                 }
             }
             return total / uint(samples * samples);
         }
-        if (!smoothTexture) return sampleNearest(u, v, fallback, wallOnly, wallBack, wallLimit, wallBottom, sourceDepth);
-        if (wallBack) return wallSmooth(u, v, wallBottom, fallback, coefficient(base, 18u), coefficient(base, 19u));
+        if (!smoothTexture) return sampleNearest(base, u, v, fallback, textureMode, wallBottom, sourceDepth);
+        if (textureMode != 0u) fallback = wallSmooth(base, u, v, wallBottom, fallback);
+        if (textureMode == 2u) return fallback;
         double a = u - 0.5lf, b = v - 0.5lf;
         ivec2 cell = ivec2(texelFloor(a), texelFloor(b));
         if (any(lessThan(cell, ivec2(0))) ||
             any(greaterThanEqual(cell + 1, textureSize(terrain, 0))))
-            return nearest(u, v, fallback, wallOnly, wallLimit, sourceDepth);
+            return nearest(base, u, v, fallback, sourceDepth);
         uint i00 = texelFetch(terrain, cell, 0).r;
         uint i10 = texelFetch(terrain, cell + ivec2(1, 0), 0).r;
         uint i01 = texelFetch(terrain, cell + ivec2(0, 1), 0).r;
         uint i11 = texelFetch(terrain, cell + ivec2(1, 1), 0).r;
-        bool w00 = !wallOnly || wallTexel(cell);
-        bool w10 = !wallOnly || wallTexel(cell + ivec2(1, 0));
-        bool w01 = !wallOnly || wallTexel(cell + ivec2(0, 1));
-        bool w11 = !wallOnly || wallTexel(cell + ivec2(1, 1));
-        bool o00 = wallOnly || ownedTexel(cell, sourceDepth);
-        bool o10 = wallOnly || ownedTexel(cell + ivec2(1, 0), sourceDepth);
-        bool o01 = wallOnly || ownedTexel(cell + ivec2(0, 1), sourceDepth);
-        bool o11 = wallOnly || ownedTexel(cell + ivec2(1, 1), sourceDepth);
-        if (i00 == i10 && i00 == i01 && i00 == i11 && w00 == w10 && w00 == w01 && w00 == w11 &&
+        bool o00 = ownedTexel(base, cell, sourceDepth);
+        bool o10 = ownedTexel(base, cell + ivec2(1, 0), sourceDepth);
+        bool o01 = ownedTexel(base, cell + ivec2(0, 1), sourceDepth);
+        bool o11 = ownedTexel(base, cell + ivec2(1, 1), sourceDepth);
+        if (i00 == i10 && i00 == i01 && i00 == i11 &&
             o00 == o10 && o00 == o01 && o00 == o11)
-            return indexColor(i00, cell, fallback, wallOnly, sourceDepth);
+            return indexColor(base, i00, cell, fallback, sourceDepth);
         precise double fx = (a - cell.x - 0.5lf) * coefficient(base, 18u) + 0.5lf;
         precise double fy = (b - cell.y - 0.5lf) * coefficient(base, 19u) + 0.5lf;
         uint wx = uint(clamp(fx, 0.0lf, 1.0lf) * 256.0lf + 0.5lf);
         uint wy = uint(clamp(fy, 0.0lf, 1.0lf) * 256.0lf + 0.5lf);
-        uvec3 c00 = indexColor(i00, cell, fallback, wallOnly, sourceDepth);
-        uvec3 c10 = indexColor(i10, cell + ivec2(1, 0), fallback, wallOnly, sourceDepth);
-        uvec3 c01 = indexColor(i01, cell + ivec2(0, 1), fallback, wallOnly, sourceDepth);
-        uvec3 c11 = indexColor(i11, cell + ivec2(1, 1), fallback, wallOnly, sourceDepth);
+        uvec3 c00 = indexColor(base, i00, cell, fallback, sourceDepth);
+        uvec3 c10 = indexColor(base, i10, cell + ivec2(1, 0), fallback, sourceDepth);
+        uvec3 c01 = indexColor(base, i01, cell + ivec2(0, 1), fallback, sourceDepth);
+        uvec3 c11 = indexColor(base, i11, cell + ivec2(1, 1), fallback, sourceDepth);
         uvec3 top = mixRgb(c00, c10, wx);
         uvec3 bottom = mixRgb(c01, c11, wx);
         return mixRgb(top, bottom, wy);

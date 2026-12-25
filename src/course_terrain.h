@@ -15,7 +15,11 @@ struct Ppu;
 enum { kKdcTerrainOpaque = 1, kKdcTerrainPriority = 2, kKdcTerrainWallArt = 4 };
 /* Texels per source pixel, per axis, in the enlarged images. */
 enum { kKdcTerrainScale = 4 };
-enum { kKdcTerrainWallWidth = 128, kKdcTerrainWallHeight = 32 };
+/* The left-facing cliff strip fills the first half and the right-facing one
+ * the second. Each is 32 pixels wide and repeated once, over two rows of wall
+ * and one row of foot, all 16 pixels high, so a sample away from the outer
+ * edges always has its true neighbours. */
+enum { kKdcTerrainWallWidth = 128, kKdcTerrainWallHeight = 48 };
 
 typedef struct KdcTerrain {
     /* Map position, in source pixels, of pixel (0,0), and the image size.
@@ -61,6 +65,8 @@ typedef struct KdcScenery {
 /* Changed scenery reuses one of four exact source/luma matches when possible;
  * otherwise only the affected area is enlarged. Colours remain live. */
 const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd);
+/* The same images from the live BG3 map, when that holds no HUD. */
+const KdcScenery *KdcWallpaperUpdate(const struct Ppu *ppu, bool hd);
 const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd);
 /* Prepare a bounded batch for a future draw without changing live palette
  * settling or publishing an incomplete image. */

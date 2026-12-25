@@ -65,6 +65,8 @@ static unsigned custom_count;
 static bool use_custom;
 
 bool KdcIsCourse(const Ppu *value) { return value == &ppu && course; }
+static bool finale;
+bool KdcIsSoloFinale(const Ppu *value, const uint8_t *ram) { (void)ram; return value == &ppu && finale; }
 void PpuSetBackgroundSample(Ppu *p, bool (*sample)(const Ppu *, unsigned, int, int, uint16_t *, int *, int *, void *), void *ctx) {
     p->backgroundSample = sample; p->backgroundSampleContext = ctx;
 }
@@ -113,13 +115,6 @@ static void Word(unsigned address, unsigned value)
 {
     g_ram[address] = (uint8_t)value;
     g_ram[address + 1] = (uint8_t)(value >> 8);
-}
-
-static void RomWord(unsigned address, unsigned value)
-{
-    unsigned offset = ((address >> 16) & 0x7f) * 0x8000 + (address & 0x7fff);
-    rom[offset] = (uint8_t)value;
-    rom[offset + 1] = (uint8_t)(value >> 8);
 }
 
 static void Fill(uint32_t *buffer, size_t count)
@@ -510,43 +505,29 @@ static int Scenarios(void)
         column += pixels[y * stride + 128] != blue;
     EXPECT(column >= 142 && column <= 146);
 
-    /* Regression for the orbit wall-texture bug: the original atlas interleaves
-     * foreground top artwork with the visible cliff strip. Pixels outside the
-     * authored cliff rows or characters must fall back to the wall colour instead of
-     * transposing that foreground artwork onto the vertical face. Rows 18-20,
-     * columns 20-23 are inside the right outer wall's projection and outside
-     * every synthetic top diamond. */
-    const uint32_t leak = 0xff008400;
+    /* A visible cliff shows the original artwork of its own pixels, whatever
+     * characters hold it. Rows 18-20, columns 20-23 are inside the right
+     * outer wall's projection and outside every synthetic top diamond; the
+     * wall ends on a slant through that block. */
+    const uint32_t mark = 0xff008400;
     ppu.cgram[2] = 0x0200;
     for (unsigned row = 18; row <= 20; ++row)
         for (unsigned column = 20; column <= 23; ++column)
             Word(0x13000 + (row * 64 + column) * 2, 3);
     Snapshot();
+    NativeAngle();
     Draw();
-    EXPECT(CountColor(pixels, leak, &cx, &cy) == 0);
-
-    /* A compound slope can rise above the flat full-height surface. The wall
-     * rows it exposes there are rim/surface metatiles, so even a character in
-     * the wall-art set must be rejected above wall_limit. Shape 17 is given a
-     * constant surface height of 1.25; row 16 straddles the upper right wall
-     * for cell (3,1). Its upper rows are outside the top diamond and above the
-     * elevation-plus-one limit, while its lower rows remain valid control. */
-    for (unsigned y = 0; y < 8; ++y)
-        ppu.vram[2 * 16 + y] = y < 4 ? 0x00ff : 0xff00;
-    for (unsigned quarter = 0; quarter < 4; ++quarter)
-        RomWord(0x819569 + 17 * 8 + quarter * 2, 5 * 23170 / 4);
-    g_ram[0x6b90 + 1 * 4 + 3] = 17;
-    for (unsigned column = 20; column <= 22; ++column)
-        Word(0x13000 + (16 * 64 + column) * 2, 2);
-    Snapshot();
+    EXPECT(CountColor(pixels, mark, &cx, &cy) == 256);
+    /* Seen from behind, the opposite cliffs have no pixels of their own in
+     * the original image and must not borrow these. */
+    QuarterTurn();
+    QuarterTurn();
     Draw();
-    /* Valid lower rows remain as a control, so 64 marker pixels are expected.
-     * Dropping only the wall_limit check also exposes the upper rim rows and
-     * raises this count to 96. */
-    EXPECT(CountColor(pixels, leak, &cx, &cy) == 64);
-    g_ram[0x6b90 + 1 * 4 + 3] = 1;
-    for (unsigned column = 20; column <= 22; ++column)
-        Word(0x13000 + (16 * 64 + column) * 2, 1);
+    EXPECT(CountColor(pixels, mark, &cx, &cy) == 0);
+    NativeAngle();
+    for (unsigned row = 18; row <= 20; ++row)
+        for (unsigned column = 20; column <= 23; ++column)
+            Word(0x13000 + (row * 64 + column) * 2, 1);
 
     /* The flattened atlas has only one pixel at a position where a raised
      * cell's front cliff covers lower terrain behind it. Tile row 12,
@@ -558,7 +539,7 @@ static int Scenarios(void)
     memset(g_ram + 0x7390, 0, 16);
     g_ram[0x7390 + 1 * 4 + 2] = 2;
     ppu.cgram[2] = 0x001f;
-    Word(0x13000 + (12 * 64 + 12) * 2, 2);
+    Word(0x13000 + (12 * 64 + 12) * 2, 3); /* Not a cliff strip character. */
     custom_count = 0;
     Snapshot();
     Draw();
@@ -936,13 +917,11 @@ static void NativeVersusStars(void)
 
 static void HdWallBoundary(void)
 {
-    /* Smooth wall sampling must not take its flat-neighborhood shortcut when
-     * wall coverage changes across the four texel corners. Tile 2 is in the
-     * original wall-art set and tile 3 is not, while both decode to the same
-     * dark-green palette index. The valid/invalid boundary must therefore
-     * blend dark green with the green wall fallback instead of treating the
-     * whole neighborhood as valid wall art. In GPU builds KdcOrbitDrawHd is
-     * the differential wrapper, so the same scene checks both rasterizers. */
+    /* Smooth wall sampling blends the original's own pixels with the cliff
+     * strip where those pixels stop belonging to the wall, and must not take
+     * its flat-neighborhood shortcut across that edge. In GPU builds
+     * KdcOrbitDrawHd is the differential wrapper, so the same scene checks
+     * both rasterizers. */
     enum { w = 342 * 4, h = height * 4 };
     static uint32_t output[w * h];
     for (unsigned y = 0; y < 8; ++y) {
@@ -1024,10 +1003,12 @@ static void HdOwnerBoundary(void)
     QuarterTurn();
     QuarterTurn();
     assert(KdcOrbitDrawHd((uint8_t *)output, w * 4, NULL, 342, height, 1, 4));
-    EXPECT(RedGreenMix(output[576 * w + 689]));
-    EXPECT(RedGreenMix(output[580 * w + 697]));
-    EXPECT(RedGreenMix(output[575 * w + 937]));
-    EXPECT(RedGreenMix(output[579 * w + 929]));
+    /* Part of the marker lies on a visible top behind the plateau's edge.
+     * Its cut edge is blended, never a hard step. */
+    unsigned mixed = 0;
+    for (unsigned i = 0; i < (unsigned)w * h; ++i) mixed += RedGreenMix(output[i]);
+    EXPECT(CountPixels(output, (size_t)w * h, red) > 0);
+    EXPECT(mixed > 50);
     Word(0x13000 + (10 * 64 + 16) * 2, 1);
     ppu.cgram[2] = 0;
     TerrainElevation(0);

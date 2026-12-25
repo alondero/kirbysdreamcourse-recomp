@@ -1088,3 +1088,30 @@ Versus course select extends its gradient but keeps the confetti centered.
 Member ranking and erasing need a saved member and were not reached. Frames
 between the samples, versus holes other than the first, and the ending after
 the last course were not inspected.
+
+### Finish, score dance and ranking margins (2026-12-25)
+
+Playtest feedback: HD art vanished when Kirby dropped into the last cup, the
+star burst leading to the score dance stopped at the 4:3 edge, and the ranking
+backdrop did too.
+
+- `KdcIsSoloFinale` names the solo finish (course terrain live on BG1/BG2, star
+  wallpaper in BG3, no HUD). HD textures, margin sprites and the
+  orbit/high-refresh renderer now treat it as course terrain through
+  `KdcHasCourseTerrain`; `KdcIsCourse` still excludes it.
+- The dance's BG2 is four separate pictures, one per map page, selected by the
+  scroll registers: two burst sizes, the stars, and an empty page. Widening it
+  as one 64-column map showed the next page on the right and nothing on the
+  left. The provider keeps to the selected page: the burst's missing left part
+  is mirrored about its centre and the stars repeat. The burst is not exactly
+  symmetric, so a small step is visible at its lower left edge for the few
+  frames of the largest size.
+- The ranking (maps `$53/$5B/$3C`) reflects its live BG3 backdrop and keeps the
+  table centred. The file screens share this layout and take the same path.
+- `KdcIsScoreScene` lets fixed-position sprites of these screens continue into
+  the margins.
+
+Checked in game from a normal 1:8 savestate: finish, results, burst, dance and
+ranking at 16:9, native and HD, plus the finish at high refresh.
+`course_render_test` covers the scene rules and margins. Not checked: the
+versus finish, the ending, and records opened from the file menu.

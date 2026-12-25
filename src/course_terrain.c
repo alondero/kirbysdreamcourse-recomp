@@ -296,12 +296,14 @@ static void ComposeWallArt(const uint16_t *vram)
 {
     for (int y = 0; y < kKdcTerrainWallHeight; ++y) {
         for (int x = 0; x < kKdcTerrainWallWidth; ++x) {
-            const unsigned column = (x / 8) & 7;
+            const unsigned column = ((x / 64) * 32 + (x & 31)) / 8;
             const unsigned row = (y / 8) & 1;
-            const uint16_t word = y < 16 ? kKdcCourseWallArt[row][column] :
-                                           kKdcCourseFootArt[row][column];
-            state.wall_native[y * kKdcTerrainWallWidth + x] = word ?
-                (uint8_t)WallArtPixel(vram, word, x & 7, y & 7) : 0;
+            unsigned pixel = 0;
+            if (y >= 32 && kKdcCourseFootArt[row][column])
+                pixel = WallArtPixel(vram, kKdcCourseFootArt[row][column], x & 7, y & 7);
+            /* The foot is transparent below its slanted edge. */
+            if (!pixel) pixel = WallArtPixel(vram, kKdcCourseWallArt[row][column], x & 7, y & 7);
+            state.wall_native[y * kKdcTerrainWallWidth + x] = (uint8_t)pixel;
         }
     }
     state.wall_native_valid = true;
@@ -928,13 +930,9 @@ void KdcSceneryClearPrewarm(void)
     scenery_preview = NULL;
 }
 
-const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd)
-{
-    if (!ppu || !ram) return NULL;
-    return KdcSceneryFromTiles(PpuRenderVram(ppu), ppu->cgram, ram, hd);
-}
-
-const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd)
+/* map holds 32x32 little-endian words. */
+static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *palette,
+                                      const uint8_t *map, bool hd)
 {
     static uint64_t scenery_revision;
     float luma[32] = {0};
@@ -960,7 +958,7 @@ const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *pale
     const bool full = !scenery.valid;
     int c0 = 32, r0 = 32, c1 = -1, r1 = -1; /* changed cells, inclusive */
     for (unsigned cell = 0; cell < 1024; ++cell) {
-        const unsigned word = KdcReadWord(ram, 0xdadc + 2 * cell);
+        const unsigned word = KdcReadWord(map, 2 * cell);
         const unsigned at = (word & 1023) * 8;
         if (!full && word == KdcReadWord(scenery.map, 2 * cell) &&
             !memcmp(vram + 0x4000 + at, scenery.chars + at, 8 * sizeof(*vram))) continue;
@@ -973,7 +971,7 @@ const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *pale
     }
     const bool changed = c1 >= 0;
     if (changed || full) {
-        memcpy(scenery.map, ram + 0xdadc, sizeof(scenery.map));
+        memcpy(scenery.map, map, sizeof(scenery.map));
         memcpy(scenery.chars, vram + 0x4000, sizeof(scenery.chars));
     }
     scenery.valid = true;
@@ -1078,4 +1076,22 @@ const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *pale
     scenery.view.hd = scenery.hd;
     scenery.view.texture_revision = frame->revision;
     return &scenery.view;
+}
+
+const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd)
+{
+    return SceneryImage(vram, palette, ram + 0xdadc, hd);
+}
+
+const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd)
+{
+    if (!ppu || !ram) return NULL;
+    return KdcSceneryFromTiles(PpuRenderVram(ppu), ppu->cgram, ram, hd);
+}
+
+const KdcScenery *KdcWallpaperUpdate(const struct Ppu *ppu, bool hd)
+{
+    if (!ppu) return NULL;
+    const uint16_t *vram = PpuRenderVram(ppu);
+    return SceneryImage(vram, ppu->cgram, (const uint8_t *)(vram + 0x3c00), hd);
 }

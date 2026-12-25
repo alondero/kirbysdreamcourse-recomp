@@ -1,0 +1,17 @@
+diff --git a/runner/src/snes/ppu.c b/runner/src/snes/ppu.c
+index 878c00d..8c7a5c4 100644
+--- a/runner/src/snes/ppu.c
++++ b/runner/src/snes/ppu.c
+@@ -3708,6 +3708,12 @@ draw_line:
+         ++t->stats.replaced_pixels;
+         kind[0] = PpuHdClassify(cand[0], count[0], &win[0]);
+         if (sub_rendered) kind[1] = PpuHdClassify(cand[1], count[1], &win[1]);
++        /* A uniform RGBA texel needs no blending by itself, but its samples are
++         * colours, never palette indices: resolving another source's subpixels
++         * around it must take the RGBA path. */
++        for (unsigned screen = 0; !rgba && screen < 2; ++screen)
++          for (unsigned k = 0; kind[screen] == kPpuHdResolveFull && k < count[screen]; ++k)
++            if (cand[screen][k].image && cand[screen][k].image->rgba) rgba = true;
+         /* Every subpixel resolves to the validated native pair. */
+         if (!rgba && kind[0] == kPpuHdResolveNative && kind[1] == kPpuHdResolveNative)
+           valid = false;
