@@ -21,15 +21,19 @@ typedef struct KdcOrbitFace {
     /* Affine viewing depth in the original projection, used to decide whether
      * this surface owns the flattened atlas texel it samples. */
     double source_depth[3];
-    /* Affine original-atlas v coordinate where reusable wall strip art starts.
-     * Earlier rows belong to surface/rim metatiles rather than the cliff. */
-    double wall_limit[3];
-    /* Affine original-atlas v coordinate of the lower edge of wall faces. */
+    /* How far source_depth may lie behind an atlas texel's owner before the
+     * texel belongs to another surface. */
+    double depth_tolerance;
+    /* Original projected position where the cliff strips repeat. */
+    double wall_origin[2];
+    /* Affine original-atlas v coordinate of the lower edge of wall faces;
+     * far below the atlas when the edge is not level and has no foot art. */
     double wall_bottom[3];
     double sharp_u, sharp_v;
     uint32_t color;
     bool textured;
     unsigned texture_mode;
+    unsigned wall_side; /* which cliff strip: 0 faces left, 1 faces right */
 } KdcOrbitFace;
 
 typedef struct KdcOrbitTexture {

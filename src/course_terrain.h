@@ -15,7 +15,11 @@ struct Ppu;
 enum { kKdcTerrainOpaque = 1, kKdcTerrainPriority = 2, kKdcTerrainWallArt = 4 };
 /* Texels per source pixel, per axis, in the enlarged images. */
 enum { kKdcTerrainScale = 4 };
-enum { kKdcTerrainWallWidth = 128, kKdcTerrainWallHeight = 32 };
+/* The left-facing cliff strip fills the first half and the right-facing one
+ * the second. Each is 32 pixels wide and repeated once, over two rows of wall
+ * and one row of foot, all 16 pixels high, so a sample away from the outer
+ * edges always has its true neighbours. */
+enum { kKdcTerrainWallWidth = 128, kKdcTerrainWallHeight = 48 };
 
 typedef struct KdcTerrain {
     /* Map position, in source pixels, of pixel (0,0), and the image size.

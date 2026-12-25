@@ -101,8 +101,8 @@ screen_y = origin_y + 16 * (x - y - z)
 ```
 
 Top surfaces and originally visible cliffs sample the runtime BG1/BG2 map,
-VRAM and palette. Newly visible cliff backs use a color derived from the
-original cliff palette: no back-face artwork has been identified. Outer and
+VRAM and palette. Newly visible cliff backs repeat the live cliff strip: no
+back-face artwork has been identified. Outer and
 void-facing walls end at elevation zero, the depth the native artwork shows
 on hole 1-1 (the only hole measured).
 The clean BG3 scenery map at `$DADC` supplies the background. Outside the
@@ -554,11 +554,22 @@ projection, giving each native terrain texel the depth of its visible owner.
 Top faces reject texels owned by a nearer original surface, so rotating no
 longer carries foreground cliff or floor art onto newly exposed terrain behind
 it. The hidden detail is still unrecoverable: rejected samples use the face's
-reconstructed colour. Newly exposed cliff backs remain a reconstruction, but
-now repeat the live wall-strip characters the original map composer uses, with
-the foot strip placed against the lower edge instead of filling the face with
-one flat colour. Original camera-facing vertical faces keep the existing
-wall-art provenance reuse rather than the ownership rejection. Characters
+reconstructed colour. A square the original view never
+shows takes the plain colour of the nearest visible square of the same checker
+parity. Its centre in the original image belongs to whatever covers it, usually
+a cliff.
+
+A visible cliff shows the original pixels the mesh says are its own. Every
+other wall sample, including the newly exposed backs, repeats the live wall
+strip the original map composer uses. The left- and right-facing strips are
+separate images, so a face never mixes the light and the shaded artwork, and
+the foot row lies against the lower edge where that edge is level. Checked
+against the original art of ten holes (1-1, 1-5, 2-3, 3-3, 4-5, 5-3, 6-3, 7-4,
+8-2 and 8-8), the strip matches 99% of foot pixels and 91-98% of all wall
+pixels at zero phase offset. A thin sawtooth remains where a lit and a shaded
+face meet at some angles. The ownership tolerance follows each surface's depth
+slope: one fixed value rejected good texels on slopes and drew a hatch on
+their pale squares. Characters
 remain original 2D billboards, not newly
 modeled characters.
 Unknown sprite producers retain a conservative screen-space fallback.

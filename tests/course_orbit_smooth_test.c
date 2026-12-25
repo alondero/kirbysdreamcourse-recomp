@@ -50,6 +50,7 @@ static Face RectFace(int right, double u0, double u_step,
     face.source_depth[2] = source0;
     face.sharp_u = face.sharp_v = 1;
     face.color = green;
+    face.depth_tolerance = 1.5;
     face.textured = true;
     return face;
 }

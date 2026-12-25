@@ -296,12 +296,14 @@ static void ComposeWallArt(const uint16_t *vram)
 {
     for (int y = 0; y < kKdcTerrainWallHeight; ++y) {
         for (int x = 0; x < kKdcTerrainWallWidth; ++x) {
-            const unsigned column = (x / 8) & 7;
+            const unsigned column = ((x / 64) * 32 + (x & 31)) / 8;
             const unsigned row = (y / 8) & 1;
-            const uint16_t word = y < 16 ? kKdcCourseWallArt[row][column] :
-                                           kKdcCourseFootArt[row][column];
-            state.wall_native[y * kKdcTerrainWallWidth + x] = word ?
-                (uint8_t)WallArtPixel(vram, word, x & 7, y & 7) : 0;
+            unsigned pixel = 0;
+            if (y >= 32 && kKdcCourseFootArt[row][column])
+                pixel = WallArtPixel(vram, kKdcCourseFootArt[row][column], x & 7, y & 7);
+            /* The foot is transparent below its slanted edge. */
+            if (!pixel) pixel = WallArtPixel(vram, kKdcCourseWallArt[row][column], x & 7, y & 7);
+            state.wall_native[y * kKdcTerrainWallWidth + x] = (uint8_t)pixel;
         }
     }
     state.wall_native_valid = true;

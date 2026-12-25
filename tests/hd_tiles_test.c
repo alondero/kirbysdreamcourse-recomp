@@ -796,6 +796,44 @@ static void TestRgbaWindowAndMath(void)
 }
 #endif
 
+/* Pack artwork with nothing to draw over transparent native pixels. */
+static bool ClearImage(const PpuHdTileQuery *q, uint32_t *image)
+{
+    if (q->layer != 2) return false;
+    /* Colour under zero alpha: garbage if ever read as palette indices. */
+    for (unsigned i = 0; i < 64 * q->scale * q->scale; ++i) image[i] = 0x00070605;
+    return true;
+}
+
+/* A clear RGBA tile over an indexed tile whose HD edge grows into natively
+ * transparent pixels must show that tile's colour or the backdrop only. */
+static void TestClearRgbaOverIndexedEdge(void)
+{
+    Ppu *p = NewPpu(4, Explicit);
+    p->bgmode |= 8;
+    p->screenEnabled[0] = 5;
+    for (unsigned i = 0; i < 16; ++i) p->vram[0x2010 + i] = i < 8 ? 0x00f0 : 0;
+    for (unsigned i = 0; i < 0x400; ++i) p->vram[i] = 1;
+    for (unsigned i = 0; i < 0x400; ++i) p->vram[0x800 + i] = 0x2001;
+    for (unsigned i = 0; i < 256; ++i) p->cgram[i] = (uint16_t)(i * 97 & 0x7fff);
+    assert(PpuSetHdRgbaSource(p, ClearImage));
+    Render(p);
+    const uint32_t ink = Rgb(p, p->cgram[1]), backdrop = Rgb(p, p->cgram[0]);
+    unsigned grown = 0;
+    for (unsigned y = 1; y < kHeight - 1; ++y)
+        for (unsigned x = 0; x < kWidth; ++x)
+            for (unsigned s = 0; s < 16; ++s) {
+                const uint32_t got = HdPixel(4, x, y, s & 3, s >> 2);
+                assert(got == (s ? ink : backdrop));
+                grown += s && native[y * kWidth + x] == backdrop;
+            }
+    assert(grown);
+    PpuHdTileStats stats;
+    PpuGetHdTileStats(p, &stats);
+    assert(stats.fallback_pixels == 0);
+    ppu_free(p);
+}
+
 static void TestPaletteEpochWrap(void)
 {
     Ppu *p = SingleCharacterScene();
@@ -890,6 +928,7 @@ int main(void)
     TestRevealAndGrowth();
     TestFlips();
     TestOpaqueWinnerSubpixels();
+    TestClearRgbaOverIndexedEdge();
     TestLinePolicy();
     TestUnsupportedLinesStayNative();
     TestDisableRestoresMode7Surface();
