@@ -65,6 +65,8 @@ static unsigned custom_count;
 static bool use_custom;
 
 bool KdcIsCourse(const Ppu *value) { return value == &ppu && course; }
+static bool finale;
+bool KdcIsSoloFinale(const Ppu *value, const uint8_t *ram) { (void)ram; return value == &ppu && finale; }
 void PpuSetBackgroundSample(Ppu *p, bool (*sample)(const Ppu *, unsigned, int, int, uint16_t *, int *, int *, void *), void *ctx) {
     p->backgroundSample = sample; p->backgroundSampleContext = ctx;
 }

@@ -23,6 +23,7 @@ bool CountedArt(const PpuHdTileQuery *q, uint8_t *pixels, void *context)
 
 /* Unused host-facing paths still need symbols on Windows linkers. */
 bool KdcIsCourse(const Ppu *ppu) { (void)ppu; return true; }
+bool KdcIsSoloFinale(const Ppu *ppu, const uint8_t *ram) { (void)ppu; (void)ram; return false; }
 bool KdcHdEnabled(void) { return hd_enabled; }
 bool KdcHdPackAvailable(void) { return pack_revision != 0; }
 uint64_t KdcHdPackRevision(void) { return pack_revision; }

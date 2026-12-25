@@ -123,6 +123,7 @@ static bool HdLinePolicy(const Ppu *ppu, unsigned line, int first_x, unsigned co
     for (unsigned i = 0; i < hud_count; ++i)
         if ((int)line >= hud_rects[i].y0 && (int)line <= hud_rects[i].y1)
             Keep(hud_rects[i].x0, hud_rects[i].x1, first_x, count, keep_native);
+    if (!KdcIsCourse(ppu)) return true; /* The finale has no HUD. */
     if (KdcHudActive(ppu)) {
         for (unsigned k = 0; k < count; ++k)
             if (KdcHudOverlayPixel(ppu, first_x + (int)k, (int)line)) keep_native[k] = 1;
@@ -153,7 +154,7 @@ unsigned KdcHdScale(void)
     }
     PpuHdTileFill *fill = nearest ? KdcHdNearestTile : HdCourseTile;
     if (!want) fill = NULL;
-    const bool next_course = ppu && KdcIsCourse(ppu);
+    const bool next_course = ppu && KdcHasCourseTerrain(ppu, g_ram);
     if (ppu && pack && (next_course != course_active ||
                        (bound_pack && pack_revision != bound_pack_revision)))
         PpuInvalidateHdTiles(ppu);

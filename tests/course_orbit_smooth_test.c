@@ -6,6 +6,7 @@ Snes *g_snes;
 uint8_t g_ram[0x20000];
 
 bool KdcIsCourse(const Ppu *ppu) { (void)ppu; return true; }
+bool KdcIsSoloFinale(const Ppu *ppu, const uint8_t *ram) { (void)ppu; (void)ram; return false; }
 bool KdcHdEnabled(void) { return true; }
 bool KdcHdPackAvailable(void) { return false; }
 uint64_t KdcHdPackRevision(void) { return 0; }

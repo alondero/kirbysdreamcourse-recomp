@@ -14,7 +14,8 @@ and can be changed during play. The choice is saved in `kdc-hd.cfg` beside
 the executable.
 
 Without an interface pack, live course terrain (BG1/BG2), course scenery
-(BG3), course sprites and orbit/high-refresh terrain are scaled at 4x. The
+(BG3), course sprites and orbit/high-refresh terrain are scaled at 4x,
+including the last hole behind the star wallpaper of a solo finish. The
 title, menus, course select, scorecards and the HUD keep their original
 pixels; wholly native non-course scenes do not bind the 4x presentation
 surface. Lines using mosaic, interlace, pseudo-hires or 16x16 characters, and

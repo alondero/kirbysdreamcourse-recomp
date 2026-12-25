@@ -108,6 +108,7 @@ typedef struct Render {
     const unsigned *band_offset;
     unsigned band_count;
     const KdcScenery *scenery; /* NULL without the course scenery signature */
+    bool finale; /* BG3 is all wallpaper: no HUD */
     uint32_t backdrop;
     const uint8_t *field;
     const Piece *decals, *bodies, *screen;
@@ -241,7 +242,7 @@ static double BallHeight(unsigned player)
 void KdcOrbitInput(int horizontal, int vertical, bool reset)
 {
     prepared_geometry_valid = false;
-    if (!g_snes || !g_snes->ppu || !KdcIsCourse(g_snes->ppu)) {
+    if (!g_snes || !g_snes->ppu || !KdcHasCourseTerrain(g_snes->ppu, g_ram)) {
         KdcOrbitReset();
         return;
     }
@@ -1274,7 +1275,7 @@ static void BackgroundRows(const Render *render, int row0, int row1)
  * native rows [row0,row1). It stays at native resolution. */
 static void HudRows(const Render *render, int row0, int row1)
 {
-    if (!render->scenery || KdcHudActive(render->ppu)) return;
+    if (render->finale || !render->scenery || KdcHudActive(render->ppu)) return;
     const int scale = render->scale, native_width = render->width / scale;
     const int extra = (native_width - 256) / 2;
     const uint16_t scroll = render->ppu->hScroll[2];
@@ -1326,6 +1327,7 @@ static void FillHudSpan(const Render *render, int row, int x0, int x1, uint32_t 
 
 static void HudWindowRows(const Render *render, int row0, int row1)
 {
+    if (render->finale) return;
     if (render->ppu->bgXsc[2] != 0x3c || PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     const int scale = render->scale, native_width = render->width / scale;
     const int extra = (native_width - 256) / 2;
@@ -1373,7 +1375,7 @@ static void WarmHudTile(const Render *render, uint16_t tile)
 
 static void PrepareHudArt(const Render *render)
 {
-    if (!render->hd_hud) return;
+    if (!render->hd_hud || render->finale) return;
     if (!render->scenery && !KdcHudActive(render->ppu)) return;
     if (render->ppu->bgXsc[2] != 0x3c || PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     ++hud_art_gen;
@@ -1409,6 +1411,7 @@ static inline uint32_t FastUiBlend(uint32_t background, uint32_t ink)
 
 static void HudBg3HdRows(const Render *render, int row0, int row1)
 {
+    if (render->finale) return;
     if (!render->scenery && !KdcHudActive(render->ppu)) return;
     if (render->ppu->bgXsc[2] != 0x3c || PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     const int scale = render->scale, native_width = render->width / scale;
@@ -1545,7 +1548,7 @@ static void HudBg3HdRows(const Render *render, int row0, int row1)
  * portrait composition, for native rows [row0,row1). */
 static void RestoreRows(const Render *render, int row0, int row1)
 {
-    if (!render->field || render->ppu->bgXsc[2] != 0x3c ||
+    if (render->finale || !render->field || render->ppu->bgXsc[2] != 0x3c ||
         PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     const int native_width = render->width / render->scale;
     const int extra = (native_width - 256) / 2;
@@ -1999,7 +2002,7 @@ static KdcCourseCamera ViewCamera(Render *render)
 static bool Ready(void)
 {
     return camera.active && focus_ready && g_snes && g_snes->ppu && g_snes->cart &&
-        KdcIsCourse(g_snes->ppu) && !PPU_forcedBlank(g_snes->ppu) &&
+        KdcHasCourseTerrain(g_snes->ppu, g_ram) && !PPU_forcedBlank(g_snes->ppu) &&
         PPU_brightness(g_snes->ppu) == 15 && PPU_mosaicSize(g_snes->ppu) <= 1;
 }
 
@@ -2019,14 +2022,14 @@ void KdcOrbitPrewarm(int width, int height, bool cpu_depth)
     if (!orbit_controls || high_refresh || camera.active || !g_snes || !g_snes->ppu ||
         width < 1 || width > kPpuBufWidth || height < 1 || height > 240) return;
     const Ppu *ppu = g_snes->ppu;
-    if (!KdcIsCourse(ppu) || PPU_forcedBlank(ppu) || PPU_brightness(ppu) != 15) return;
+    if (!KdcHasCourseTerrain(ppu, g_ram) || PPU_forcedBlank(ppu) || PPU_brightness(ppu) != 15) return;
     /* Build the native image first. Leave HD terrain enlargement to its
      * existing progressive updates, with the same first-draw palette. */
     if (!native_terrain_warmed) {
         native_terrain_warmed = KdcTerrainPrewarmNative(ppu, g_ram);
         return;
     }
-    if (SceneryLayout(ppu)) KdcSceneryPrewarm(ppu, g_ram);
+    if (KdcIsCourse(ppu) && SceneryLayout(ppu)) KdcSceneryPrewarm(ppu, g_ram);
     if (cpu_depth && ReserveDepth(width, height, kKdcHdScale) && depth_touched < depth_capacity) {
         /* Spread the first writes to this scratch surface over idle frames. */
         size_t count = depth_capacity - depth_touched;
@@ -2347,8 +2350,11 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     }
     render->samples = render->smooth ? 1 : Samples(render->camera.zoom);
     render->backdrop = Color(render->ppu->cgram[0]);
+    render->finale = KdcIsSoloFinale(render->ppu, g_ram);
     if (SceneryLayout(render->ppu))
-        render->scenery = KdcSceneryUpdate(render->ppu, g_ram, render->hd && scale > 1);
+        render->scenery = render->finale ?
+            KdcWallpaperUpdate(render->ppu, render->hd && scale > 1) :
+            KdcSceneryUpdate(render->ppu, g_ram, render->hd && scale > 1);
     render->hd_hud = render->hd && KdcHdPackAvailable() && (scale > 1 || native_raster_skipped);
     if (!ProjectFaces(render, build_bands)) return false;
     PreparePieces(render);
@@ -2504,6 +2510,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
     static uint32_t post_hd_buf[kPpuBufWidth * 240];
     static uint32_t restore_buf[kPpuBufWidth * 240];
     static uint8_t restore_mask[kPpuBufWidth * 240];
+    if (render->finale) return true;
     const int scale = render->scale;
     const int native_w = render->width / scale;
     const int native_h = render->height / scale;

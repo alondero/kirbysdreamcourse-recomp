@@ -74,6 +74,13 @@ bool KdcIsCourse(const Ppu *ppu)
     return HasEnabledTerrain(ppu) && !IsCourseFinale(ppu);
 }
 
+bool KdcIsSoloFinale(const Ppu *ppu, const uint8_t *ram)
+{
+    /* The prepared view names the title; without one nothing is USA. */
+    return view.usa_course && view.ppu == ppu && HasEnabledTerrain(ppu) &&
+           IsCourseFinale(ppu) && KdcReadWord(ram, 0x17ff) == 0;
+}
+
 static bool CanExtendTerrain(const Ppu *ppu, const uint8_t *ram, bool finale)
 {
     /* In solo play the stars replace BG3 while the course is still drawn
@@ -131,6 +138,21 @@ static bool IsCourseDance(const Ppu *ppu)
     return PPU_mode(ppu) == 1 && ppu->bgXsc[0] == 0x32 &&
            ppu->bgXsc[1] == 0x23 && ppu->bgXsc[2] == 0x58 &&
            ppu->bgTileAdr == 0x500 && !(ppu->bgmode & 0x70);
+}
+
+static bool IsRecords(const Ppu *ppu)
+{
+    /* File screen layers, also used for the ranking after a course: the
+     * table on BG1, its shading on BG2 and an unbroken backdrop on BG3. */
+    return PPU_mode(ppu) == 1 && ppu->bgXsc[0] == 0x53 &&
+           ppu->bgXsc[1] == 0x5b && ppu->bgXsc[2] == 0x3c &&
+           ppu->bgTileAdr == 0x400 && !(ppu->bgmode & 0x70);
+}
+
+bool KdcIsScoreScene(const Ppu *ppu)
+{
+    return view.usa_course && view.ppu == ppu &&
+           (IsCourseFinale(ppu) || IsCourseDance(ppu) || IsRecords(ppu));
 }
 
 static bool IsCourseIntro(const Ppu *ppu)
@@ -214,6 +236,21 @@ static uint16_t JapaneseTitleTile(const Ppu *ppu, int layer, int screen_x,
     return vram[0x4000 + row * 32 + column] ^ (flip ? 0x4000 : 0);
 }
 
+static uint16_t DanceTile(const Ppu *ppu, int screen_x, uint32_t scrolled_y, uint16_t scroll_x)
+{
+    /* BG2 holds four separate pictures, one per map page, and the scroll
+     * selects one: two sizes of the arrival burst above, the sky's stars
+     * and an empty sky below. Never let a margin run into the next page. */
+    const unsigned row = (scrolled_y >> 3) & 63;
+    const uint16_t *page = PpuRenderVram(ppu) + 0x2000 + (scroll_x & 256 ? 0x400 : 0) +
+                           (row >= 32 ? 0x800 : 0);
+    if (row >= 32) /* The stars leave the page's edges clear, so it repeats. */
+        return page[(row & 31) * 32 + (((unsigned)screen_x + scroll_x) >> 3 & 31)];
+    /* The burst is centred 64 pixels in, nearly symmetric, and ends inside
+     * the page's right edge. Its left part was never drawn: mirror it. */
+    return screen_x < 0 ? page[row * 32 + ((15 - KdcTileCoordinate(screen_x)) & 31)] ^ 0x4000 : 0;
+}
+
 static uint16_t CourseTile(int layer, int screen_x, uint32_t scrolled_y,
                             uint16_t scroll_x, uint16_t native_tile, void *context)
 {
@@ -248,7 +285,10 @@ static uint16_t CourseTile(int layer, int screen_x, uint32_t scrolled_y,
     bool selection = IsCourseSelect(ppu);
     bool finale = source->usa_course && IsCourseFinale(ppu);
     bool dance = source->usa_course && IsCourseDance(ppu);
-    if (!selection && !finale && !dance && !(source->usa_course && HasCourseLayout(ppu)))
+    bool records = source->usa_course && IsRecords(ppu);
+    if (dance && layer == 1 && (screen_x < 0 || screen_x >= 256))
+        return DanceTile(ppu, screen_x, scrolled_y, scroll_x);
+    if (!selection && !finale && !dance && !records && !(source->usa_course && HasCourseLayout(ppu)))
         return native_tile;
     if (layer == 2) {
         /* USA course scenery: the decompressed 32x32 map survives in WRAM
@@ -271,7 +311,7 @@ static uint16_t CourseTile(int layer, int screen_x, uint32_t scrolled_y,
         if (dance) return PpuRenderVram(source->ppu)[0x5800 + (row & 31) * 32];
         /* Selection keeps clean sky in the first VRAM page; raster scroll
          * switches the native field to its label page near the bottom. */
-        uint16_t tile = finale ? PpuRenderVram(source->ppu)[0x3c00 + index] :
+        uint16_t tile = finale || records ? PpuRenderVram(source->ppu)[0x3c00 + index] :
                        selection ? PpuRenderVram(source->ppu)[0x6000 + index] :
                                   KdcReadWord(source->ram, 0xdadc + 2 * index);
         /* Toggle, rather than set: source artwork already uses flips. */
@@ -299,6 +339,7 @@ static void PrepareView(Ppu *ppu, const uint8_t *ram, int extra,
      * SNES scanlines start at 1; zero disables the widening policy. */
     bool selection = IsCourseSelect(ppu);
     bool finale = usa_course && IsCourseFinale(ppu);
+    bool records = usa_course && IsRecords(ppu);
     bool world_scene = selection || (usa_course && CanExtendTerrain(ppu, ram, finale));
     bool story = IsJapaneseStory(ppu);
     bool members = IsMembers(ppu);
@@ -308,7 +349,7 @@ static void PrepareView(Ppu *ppu, const uint8_t *ram, int extra,
     bool lessons = PPU_mode(ppu) == 1 && IsLessonSelect(ppu);
     /* Scorecards retain course scenery even though terrain is not live. */
     bool scenery = selection || story || members || versus || lessons ||
-                   (usa_course && (HasCourseLayout(ppu) || finale || IsCourseDance(ppu)));
+                   (usa_course && (HasCourseLayout(ppu) || finale || IsCourseDance(ppu) || records));
     PpuSetWidescreenBg3Widen(ppu, extra && scenery ? 1 : 0);
     /* This ROM still emits ordinary signed 9-bit OAM coordinates. Do not
      * reinterpret left-edge sprites as right-margin objects, or include
@@ -321,7 +362,7 @@ static void PrepareView(Ppu *ppu, const uint8_t *ram, int extra,
     unsigned clamp = 0;
     if (extra && !world_scene && !(japanese_title && KdcIsTitle(ppu)) &&
         !(usa_course && IsGameOver(ppu)))
-        clamp = members || versus || story || finale || lessons ? 3 : 1;
+        clamp = members || versus || story || finale || lessons || records ? 3 : 1;
     PpuSetWidescreenLayerClamp(ppu, clamp);
 }
 

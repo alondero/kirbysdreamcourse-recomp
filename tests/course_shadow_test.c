@@ -281,7 +281,8 @@ int main(void)
     assert(!KdcIsCourse(p));
     assert(WsShadowResolveTile8x8(2, 256, 96, 0, 0, 0xffff) == 0x8234);
     assert(WsShadowResolveTile8x8(0, 256, 96, 0, 0, 0x6789) == 0x6789);
-    assert(WsShadowResolveTile8x8(1, 256, 96, 0, 0, 0x6789) == 0x6789);
+    /* BG2 stops at its page's edge rather than showing the next page. */
+    assert(WsShadowResolveTile8x8(1, 256, 96, 0, 0, 0x6789) == 0);
     p->bgXsc[1] = 0x24;
     KdcPrepareCourseView(p, ram, 272);
     assert(p->wsLayerClamp == 1 && p->wsBg3WidenY == 0);

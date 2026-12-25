@@ -65,6 +65,8 @@ typedef struct KdcScenery {
 /* Changed scenery reuses one of four exact source/luma matches when possible;
  * otherwise only the affected area is enlarged. Colours remain live. */
 const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd);
+/* The same images from the live BG3 map, when that holds no HUD. */
+const KdcScenery *KdcWallpaperUpdate(const struct Ppu *ppu, bool hd);
 const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd);
 /* Prepare a bounded batch for a future draw without changing live palette
  * settling or publishing an incomplete image. */
