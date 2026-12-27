@@ -74,7 +74,7 @@ shortcut (it forwards its arguments). A frontend launcher can start the game
 with the player's selected ROM and data folder, for example:
 
 ```powershell
-.\KirbyDreamCourseRecomp.exe --game "..\ROMs\Kirby's Dream Course (USA).sfc" --data "..\KirbyData" --no-update-check
+.\KirbyDreamCourseRecomp.exe --game "..\ROMs\Kirby's Dream Course (USA).sfc" --data "..\KirbyData" --no-update-check --play
 ```
 
 On Linux use `./start.sh` and a Linux path. The integration options are:

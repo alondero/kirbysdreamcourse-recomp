@@ -56,8 +56,10 @@
       "{input:game}",
       "--data",
       "{data}",
-      "--no-update-check"
-    ]
+      "--no-update-check",
+      "--play"
+    ],
+    "opens": "game"
   },
   "config": [
     {
