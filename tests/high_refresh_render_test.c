@@ -37,6 +37,55 @@ static double HdRedAt(double alpha)
     return (sum / count - 1.5) / 4;
 }
 
+static bool DrawsHd(void)
+{
+    static uint32_t output[width * 4 * height * 4];
+    return KdcOrbitDrawHd((uint8_t *)output, width * 4 * 4, NULL, width, height, 1, 4);
+}
+
+/* Entering a hole: the composed view must not replace the PPU's HD picture
+ * before its own terrain is enlarged, whether or not the fade gave it time. */
+static void HoleEntryKeepsHdTerrain(void)
+{
+    static uint32_t native[width * height];
+    hd_enabled = true;
+    KdcTerrainReset();
+    KdcOrbitConfigure(true, true);
+    KdcOrbitReset();
+    KdcOrbitInput(0, 0, false);
+    ppu.inidisp = 1;
+    for (unsigned frame = 1; frame < 256; ++frame) KdcOrbitPrewarm(width, height, true);
+    assert(!KdcTerrainEnlarging());
+    ppu.inidisp = 15;
+    KdcOrbitCapture(1, width, height);
+    assert(DrawsHd());
+    assert(KdcTerrainUpdate(&ppu, g_ram, true)->hd);
+
+    /* No fade: hold, including the host's 1x retry, until HD is complete. */
+    KdcTerrainReset();
+    KdcOrbitReset();
+    KdcOrbitInput(0, 0, false);
+    KdcOrbitCapture(2, width, height);
+    unsigned held = 0;
+    while (!DrawsHd()) {
+        assert(++held < 256);
+        assert(!KdcOrbitDraw((uint8_t *)native, width * 4, NULL, width, height, 1));
+        assert(!KdcOrbitComposing());
+    }
+    assert(held && !KdcTerrainEnlarging());
+    assert(KdcTerrainUpdate(&ppu, g_ram, true)->hd);
+
+    /* A turned camera has no equivalent PPU picture, so it draws at once. */
+    KdcTerrainReset();
+    KdcOrbitReset();
+    KdcOrbitInput(32767, 0, false);
+    KdcOrbitCapture(3, width, height);
+    assert(DrawsHd() && KdcTerrainEnlarging());
+    KdcTerrainReset();
+    KdcOrbitReset();
+    hd_enabled = false;
+}
+
 int main(void)
 {
     assert(!OrbitFixtureMain());
@@ -47,6 +96,9 @@ int main(void)
     custom[0].piece_id = 100;
     Ball(3, 2, 0);
     Scroll(0, 0);
+    Snapshot();
+    KdcOrbitConfigure(true, true);
+    HoleEntryKeepsHdTerrain();
     Snapshot();
     KdcOrbitConfigure(true, true);
     KdcOrbitInput(0, 0, false);

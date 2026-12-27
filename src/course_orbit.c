@@ -37,6 +37,10 @@ static int composed_width, composed_height;
 static KdcCourseGeometry prepared_geometry;
 static bool prepared_geometry_valid;
 static bool native_terrain_warmed;
+/* The composed view has replaced the PPU's picture since the last reset. */
+static bool entry_presented;
+/* An HD draw left that picture up; the 1x retry of the same present follows. */
+static bool entry_held;
 
 typedef struct Presentation {
     KdcCourseCamera camera;
@@ -210,7 +214,7 @@ void KdcOrbitReset(void)
     ReleaseArt();
     ReleaseDepth();
     KdcSceneryClearPrewarm();
-    native_terrain_warmed = false;
+    native_terrain_warmed = entry_presented = entry_held = false;
     KdcCameraReset(&camera);
     map_id = ~0u;
     focus_height = 0;
@@ -2019,7 +2023,16 @@ void KdcOrbitPrewarm(int width, int height, bool cpu_depth)
         KdcSceneryClearPrewarm();
         return;
     }
-    if (!orbit_controls || high_refresh || camera.active || !g_snes || !g_snes->ppu ||
+    /* Smooth presentation takes over from the PPU's HD picture as soon as a
+     * hole has faded in. Enlarge the terrain during the fade, so the course
+     * does not drop to its native texture at the hand-off. */
+    if (high_refresh) {
+        if (!entry_presented && !Ready() && g_snes && g_snes->ppu &&
+            KdcHasCourseTerrain(g_snes->ppu, g_ram) && !PPU_forcedBlank(g_snes->ppu))
+            KdcTerrainUpdate(g_snes->ppu, g_ram, true);
+        return;
+    }
+    if (!orbit_controls || camera.active || !g_snes || !g_snes->ppu ||
         width < 1 || width > kPpuBufWidth || height < 1 || height > 240) return;
     const Ppu *ppu = g_snes->ppu;
     if (!KdcHasCourseTerrain(ppu, g_ram) || PPU_forcedBlank(ppu) || PPU_brightness(ppu) != 15) return;
@@ -2328,10 +2341,24 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     OrderAttachments();
     ++art_generation;
 
+    if (scale == 1 && entry_held) {
+        entry_held = false;
+        return false;
+    }
+
     /* The terrain texture is rebuilt only where its inputs changed. Above
      * one output pixel per source pixel the enlarged level adds detail;
      * at or below it the source image already has more than is shown. */
     render->terrain = KdcTerrainUpdate(render->ppu, g_ram, render->hd);
+    /* The fade can be too short for a large map or few workers, and a loaded
+     * state has none. Until the enlargement is complete, leave the PPU's HD
+     * picture up: with the camera at rest it is the same view. The host
+     * retries a declined HD draw at 1x, which must not finish the last strip
+     * and present the course at native resolution. */
+    const bool hold = render->hd && high_refresh && !entry_presented && KdcTerrainEnlarging() &&
+        camera.yaw == 0 && camera.zoom == 1;
+    entry_held = hold && scale > 1;
+    if (hold) return false;
     if (render->terrain) {
         const KdcTerrain *terrain = render->terrain;
         const bool enlarged = terrain->hd && render->camera.zoom > 1.000001;
@@ -2382,6 +2409,7 @@ static int RecordDraw(int drawn, int width, int height, unsigned scale)
 {
     composed = drawn != 0;
     if (composed) {
+        entry_presented = true;
         composed_scale = scale;
         composed_width = width;
         composed_height = height;
