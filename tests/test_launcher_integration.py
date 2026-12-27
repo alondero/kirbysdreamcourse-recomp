@@ -60,7 +60,13 @@ class LauncherManifestTests(unittest.TestCase):
         self.assertEqual(data["start"]["program"],
                          ["KirbyDreamCourseRecomp.exe", "start.sh"])
         self.assertEqual(data["start"]["args"],
-                         ["--game", "{input:game}", "--data", "{data}", "--no-update-check"])
+                         ["--game", "{input:game}", "--data", "{data}", "--no-update-check", "--play"])
+
+    def test_play_opens_the_game_directly(self):
+        # RecompLauncher's "Straight to Game" row reads start.opens; --play makes it true.
+        start = manifest()["start"]
+        self.assertEqual(start["opens"], "game")
+        self.assertIn("--play", start["args"])
 
     def test_system_config_and_save_contract_is_present(self):
         data = manifest()

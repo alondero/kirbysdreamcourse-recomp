@@ -40,7 +40,7 @@ class LauncherManifestTests(unittest.TestCase):
             {"name": "Kirby Bowl (Japan)", "size": 1310720, "crc32": "2a24fc9b"},
         ])
         self.assertEqual(data["start"]["args"],
-                         ["--game", "{input:game}", "--data", "{data}", "--no-update-check"])
+                         ["--game", "{input:game}", "--data", "{data}", "--no-update-check", "--play"])
         self.assertEqual(data["config"][0]["file"], [{"path": "{data}/config.ini"}])
         self.assertEqual(data["saves"], ["{data}/saves"])
 
