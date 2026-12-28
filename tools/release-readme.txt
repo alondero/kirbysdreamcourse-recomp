@@ -1,4 +1,4 @@
-Kirby's Dream Course Recomp - pre-release Windows x64 build
+Kirby's Dream Course Recomp - Windows x64 release build
 
 1. Extract the ZIP into its own writable directory.
 2. Put your headerless Kirby's Dream Course (USA).sfc or Kirby Bowl (Japan).sfc
@@ -39,9 +39,9 @@ To diagnose interpreter fallback, start it from PowerShell with:
   $env:SNESRECOMP_LLE_BOUNCE = '0'
   ./KirbyDreamCourseRecomp.exe
 
-This is a pre-release build: single-player, two-player, practice and CPU modes
-are playable, though minor reference state/audio differences and some untested
-paths remain. See the release notes and tagged compatibility document for
+This is a full release build: single-player, two-player, practice and CPU modes
+are playable, with minor reference state/audio differences and some untested
+paths remaining. See the release notes and tagged compatibility document for
 details. Report the version from build-info.json, mode, settings and
 course/hole. Do not attach ROMs, saves or game-derived captures to public
 reports.

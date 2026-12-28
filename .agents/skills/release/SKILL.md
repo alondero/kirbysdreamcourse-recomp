@@ -185,7 +185,7 @@ Tag the tested commit and dispatch the implemented workflow explicitly:
 ```powershell
 git tag -a <version> <full-sha> -m "Kirby's Dream Course Recompiled <version>"
 git push origin 'refs/tags/<version>'
-gh workflow run build-release.yml --repo alondero/kirbysdreamcourse-recomp --ref main -f tag=<version> -f publish=true -f prerelease=true -f changelog="<brief changelog>"
+gh workflow run build-release.yml --repo alondero/kirbysdreamcourse-recomp --ref main -f tag=<version> -f publish=true -f prerelease=false -f changelog="<brief changelog>"
 ```
 
 Publish dispatches require `-f changelog=...`; both build jobs reject a
@@ -197,8 +197,8 @@ changes and origin names this repository. Capture the exact run ID and observe
 it in waits of at most 60 seconds so progress remains visible. The expected
 assets are `kirbysdreamcourse-recomp-<version>-android-arm64.apk`, `kirbysdreamcourse-recomp-<version>-windows-x64.zip` and
 `kirbysdreamcourse-recomp-<version>-linux-x64.tar.gz`. Both platform jobs must pass and agree
-on commit/version before publishing. Keep prerelease true for the current
-pre-release state unless the user requests otherwise.
+on commit/version before publishing. Keep prerelease false for the current
+full-release state unless the user requests a prerelease.
 
 The workflow creates an initial notes body and a Windows, Linux & Android title. Replace
 the body with the complete prepared UTF-8 notes once the build has passed:
@@ -210,7 +210,7 @@ gh release edit <version> --repo alondero/kirbysdreamcourse-recomp --title "Kirb
 ## 5. Verify the published release
 
 ```powershell
-python .agents/skills/release/scripts/release.py verify --version <version> --target <full-sha> --archive <tested-windows-archive> --extra-archive <tested-linux-archive> --extra-archive <tested-android-apk> --title "Kirby's Dream Course Recompiled <version> (Windows, Linux & Android)" --prerelease true
+python .agents/skills/release/scripts/release.py verify --version <version> --target <full-sha> --archive <tested-windows-archive> --extra-archive <tested-linux-archive> --extra-archive <tested-android-apk> --title "Kirby's Dream Course Recompiled <version> (Windows, Linux & Android)" --prerelease false
 ```
 
 The helper checks the remote tag's peeled commit (including annotated tags),

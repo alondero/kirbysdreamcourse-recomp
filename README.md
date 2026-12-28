@@ -2,10 +2,10 @@
 
 Kirby's Dream Course: Recompiled is a native recompilation of the Super Nintendo
 Games *Kirby's Dream Course* (USA) and *Kirby Bowl* (Japan), built with
-[SNESRecomp](https://github.com/RetroPortingToolKit/snesrecomp). It is still in
-development. Pre-release Windows, Linux and Android builds are provided; you
-supply your own ROM, and binary packages contain only the compiled program,
-runtime dependencies and notices.
+[SNESRecomp](https://github.com/RetroPortingToolKit/snesrecomp). Windows, Linux
+and Android builds are available for the full release; you supply your own ROM,
+and binary packages contain only the compiled program, runtime dependencies and
+notices.
 
 The launcher verifies the SHA-256 of either supported headerless image.
 
@@ -33,8 +33,8 @@ Feature and status summary:
   or LAN/direct IP).
 - Steam Deck: works as a Linux target, but remains verified only for the
   tested setup; see [Linux support](docs/linux.md).
-- Completeness: mostly playable pre-release. Native and interpreter-fallback
-  modes run the games, with documented limits below.
+- Completeness: full release. Native and interpreter-fallback modes run the
+  games, with documented limits below.
 - AI-assisted: yes. Significant implementation and verification work is
   AI-assisted, with human review and automated evidence gates.
 - Android: touch controls on arm64 builds.
@@ -533,9 +533,10 @@ See [release setup](docs/release.md) for configuration, dry runs and validation.
 - Windows x64, Linux x64 (Ubuntu 24.04 or newer, SteamOS) and Android arm64 are
   the documented release targets. No macOS release or support claim is
   documented.
-- The port is a pre-release build: single-player, two-player, hole practice and
-  1P vs CPU are playable in native and interpreter-fallback modes, but other
-  modes and paths remain unverified.
+- This is a full release build: single-player, two-player, hole practice and
+  1P vs CPU are playable in native and interpreter-fallback modes, with the
+  remaining limits and unverified paths documented here and in
+  [compatibility and evidence](docs/compatibility.md).
 
 A problem may depend on the graphics driver, controller, save format or
 platform. See [compatibility and evidence](docs/compatibility.md) and the

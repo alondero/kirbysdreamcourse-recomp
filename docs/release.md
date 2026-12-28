@@ -117,7 +117,7 @@ CI minutes. Editing the release skill alone does not authorize dispatch.
 After a tested commit is tagged and the tag pushed:
 
 ```powershell
-gh workflow run build-release.yml --repo alondero/kirbysdreamcourse-recomp --ref main -f tag=v0.1.2 -f publish=true -f prerelease=true -f changelog="<brief changelog for the release notes>"
+gh workflow run build-release.yml --repo alondero/kirbysdreamcourse-recomp --ref main -f tag=v0.1.2 -f publish=true -f prerelease=false -f changelog="<brief changelog for the release notes>"
 ```
 
 Publication builds the requested tag, rather than whichever main commit is
