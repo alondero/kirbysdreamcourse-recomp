@@ -497,7 +497,8 @@ strip. The progressive test compares the enlarged image to a fresh serial build
 on the frame it becomes available. Small courses use synchronous construction.
 
 With smooth presentation the composed view replaces the PPU's HD picture as
-soon as a hole has faded in. Construction therefore starts during the fade.
+soon as a hole has faded in. Construction therefore starts during the fade,
+one step per captured frame; declined draws never advance it.
 If it is still incomplete at full brightness (a large map on few workers, or a
 loaded state), the PPU's HD picture stays up until it finishes, so the course
 never drops to native texels on entry. That hold applies only while the camera

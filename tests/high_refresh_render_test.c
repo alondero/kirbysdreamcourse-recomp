@@ -1,4 +1,5 @@
 /* Exercise real raster output with synthetic actors, not interpolation math. */
+#include "course_orbit_raster.h"
 #include "course_view.h"
 #define main OrbitFixtureMain
 #include "course_orbit_render_test.c"
@@ -37,10 +38,35 @@ static double HdRedAt(double alpha)
     return (sum / count - 1.5) / 4;
 }
 
+/* A GPU compositor that records whether it was offered an enlarged scene. */
+static unsigned gpu_begins, gpu_scenes;
+static unsigned AddTile(const uint32_t *tile) { (void)tile; return 1; }
+static const KdcOrbitGpuAtlas *BeginGpu(void)
+{
+    static const KdcOrbitGpuAtlas atlas = {
+        .epoch = 1, .add_hd_tile = AddTile, .add_native_tile = AddTile};
+    ++gpu_begins;
+    return &atlas;
+}
+static unsigned ComposeGpu(const KdcOrbitGpuScene *scene)
+{
+    assert(scene->texture->scale == kKdcTerrainScale);
+    ++gpu_scenes;
+    return 7;
+}
+
 static bool DrawsHd(void)
 {
     static uint32_t output[width * 4 * height * 4];
     return KdcOrbitDrawHd((uint8_t *)output, width * 4 * 4, NULL, width, height, 1, 4);
+}
+
+static void EnterHole(int brightness)
+{
+    KdcTerrainReset();
+    KdcOrbitReset();
+    KdcOrbitInput(0, 0, false);
+    ppu.inidisp = brightness;
 }
 
 /* Entering a hole: the composed view must not replace the PPU's HD picture
@@ -48,42 +74,61 @@ static bool DrawsHd(void)
 static void HoleEntryKeepsHdTerrain(void)
 {
     static uint32_t native[width * height];
+    unsigned frame = 0, steps = 0;
     hd_enabled = true;
-    KdcTerrainReset();
     KdcOrbitConfigure(true, true);
-    KdcOrbitReset();
-    KdcOrbitInput(0, 0, false);
-    ppu.inidisp = 1;
-    for (unsigned frame = 1; frame < 256; ++frame) KdcOrbitPrewarm(width, height, true);
-    assert(!KdcTerrainEnlarging());
-    ppu.inidisp = 15;
-    KdcOrbitCapture(1, width, height);
-    assert(DrawsHd());
-    assert(KdcTerrainUpdate(&ppu, g_ram, true)->hd);
+    KdcOrbitSetGpuCompositor(BeginGpu, ComposeGpu);
 
-    /* No fade: hold, including the host's 1x retry, until HD is complete. */
-    KdcTerrainReset();
-    KdcOrbitReset();
-    KdcOrbitInput(0, 0, false);
-    KdcOrbitCapture(2, width, height);
-    unsigned held = 0;
-    while (!DrawsHd()) {
-        assert(++held < 256);
-        assert(!KdcOrbitDraw((uint8_t *)native, width * 4, NULL, width, height, 1));
-        assert(!KdcOrbitComposing());
+    /* The fade alone starts and finishes construction, one step per frame. */
+    EnterHole(1);
+    do {
+        KdcOrbitCapture(++frame, width, height);
+        ++steps;
+        assert(steps < 128);
+        assert(steps > 1 || KdcTerrainEnlarging());
+    } while (KdcTerrainEnlarging());
+    assert(steps > 2);
+    ppu.inidisp = 15;
+    KdcOrbitCapture(++frame, width, height);
+    assert(KdcOrbitDrawHdGpu(NULL, width, height, 1, 4) == 7);
+    assert(gpu_scenes == 1);
+
+    /* No fade: every draw the host tries for a present declines, and none of
+     * them advances construction, so it takes as many captures as above and
+     * the GPU, first in line, draws the first composed frame. */
+    EnterHole(15);
+    gpu_begins = gpu_scenes = 0;
+    for (unsigned step = 1; step < steps; ++step) {
+        KdcOrbitCapture(++frame, width, height);
+        for (int present = 0; present < 2; ++present) {
+            assert(!KdcOrbitDrawHdGpu(NULL, width, height, 1, 4));
+            assert(!DrawsHd());
+            assert(!KdcOrbitDraw((uint8_t *)native, width * 4, NULL, width, height, 1));
+            assert(!KdcOrbitComposing());
+            assert(KdcTerrainEnlarging());
+        }
     }
-    assert(held && !KdcTerrainEnlarging());
-    assert(KdcTerrainUpdate(&ppu, g_ram, true)->hd);
+    assert(!gpu_begins);
+    KdcOrbitCapture(++frame, width, height);
+    assert(!KdcTerrainEnlarging());
+    assert(KdcOrbitDrawHdGpu(NULL, width, height, 1, 4) == 7);
+    assert(gpu_scenes == 1);
+    KdcOrbitSetGpuCompositor(NULL, NULL);
 
     /* A turned camera has no equivalent PPU picture, so it draws at once. */
-    KdcTerrainReset();
-    KdcOrbitReset();
+    EnterHole(15);
     KdcOrbitInput(32767, 0, false);
-    KdcOrbitCapture(3, width, height);
+    KdcOrbitCapture(++frame, width, height);
     assert(DrawsHd() && KdcTerrainEnlarging());
+
+    /* Turning HD off mid-construction must not leave the view held. */
+    EnterHole(15);
+    KdcOrbitCapture(++frame, width, height);
+    assert(KdcTerrainEnlarging() && !DrawsHd());
+    hd_enabled = false;
+    assert(KdcOrbitDraw((uint8_t *)native, width * 4, NULL, width, height, 1));
     KdcTerrainReset();
     KdcOrbitReset();
-    hd_enabled = false;
 }
 
 int main(void)
