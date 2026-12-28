@@ -37,6 +37,8 @@ static int composed_width, composed_height;
 static KdcCourseGeometry prepared_geometry;
 static bool prepared_geometry_valid;
 static bool native_terrain_warmed;
+/* The composed view has replaced the PPU's picture since the last reset. */
+static bool entry_presented;
 
 typedef struct Presentation {
     KdcCourseCamera camera;
@@ -210,7 +212,7 @@ void KdcOrbitReset(void)
     ReleaseArt();
     ReleaseDepth();
     KdcSceneryClearPrewarm();
-    native_terrain_warmed = false;
+    native_terrain_warmed = entry_presented = false;
     KdcCameraReset(&camera);
     map_id = ~0u;
     focus_height = 0;
@@ -2006,9 +2008,20 @@ static bool Ready(void)
         PPU_brightness(g_snes->ppu) == 15 && PPU_mosaicSize(g_snes->ppu) <= 1;
 }
 
+/* The fade can be too short to enlarge a large map on few workers, and a
+ * loaded state has none. Until the enlargement is complete, leave the PPU's
+ * HD picture up: with the camera at rest it is the same view. The host offers
+ * a declined present to the GPU, HD and 1x draws in turn, so this only reads
+ * state; KdcOrbitCapture advances the enlargement. */
+static bool HoldingEntry(void)
+{
+    return high_refresh && !entry_presented && KdcHdEnabled() && KdcTerrainEnlarging() &&
+        camera.yaw == 0 && camera.zoom == 1;
+}
+
 static bool CanCompose(int width, int height)
 {
-    return Ready() && width >= 1 && width <= kPpuBufWidth && height >= 1 && height <= 240;
+    return Ready() && !HoldingEntry() && width >= 1 && width <= kPpuBufWidth && height >= 1 && height <= 240;
 }
 
 void KdcOrbitPrewarm(int width, int height, bool cpu_depth)
@@ -2101,6 +2114,13 @@ void KdcOrbitCapture(unsigned frame, int width, int height)
     if (!high_refresh) return;
     previous = current;
     current.valid = continuous = false;
+    /* Smooth presentation takes over from the PPU's HD picture as soon as a
+     * hole has faded in. Enlarge the terrain from the first visible frame, one
+     * step per captured frame, so the course does not drop to its native
+     * texture at the hand-off. */
+    if (!entry_presented && KdcHdEnabled() && g_snes && g_snes->ppu &&
+        KdcHasCourseTerrain(g_snes->ppu, g_ram) && !PPU_forcedBlank(g_snes->ppu))
+        KdcTerrainUpdate(g_snes->ppu, g_ram, true);
     if (!Ready() || width < 1 || width > kPpuBufWidth || height < 1 || height > 240) return;
     if (KdcReadWord(g_ram, 0xabb2) != map_id ||
         KdcReadWord(g_ram, 0x1803) != focus_player) return;
@@ -2382,6 +2402,7 @@ static int RecordDraw(int drawn, int width, int height, unsigned scale)
 {
     composed = drawn != 0;
     if (composed) {
+        entry_presented = true;
         composed_scale = scale;
         composed_width = width;
         composed_height = height;

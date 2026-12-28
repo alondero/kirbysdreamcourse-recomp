@@ -605,6 +605,11 @@ bool KdcTerrainPrewarmNative(const struct Ppu *ppu, const uint8_t *ram)
     return state.valid || KdcTerrainUpdate(ppu, ram, false) != NULL;
 }
 
+bool KdcTerrainEnlarging(void)
+{
+    return state.prewarm_active;
+}
+
 const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd)
 {
     static uint64_t texture_revision;

@@ -50,6 +50,9 @@ const KdcTerrain *KdcTerrainUpdate(const struct Ppu *ppu, const uint8_t *ram, bo
 const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd);
 /* Compose the source image when the terrain cache is cold. */
 bool KdcTerrainPrewarmNative(const struct Ppu *ppu, const uint8_t *ram);
+/* An enlarged image was requested and is still being built over successive
+ * updates; hd stays NULL until it is complete. */
+bool KdcTerrainEnlarging(void);
 
 /* The course's clean scenery plane (BG3 before the HUD is composited into
  * it): the 32x32 character map the game keeps at $DADC, drawn with the live

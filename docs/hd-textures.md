@@ -496,6 +496,14 @@ limited to the part of each change's reach that overlaps an already-completed
 strip. The progressive test compares the enlarged image to a fresh serial build
 on the frame it becomes available. Small courses use synchronous construction.
 
+With smooth presentation the composed view replaces the PPU's HD picture as
+soon as a hole has faded in. Construction therefore starts during the fade,
+one step per captured frame; declined draws never advance it.
+If it is still incomplete at full brightness (a large map on few workers, or a
+loaded state), the PPU's HD picture stays up until it finishes, so the course
+never drops to native texels on entry. That hold applies only while the camera
+is at rest; a turned view draws immediately from the native image.
+
 Three paired `tools/benchmark_hd.py --scenario orbit` runs per hole compared
 the batched build with `7181048` on Windows (Ryzen 9 3900X, SDL dummy display,
 software renderer, 12 workers, HD enabled, frames 500–620). The compose figures
