@@ -109,7 +109,7 @@ static RecompReturn IntroSolo8Scene(CpuState *cpu) {
             /* He is startled twice. */
             SetAbsY(cpu, 0x948f, TASK_WORD_D, 1);
             SetTaskReturnBehindJump(cpu, 0x9495, IntroSolo8Scene);
-            JmpLong(cpu, 0x94a1, 0x86);
+            JmpLong(cpu, 0x94a1, BANK_OF(IntroSolo8Scene));
         }
     }
     /* A third time, and this time stars turn around his head. */
@@ -430,7 +430,7 @@ static RecompReturn IntroSolo4Scene(CpuState *cpu) {
                 TASK_DRIFT(0x9a52, -0x180, 0);
                 SetAbsY(cpu, 0x9a59, TASK_WORD_B, 4);
                 SetTaskReturnBehindJump(cpu, 0x9a5f, IntroSolo4Scene);
-                JmpLong(cpu, 0x9a6b, 0x86);
+                JmpLong(cpu, 0x9a6b, BANK_OF(IntroSolo4Scene));
                 goto at_9750;
                 /* He turns with a wide curve and slows down. */
             case 0x9a6f:
@@ -438,17 +438,17 @@ static RecompReturn IntroSolo4Scene(CpuState *cpu) {
                 TASK_MOVE(0x9a76, 0x80, 0x100, 1, -2);
                 SetAbsY(cpu, 0x9a7f, TASK_WORD_B, 1);
                 SetTaskReturnBehindJump(cpu, 0x9a85, IntroSolo4Scene);
-                JmpLong(cpu, 0x9a91, 0x86);
+                JmpLong(cpu, 0x9a91, BANK_OF(IntroSolo4Scene));
             }
             /* Slower and slower spins. */
         case 0x9a95:
             SetAbsY(cpu, 0x9a95, TASK_WORD_B, 0);
             SetTaskReturnBehindJump(cpu, 0x9a9b, IntroSolo4Scene);
-            JmpLong(cpu, 0x9aa7, 0x86);
+            JmpLong(cpu, 0x9aa7, BANK_OF(IntroSolo4Scene));
             goto at_98ca;
         case 0x9aab:
             SetTaskReturnBehindJump(cpu, 0x9aab, IntroSolo4Scene);
-            JmpLong(cpu, 0x9ab7, 0x86);
+            JmpLong(cpu, 0x9ab7, BANK_OF(IntroSolo4Scene));
             goto at_9965;
             /* He stands; the ability is over. */
         case 0x9abb:
@@ -538,7 +538,7 @@ static RecompReturn IntroSolo4Scene(CpuState *cpu) {
             TASK_DRIFT(0x9caa, -0x180, 0);
             SetAbsY(cpu, 0x9cb1, TASK_WORD_B, 5);
             SetTaskReturnBehindJump(cpu, 0x9cb7, IntroSolo4Scene);
-            JmpLong(cpu, 0x9cc3, 0x86);
+            JmpLong(cpu, 0x9cc3, BANK_OF(IntroSolo4Scene));
             continue;
             /* A big curve upwards; it goes on in the next call. */
         case 0x9cc7:
@@ -546,14 +546,14 @@ static RecompReturn IntroSolo4Scene(CpuState *cpu) {
             TASK_MOVE(0x9cce, 0x80, -0x130, 1, 0);
             SetAbsY(cpu, 0x9cd7, TASK_WORD_B, 0xd);
             SetTaskReturnBehindJump(cpu, 0x9cdd, IntroSolo4Scene);
-            JmpLong(cpu, 0x9ce9, 0x86);
+            JmpLong(cpu, 0x9ce9, BANK_OF(IntroSolo4Scene));
             continue;
             /* The curve ends to the right, slowing down. */
         case 0x9ced:
             TASK_MOVE(0x9ced, 0, -0x130, 1, -2);
             SetAbsY(cpu, 0x9cf6, TASK_WORD_B, 1);
             SetTaskReturnBehindJump(cpu, 0x9cfc, IntroSolo4Scene);
-            JmpLong(cpu, 0x9d08, 0x86);
+            JmpLong(cpu, 0x9d08, BANK_OF(IntroSolo4Scene));
         }
     }
     /* He goes in front of everything and slows down. */
@@ -562,17 +562,17 @@ case 0x9d0c:
     SetAbs(cpu, 0x9d12, BALL_BUCKET, 4);
     SetAbsY(cpu, 0x9d18, TASK_WORD_B, 1);
     SetTaskReturnBehindJump(cpu, 0x9d1e, IntroSolo4Scene);
-    JmpLong(cpu, 0x9d2a, 0x86);
+    JmpLong(cpu, 0x9d2a, BANK_OF(IntroSolo4Scene));
     goto at_97a1;
     /* The last turns. */
 case 0x9d2e:
     SetAbsY(cpu, 0x9d2e, TASK_WORD_B, 1);
     SetTaskReturnBehindJump(cpu, 0x9d34, IntroSolo4Scene);
-    JmpLong(cpu, 0x9d40, 0x86);
+    JmpLong(cpu, 0x9d40, BANK_OF(IntroSolo4Scene));
     goto at_98ca;
 case 0x9d44:
     SetTaskReturnBehindJump(cpu, 0x9d44, IntroSolo4Scene);
-    JmpLong(cpu, 0x9d50, 0x86);
+    JmpLong(cpu, 0x9d50, BANK_OF(IntroSolo4Scene));
     goto at_9965;
     /* The ability is over; the shadow goes lower. */
 case 0x9d54:

@@ -690,6 +690,8 @@ static inline void PushLongFrame(CpuState *cpu, uint16_t pc, uint8_t bank) {
     GUEST_OP(0x22, PushByte(cpu, cpu->PB); PushWord(cpu, (uint16_t)(pc + 3)));
     cpu->PB = bank;
 }
+/* For a JMP long to another place of the same routine; a `goto` follows it. */
+#define BANK_OF(routine) ((uint8_t)((uint32_t)AT(routine) >> 16))
 /* JSL straight to the C of a recovered routine. The routine has to be in
  * decomp_routines.h, which knows its bank. */
 #define JslBody(cpu, pc, body) JslBodyAt(cpu, pc, (uint8_t)((uint32_t)AT_##body >> 16), body)

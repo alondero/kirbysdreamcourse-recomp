@@ -179,13 +179,13 @@ static RecompReturn OrderRollPrompt(CpuState *cpu) {
         LdyDp(cpu, 0x9688, DP_TASK);
         SLEEP(0x968a, 29);
         SetTaskReturnBehindJump(cpu, 0x9691, OrderRollPrompt);
-        JmpLong(cpu, 0x969d, 0x84);
+        JmpLong(cpu, 0x969d, BANK_OF(OrderRollPrompt));
         break;
     case 0x96a1:
         GUEST_CALL(QueueUpload(cpu, 0x96a1, PROMPT_TEXT));
         SLEEP(0x96a8, 29);
         SetTaskReturnBehindJump(cpu, 0x96af, OrderRollPrompt);
-        JmpLong(cpu, 0x96bb, 0x84);
+        JmpLong(cpu, 0x96bb, BANK_OF(OrderRollPrompt));
         break;
     case 0x96bf:
         Bra(cpu, 0x96bf);

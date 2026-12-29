@@ -97,7 +97,7 @@ RecompReturn SaveFilesCheck(CpuState *cpu) {
     } while (Bpl(cpu, 0xc35e));
     Tya(cpu, 0xc360);
     StaLong(cpu, 0xc361, FAR_FILE_COUNT);
-    JmpLong(cpu, 0xc365, 0x81);
+    JmpLong(cpu, 0xc365, BANK_OF(SaveFilesCheck));
     /* Order the records of all courses, then write the checksums of all files. */
     LdaImm(cpu, 0xc895, 0);
     do {

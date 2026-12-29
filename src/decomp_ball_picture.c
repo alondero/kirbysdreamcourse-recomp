@@ -346,7 +346,7 @@ RecompReturn BallEdgeStar(CpuState *cpu) {
         GUEST_CALL(PlaySound(cpu, 0xa3a5, SOUND_EDGE));
         return Rtl(cpu, 0xa3ac);
     at_a406:
-        JmpLong(cpu, 0xa406, 0x81);
+        JmpLong(cpu, 0xa406, BANK_OF(BallEdgeStar));
     }
 }
 

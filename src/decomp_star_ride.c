@@ -153,7 +153,7 @@ static RecompReturn GoalStarRide(CpuState *cpu) {
     StzAbs(cpu, 0xa8d0, CUP_SCENE_OVER);
     /* Out of the cup first. */
     SetTaskReturnBehindJump(cpu, 0xa8d3, GoalStarRide);
-    JmpLong(cpu, 0xa8df, 0x84);
+    JmpLong(cpu, 0xa8df, BANK_OF(GoalStarRide));
     goto at_aa9c;
     /* How does it leave? */
 case 0xa8e3:

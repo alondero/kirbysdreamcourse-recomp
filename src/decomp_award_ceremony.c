@@ -331,7 +331,7 @@ static RecompReturn AwardKirbyOneWins(CpuState *cpu) {
     /* Then the new medal, if there is one. */
 case 0xbed6:
     SetTaskReturnBehindJump(cpu, 0xbed6, AwardKirbyOneWins);
-    JmpLong(cpu, 0xbee2, 0x85);
+    JmpLong(cpu, 0xbee2, BANK_OF(AwardKirbyOneWins));
     goto at_c028;
     /* Then make the two other dancers. */
 case 0xbee6:
@@ -535,7 +535,7 @@ static RecompReturn AwardMedalTask(CpuState *cpu) {
         for (;;) {
             /* Four turns on the way down. */
             SetTaskReturnBehindJump(cpu, 0xc142, AwardMedalTask);
-            JmpLong(cpu, 0xc14e, 0x85);
+            JmpLong(cpu, 0xc14e, BANK_OF(AwardMedalTask));
             goto at_c1e5;
         case 0xc152:
             LdaAbsY(cpu, 0xc152, TASK_LOOPS_A);
@@ -548,7 +548,7 @@ static RecompReturn AwardMedalTask(CpuState *cpu) {
         TASK_MOVE(0xc166, 0, 0, 0, 0);
         for (;;) {
             SetTaskReturnBehindJump(cpu, 0xc16f, AwardMedalTask);
-            JmpLong(cpu, 0xc17b, 0x85);
+            JmpLong(cpu, 0xc17b, BANK_OF(AwardMedalTask));
             goto at_c1e5;
         case 0xc17f:
             LdaAbsY(cpu, 0xc17f, TASK_LOOPS_A);

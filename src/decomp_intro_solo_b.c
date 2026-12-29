@@ -659,7 +659,7 @@ static RecompReturn IntroSolo2Scene(CpuState *cpu) {
     LdyDp(cpu, 0xb11d, DP_TASK);
     /* Each further bounce is called like a subroutine. */
     SetTaskReturnBehindJump(cpu, 0xb11f, IntroSolo2Scene);
-    JmpLong(cpu, 0xb12b, 0x86);
+    JmpLong(cpu, 0xb12b, BANK_OF(IntroSolo2Scene));
     goto at_b398;
     /* He is in front of the others for this bounce. */
 case 0xb12f:
@@ -675,14 +675,14 @@ case 0xb12f:
     SetAbsY(cpu, 0xb15a, TASK_LAYOUTS, 0x8d0d);
     LdyDp(cpu, 0xb160, DP_TASK);
     SetTaskReturnBehindJump(cpu, 0xb162, IntroSolo2Scene);
-    JmpLong(cpu, 0xb16e, 0x86);
+    JmpLong(cpu, 0xb16e, BANK_OF(IntroSolo2Scene));
     goto at_b398;
     /* Behind the others again. */
 case 0xb172:
     SetAbsY(cpu, 0xb172, TASK_SPRITE_BUCKET, 2);
     SetAbs(cpu, 0xb178, BALL_BUCKET, 1);
     SetTaskReturnBehindJump(cpu, 0xb17e, IntroSolo2Scene);
-    JmpLong(cpu, 0xb18a, 0x86);
+    JmpLong(cpu, 0xb18a, BANK_OF(IntroSolo2Scene));
     goto at_b398;
     /* In front, then behind for the landing. */
 case 0xb18e:
@@ -700,7 +700,7 @@ case 0xb18e:
     SLEEP(0xb1ce, 0);
     TASK_MOVE_PULLED(0xb1d5, 0x42, 0, 2, 0, 0xc0, 0x22);
     SetTaskReturnBehindJump(cpu, 0xb1e1, IntroSolo2Scene);
-    JmpLong(cpu, 0xb1ed, 0x86);
+    JmpLong(cpu, 0xb1ed, BANK_OF(IntroSolo2Scene));
     goto at_b398;
     /* The ability ends. */
 case 0xb1f1:

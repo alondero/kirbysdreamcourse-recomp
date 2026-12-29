@@ -423,27 +423,27 @@ at_8f45:
      * of the first pose. */
     LdxImm(cpu, 0x8fdb, 0x801);
     SetTaskReturnBehindJump(cpu, 0x8fde, BattleBossTask);
-    JmpLong(cpu, 0x8fea, 0x87);
+    JmpLong(cpu, 0x8fea, BANK_OF(BattleBossTask));
     goto at_911a;
 case 0x8fee:
     LdxImm(cpu, 0x8fee, 0x602);
     SetTaskReturnBehindJump(cpu, 0x8ff1, BattleBossTask);
-    JmpLong(cpu, 0x8ffd, 0x87);
+    JmpLong(cpu, 0x8ffd, BANK_OF(BattleBossTask));
     goto at_911a;
 case 0x9001:
     LdxImm(cpu, 0x9001, 0x404);
     SetTaskReturnBehindJump(cpu, 0x9004, BattleBossTask);
-    JmpLong(cpu, 0x9010, 0x87);
+    JmpLong(cpu, 0x9010, BANK_OF(BattleBossTask));
     goto at_911a;
 case 0x9014:
     LdxImm(cpu, 0x9014, 0x206);
     SetTaskReturnBehindJump(cpu, 0x9017, BattleBossTask);
-    JmpLong(cpu, 0x9023, 0x87);
+    JmpLong(cpu, 0x9023, BANK_OF(BattleBossTask));
     goto at_911a;
 case 0x9027:
     LdxImm(cpu, 0x9027, 0x206);
     SetTaskReturnBehindJump(cpu, 0x902a, BattleBossTask);
-    JmpLong(cpu, 0x9036, 0x87);
+    JmpLong(cpu, 0x9036, BANK_OF(BattleBossTask));
     goto at_911a;
     /* He comes to rest. */
 case 0x903a:

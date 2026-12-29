@@ -331,7 +331,7 @@ static RecompReturn UfoColors(CpuState *cpu) {
     do {
         /* Go on only while he is a UFO. */
         SetTaskReturnBehindJump(cpu, 0x8a15, UfoColors);
-        JmpLong(cpu, 0x8a21, 0x84);
+        JmpLong(cpu, 0x8a21, BANK_OF(UfoColors));
         goto at_8ac2;
     case 0x8a25:
         SLEEP(0x8a25, 0);
@@ -354,7 +354,7 @@ static RecompReturn UfoColors(CpuState *cpu) {
         StaAbsY(cpu, 0x8a5f, TASK_WORD_B);
         for (;;) {
             SetTaskReturnBehindJump(cpu, 0x8a62, UfoColors);
-            JmpLong(cpu, 0x8a6e, 0x84);
+            JmpLong(cpu, 0x8a6e, BANK_OF(UfoColors));
             goto at_8ac2;
         case 0x8a72:
             SLEEP(0x8a72, 0);
@@ -384,7 +384,7 @@ static RecompReturn UfoColors(CpuState *cpu) {
     for (;;) {
     at_8aa9:
         SetTaskReturnBehindJump(cpu, 0x8aa9, UfoColors);
-        JmpLong(cpu, 0x8ab5, 0x84);
+        JmpLong(cpu, 0x8ab5, BANK_OF(UfoColors));
         break;
     case 0x8ab9:
         SLEEP(0x8ab9, 0);

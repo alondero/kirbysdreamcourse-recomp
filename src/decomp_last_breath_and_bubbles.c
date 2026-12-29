@@ -496,7 +496,7 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
                         LdaLongX(cpu, 0xe7c7, BUBBLE_MOUTH_BUCKETS);
                         AddDp(cpu, 0xe7cb, 0xb0);
                         Plx(cpu, 0xe7ce);
-                        JmpLong(cpu, 0xe7cf, 0x85);
+                        JmpLong(cpu, 0xe7cf, BANK_OF(BallBubblesTask));
                         break;
                     }
                     /* A moving ball bubbles too, unless it is in the air. */
@@ -506,7 +506,7 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
                         LdaAbsX(cpu, 0xe7e4, BALL_BUCKET);
                         LdxImm(cpu, 0xe7e7, 0);
                         Txy(cpu, 0xe7ea);
-                        JmpLong(cpu, 0xe7eb, 0x85);
+                        JmpLong(cpu, 0xe7eb, BANK_OF(BallBubblesTask));
                         break;
                     case 0xe7ef:
                         Bra(cpu, 0xe7ef);

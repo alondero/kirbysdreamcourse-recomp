@@ -148,7 +148,7 @@ static RecompReturn FoeTask(CpuState *cpu) {
     if (!Beq(cpu, 0x918b)) {
         IncAbs(cpu, 0x918d, SHOT_HOLD);
         SetTaskReturnBehindJump(cpu, 0x9190, FoeTask);
-        JmpLong(cpu, 0x919c, 0x85);
+        JmpLong(cpu, 0x919c, BANK_OF(FoeTask));
         goto at_927a;
     }
     for (;;) {

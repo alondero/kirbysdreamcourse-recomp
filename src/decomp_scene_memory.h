@@ -8,6 +8,9 @@
 #ifndef DECOMP_SCENE_MEMORY_H
 #define DECOMP_SCENE_MEMORY_H
 
+/* What to add to a word "per player" for player 2's copy. */
+enum { PLAYER_2 = 2 };
+
 /* Direct page, D = 0: words that keep their meaning everywhere. */
 enum {
     PAD_BUTTONS = 0x005f,

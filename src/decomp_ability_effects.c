@@ -201,28 +201,28 @@ static RecompReturn BallSmokeTask(CpuState *cpu) {
     SetAbsY(cpu, 0x81a7, TASK_WORD_B, 0x16);
     SetAbsY(cpu, 0x81ad, TASK_WORD_A, 2);
     SetTaskReturnBehindJump(cpu, 0x81b3, BallSmokeTask);
-    JmpLong(cpu, 0x81bf, 0x85);
+    JmpLong(cpu, 0x81bf, BANK_OF(BallSmokeTask));
     goto at_8237;
     /* A little thinner. */
 case 0x81c3:
     SetAbsY(cpu, 0x81c3, TASK_WORD_B, 9);
     SetAbsY(cpu, 0x81c9, TASK_WORD_A, 3);
     SetTaskReturnBehindJump(cpu, 0x81cf, BallSmokeTask);
-    JmpLong(cpu, 0x81db, 0x85);
+    JmpLong(cpu, 0x81db, BANK_OF(BallSmokeTask));
     goto at_8237;
     /* Thinner still. */
 case 0x81df:
     SetAbsY(cpu, 0x81df, TASK_WORD_B, 4);
     SetAbsY(cpu, 0x81e5, TASK_WORD_A, 4);
     SetTaskReturnBehindJump(cpu, 0x81eb, BallSmokeTask);
-    JmpLong(cpu, 0x81f7, 0x85);
+    JmpLong(cpu, 0x81f7, BANK_OF(BallSmokeTask));
     goto at_8237;
     /* The last puffs. */
 case 0x81fb:
     SetAbsY(cpu, 0x81fb, TASK_WORD_B, 5);
     SetAbsY(cpu, 0x8201, TASK_WORD_A, 5);
     SetTaskReturnBehindJump(cpu, 0x8207, BallSmokeTask);
-    JmpLong(cpu, 0x8213, 0x85);
+    JmpLong(cpu, 0x8213, BANK_OF(BallSmokeTask));
     goto at_8237;
 case 0x8217:
     LdyDp(cpu, 0x8217, DP_TASK);

@@ -159,7 +159,7 @@ RecompReturn BallDirectionShow(CpuState *cpu) {
     /* Player 2 has his own copy. */
     LdaAbs(cpu, 0xab28, TURN);
     if (!Beq(cpu, 0xab2b)) {
-        JmpLong(cpu, 0xab2d, 0x87);
+        JmpLong(cpu, 0xab2d, BANK_OF(BallDirectionShow));
         goto at_c99e;
     }
     Txy(cpu, 0xab31);

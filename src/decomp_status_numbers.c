@@ -551,7 +551,7 @@ RecompReturn StatusBarEnergy(CpuState *cpu) {
         } while (Bne(cpu, 0xacfd));
         return Rtl(cpu, 0xacff);
     at_ae88:
-        JmpLong(cpu, 0xae88, 0x83);
+        JmpLong(cpu, 0xae88, BANK_OF(StatusBarEnergy));
     }
 }
 

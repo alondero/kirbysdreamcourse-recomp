@@ -110,7 +110,7 @@ static RecompReturn BattleMinionTask(CpuState *cpu) {
     SetAbsY(cpu, 0x93fd, MINION_STATE, MINION_WALKS);
     SetTaskUpdate(cpu, 0x9403, AT(BattleMinionBallTest));
     SetTaskReturnBehindJump(cpu, 0x940f, BattleMinionTask);
-    JmpLong(cpu, 0x941b, 0x87);
+    JmpLong(cpu, 0x941b, BANK_OF(BattleMinionTask));
     goto at_9597;
     /* Stand exactly in the middle of the row. */
 case 0x941f:

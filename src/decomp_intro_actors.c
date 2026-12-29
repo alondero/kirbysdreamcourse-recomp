@@ -461,7 +461,7 @@ static RecompReturn IntroKrackoTask(CpuState *cpu) {
         }
         /* The strike is called like a subroutine. */
         SetTaskReturnBehindJump(cpu, 0x84d6, IntroKrackoTask);
-        JmpLong(cpu, 0x84e2, 0x86);
+        JmpLong(cpu, 0x84e2, BANK_OF(IntroKrackoTask));
         break;
     case 0x84e6:
         JmpAbs(cpu, 0x84e6);

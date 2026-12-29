@@ -182,7 +182,7 @@ static RecompReturn ResetHandler(CpuState *cpu) {
     if (!Beq(cpu, 0x8195)) IncAbs(cpu, 0x8197, COLD_START);
     /* The game starts: no soft reset yet, then turn on the NMI and the automatic pad
      * reading. */
-    JmpLong(cpu, 0x819a, 0x80);
+    JmpLong(cpu, 0x819a, BANK_OF(ResetHandler));
     StzAbs(cpu, 0xf0e2, RESET_ALLOWED);
     GUEST_CALL(JslBody(cpu, 0xf0e5, GameInitialize));
     Sep(cpu, 0xf0e9, 0x20);

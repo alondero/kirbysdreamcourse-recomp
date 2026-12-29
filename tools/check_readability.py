@@ -51,10 +51,12 @@ MEMORY_ARGUMENT = {
 ADDRESS_ARGUMENT = {
     'JslGuest': 2, 'JsrGuest': 2, 'JumpAway': 1, 'JSL_AWAY': 1, 'JSR_AWAY': 1, 'JSR_TABLE_AWAY': 1,
     'JmpTableX': 2, 'JmpTableAway': 2, 'JsrTableTarget': 2, 'LdaWordTable': 2, 'QueueUpload': 2,
-    'CopyPalette': 2, 'JumpOut': 2, 'CallOriginal': 2, 'CallNearOriginal': 2, 'JslBody': 2,
-    'JmpLong': 2,
+    'CopyPalette': 3, 'JumpOut': 2, 'CallOriginal': 2, 'CallNearOriginal': 2, 'JslBodyAt': 2,
+    'JmpLong': 2, 'JmlTo': 2,
     **{f'SetTask{word}{index}': 2 for word in ('Update', 'Draw', 'Return', 'Resume') for index in ('', 'X')},
 }
+# Values that may be the address of something: a list, a picture, a table, a routine.
+VALUE_ARGUMENT = {'LdaImm': 2, 'LdxImm': 2, 'LdyImm': 2, 'SetAbs': 3, 'SetAbsX': 3, 'SetAbsY': 3, 'SetDp': 3}
 # They state where C belongs in the ROM.
 PLACING = {'RESUMES', 'WITH_STATUS', 'GuestEnter', 'GuestContinue', 'GuestRunOriginal', 'GuestDecline',
            'GuestResumeOriginal', 'KdcFlowReach'}
@@ -141,7 +143,7 @@ def scan(source):
             continue
         operand = MEMORY_ARGUMENT.get(text, 2 if MEMORY.match(text) else None)
         address = ADDRESS_ARGUMENT.get(text)
-        if operand is None and address is None:
+        if operand is None and address is None and text not in VALUE_ARGUMENT:
             continue
         found = arguments(code, index + 2)
         for rule, at in (('offset', operand), ('address', address)):
@@ -152,6 +154,12 @@ def scan(source):
                 continue
             placed.update(t[2] for t in found[at])
             yield rule, position, f'{text}(' + ''.join(t[1] for t in found[at]) + ')'
+        # A value in the ROM half of a bank that is neither round nor a small negative number.
+        value_at = VALUE_ARGUMENT.get(text)
+        if value_at is not None and value_at < len(found) and len(found[value_at]) == 1:
+            number = value(found[value_at][0][1]) if found[value_at][0][0] == 'number' else None
+            if number is not None and 0x8000 <= number < 0xff00 and number & 0xfff:
+                yield 'address', position, f'{text}({found[value_at][0][1]})'
     # Any other number that can only be a 24-bit address.
     for kind, text, position in code:
         if kind == 'number' and position not in placed and not defined(position):
@@ -189,7 +197,8 @@ def check(exceptions=None, files=None):
     """(findings, excused, exceptions that match nothing)"""
     exceptions = load_exceptions() if exceptions is None else exceptions
     used, open_, excused = set(), [], []
-    for path in files or sorted((ROOT / 'src').glob('decomp_*.[ch]')):
+    for path in files or sorted(path for path in (ROOT / 'src').glob('decomp_*.[ch]')
+                                if path.name != 'decomp_routines.h'):     # it repeats the units' names
         for kind, line, text, function in scan_file(path):
             rows = [i for i, row in enumerate(exceptions) if matches(row, path.name, kind, text, function)]
             used.update(rows)
