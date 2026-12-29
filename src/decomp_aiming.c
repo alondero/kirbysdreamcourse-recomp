@@ -1,6 +1,7 @@
 #include "decomp_aiming.h"
 #include "decomp_routines.h"
 #include "decomp_scene_memory.h"
+#include "snes/snes_regs.h"
 #include "course_collision.h"
 
 #include <stdint.h>

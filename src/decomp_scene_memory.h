@@ -8,8 +8,6 @@
 #ifndef DECOMP_SCENE_MEMORY_H
 #define DECOMP_SCENE_MEMORY_H
 
-#include "snes/snes_regs.h"   /* names of the hardware registers */
-
 /* What to add to a word "per player" for player 2's copy. */
 enum { PLAYER_2 = 2 };
 

@@ -12,6 +12,7 @@ extern Snes *g_snes;
 
 #include "decomp_projection_support.h"
 #include "decomp_scene_memory.h"
+#include "snes/snes_regs.h"
 
 enum { THIS_BANK = 0x810000 };           /* of the projection */
 

@@ -23,6 +23,7 @@
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
 #include "decomp_routines.h"
+#include "snes/snes_regs.h"             /* names of the hardware registers */
 #ifdef KDC_OFFSCREEN
 #include "offscreen_guest.h"         /* the same names, without clocks */
 #else

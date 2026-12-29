@@ -30,7 +30,8 @@ a line to the original and to a trace. You never have to work one out to underst
 
 | What | Where |
 | --- | --- |
-| Work RAM, registers and tables that several units use | `src/decomp_scene_memory.h`, the memory map, by address |
+| Work RAM and tables that several units use | `src/decomp_scene_memory.h`, the memory map, by address |
+| Hardware registers | `snes/snes_regs.h` of the framework, which `src/decomp_65816.h` includes |
 | Those of one unit | the enums at the top of the unit |
 | Scratch words of one routine (direct page `$00-$7F`) | an enum inside the routine: they are its local variables |
 | Words of a task (`TASK_WORD_A` ... `TASK_WORD_J`) | an enum next to the task's routine, because each kind of task uses them its own way |

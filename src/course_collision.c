@@ -4,6 +4,7 @@
 
 #include "decomp_routines.h"
 #include "decomp_scene_memory.h"
+#include "snes/snes_regs.h"
 
 #define HAL_REFERENCE_FALLTHROUGH_CYCLES 7u
 
