@@ -972,7 +972,7 @@ entry_x = 1
             self.assertIn("func I_RESET ff00", bank00)
             self.assertIn("symbol 00ff06 I_NMI", bank00)
             self.assertIn("force_lle 00ff06", bank00)
-            self.assertIn("symbol 808860 KdcFn_808860", bank00)
+            self.assertIn("symbol 808860 SpritesClear", bank00)
             self.assertNotIn("force_lle 808860", bank00)
             self.assertNotIn("\nentry_hook ", bank00)
             for pc, helper in (
