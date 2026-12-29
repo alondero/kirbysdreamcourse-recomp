@@ -78,8 +78,13 @@ def value(text):
 
 
 def definition_spans(source):
-    """Where names get their values: #define lines, enum bodies and the routine tables."""
-    spans = [m.span() for m in re.finditer(r'^[ \t]*#[^\n]*(?:\\\n[^\n]*)*', source, re.M)]
+    """Where names get their values: #define constants, enum bodies and the routine tables."""
+    spans = []
+    for m in re.finditer(r'^[ \t]*#(?:\\\n|[^\n])*', source, re.M):
+        # The body of a macro with arguments is code, unless it is a list of X(address, ...) rows.
+        head = re.match(r'[ \t]*#[ \t]*define \w+\([^)]*\)', m[0])
+        code = head and not re.search(r'\bX\(', m[0])
+        spans.append((m.start(), m.start() + head.end() if code else m.end()))
     for m in re.finditer(r'\benum\b[^;{]*\{|KdcRoutine\s+\w+\[\]\s*=\s*\{', source):
         depth, end = 1, m.end()
         while depth:
@@ -165,7 +170,7 @@ def scan(source):
         if kind == 'number' and position not in placed and not defined(position):
             number = value(text)
             if number is not None and text[:2].lower() == '0x' and 0x7e0000 <= number < 0xffffff and \
-                    number not in (0x7f7f7f, 0x800000):
+                    number not in (0x7f7f7f, 0x7fffff, 0x800000, 0xff0000):   # masks and the FastROM bit
                 yield 'address', position, text
 
 
