@@ -6,15 +6,10 @@
 #include "decomp_65816.h"
 #include "decomp_sprite_submit.h"
 #include "decomp_task_scheduler.h"
+#include "decomp_scene_memory.h"
 
 enum {
-    TASK_DRAW_PC = 0x519c, TASK_DRAW_BANK = 0x521c,
-    TASK_ENEMY = 0x531c,             /* slot offset of the enemy */
-    SHADOW_SCREEN_BIAS = 0x5b9c, SHADOW_FACING = 0x591c, SHADOW_SIZE = 0x599c,
-    TASK_SPRITE_BUCKET = 0x5e9c,
-    TASK_X = 0x5f1c, TASK_Y = 0x5f9c,
-    TASK_VELOCITY_X = 0x611c, TASK_VELOCITY_Y = 0x619c,
-    TASK_VELOCITY_X_FRACTION = 0x621c, TASK_VELOCITY_Y_FRACTION = 0x629c,
+   SHADOW_SCREEN_BIAS = 0x5b9c, 
     DP_CURRENT_SLOT = 0xd2, DP_LAYOUT = 0xc0,
 };
 
@@ -46,14 +41,14 @@ static RecompReturn RewardRise(CpuState *cpu) {
     for (unsigned i = 0; i < 4; ++i)
         StaAbsY(cpu, (uint16_t)(0xefc4 + 3 * i), kCleared[i]);
     LdxAbsY(cpu, 0xefd0, TASK_ENEMY);
-    LdaAbsX(cpu, 0xefd3, TASK_X);
+    LdaAbsX(cpu, 0xefd3, TASK_SCREEN_X);
     Clc(cpu, 0xefd6);
     AdcImm(cpu, 0xefd7, 0x21);
-    StaAbsY(cpu, 0xefda, TASK_X);
-    LdaAbsX(cpu, 0xefdd, TASK_Y);
+    StaAbsY(cpu, 0xefda, TASK_SCREEN_X);
+    LdaAbsX(cpu, 0xefdd, TASK_SCREEN_Y);
     Clc(cpu, 0xefe0);
     AdcImm(cpu, 0xefe1, (uint16_t)-10);
-    StaAbsY(cpu, 0xefe4, TASK_Y);
+    StaAbsY(cpu, 0xefe4, TASK_SCREEN_Y);
     LdaImm(cpu, 0xefe7, 0);
     StaAbsY(cpu, 0xefea, TASK_SPRITE_BUCKET);
     LdaImm(cpu, 0xefed, 0xf04b);
@@ -74,8 +69,7 @@ static RecompReturn RewardHold(CpuState *cpu) {
 }
 static RecompReturn RewardEnd(CpuState *cpu) {
     LdyDp(cpu, 0xf045, DP_CURRENT_SLOT);
-    JmpLong(cpu, 0xf047, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf047, KdcHleTaskFree);
 }
 
 /* ---- Shadow -------------------------------------------------------------- */
@@ -85,8 +79,7 @@ static RecompReturn EnemyShadowSubmit(CpuState *cpu) {
     GuestBoundary(cpu, 0x977a);
     KdcObserveProjection(cpu, 0x85977a);
     if (!GuestNative16(cpu)) return GuestDecline(cpu, 0x977a);
-    JmpLong(cpu, 0x977a, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0x977a, KdcHleSpriteSubmitWorld);
 }
 
 /* $85:9753. X = the size's layout, Y = the biased screen row. */
@@ -105,7 +98,7 @@ static RecompReturn EnemyShadow(CpuState *cpu) {
     Clc(cpu, 0x9768);
     AdcLongX(cpu, 0x9769, SHADOW_OFFSETS);
     Tax(cpu, 0x976d);
-    LdaAbsY(cpu, 0x976e, TASK_X);
+    LdaAbsY(cpu, 0x976e, TASK_SCREEN_X);
     Clc(cpu, 0x9771);
     AdcImm(cpu, 0x9772, 0x20);
     Txy(cpu, 0x9775);

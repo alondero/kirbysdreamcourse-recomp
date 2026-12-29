@@ -12,9 +12,8 @@
 
 enum {
     /* Memory and tables. */
-    PALETTES_CHANGED = 0xa0, PALETTE_COLORS = 0x0400, TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c,
-    TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c, TASK_WORD_H = 0x551c, TASK_WORD_I = 0x559c,
-    TASK_LOOPS = 0x631c, LAST_SKY = 0x6a56, THREE_LOOPS_UPLOADS_A = 0x84cde7,
+   PALETTES_CHANGED = 0xa0, 
+   THREE_LOOPS_UPLOADS_A = 0x84cde7,
     THREE_LOOPS_UPLOADS_B = 0x84cdef, THREE_LOOPS_UPLOADS_C = 0x84cdf7,
     THREE_LOOPS_UPLOADS_D = 0x84cdfd, FOUR_PICTURES_UPLOADS = 0x84cebd,
     COLOR_CYCLE_TIMES = 0x84cf83, COLOR_CYCLE_TARGETS = 0x84cf93, COLOR_CYCLE_UPLOADS = 0x84cfa1,
@@ -38,11 +37,11 @@ static RecompReturn SceneryAnimationTask(CpuState *cpu) {
         /* The scenery repeats every eight courses. */
         LdaAbs(cpu, 0xcd32, COURSE);
         AndImm(cpu, 0xcd35, 7);
-        return JumpAway(cpu, 0x84cd38);
+        return JumpAway(cpu, AT(KdcFlowWeatherSelect));
     }
     LdyDp(cpu, 0xd14c, DP_TASK);
     SetAbsY(cpu, 0xd14e, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xd154, 0x84d14c);
+    SetTaskResumeHere(cpu, 0xd154, SceneryAnimationTask);
     return Rtl(cpu, 0xd160);
 }
 
@@ -73,10 +72,10 @@ static RecompReturn SceneryThreeLoops(CpuState *cpu) {
             Tax(cpu, 0xcd86);
             StxDp(cpu, 0xcd87, 0xd6);
             LdaLongX(cpu, 0xcd89, THREE_LOOPS_UPLOADS_A);
-            GUEST_CALL(JslGuest(cpu, 0xcd8d, 0x808696));   /* KdcHleUploadListQueue */
+            GUEST_CALL(JslGuest(cpu, 0xcd8d, AT(KdcHleUploadListQueue)));
             LdxDp(cpu, 0xcd91, 0xd6);
             LdaLongX(cpu, 0xcd93, THREE_LOOPS_UPLOADS_B);
-            GUEST_CALL(JslGuest(cpu, 0xcd97, 0x808696));   /* KdcHleUploadListQueue */
+            GUEST_CALL(JslGuest(cpu, 0xcd97, AT(KdcHleUploadListQueue)));
             LdxDp(cpu, 0xcd9b, DP_TASK);
         }
         DecAbsX(cpu, 0xcd9d, TASK_WORD_D);
@@ -89,7 +88,7 @@ static RecompReturn SceneryThreeLoops(CpuState *cpu) {
             if (!Bcc(cpu, 0xcdaf)) LdaImm(cpu, 0xcdb1, 0);
             StaAbsX(cpu, 0xcdb4, TASK_WORD_C);
             LdaWordTable(cpu, 0xcdb7, THREE_LOOPS_UPLOADS_C);
-            GUEST_CALL(JslGuest(cpu, 0xcdbd, 0x808696));   /* KdcHleUploadListQueue */
+            GUEST_CALL(JslGuest(cpu, 0xcdbd, AT(KdcHleUploadListQueue)));
             LdxDp(cpu, 0xcdc1, DP_TASK);
         }
         DecAbsX(cpu, 0xcdc3, TASK_WORD_I);
@@ -101,7 +100,7 @@ static RecompReturn SceneryThreeLoops(CpuState *cpu) {
             AndImm(cpu, 0xcdd2, 3);
             StaAbsX(cpu, 0xcdd5, TASK_WORD_H);
             LdaWordTable(cpu, 0xcdd8, THREE_LOOPS_UPLOADS_D);
-            GUEST_CALL(JslGuest(cpu, 0xcdde, 0x808696));   /* KdcHleUploadListQueue */
+            GUEST_CALL(JslGuest(cpu, 0xcdde, AT(KdcHleUploadListQueue)));
             LdxDp(cpu, 0xcde2, DP_TASK);
             JmpAbs(cpu, 0xcde4);
         }
@@ -113,7 +112,7 @@ static RecompReturn SceneryThreeLoops(CpuState *cpu) {
 static RecompReturn SceneryStill(CpuState *cpu) {
     LdyDp(cpu, 0xce83, DP_TASK);
     SetAbsY(cpu, 0xce85, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xce8b, 0x84ce83);   /* SceneryStill */
+    SetTaskResumeHere(cpu, 0xce8b, SceneryStill);
     return Rtl(cpu, 0xce97);
 }
 
@@ -127,7 +126,7 @@ static RecompReturn SceneryFourPictures(CpuState *cpu) {
         AndImm(cpu, 0xcea2, 3);
         StaAbsY(cpu, 0xcea5, TASK_WORD_B);
         LdaWordTable(cpu, 0xcea8, FOUR_PICTURES_UPLOADS);
-        GUEST_CALL(JslGuest(cpu, 0xceae, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xceae, AT(KdcHleUploadListQueue)));
         LdyDp(cpu, 0xceb2, DP_TASK);
         SLEEP(0xceb4, 7);
         Bra(cpu, 0xcebb);
@@ -145,7 +144,7 @@ static RecompReturn SceneryColorCycle(CpuState *cpu) {
     StaAbsY(cpu, 0xcef0, TASK_WORD_C);
     IncA(cpu, 0xcef3);
     StaAbsY(cpu, 0xcef4, TASK_WORD_A);
-    SetTaskUpdate(cpu, 0xcef7, 0x84cf62);   /* SceneryColorCycleTiles */
+    SetTaskUpdate(cpu, 0xcef7, AT(SceneryColorCycleTiles));
     for (;;) {
         /* A row has 14 bytes; the night rows follow the day rows. */
         LdaAbsY(cpu, 0xcf03, TASK_WORD_C);
@@ -184,7 +183,7 @@ static RecompReturn SceneryColorCycle(CpuState *cpu) {
         LdaLongX(cpu, 0xcf54, COLOR_CYCLE_TIMES);
         AndImm(cpu, 0xcf58, 0xff);
         DecA(cpu, 0xcf5b);
-        JSL_AWAY(0xcf5c, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0xcf5c, AT(TaskSleep));
         Bra(cpu, 0xcf60);
     }
     }
@@ -200,7 +199,7 @@ static RecompReturn SceneryColorCycleTiles(CpuState *cpu) {
         AndImm(cpu, 0xcf72, 3);
         StaAbsY(cpu, 0xcf75, TASK_WORD_B);
         LdaWordTable(cpu, 0xcf78, COLOR_CYCLE_UPLOADS);
-        GUEST_CALL(JslGuest(cpu, 0xcf7e, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xcf7e, AT(KdcHleUploadListQueue)));
     }
     return Rtl(cpu, 0xcf82);
 }
@@ -213,7 +212,7 @@ static RecompReturn SceneryThreePictures(CpuState *cpu) {
         do {
             StaAbsY(cpu, 0xcfd0, TASK_WORD_B);
             LdaWordTable(cpu, 0xcfd3, THREE_PICTURES_UPLOADS);
-            GUEST_CALL(JslGuest(cpu, 0xcfd9, 0x808696));   /* KdcHleUploadListQueue */
+            GUEST_CALL(JslGuest(cpu, 0xcfd9, AT(KdcHleUploadListQueue)));
             LdyDp(cpu, 0xcfdd, DP_TASK);
             SLEEP(0xcfdf, 20);
             LdaAbsY(cpu, 0xcfe6, TASK_WORD_B);
@@ -239,8 +238,8 @@ static RecompReturn SceneryPaletteSweep(CpuState *cpu) {
     StaAbsY(cpu, 0xd020, TASK_WORD_D);
     StaAbsY(cpu, 0xd023, TASK_WORD_I);
     SetAbsY(cpu, 0xd026, TASK_WORD_A, 6);
-    SetTaskUpdate(cpu, 0xd02c, 0x84d09d);   /* SceneryPaletteSweepTiles */
-    SetTaskDraw(cpu, 0xd038, 0x84d105);   /* SceneryPaletteSweepTilesB */
+    SetTaskUpdate(cpu, 0xd02c, AT(SceneryPaletteSweepTiles));
+    SetTaskDraw(cpu, 0xd038, AT(SceneryPaletteSweepTilesB));
     for (;;) {
         /* 16 steps in one direction. */
         SetAbsY(cpu, 0xd044, TASK_LOOPS, 0x10);
@@ -257,7 +256,7 @@ static RecompReturn SceneryPaletteSweep(CpuState *cpu) {
             Tax(cpu, 0xd067);
             LdaImm(cpu, 0xd068, 6);
             LdyImm(cpu, 0xd06b, 9);
-            GUEST_CALL(JslGuest(cpu, 0xd06e, 0x8090c8));   /* KdcHlePaletteCopy */
+            GUEST_CALL(JslGuest(cpu, 0xd06e, AT(KdcHlePaletteCopy)));
             LdyDp(cpu, 0xd072, DP_TASK);
             LdaAbsY(cpu, 0xd074, TASK_WORD_B);
             AddAbsY(cpu, 0xd077, TASK_WORD_A);
@@ -295,7 +294,7 @@ static RecompReturn SceneryPaletteSweepTiles(CpuState *cpu) {
         StaAbsY(cpu, 0xd0ba, TASK_WORD_D);
         Txa(cpu, 0xd0bd);
         LdaWordTable(cpu, 0xd0be, SWEEP_UPLOADS);
-        GUEST_CALL(JslGuest(cpu, 0xd0c4, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xd0c4, AT(KdcHleUploadListQueue)));
     }
     return Rtl(cpu, 0xd0c8);
 }
@@ -312,7 +311,7 @@ static RecompReturn SceneryPaletteSweepTilesB(CpuState *cpu) {
         if (!Bcc(cpu, 0xd118)) LdaImm(cpu, 0xd11a, 0);
         StaAbsY(cpu, 0xd11d, TASK_WORD_H);
         LdaWordTable(cpu, 0xd120, SWEEP_UPLOADS_B);
-        GUEST_CALL(JslGuest(cpu, 0xd126, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xd126, AT(KdcHleUploadListQueue)));
     }
     return Rtl(cpu, 0xd12a);
 }

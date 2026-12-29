@@ -23,13 +23,13 @@
 
 enum {
     /* Memory and tables. */
-    STAMP_BUFFER = 0x6b90, MERGE_BUFFER = 0x6bf0, SAVE_MEMBER = 0xeab7, CURSOR_X = 0xec71,
-    CURSOR_Y = 0xec73, STAMP_COUNTER = 0xec7b, TOOL = 0xec83, MEMBER_PICTURE_BANKS = 0x81cf94,
-    SAVED_MEMBER_PICTURES = 0x81cfaa, MEMBER_PICTURES = 0x81cfc0, STAMP_SOURCES = 0x81d107,
+   MERGE_BUFFER = 0x6bf0, 
+   STAMP_COUNTER = 0xec7b, MEMBER_PICTURE_BANKS = 0x81cf94,
+   SAVED_MEMBER_PICTURES = 0x81cfaa, STAMP_SOURCES = 0x81d107,
     STAMP_TILES = 0x81d115, STAMP_UPLOADS = 0x81d123, STAMP_ICONS = 0x81d2e1,
     ICON_ROWS = 0x81d2ef, ICON_MASKS = 0x81d3af, TOOL_STAMPS = 0x81d528, COLOR_PLANES = 0x81d64e,
     PICTURE_ROWS = 0x81d68e, BORDER_MASKS = 0x81d74e, DOUBLED_BITS = 0x81d8cb,
-    ENLARGED_COLUMNS = 0x81d8db, PIXEL_MASKS = 0x81dfd1, PICTURE_OFFSETS = 0x81f1c9,
+   ENLARGED_COLUMNS = 0x81d8db, PIXEL_MASKS = 0x81dfd1, 
 
     /* Direct page. */
     PICTURE_SOURCE = 0x20, PICTURE_SOURCE_BANK = 0x22, PICTURE_TARGET = 0x24,
@@ -71,11 +71,11 @@ RecompReturn MemberPicturesUpload(CpuState *cpu) {
 /* $81:CF68: A = member. Expand that picture in colors 1, 0 and 2 into its place for
  * MemberPicturesUpload. */
 RecompReturn MemberPictureExpand(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xcf68, 0x81, MemberPicturePointers));
+    GUEST_CALL(JslBody(cpu, 0xcf68, MemberPicturePointers));
     LdaImm(cpu, 0xcf6c, 1);
     LdxImm(cpu, 0xcf6f, 0);
     LdyImm(cpu, 0xcf72, 2);
-    GUEST_CALL(JslBody(cpu, 0xcf75, 0x81, PictureExpand));
+    GUEST_CALL(JslBody(cpu, 0xcf75, PictureExpand));
     return Rts(cpu, 0xcf79);
 }
 
@@ -109,7 +109,7 @@ static RecompReturn StampPicturesUpload(CpuState *cpu) {
         LdaImm(cpu, 0xcff2, 0xe);
         LdxImm(cpu, 0xcff5, 0xd);
         LdyImm(cpu, 0xcff8, 0);
-        GUEST_CALL(JslBody(cpu, 0xcffb, 0x81, PictureExpand));
+        GUEST_CALL(JslBody(cpu, 0xcffb, PictureExpand));
         Pla(cpu, 0xcfff);
         DecA(cpu, 0xd000);
     } while (Bpl(cpu, 0xd001));
@@ -117,7 +117,7 @@ static RecompReturn StampPicturesUpload(CpuState *cpu) {
     LdaImm(cpu, 0xd003, 0x92);
     LdxImm(cpu, 0xd006, 0x8fde);
     LdyImm(cpu, 0xd009, 0x8bb0);
-    JSL_AWAY(0xd00c, 0x809f18);   /* KdcHleCourseStreamDecode */
+    JSL_AWAY(0xd00c, AT(KdcHleCourseStreamDecode));
     LdaImm(cpu, 0xd010, LAST_STAMP);
     do {
         Pha(cpu, 0xd013);
@@ -146,7 +146,7 @@ static RecompReturn StampPicturesUpload(CpuState *cpu) {
         LdaImm(cpu, 0xd056, 0xe);
         LdxImm(cpu, 0xd059, 0);
         LdyImm(cpu, 0xd05c, 0);
-        GUEST_CALL(JslBody(cpu, 0xd05f, 0x81, PictureExpand));
+        GUEST_CALL(JslBody(cpu, 0xd05f, PictureExpand));
         Pla(cpu, 0xd063);
         DecA(cpu, 0xd064);
     } while (Bpl(cpu, 0xd065));
@@ -160,7 +160,7 @@ static RecompReturn StampPicturesUpload(CpuState *cpu) {
         GUEST_CALL(JsrBody(cpu, 0xd078, PictureEnlarge));
         LdxAbs(cpu, 0xd07b, STAMP_COUNTER);
         LdaLongX(cpu, 0xd07e, STAMP_UPLOADS);
-        GUEST_CALL(JslGuest(cpu, 0xd082, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xd082, AT(KdcHleUploadListQueue)));
         LdaAbs(cpu, 0xd086, STAMP_COUNTER);
         IncA(cpu, 0xd089);
         IncA(cpu, 0xd08a);
@@ -277,7 +277,7 @@ static RecompReturn PictureStamp(CpuState *cpu) {
     SetDp(cpu, 0xd44f, PICTURE_TARGET, 0x6bf0);
     SetDp(cpu, 0xd454, PICTURE_TARGET_BANK, 0x7e);
     GUEST_CALL(JsrBody(cpu, 0xd459, PictureReduce));
-    JSL_AWAY(0xd45c, 0x808f5b);
+    JSL_AWAY(0xd45c, AT(KdcFlowFrameStep));
     /* Join the two. */
     LdxImm(cpu, 0xd460, 0);
     do {
@@ -296,14 +296,14 @@ static RecompReturn PictureStamp(CpuState *cpu) {
     LdaImm(cpu, 0xd484, COLOR_DRAWN);
     LdxImm(cpu, 0xd487, COLOR_EMPTY);
     LdyImm(cpu, 0xd48a, COLOR_BORDER);
-    GUEST_CALL(JslBody(cpu, 0xd48d, 0x81, PictureExpand));
-    JSL_AWAY(0xd491, 0x808f5b);
+    GUEST_CALL(JslBody(cpu, 0xd48d, PictureExpand));
+    JSL_AWAY(0xd491, AT(KdcFlowFrameStep));
     /* Show it enlarged. */
     SetDp(cpu, 0xd495, 0x10, EDITED_PICTURE);
     SetDp(cpu, 0xd49a, 0x12, 0x7e);
     GUEST_CALL(JsrBody(cpu, 0xd49f, PictureEnlarge));
     LdaImm(cpu, 0xd4a2, UPLOAD_ENLARGED);
-    JSL_AWAY(0xd4a5, 0x81dc20);   /* EditorUpload */
+    JSL_AWAY(0xd4a5, AT(EditorUpload));
     return Rts(cpu, 0xd4a9);
     }
 }
@@ -714,7 +714,7 @@ static RecompReturn EditorPictureLoad(CpuState *cpu) {
     LdaImm(cpu, 0xdc53, COLOR_DRAWN);
     LdxImm(cpu, 0xdc56, COLOR_EMPTY);
     LdyImm(cpu, 0xdc59, COLOR_BORDER);
-    GUEST_CALL(JslBody(cpu, 0xdc5c, 0x81, PictureExpand));
+    GUEST_CALL(JslBody(cpu, 0xdc5c, PictureExpand));
     return EditorPictureUpload(cpu);
 }
 
@@ -750,7 +750,7 @@ RecompReturn EditorBlankPicture(CpuState *cpu) {
     LdaImm(cpu, 0xdca4, COLOR_DRAWN);
     LdxImm(cpu, 0xdca7, COLOR_EMPTY);
     LdyImm(cpu, 0xdcaa, COLOR_BORDER);
-    GUEST_CALL(JslBody(cpu, 0xdcad, 0x81, PictureExpand));
+    GUEST_CALL(JslBody(cpu, 0xdcad, PictureExpand));
     return Rtl(cpu, 0xdcb1);
 }
 
@@ -814,9 +814,9 @@ static RecompReturn PictureRowMove(CpuState *cpu) {
         LdaAbsY(cpu, 0xdd96, 0x39fa);
         RorA(cpu, 0xdd99);
         StaAbsY(cpu, 0xdd9a, 0x39fa);
-        LdaAbsY(cpu, 0xdd9d, 0x3a1a);
+        LdaAbsY(cpu, 0xdd9d, SORT_ORDER);
         RorA(cpu, 0xdda0);
-        StaAbsY(cpu, 0xdda1, 0x3a1a);
+        StaAbsY(cpu, 0xdda1, SORT_ORDER);
         LdaAbsY(cpu, 0xdda4, 0x3a3a);
         StaDp(cpu, 0xdda7, 0x0e);
         RorA(cpu, 0xdda9);
@@ -850,9 +850,9 @@ static RecompReturn PictureRowMove(CpuState *cpu) {
     AndImm(cpu, 0xdddb, 0xfc);
     AslA(cpu, 0xdddd);
     StaAbsY(cpu, 0xddde, 0x3a3a);
-    LdaAbsY(cpu, 0xdde1, 0x3a1a);
+    LdaAbsY(cpu, 0xdde1, SORT_ORDER);
     RolA(cpu, 0xdde4);
-    StaAbsY(cpu, 0xdde5, 0x3a1a);
+    StaAbsY(cpu, 0xdde5, SORT_ORDER);
     LdaAbsY(cpu, 0xdde8, 0x39fa);
     RolA(cpu, 0xddeb);
     StaAbsY(cpu, 0xddec, 0x39fa);

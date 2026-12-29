@@ -16,7 +16,7 @@
 
 enum {
     /* Memory and tables. */
-    PICTURE_PLAYER = 0x17f9, PICTURE_TILES = 0x87daae, PICTURE_PALETTES = 0x87dab6,
+   PICTURE_TILES = 0x87daae, PICTURE_PALETTES = 0x87dab6,
     PICTURE_LAYOUT_BUFFERS = 0x87daba, PICTURE_UPLOAD_BUFFERS = 0x87dac2, PICTURE_SETS = 0x87db32,
 
     /* Values. */
@@ -27,10 +27,10 @@ static RecompReturn KirbyPictureFind(CpuState *cpu);
 
 /* $87:DA00: KirbyPictureBuild, and queue the upload. A = layout on return. */
 RecompReturn KirbyPictureShow(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xda00, 0x87, KirbyPictureBuild));
+    GUEST_CALL(JslBody(cpu, 0xda00, KirbyPictureBuild));
     Pha(cpu, 0xda04);
     Txa(cpu, 0xda05);
-    GUEST_CALL(JslGuest(cpu, 0xda06, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xda06, AT(KdcHleUploadListQueue)));
     Pla(cpu, 0xda0a);
     return Rtl(cpu, 0xda0b);
 }
@@ -41,7 +41,7 @@ RecompReturn KirbyPictureShow(CpuState *cpu) {
 RecompReturn KirbyPictureBuild(CpuState *cpu) {
     Phx(cpu, 0xda0c);
     /* Where the original layout and upload list are. */
-    GUEST_CALL(JslBody(cpu, 0xda0d, 0x87, KirbyPictureFind));
+    GUEST_CALL(JslBody(cpu, 0xda0d, KirbyPictureFind));
     StxDp(cpu, 0xda11, 0xb8);
     StaDp(cpu, 0xda13, 0xbc);
     StyDp(cpu, 0xda15, 0xbe);

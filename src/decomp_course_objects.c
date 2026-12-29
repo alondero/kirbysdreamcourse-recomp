@@ -6,22 +6,21 @@
  * docs/special-floors.md. */
 #include "decomp_course_scenes.h"
 #include "decomp_shot_state.h"
+#include "decomp_scene_memory.h"
 
 enum {
     ALL_CELLS_BUSY = 0x004b,                     /* set while the registry is rebuilt */
     KIND_COUNTS = 0xb3b8,                        /* one byte per floor kind */
     SKY_SWITCH_COUNTS = 0xb410, SPINNER_SWITCH_COUNTS = 0xb412, WATER_SWITCH_COUNTS = 0xb414,
     KRACKO_COUNTS_A = 0xb464, KRACKO_COUNTS_B = 0xb466,
-    OBJECT_SCREEN_X = 0xb638, OBJECT_SCREEN_Y = 0xb678,
-    MOVING_FLOOR = 0xb6fa,                       /* 0 none, 1 belts, 2 water */
     WARP_A_X = 0xb6fc, WARP_A_Y = 0xb706,        /* cells of the four kinds of warp */
     WARP_B_X = 0xb70e, WARP_B_Y = 0xb718,
     WARP_C_X = 0xb720, WARP_C_Y = 0xb72a,
     WARP_D_X = 0xb732, WARP_D_Y = 0xb73c,
 
     FOE_ART_LOADED = 0x4dda,                     /* one byte per kind of foe, 24 in all */
-    FOE_ART_NUMBER = 0x695a, NEXT_FOE_ART_NUMBER = 0x6972,
-    FOE_COUNT = 0x6a08, SCREEN_FLIP_HEIGHT = 0x8b9a, TASK_ART_SLOT = 0x5b1c,
+   NEXT_FOE_ART_NUMBER = 0x6972,
+   FOE_COUNT = 0x6a08, TASK_ART_SLOT = 0x5b1c,
 
     /* Floor kinds; docs/special-floors.md. */
     KIND_BOOSTER = 0x18, KIND_BELT = 0x30, KIND_FOE = 0x40, KIND_GORDO = 0x80,
@@ -56,7 +55,6 @@ enum {
 #define PATH_OPENINGS 0x82bb8bu                  /* by kind, from $80 */
 /* Task type by floor kind. $FFFF: no object, but a warp is noted. $8000: no task. */
 #define OBJECT_TASKS 0x82bdbcu
-#define BALL_CELL_UPDATE 0x819479u
 
 static RecompReturn ObjectAdd(CpuState *cpu);
 static RecompReturn WarpAdd(CpuState *cpu);
@@ -185,8 +183,8 @@ static RecompReturn ObjectAdd(CpuState *cpu) {
     if (!Beq(cpu, 0xb3b7)) {
         LdxAbs(cpu, 0xb3b9, WORLD_X);
         LdyAbs(cpu, 0xb3bc, WORLD_Y);
-        GUEST_CALL(JslGuest(cpu, 0xb3bf, TASK_CREATE_WORLD_FLIPPED));
-        SetAbsY(cpu, 0xb3c3, TASK_PRIORITY, 4);
+        GUEST_CALL(JslGuest(cpu, 0xb3bf, AT(KdcHleTaskCreateWorldFlipped)));
+        SetAbsY(cpu, 0xb3c3, TASK_SPRITE_BUCKET, 4);
         LdaDp(cpu, 0xb3c9, 0x0e);
         AslA(cpu, 0xb3cb);
         Tax(cpu, 0xb3cc);
@@ -205,7 +203,7 @@ static RecompReturn ObjectAdd(CpuState *cpu) {
         SetAbsX(cpu, 0xb3e3, OBJECT_TASK, 0xffff);
         LdaAbs(cpu, 0xb3e9, WORLD_X);
         StaAbsX(cpu, 0xb3ec, OBJECT_SCREEN_X);
-        LdaAbs(cpu, 0xb3ef, SCREEN_FLIP_HEIGHT);
+        LdaAbs(cpu, 0xb3ef, COURSE_PIXEL_HEIGHT);
         SubAbs(cpu, 0xb3f2, WORLD_Y);
         StaAbsX(cpu, 0xb3f6, OBJECT_SCREEN_Y);
     }
@@ -249,7 +247,7 @@ static RecompReturn ObjectPlace(CpuState *cpu) {
     StaDp(cpu, 0xb440, 0x48);
     LdaDp(cpu, 0xb442, 0x06);
     StaDp(cpu, 0xb444, 0x4a);
-    GUEST_CALL(JslGuest(cpu, 0xb446, WORLD_TO_SCREEN));
+    GUEST_CALL(JslGuest(cpu, 0xb446, AT(KdcHleProjectPosition)));
     return Rts(cpu, 0xb44a);
 }
 
@@ -260,7 +258,7 @@ static RecompReturn ObjectHeight(CpuState *cpu) {
     LdaAbsX(cpu, 0xb44d, CELL_ELEVATIONS);
     AndImm(cpu, 0xb450, 0xff);
     LdxImm(cpu, 0xb453, 0x5a82);
-    GUEST_CALL(JslGuest(cpu, 0xb456, MULTIPLY_MIXED));
+    GUEST_CALL(JslGuest(cpu, 0xb456, AT(KdcHleMultiplyMixed)));
     LdxDp(cpu, 0xb45a, 0x10);
     LdaAbsX(cpu, 0xb45c, CELL_SHAPES);
     AndImm(cpu, 0xb45f, 0xff);
@@ -322,7 +320,7 @@ RecompReturn IntroFoesBuild(CpuState *cpu) {
         SubImm(cpu, 0xb528, 0xfffc);
         Tay(cpu, 0xb52c);
         LdaImm(cpu, 0xb52d, TASK_INTRO_FOE);
-        GUEST_CALL(JslGuest(cpu, 0xb530, TASK_CREATE_WORLD));
+        GUEST_CALL(JslGuest(cpu, 0xb530, AT(KdcHleTaskCreateWorld)));
         StyDp(cpu, 0xb534, 0x52);
         Tya(cpu, 0xb536);
         LdxDp(cpu, 0xb537, 0x04);
@@ -643,7 +641,7 @@ static RecompReturn FoeArtUpload(CpuState *cpu) {
     StaDpLongY(cpu, 0xb904, 0xbc);
     Rep(cpu, 0xb906, 0x20);
     LdaDp(cpu, 0xb908, 0xbc);
-    GUEST_CALL(JslBody(cpu, 0xb90a, 0x85, FoeImageUpload));
+    GUEST_CALL(JslBody(cpu, 0xb90a, FoeImageUpload));
     return Rts(cpu, 0xb90e);
 }
 
@@ -678,7 +676,7 @@ static RecompReturn GordosBuild(CpuState *cpu) {
                     StaAbsY(cpu, 0xb9f8, GORDO_OBJECTS);
                     IncAbs(cpu, 0xb9fb, GORDO_COUNT);
                     LdyDp(cpu, 0xb9fe, 0x00);
-                    GUEST_CALL(JslBody(cpu, 0xba00, 0x84, GordoSetup));
+                    GUEST_CALL(JslBody(cpu, 0xba00, GordoSetup));
                     LdxAbsY(cpu, 0xba04, TASK_WORD_A);
                     Bra(cpu, 0xba07);
                 } else {
@@ -704,7 +702,7 @@ static RecompReturn GordosBuild(CpuState *cpu) {
                 StaAbsY(cpu, 0xba36, TASK_Y_CELL);
                 StaAbs(cpu, 0xba39, Y_CELL);
                 StaDp(cpu, 0xba3c, 0x46);
-                GUEST_CALL(JslGuest(cpu, 0xba3e, BALL_CELL_UPDATE));
+                GUEST_CALL(JslGuest(cpu, 0xba3e, AT(KdcHleBallCellUpdate)));
                 LdyDp(cpu, 0xba42, 0x00);
                 LdaAbs(cpu, 0xba44, FLOOR_FRACTION);
                 StaAbsY(cpu, 0xba47, TASK_Z_FRACTION);
@@ -712,12 +710,12 @@ static RecompReturn GordosBuild(CpuState *cpu) {
                 LdaAbs(cpu, 0xba4c, FLOOR_LEVEL);
                 StaAbsY(cpu, 0xba4f, TASK_Z_LEVEL);
                 StaDp(cpu, 0xba52, 0x4a);
-                GUEST_CALL(JslGuest(cpu, 0xba54, WORLD_TO_SCREEN));
+                GUEST_CALL(JslGuest(cpu, 0xba54, AT(KdcHleProjectPosition)));
                 LdyDp(cpu, 0xba58, 0x00);
                 LdaAbs(cpu, 0xba5a, WORLD_X);
                 StaAbsY(cpu, 0xba5d, TASK_SCREEN_X);
                 StaAbsY(cpu, 0xba60, TASK_WORD_E);
-                LdaAbs(cpu, 0xba63, SCREEN_FLIP_HEIGHT);
+                LdaAbs(cpu, 0xba63, COURSE_PIXEL_HEIGHT);
                 SubAbs(cpu, 0xba66, WORLD_Y);
                 StaAbsY(cpu, 0xba6a, TASK_SCREEN_Y);
                 StaAbsY(cpu, 0xba6d, TASK_WORD_F);
@@ -945,9 +943,9 @@ static RecompReturn KrackoBuild(CpuState *cpu) {
     OraAbs(cpu, 0xbc0c, KRACKO_COUNTS_B);
     if (!Beq(cpu, 0xbc0f)) {
         LdaImm(cpu, 0xbc11, 0x11);
-        JSL_AWAY(0xbc14, GRAPHICS_LOAD);
+        JSL_AWAY(0xbc14, AT(GraphicsLoad));
         LdaImm(cpu, 0xbc18, 0x18);
-        JSL_AWAY(0xbc1b, PALETTE_LOAD);
+        JSL_AWAY(0xbc1b, AT(PaletteLoad));
         LdxImm(cpu, 0xbc1f, 0);
         do {
             LdaAbsX(cpu, 0xbc22, OBJECT_KIND);
@@ -994,22 +992,22 @@ static RecompReturn SwitchesBuild(CpuState *cpu) {
         StxAbs(cpu, 0xbc70, IS_NIGHT);
         StxAbs(cpu, 0xbc73, LAST_SKY);
         LdaImm(cpu, 0xbc76, 0);
-        JSL_AWAY(0xbc79, SWITCH_TILES);
+        JSL_AWAY(0xbc79, AT(SwitchTilesLoad));
         GUEST_CALL(CreateTask(cpu, 0xbc7d, TASK_SKY_SWITCH));
         SetAbs(cpu, 0xbc84, SKY_SWITCH_USES, 3);
     }
     LdaImm(cpu, 0xbc8a, 0x11);
-    JSL_AWAY(0xbc8d, PALETTE_LOAD);
+    JSL_AWAY(0xbc8d, AT(PaletteLoad));
     LdaImm(cpu, 0xbc91, 0);
     LdxAbs(cpu, 0xbc94, IS_NIGHT);
     if (!Beq(cpu, 0xbc97)) LdaImm(cpu, 0xbc99, 1);
-    JSL_AWAY(0xbc9c, SKY_PALETTE);
+    JSL_AWAY(0xbc9c, AT(CourseSkyPaletteLoad));
     LdaAbs(cpu, 0xbca0, SPINNER_SWITCH_COUNTS);
     if (!Beq(cpu, 0xbca3)) {
         AndImm(cpu, 0xbca5, 0xff);
         if (!Bne(cpu, 0xbca8)) IncAbs(cpu, 0xbcaa, SPINNERS_ON);
         LdaImm(cpu, 0xbcad, 1);
-        JSL_AWAY(0xbcb0, SWITCH_TILES);
+        JSL_AWAY(0xbcb0, AT(SwitchTilesLoad));
         GUEST_CALL(CreateTask(cpu, 0xbcb4, TASK_SPINNER_SWITCH));
     }
     LdaAbs(cpu, 0xbcbb, WATER_SWITCH_COUNTS);
@@ -1017,7 +1015,7 @@ static RecompReturn SwitchesBuild(CpuState *cpu) {
         AndImm(cpu, 0xbcc0, 0xff);
         if (!Bne(cpu, 0xbcc3)) IncAbs(cpu, 0xbcc5, WATER_OFF);
         LdaImm(cpu, 0xbcc8, 2);
-        JSL_AWAY(0xbccb, SWITCH_TILES);
+        JSL_AWAY(0xbccb, AT(SwitchTilesLoad));
         GUEST_CALL(CreateTask(cpu, 0xbccf, TASK_WATER_SWITCH));
     }
     return Rtl(cpu, 0xbcd6);
@@ -1043,7 +1041,7 @@ static RecompReturn MovingFloorsBuild(CpuState *cpu) {
             SetAbs(cpu, 0xbcfc, MOVING_FLOOR, 2);
             GUEST_CALL(CreateTask(cpu, 0xbd02, TASK_WATER));
             LdaImm(cpu, 0xbd09, 2);
-            JSL_AWAY(0xbd0c, SCENERY_LOAD);
+            JSL_AWAY(0xbd0c, AT(ReloadScenery));
         }
     }
     return Rtl(cpu, 0xbd10);
@@ -1100,7 +1098,7 @@ at_bd52:
     Rep(cpu, 0xbd52, 0x20);
     LdaImm(cpu, 0xbd54, TASK_WARPS);
 at_bd57:
-    GUEST_CALL(JslGuest(cpu, 0xbd57, TASK_CREATE));
+    GUEST_CALL(JslGuest(cpu, 0xbd57, AT(KdcHleTaskCreate)));
     return Rts(cpu, 0xbd5b);
 }
 

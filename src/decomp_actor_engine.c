@@ -16,22 +16,22 @@
 
 enum {
     /* Memory and tables. */
-    ACTOR_NEW_VARIABLE_A = 0x085c, ACTOR_NEW_Z = 0x0864, ACTOR_NEW_BUCKET = 0x0866,
-    ACTOR_SLOT_FIRST = 0x0868, ACTOR_SLOT_LIMIT = 0x086a, ACTOR_FIRST = 0x086c,
+   ACTOR_NEW_Z = 0x0864, 
+   ACTOR_FIRST = 0x086c,
     ACTOR_FREE = 0x086e, ACTOR_THREAD_FREE = 0x0870, ACTOR_NEXT_TO_RUN = 0x0872,
     THREAD_NEXT_TO_RUN = 0x0874, ACTOR_CALL = 0x0876, ACTOR_CALL_BANK = 0x0878,
-    ACTOR_FRAME_CALLBACK = 0x087a, ACTOR_BACKGROUND_CALLBACK = 0x087c, ACTOR_SCRIPT = 0x087e,
-    ACTOR_NEXT = 0x089e, ACTOR_THREAD = 0x08be, ACTOR_SCREEN_X = 0x08de, ACTOR_SCREEN_Y = 0x08fe,
-    ACTOR_X = 0x091e, ACTOR_Y = 0x093e, ACTOR_Z = 0x095e, ACTOR_X_FRACTION = 0x097e,
+   ACTOR_FRAME_CALLBACK = 0x087a, ACTOR_BACKGROUND_CALLBACK = 0x087c, 
+   ACTOR_NEXT = 0x089e, ACTOR_THREAD = 0x08be, 
+   ACTOR_Z = 0x095e, ACTOR_X_FRACTION = 0x097e,
     ACTOR_Y_FRACTION = 0x099e, ACTOR_Z_FRACTION = 0x09be, ACTOR_VELOCITY_X = 0x09de,
     ACTOR_VELOCITY_Y = 0x09fe, ACTOR_VELOCITY_Z = 0x0a1e, ACTOR_VELOCITY_X_FRACTION = 0x0a3e,
     ACTOR_VELOCITY_Y_FRACTION = 0x0a5e, ACTOR_VELOCITY_Z_FRACTION = 0x0a7e,
     ACTOR_VARIABLE_A = 0x0a9e, ACTOR_UPDATE = 0x0b3e, ACTOR_UPDATE_BANK = 0x0b5e,
-    ACTOR_PICTURES = 0x0b9e, ACTOR_PICTURES_BANK = 0x0bbe, ACTOR_PLACE_CALLBACK = 0x0bde,
+   ACTOR_PLACE_CALLBACK = 0x0bde,
     ACTOR_DRAW_CALLBACK = 0x0bfe, ACTOR_MOVE_CALLBACK = 0x0c1e, THREAD_NEXT = 0x0c3e,
     THREAD_STACK_DEPTH = 0x0c7e, THREAD_DELAY = 0x0cbe, THREAD_SCRIPT = 0x0cfe,
-    THREAD_SCRIPT_BANK = 0x0d3e, THREAD_RESULT = 0x0d7e, ACTOR_BACKGROUND_X = 0x0fbe,
-    ACTOR_BACKGROUND_Y = 0x0fc6, ACTOR_BACKGROUND_X_FRACTION = 0x0fce,
+   THREAD_SCRIPT_BANK = 0x0d3e, THREAD_RESULT = 0x0d7e, 
+   ACTOR_BACKGROUND_X_FRACTION = 0x0fce,
     ACTOR_BACKGROUND_Y_FRACTION = 0x0fd6, ACTOR_BACKGROUND_VELOCITY_X = 0x0fde,
     ACTOR_BACKGROUND_VELOCITY_Y = 0x0fe6, ACTOR_BACKGROUND_VELOCITY_X_FRACTION = 0x0fee,
     ACTOR_BACKGROUND_VELOCITY_Y_FRACTION = 0x0ff6, ACTOR_CURRENT = 0x1000,
@@ -304,7 +304,7 @@ static RecompReturn ActorsRun(CpuState *cpu) {
             StxAbs(cpu, 0x94d9, ACTOR_CURRENT);
             LdaAbsX(cpu, 0x94dc, ACTOR_NEXT);
             StaAbs(cpu, 0x94df, ACTOR_NEXT_TO_RUN);
-            JSR_AWAY(0x94e2, 0x80954b);   /* ActorThreadsRun */
+            JSR_AWAY(0x94e2, AT(ActorThreadsRun));
             LdxAbs(cpu, 0x94e5, ACTOR_NEXT_TO_RUN);
         } while (Bpl(cpu, 0x94e8));
         /* The background callback, then the frame callback. */
@@ -327,7 +327,7 @@ static RecompReturn ActorsRun(CpuState *cpu) {
                     StaAbs(cpu, 0x950d, ACTOR_CALL_BANK);
                     LdaAbsX(cpu, 0x9510, ACTOR_UPDATE);
                     StaAbs(cpu, 0x9513, ACTOR_CALL);
-                    JSL_AWAY(0x9516, 0x809d98);   /* ActorCallNative */
+                    JSL_AWAY(0x9516, AT(ActorCallNative));
                 }
                 /* A hold keeps the sprites of the balls off the screen. */
                 LdxDp(cpu, 0x951a, SCRIPT_ACTOR);
@@ -375,7 +375,7 @@ static RecompReturn ActorThreadsRun(CpuState *cpu) {
             StyDp(cpu, 0x9553, SCRIPT_THREAD);
             LdaAbsY(cpu, 0x9555, THREAD_NEXT);
             StaAbs(cpu, 0x9558, THREAD_NEXT_TO_RUN);
-            JSR_AWAY(0x955b, 0x809564);   /* ActorThreadRun */
+            JSR_AWAY(0x955b, AT(ActorThreadRun));
             LdyAbs(cpu, 0x955e, THREAD_NEXT_TO_RUN);
         } while (Bpl(cpu, 0x9561));
     }
@@ -1067,7 +1067,7 @@ static RecompReturn ActorOpNative(CpuState *cpu) {
     StyDp(cpu, 0x99a7, SCRIPT_KEPT_PLACE);
     LdxDp(cpu, 0x99a9, SCRIPT_THREAD);
     LdaAbsX(cpu, 0x99ab, THREAD_RESULT);
-    JSL_AWAY(0x99ae, 0x809d98);   /* ActorCallNative */
+    JSL_AWAY(0x99ae, AT(ActorCallNative));
     LdxDp(cpu, 0x99b2, SCRIPT_THREAD);
     StaAbsX(cpu, 0x99b4, THREAD_RESULT);
     LdyDp(cpu, 0x99b7, SCRIPT_KEPT_PLACE);

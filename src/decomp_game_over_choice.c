@@ -18,11 +18,8 @@
 
 enum {
     /* Memory and tables. */
-    PAD_BUTTONS = 0x5f, PAD_PRESSED = 0x6b, BG_SCROLL_Y = 0x88, PALETTES_CHANGED = 0xa0,
-    ROM_CHECK = 0x3798, TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c,
-    TASK_WORD_D = 0x549c, TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c, GAME_OVER_CHOICE = 0x6980,
-    GAME_OVER_LAST_CHOICE = 0x6982, GAME_OVER_SLEEP = 0x6984, GAME_OVER_STAR_TASK = 0x6986,
-    GAME_OVER_FALL = 0x6988, PLAYER_OCCLUSION = 0xd96a, GAME_OVER_STATE = 0xece3,
+   PAD_PRESSED = 0x6b, BG_SCROLL_Y = 0x88, PALETTES_CHANGED = 0xa0,
+   GAME_OVER_LAST_CHOICE = 0x6982, 
     SHOOTING_STAR_X = 0x859b87, SHOOTING_STAR_Y = 0x859b97, STAR_BURST_X = 0x859e04,
     STAR_BURST_Y = 0x859e14, STAR_BURST_VELOCITY_X = 0x859e24, STAR_BURST_VELOCITY_Y = 0x859e34,
 
@@ -56,8 +53,8 @@ static RecompReturn GameOverSkyColorsTask(CpuState *cpu) {
     IncA(cpu, 0x9a71);
     StaAbsY(cpu, 0x9a72, TASK_WORD_A);
     StaAbsY(cpu, 0x9a75, TASK_WORD_D);
-    SetTaskUpdate(cpu, 0x9a78, 0x859aac);   /* GameOverSkyColorsFirst */
-    SetTaskDraw(cpu, 0x9a84, 0x859af1);   /* GameOverSkyColorsSecond */
+    SetTaskUpdate(cpu, 0x9a78, AT(GameOverSkyColorsFirst));
+    SetTaskDraw(cpu, 0x9a84, AT(GameOverSkyColorsSecond));
     do {
         /* Until a button ends the scene. */
         SLEEP(0x9a90, 0);
@@ -67,8 +64,7 @@ static RecompReturn GameOverSkyColorsTask(CpuState *cpu) {
     /* Keep going for 8 frames, while the screen starts to fade. */
     SLEEP(0x9a9f, 7);
     LdyDp(cpu, 0x9aa6, DP_TASK);
-    JmpLong(cpu, 0x9aa8, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x9aa8, KdcHleTaskFree);
     }
 }
 
@@ -138,7 +134,7 @@ static RecompReturn GameOverSkyColorsSecond(CpuState *cpu) {
 static RecompReturn GameOverTitleTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x9b36, TASK_WORD_B, TITLE_FRAMES);
-    SetTaskUpdate(cpu, 0x9b3c, 0x859b54);   /* GameOverTitleUpdate */
+    SetTaskUpdate(cpu, 0x9b3c, AT(GameOverTitleUpdate));
     for (;;) {
         /* One try a second. */
         GUEST_CALL(JsrBody(cpu, 0x9b48, ShootingStarMaybe));
@@ -157,8 +153,7 @@ static RecompReturn GameOverTitleUpdate(CpuState *cpu) {
         /* $FFFF: the scene is done. */
         StaAbs(cpu, 0x9b5a, GAME_OVER_STATE);
         LdyDp(cpu, 0x9b5d, DP_TASK);
-        JmpLong(cpu, 0x9b5f, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0x9b5f, KdcHleTaskFree);
     }
     StaAbsY(cpu, 0x9b63, TASK_WORD_B);
     return Rtl(cpu, 0x9b66);
@@ -167,7 +162,7 @@ static RecompReturn GameOverTitleUpdate(CpuState *cpu) {
 /* $85:9B67: With an even chance, create a shooting star (task $B2) at one of eight places.
  * Returns Y = the running task. */
 static RecompReturn ShootingStarMaybe(CpuState *cpu) {
-    GUEST_CALL(JslGuest(cpu, 0x9b67, 0x8087dd));   /* KdcHleRandom */
+    GUEST_CALL(JslGuest(cpu, 0x9b67, AT(KdcHleRandom)));
     RorA(cpu, 0x9b6b);
     if (!Bcs(cpu, 0x9b6c)) {
         AndImm(cpu, 0x9b6e, 7);
@@ -176,7 +171,7 @@ static RecompReturn ShootingStarMaybe(CpuState *cpu) {
         LdaLongX(cpu, 0x9b78, SHOOTING_STAR_X);
         Tax(cpu, 0x9b7c);
         LdaImm(cpu, 0x9b7d, TASK_SHOOTING_STAR);
-        GUEST_CALL(JslGuest(cpu, 0x9b80, 0x80e526));   /* KdcHleTaskCreateScreen */
+        GUEST_CALL(JslGuest(cpu, 0x9b80, AT(KdcHleTaskCreateScreen)));
         LdyDp(cpu, 0x9b84, DP_TASK);
     }
     return Rts(cpu, 0x9b86);
@@ -187,7 +182,7 @@ static RecompReturn ShootingStarMaybe(CpuState *cpu) {
 static RecompReturn ShootingStarTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x9ba7, TASK_SPRITE_BUCKET, 4);
-    SetTaskUpdate(cpu, 0x9bad, 0x859c12);   /* ShootingStarUpdate */
+    SetTaskUpdate(cpu, 0x9bad, AT(ShootingStarUpdate));
     SetAbsY(cpu, 0x9bb9, TASK_LAYOUTS, LAYOUTS_SHOOTING_STAR);
     SetAbsY(cpu, 0x9bbf, TASK_ANIMATION, 0);
     /* Two and a half pixels to the left and one down, each frame. */
@@ -199,11 +194,11 @@ static RecompReturn ShootingStarTask(CpuState *cpu) {
     for (;;) {
         /* A piece of the trail every 6 frames. */
         SLEEP(0x9be3, 5);
-        LdxAbsY(cpu, 0x9bea, TASK_X);
-        LdaAbsY(cpu, 0x9bed, TASK_Y);
+        LdxAbsY(cpu, 0x9bea, TASK_SCREEN_X);
+        LdaAbsY(cpu, 0x9bed, TASK_SCREEN_Y);
         Tay(cpu, 0x9bf0);
         LdaImm(cpu, 0x9bf1, TASK_SHOOTING_STAR_TRAIL);
-        GUEST_CALL(JslGuest(cpu, 0x9bf4, 0x80e526));   /* KdcHleTaskCreateScreen */
+        GUEST_CALL(JslGuest(cpu, 0x9bf4, AT(KdcHleTaskCreateScreen)));
         /* The trail lies behind the star. */
         LdxDp(cpu, 0x9bf8, DP_TASK);
         LdaAbsX(cpu, 0x9bfa, TASK_SPRITE_BUCKET);
@@ -215,8 +210,7 @@ static RecompReturn ShootingStarTask(CpuState *cpu) {
         JmpAbs(cpu, 0x9c09);
     }
     LdyDp(cpu, 0x9c0c, DP_TASK);
-    JmpLong(cpu, 0x9c0e, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x9c0e, KdcHleTaskFree);
     }
 }
 
@@ -264,8 +258,7 @@ static RecompReturn ShootingStarTrailTask(CpuState *cpu) {
     IncTask(cpu, 0x9c9a, TASK_ANIMATION);
     SLEEP(0x9c9e, 1);
     LdyDp(cpu, 0x9ca5, DP_TASK);
-    JmpLong(cpu, 0x9ca7, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x9ca7, KdcHleTaskFree);
     }
 }
 
@@ -275,15 +268,15 @@ static RecompReturn GameOverStillPictureTask(CpuState *cpu) {
     SetAbsY(cpu, 0x9cab, TASK_SPRITE_BUCKET, 8);
     SetAbsY(cpu, 0x9cb1, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     SetAbsY(cpu, 0x9cb7, TASK_ANIMATION, 4);
-    SetAbsY(cpu, 0x9cbd, TASK_X, 0xd8);
+    SetAbsY(cpu, 0x9cbd, TASK_SCREEN_X, 0xd8);
     Tyx(cpu, 0x9cc3);
-    StzAbsX(cpu, 0x9cc4, TASK_X_FRACTION);
-    SetAbsY(cpu, 0x9cc7, TASK_Y, 0xb6);
+    StzAbsX(cpu, 0x9cc4, TASK_SCREEN_X_FRACTION);
+    SetAbsY(cpu, 0x9cc7, TASK_SCREEN_Y, 0xb6);
     Tyx(cpu, 0x9ccd);
-    StzAbsX(cpu, 0x9cce, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0x9cce, TASK_SCREEN_Y_FRACTION);
     LdyDp(cpu, 0x9cd1, DP_TASK);
     SetAbsY(cpu, 0x9cd3, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0x9cd9, 0x859cd1);
+    SetTaskResumeHere(cpu, 0x9cd9, GameOverStillPictureTask);
     return Rtl(cpu, 0x9ce5);
 }
 
@@ -293,15 +286,15 @@ static RecompReturn ContinueStillPictureTask(CpuState *cpu) {
     SetAbsY(cpu, 0x9ce6, TASK_SPRITE_BUCKET, 0);
     SetAbsY(cpu, 0x9cec, TASK_LAYOUTS, LAYOUTS_CONTINUE_PICTURE);
     SetAbsY(cpu, 0x9cf2, TASK_ANIMATION, 0);
-    SetAbsY(cpu, 0x9cf8, TASK_X, 0x6c);
+    SetAbsY(cpu, 0x9cf8, TASK_SCREEN_X, 0x6c);
     Tyx(cpu, 0x9cfe);
-    StzAbsX(cpu, 0x9cff, TASK_X_FRACTION);
-    SetAbsY(cpu, 0x9d02, TASK_Y, 0xbf);
+    StzAbsX(cpu, 0x9cff, TASK_SCREEN_X_FRACTION);
+    SetAbsY(cpu, 0x9d02, TASK_SCREEN_Y, 0xbf);
     Tyx(cpu, 0x9d08);
-    StzAbsX(cpu, 0x9d09, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0x9d09, TASK_SCREEN_Y_FRACTION);
     LdyDp(cpu, 0x9d0c, DP_TASK);
     SetAbsY(cpu, 0x9d0e, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0x9d14, 0x859d0c);
+    SetTaskResumeHere(cpu, 0x9d14, ContinueStillPictureTask);
     return Rtl(cpu, 0x9d20);
 }
 
@@ -327,8 +320,7 @@ static RecompReturn ChoiceFlashTask(CpuState *cpu) {
     LdxImm(cpu, 0x9d57, COLORS_BRIGHT);
     GUEST_CALL(JsrBody(cpu, 0x9d5a, ChoiceRowColors));
     LdyDp(cpu, 0x9d5d, DP_TASK);
-    JmpLong(cpu, 0x9d5f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x9d5f, KdcHleTaskFree);
     }
 }
 
@@ -347,7 +339,7 @@ static RecompReturn ChoiceRowColors(CpuState *cpu) {
     AddLong(cpu, 0x9d76, RDMPYL);
     Tay(cpu, 0x9d7b);
     Pla(cpu, 0x9d7c);
-    GUEST_CALL(JslGuest(cpu, 0x9d7d, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0x9d7d, AT(KdcHlePaletteCopy)));
     return Rts(cpu, 0x9d81);
 }
 
@@ -357,9 +349,9 @@ static RecompReturn ChoiceRowColors(CpuState *cpu) {
 static RecompReturn StarBurstTask(CpuState *cpu) {
     /* The burst starts where the star is. */
     LdxAbs(cpu, 0x9d82, GAME_OVER_STAR_TASK);
-    LdaAbsX(cpu, 0x9d85, TASK_X);
+    LdaAbsX(cpu, 0x9d85, TASK_SCREEN_X);
     StaDp(cpu, 0x9d88, 0x02);
-    LdaAbsX(cpu, 0x9d8a, TASK_Y);
+    LdaAbsX(cpu, 0x9d8a, TASK_SCREEN_Y);
     StaDp(cpu, 0x9d8d, 0x00);
     LdaImm(cpu, 0x9d8f, 7);
     AslA(cpu, 0x9d92);
@@ -367,14 +359,14 @@ static RecompReturn StarBurstTask(CpuState *cpu) {
     do {
         /* One piece for each of eight directions. */
         LdaImm(cpu, 0x9d96, TASK_STAR_BURST_PIECE);
-        GUEST_CALL(JslGuest(cpu, 0x9d99, 0x80e526));   /* KdcHleTaskCreateScreen */
+        GUEST_CALL(JslGuest(cpu, 0x9d99, AT(KdcHleTaskCreateScreen)));
         LdxAbs(cpu, 0x9d9d, GAME_OVER_LAST_CHOICE);
         LdaLongX(cpu, 0x9da0, STAR_BURST_X);
         AddDp(cpu, 0x9da4, 0x02);
-        StaAbsY(cpu, 0x9da7, TASK_X);
+        StaAbsY(cpu, 0x9da7, TASK_SCREEN_X);
         LdaLongX(cpu, 0x9daa, STAR_BURST_Y);
         AddDp(cpu, 0x9dae, 0x00);
-        StaAbsY(cpu, 0x9db1, TASK_Y);
+        StaAbsY(cpu, 0x9db1, TASK_SCREEN_Y);
         /* Spread the velocity in x over the fraction and the whole pixels. */
         LdaLongX(cpu, 0x9db4, STAR_BURST_VELOCITY_X);
         StaAbsY(cpu, 0x9db8, TASK_WORD_B);
@@ -405,8 +397,7 @@ static RecompReturn StarBurstTask(CpuState *cpu) {
     GUEST_CALL(PlaySound(cpu, 0x9df5, SOUND_BURST));
     LdyDp(cpu, 0x9dfc, DP_TASK);
     LdyDp(cpu, 0x9dfe, DP_TASK);
-    JmpLong(cpu, 0x9e00, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x9e00, KdcHleTaskFree);
 }
 
 /* $85:9E44: Task $BD, one piece of the burst. Its creator gives it place and velocity; it
@@ -418,8 +409,7 @@ static RecompReturn StarBurstPieceTask(CpuState *cpu) {
     SetAbsY(cpu, 0x9e50, TASK_ANIMATION, 0xc);
     SLEEP(0x9e56, 15);
     LdyDp(cpu, 0x9e5d, DP_TASK);
-    JmpLong(cpu, 0x9e5f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x9e5f, KdcHleTaskFree);
     }
 }
 
@@ -441,12 +431,12 @@ static RecompReturn ChoiceCursorTask(CpuState *cpu) {
     SetAbsY(cpu, 0x9e83, TASK_LAYOUTS, LAYOUTS_CURSOR);
     SetAbsY(cpu, 0x9e89, TASK_ANIMATION, 0);
     /* The cursor at Continue, with this row bright and the other dim. */
-    SetAbsY(cpu, 0x9e8f, TASK_X, 0x40);
+    SetAbsY(cpu, 0x9e8f, TASK_SCREEN_X, 0x40);
     Tyx(cpu, 0x9e95);
-    StzAbsX(cpu, 0x9e96, TASK_X_FRACTION);
-    SetAbsY(cpu, 0x9e99, TASK_Y, 0x38);
+    StzAbsX(cpu, 0x9e96, TASK_SCREEN_X_FRACTION);
+    SetAbsY(cpu, 0x9e99, TASK_SCREEN_Y, 0x38);
     Tyx(cpu, 0x9e9f);
-    StzAbsX(cpu, 0x9ea0, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0x9ea0, TASK_SCREEN_Y_FRACTION);
     GUEST_CALL(CopyPalette(cpu, 0x9ea3, 0xc, 0xdf10, 0x22));
     LdyDp(cpu, 0x9eb0, DP_TASK);
     GUEST_CALL(CopyPalette(cpu, 0x9eb2, 0xc, 0xdf04, 0x32));
@@ -454,12 +444,12 @@ static RecompReturn ChoiceCursorTask(CpuState *cpu) {
     /* Or at Quit. */
     LdaAbs(cpu, 0x9ec1, ROM_CHECK);
     if (!Beq(cpu, 0x9ec4)) {
-        SetAbsY(cpu, 0x9ec6, TASK_X, 0x40);
+        SetAbsY(cpu, 0x9ec6, TASK_SCREEN_X, 0x40);
         Tyx(cpu, 0x9ecc);
-        StzAbsX(cpu, 0x9ecd, TASK_X_FRACTION);
-        SetAbsY(cpu, 0x9ed0, TASK_Y, 0x60);
+        StzAbsX(cpu, 0x9ecd, TASK_SCREEN_X_FRACTION);
+        SetAbsY(cpu, 0x9ed0, TASK_SCREEN_Y, 0x60);
         Tyx(cpu, 0x9ed6);
-        StzAbsX(cpu, 0x9ed7, TASK_Y_FRACTION);
+        StzAbsX(cpu, 0x9ed7, TASK_SCREEN_Y_FRACTION);
         GUEST_CALL(CopyPalette(cpu, 0x9eda, 0xc, 0xdf10, 0x32));
         LdyDp(cpu, 0x9ee7, DP_TASK);
         GUEST_CALL(CopyPalette(cpu, 0x9ee9, 0xc, 0xdf04, 0x22));
@@ -496,12 +486,12 @@ at_9f24:
     LdyDp(cpu, 0x9f2b, DP_TASK);
     SLEEP(0x9f2d, 29);
     /* From here on this task moves the falling picture and watches for A. */
-    SetTaskUpdate(cpu, 0x9f34, 0x85a074);   /* GameOverClosingUpdate */
+    SetTaskUpdate(cpu, 0x9f34, AT(GameOverClosingUpdate));
     LdaAbs(cpu, 0x9f40, GAME_OVER_CHOICE);
     if (!Bne(cpu, 0x9f43)) {
         /* Continue: the character wakes, and the scene of clone 0 starts. */
         LdaImm(cpu, 0x9f45, TASK_CONTINUE_PICTURE);
-        GUEST_CALL(JslGuest(cpu, 0x9f48, 0x80e526));   /* KdcHleTaskCreateScreen */
+        GUEST_CALL(JslGuest(cpu, 0x9f48, AT(KdcHleTaskCreateScreen)));
         GUEST_CALL(CreateTask(cpu, 0x9f4c, TASK_GAME_OVER_SCENE));
         SetAbsY(cpu, 0x9f53, TASK_CLONE_NUMBER, 0);
         LdyDp(cpu, 0x9f59, DP_TASK);
@@ -509,7 +499,7 @@ at_9f24:
         /* The cursor stays where it is. */
         LdyDp(cpu, 0x9f5e, DP_TASK);
         SetAbsY(cpu, 0x9f60, TASK_DELAY, 0x7fff);
-        SetTaskResume(cpu, 0x9f66, 0x859f5e);
+        SetTaskResumeHere(cpu, 0x9f66, ChoiceCursorRun);
         return Rtl(cpu, 0x9f72);
     }
     /* Quit: the scene of clone 3 starts, with a figure of its own in the cursor's place. */
@@ -519,7 +509,7 @@ at_9f24:
     SetAbsY(cpu, 0x9f82, TASK_ANIMATION, NO_PICTURE);
     LdyDp(cpu, 0x9f88, DP_TASK);
     SetAbsY(cpu, 0x9f8a, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0x9f90, 0x859f88);
+    SetTaskResumeHere(cpu, 0x9f90, ChoiceCursorRun);
     return Rtl(cpu, 0x9f9c);
     }
 }
@@ -679,7 +669,7 @@ static RecompReturn SleepBubbleCreate(CpuState *cpu) {
     LdaAbs(cpu, 0xa0e0, GAME_OVER_SLEEP);
     if (!Beq(cpu, 0xa0e3)) {
         LdaImm(cpu, 0xa0e5, TASK_SLEEP_BUBBLE);
-        GUEST_CALL(JslGuest(cpu, 0xa0e8, 0x80e526));   /* KdcHleTaskCreateScreen */
+        GUEST_CALL(JslGuest(cpu, 0xa0e8, AT(KdcHleTaskCreateScreen)));
         LdyDp(cpu, 0xa0ec, DP_TASK);
     }
     return Rts(cpu, 0xa0ee);
@@ -689,18 +679,18 @@ static RecompReturn SleepBubbleCreate(CpuState *cpu) {
  * in three steps of 12 frames. */
 static RecompReturn SleepBubbleTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0xa0ef, 0x85a1e5);   /* SleepingCharacterUpdate */
+    SetTaskUpdate(cpu, 0xa0ef, AT(SleepingCharacterUpdate));
     /* To the right a quarter of a pixel a frame, and up a bit more than a third. */
     SetAbsY(cpu, 0xa0fb, TASK_VELOCITY_X_FRACTION, 0x4000);
     SetAbsY(cpu, 0xa101, TASK_VELOCITY_X, 0);
     SetAbsY(cpu, 0xa107, TASK_VELOCITY_Y_FRACTION, 0xa000);
     SetAbsY(cpu, 0xa10d, TASK_VELOCITY_Y, 0xffff);
-    SetAbsY(cpu, 0xa113, TASK_X, 0x7b);
+    SetAbsY(cpu, 0xa113, TASK_SCREEN_X, 0x7b);
     Tyx(cpu, 0xa119);
-    StzAbsX(cpu, 0xa11a, TASK_X_FRACTION);
-    SetAbsY(cpu, 0xa11d, TASK_Y, 0x9d);
+    StzAbsX(cpu, 0xa11a, TASK_SCREEN_X_FRACTION);
+    SetAbsY(cpu, 0xa11d, TASK_SCREEN_Y, 0x9d);
     Tyx(cpu, 0xa123);
-    StzAbsX(cpu, 0xa124, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xa124, TASK_SCREEN_Y_FRACTION);
     SetAbsY(cpu, 0xa127, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xa12d, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     /* It grows in three steps. */
@@ -711,8 +701,7 @@ static RecompReturn SleepBubbleTask(CpuState *cpu) {
     IncTask(cpu, 0xa14b, TASK_ANIMATION);
     SLEEP(0xa14f, 11);
     LdyDp(cpu, 0xa156, DP_TASK);
-    JmpLong(cpu, 0xa158, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa158, KdcHleTaskFree);
     }
 }
 
@@ -721,18 +710,18 @@ static RecompReturn SleepBubbleTask(CpuState *cpu) {
  * while GAME_OVER_FALL is not 0. */
 static RecompReturn SleepingCharacterTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0xa15c, 0x85a1e5);   /* SleepingCharacterUpdate */
+    SetTaskUpdate(cpu, 0xa15c, AT(SleepingCharacterUpdate));
     SetAbsY(cpu, 0xa168, TASK_SPRITE_BUCKET, 4);
     /* Draw the character in front of the background. */
     SetAbs(cpu, 0xa16e, PLAYER_OCCLUSION, 3);
     SetAbsY(cpu, 0xa174, TASK_LAYOUTS, LAYOUTS_SLEEPING);
     SetAbsY(cpu, 0xa17a, TASK_ANIMATION, 0);
-    SetAbsY(cpu, 0xa180, TASK_X, 0x6a);
+    SetAbsY(cpu, 0xa180, TASK_SCREEN_X, 0x6a);
     Tyx(cpu, 0xa186);
-    StzAbsX(cpu, 0xa187, TASK_X_FRACTION);
-    SetAbsY(cpu, 0xa18a, TASK_Y, 0xac);
+    StzAbsX(cpu, 0xa187, TASK_SCREEN_X_FRACTION);
+    SetAbsY(cpu, 0xa18a, TASK_SCREEN_Y, 0xac);
     Tyx(cpu, 0xa190);
-    StzAbsX(cpu, 0xa191, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xa191, TASK_SCREEN_Y_FRACTION);
     for (;;) {
         /* Breathed out, for 48 frames. */
         GUEST_CALL(QueueUpload(cpu, 0xa194, 0xa1f1));
@@ -766,8 +755,7 @@ static RecompReturn SleepingCharacterUpdate(CpuState *cpu) {
     LdaAbs(cpu, 0xa1e5, GAME_OVER_SLEEP);
     if (!Bmi(cpu, 0xa1e8)) {
         LdyDp(cpu, 0xa1ea, DP_TASK);
-        JmpLong(cpu, 0xa1ec, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xa1ec, KdcHleTaskFree);
     }
     return Rtl(cpu, 0xa1f0);
 }

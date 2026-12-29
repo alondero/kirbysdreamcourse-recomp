@@ -16,8 +16,6 @@
 
 enum {
     /* Memory and tables. */
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_D = 0x549c, TASK_WORD_H = 0x551c,
-    TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c, HOLE_IN_ONE_STEPS = 0x692c,
     LETTER_VELOCITY_X = 0x84bc12, LETTER_VELOCITY_Y = 0x84bc24, HOLE_IN_ONE_BOB = 0x84bc60,
     ONE_UP_LAYOUTS = 0x84c305, ONE_UP_TIMES = 0x84c335, ONE_UP_PLACES = 0x84c3b1,
     ONE_UP_PLACES_Y = 0x84c3b2,
@@ -44,10 +42,10 @@ static RecompReturn HoleInOneLetterTask(CpuState *cpu) {
     SetAbsY(cpu, 0xbb44, TASK_ANIMATION, PICTURE_NONE);
     /* Wait for its turn. */
     LdaAbsY(cpu, 0xbb4a, TASK_WORD_A);
-    JSL_AWAY(0xbb4d, 0x80e445);   /* TaskSleep */
+    JSL_AWAY(0xbb4d, AT(TaskSleep));
     SetAbsY(cpu, 0xbb51, TASK_WORD_D, 0);
     StaAbsY(cpu, 0xbb57, TASK_WORD_H);
-    SetTaskUpdate(cpu, 0xbb5a, 0x84bc36);   /* HoleInOneLetterBob */
+    SetTaskUpdate(cpu, 0xbb5a, AT(HoleInOneLetterBob));
     /* Two pictures of its appearance, then the letter. */
     SetAbsY(cpu, 0xbb66, TASK_ANIMATION, PICTURE_LETTER_APPEARS);
     SLEEP(0xbb6c, 3);
@@ -113,8 +111,7 @@ static RecompReturn HoleInOneLetterTask(CpuState *cpu) {
     SLEEP(0xbc02, 15);
     DecAbs(cpu, 0xbc09, HOLE_IN_ONE_STEPS);
     LdyDp(cpu, 0xbc0c, DP_TASK);
-    JmpLong(cpu, 0xbc0e, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbc0e, KdcHleTaskFree);
     }
 }
 
@@ -137,8 +134,8 @@ static RecompReturn HoleInOneLetterBob(CpuState *cpu) {
             LdaImm(cpu, 0xbc53, 0);
             Bra(cpu, 0xbc56);
         }
-        AddAbsY(cpu, 0xbc58, TASK_Y);
-        StaAbsY(cpu, 0xbc5c, TASK_Y);
+        AddAbsY(cpu, 0xbc58, TASK_SCREEN_Y);
+        StaAbsY(cpu, 0xbc5c, TASK_SCREEN_Y);
     }
     return Rtl(cpu, 0xbc5f);
 }
@@ -148,8 +145,8 @@ static RecompReturn HoleInOneLetterBob(CpuState *cpu) {
 static RecompReturn FireworkRaySetup(CpuState *cpu) {
     SetAbsY(cpu, 0xbc72, TASK_LAYOUTS, LAYOUTS_FIREWORK);
     SetAbsY(cpu, 0xbc78, TASK_SPRITE_BUCKET, 0);
-    SetTaskUpdate(cpu, 0xbc7e, 0x84c261);   /* FireworkRayFollow */
-    SetTaskDraw(cpu, 0xbc8a, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskUpdate(cpu, 0xbc7e, AT(FireworkRayFollow));
+    SetTaskDraw(cpu, 0xbc8a, AT(TaskMotionDrawScreen));
     GUEST_CALL(JsrBody(cpu, 0xbc96, FireworkRayToCore));
     SetAbsY(cpu, 0xbc99, TASK_PRIORITY, 8);
     return Rts(cpu, 0xbc9f);
@@ -159,7 +156,7 @@ static RecompReturn FireworkRaySetup(CpuState *cpu) {
  * rays, 4 to 19. The clone number picks the routine; the entries for 1 to 3 are parts of the
  * core that nothing starts. */
 static RecompReturn FireworkTask(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xbca0, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xbca0, TaskMotionClear));
     /* There are 20 parts. */
     LdaAbsY(cpu, 0xbca4, TASK_CLONE_NUMBER);
     CmpImm(cpu, 0xbca7, FIREWORK_PARTS);
@@ -177,7 +174,7 @@ static RecompReturn FireworkCore(CpuState *cpu) {
     SetAbsY(cpu, 0xbcd9, TASK_ANIMATION, PICTURE_NONE);
     SLEEP(0xbcdf, 79);
     LdaAbsY(cpu, 0xbce6, TASK_WORD_B);
-    JSL_AWAY(0xbce9, 0x80e445);   /* TaskSleep */
+    JSL_AWAY(0xbce9, AT(TaskSleep));
     /* The bang and the first eight rays. */
     GUEST_CALL(PlaySound(cpu, 0xbced, SOUND_FIREWORK));
     TASK_CLONE(0xbcf4, 4);
@@ -200,7 +197,7 @@ static RecompReturn FireworkCoreRise(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0xbd17, TASK_LAYOUTS, LAYOUTS_FIREWORK);
     SetAbsY(cpu, 0xbd1d, TASK_SPRITE_BUCKET, 0);
-    SetTaskUpdate(cpu, 0xbd23, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskUpdate(cpu, 0xbd23, AT(TaskMotionDrawScreen));
     TASK_DRIFT(0xbd2f, 0, -0x600);
     SHOW_FRAME(0xbd36, 0, 1);
     SHOW_FRAME(0xbd3b, 1, 1);
@@ -237,8 +234,7 @@ static RecompReturn FireworkCoreFade(CpuState *cpu) {
     SHOW_FRAME(0xbd95, 5, 3);
     SHOW_FRAME(0xbd9a, 0xff, 3);
     LdyDp(cpu, 0xbd9f, DP_TASK);
-    JmpLong(cpu, 0xbda1, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbda1, KdcHleTaskFree);
     }
 }
 
@@ -248,27 +244,26 @@ static RecompReturn FireworkRaysUp(CpuState *cpu) {
     GUEST_RESUMABLE {
     SHOW_FRAME(0xbda5, 0xff, 7);
     GUEST_CALL(JsrBody(cpu, 0xbdaa, FireworkRaySetup));
-    LdaAbsY(cpu, 0xbdad, TASK_Y);
+    LdaAbsY(cpu, 0xbdad, TASK_SCREEN_Y);
     AddImm(cpu, 0xbdb0, 0xffe7);
-    StaAbsY(cpu, 0xbdb4, TASK_Y);
+    StaAbsY(cpu, 0xbdb4, TASK_SCREEN_Y);
     Tyx(cpu, 0xbdb7);
-    StzAbsX(cpu, 0xbdb8, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbdb8, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbdbb, 0x40, 0, 3, -0x2a);
     SHOW_FRAME(0xbdc4, 6, 11);
     SHOW_FRAME(0xbdc9, 0xe, 9);
     /* The second ray starts at the core again. */
     GUEST_CALL(JsrBody(cpu, 0xbdce, FireworkRayToCore));
-    LdaAbsY(cpu, 0xbdd1, TASK_Y);
+    LdaAbsY(cpu, 0xbdd1, TASK_SCREEN_Y);
     AddImm(cpu, 0xbdd4, 0xffe1);
-    StaAbsY(cpu, 0xbdd8, TASK_Y);
+    StaAbsY(cpu, 0xbdd8, TASK_SCREEN_Y);
     Tyx(cpu, 0xbddb);
-    StzAbsX(cpu, 0xbddc, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbddc, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbddf, 0x40, 0, 3, -0x30);
     SHOW_FRAME(0xbde8, 6, 3);
     SHOW_FRAME(0xbded, 0xe, 11);
     LdyDp(cpu, 0xbdf2, DP_TASK);
-    JmpLong(cpu, 0xbdf4, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbdf4, KdcHleTaskFree);
     }
 }
 
@@ -276,16 +271,15 @@ static RecompReturn FireworkRaysUp(CpuState *cpu) {
 static RecompReturn FireworkQuickRayUp(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xbdf8, FireworkRaySetup));
-    LdaAbsY(cpu, 0xbdfb, TASK_Y);
+    LdaAbsY(cpu, 0xbdfb, TASK_SCREEN_Y);
     AddImm(cpu, 0xbdfe, 0xffe7);
-    StaAbsY(cpu, 0xbe02, TASK_Y);
+    StaAbsY(cpu, 0xbe02, TASK_SCREEN_Y);
     Tyx(cpu, 0xbe05);
-    StzAbsX(cpu, 0xbe06, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbe06, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbe09, 0x40, 0, 4, -0x51);
     SHOW_FRAME(0xbe12, 6, 3);
     LdyDp(cpu, 0xbe17, DP_TASK);
-    JmpLong(cpu, 0xbe19, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbe19, KdcHleTaskFree);
     }
 }
 
@@ -295,37 +289,36 @@ static RecompReturn FireworkRaysUpLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
     SHOW_FRAME(0xbe1d, 0xff, 7);
     GUEST_CALL(JsrBody(cpu, 0xbe22, FireworkRaySetup));
-    LdaAbsY(cpu, 0xbe25, TASK_X);
+    LdaAbsY(cpu, 0xbe25, TASK_SCREEN_X);
     AddImm(cpu, 0xbe28, 0xfff0);
-    StaAbsY(cpu, 0xbe2c, TASK_X);
+    StaAbsY(cpu, 0xbe2c, TASK_SCREEN_X);
     Tyx(cpu, 0xbe2f);
-    StzAbsX(cpu, 0xbe30, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xbe33, TASK_Y);
+    StzAbsX(cpu, 0xbe30, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xbe33, TASK_SCREEN_Y);
     AddImm(cpu, 0xbe36, 0xffef);
-    StaAbsY(cpu, 0xbe3a, TASK_Y);
+    StaAbsY(cpu, 0xbe3a, TASK_SCREEN_Y);
     Tyx(cpu, 0xbe3d);
-    StzAbsX(cpu, 0xbe3e, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbe3e, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbe41, 0x60, 0, 3, -0x32);
     SHOW_FRAME(0xbe4a, 7, 11);
     SHOW_FRAME(0xbe4f, 0xf, 9);
     /* The second ray starts at the core again. */
     GUEST_CALL(JsrBody(cpu, 0xbe54, FireworkRayToCore));
-    LdaAbsY(cpu, 0xbe57, TASK_X);
+    LdaAbsY(cpu, 0xbe57, TASK_SCREEN_X);
     AddImm(cpu, 0xbe5a, 0xffea);
-    StaAbsY(cpu, 0xbe5e, TASK_X);
+    StaAbsY(cpu, 0xbe5e, TASK_SCREEN_X);
     Tyx(cpu, 0xbe61);
-    StzAbsX(cpu, 0xbe62, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xbe65, TASK_Y);
+    StzAbsX(cpu, 0xbe62, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xbe65, TASK_SCREEN_Y);
     AddImm(cpu, 0xbe68, 0xffe7);
-    StaAbsY(cpu, 0xbe6c, TASK_Y);
+    StaAbsY(cpu, 0xbe6c, TASK_SCREEN_Y);
     Tyx(cpu, 0xbe6f);
-    StzAbsX(cpu, 0xbe70, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbe70, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbe73, 0x60, 0, 3, -0x39);
     SHOW_FRAME(0xbe7c, 7, 3);
     SHOW_FRAME(0xbe81, 0xf, 11);
     LdyDp(cpu, 0xbe86, DP_TASK);
-    JmpLong(cpu, 0xbe88, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbe88, KdcHleTaskFree);
     }
 }
 
@@ -333,21 +326,20 @@ static RecompReturn FireworkRaysUpLeft(CpuState *cpu) {
 static RecompReturn FireworkQuickRayUpLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xbe8c, FireworkRaySetup));
-    LdaAbsY(cpu, 0xbe8f, TASK_X);
+    LdaAbsY(cpu, 0xbe8f, TASK_SCREEN_X);
     AddImm(cpu, 0xbe92, 0xfff0);
-    StaAbsY(cpu, 0xbe96, TASK_X);
+    StaAbsY(cpu, 0xbe96, TASK_SCREEN_X);
     Tyx(cpu, 0xbe99);
-    StzAbsX(cpu, 0xbe9a, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xbe9d, TASK_Y);
+    StzAbsX(cpu, 0xbe9a, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xbe9d, TASK_SCREEN_Y);
     AddImm(cpu, 0xbea0, 0xffef);
-    StaAbsY(cpu, 0xbea4, TASK_Y);
+    StaAbsY(cpu, 0xbea4, TASK_SCREEN_Y);
     Tyx(cpu, 0xbea7);
-    StzAbsX(cpu, 0xbea8, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbea8, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbeab, 0x60, 0, 4, -0x46);
     SHOW_FRAME(0xbeb4, 7, 3);
     LdyDp(cpu, 0xbeb9, DP_TASK);
-    JmpLong(cpu, 0xbebb, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbebb, KdcHleTaskFree);
     }
 }
 
@@ -357,37 +349,36 @@ static RecompReturn FireworkRaysLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
     SHOW_FRAME(0xbebf, 0xff, 7);
     GUEST_CALL(JsrBody(cpu, 0xbec4, FireworkRaySetup));
-    LdaAbsY(cpu, 0xbec7, TASK_X);
+    LdaAbsY(cpu, 0xbec7, TASK_SCREEN_X);
     AddImm(cpu, 0xbeca, 0xffe8);
-    StaAbsY(cpu, 0xbece, TASK_X);
+    StaAbsY(cpu, 0xbece, TASK_SCREEN_X);
     Tyx(cpu, 0xbed1);
-    StzAbsX(cpu, 0xbed2, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xbed5, TASK_Y);
+    StzAbsX(cpu, 0xbed2, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xbed5, TASK_SCREEN_Y);
     AddImm(cpu, 0xbed8, 0xffff);
-    StaAbsY(cpu, 0xbedc, TASK_Y);
+    StaAbsY(cpu, 0xbedc, TASK_SCREEN_Y);
     Tyx(cpu, 0xbedf);
-    StzAbsX(cpu, 0xbee0, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbee0, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbee3, 0x80, 0, 3, -0x35);
     SHOW_FRAME(0xbeec, 8, 11);
     SHOW_FRAME(0xbef1, 0x10, 9);
     /* The second ray starts at the core again. */
     GUEST_CALL(JsrBody(cpu, 0xbef6, FireworkRayToCore));
-    LdaAbsY(cpu, 0xbef9, TASK_X);
+    LdaAbsY(cpu, 0xbef9, TASK_SCREEN_X);
     AddImm(cpu, 0xbefc, 0xffe2);
-    StaAbsY(cpu, 0xbf00, TASK_X);
+    StaAbsY(cpu, 0xbf00, TASK_SCREEN_X);
     Tyx(cpu, 0xbf03);
-    StzAbsX(cpu, 0xbf04, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xbf07, TASK_Y);
+    StzAbsX(cpu, 0xbf04, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xbf07, TASK_SCREEN_Y);
     AddImm(cpu, 0xbf0a, 0xffff);
-    StaAbsY(cpu, 0xbf0e, TASK_Y);
+    StaAbsY(cpu, 0xbf0e, TASK_SCREEN_Y);
     Tyx(cpu, 0xbf11);
-    StzAbsX(cpu, 0xbf12, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbf12, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbf15, 0x80, 0, 3, -0x3c);
     SHOW_FRAME(0xbf1e, 8, 3);
     SHOW_FRAME(0xbf23, 0x10, 11);
     LdyDp(cpu, 0xbf28, DP_TASK);
-    JmpLong(cpu, 0xbf2a, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbf2a, KdcHleTaskFree);
     }
 }
 
@@ -395,21 +386,20 @@ static RecompReturn FireworkRaysLeft(CpuState *cpu) {
 static RecompReturn FireworkQuickRayLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xbf2e, FireworkRaySetup));
-    LdaAbsY(cpu, 0xbf31, TASK_X);
+    LdaAbsY(cpu, 0xbf31, TASK_SCREEN_X);
     AddImm(cpu, 0xbf34, 0xffe8);
-    StaAbsY(cpu, 0xbf38, TASK_X);
+    StaAbsY(cpu, 0xbf38, TASK_SCREEN_X);
     Tyx(cpu, 0xbf3b);
-    StzAbsX(cpu, 0xbf3c, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xbf3f, TASK_Y);
+    StzAbsX(cpu, 0xbf3c, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xbf3f, TASK_SCREEN_Y);
     AddImm(cpu, 0xbf42, 0xffff);
-    StaAbsY(cpu, 0xbf46, TASK_Y);
+    StaAbsY(cpu, 0xbf46, TASK_SCREEN_Y);
     Tyx(cpu, 0xbf49);
-    StzAbsX(cpu, 0xbf4a, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbf4a, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbf4d, 0x80, 0, 4, -0x48);
     SHOW_FRAME(0xbf56, 8, 3);
     LdyDp(cpu, 0xbf5b, DP_TASK);
-    JmpLong(cpu, 0xbf5d, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbf5d, KdcHleTaskFree);
     }
 }
 
@@ -419,37 +409,36 @@ static RecompReturn FireworkRaysDownLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
     SHOW_FRAME(0xbf61, 0xff, 7);
     GUEST_CALL(JsrBody(cpu, 0xbf66, FireworkRaySetup));
-    LdaAbsY(cpu, 0xbf69, TASK_X);
+    LdaAbsY(cpu, 0xbf69, TASK_SCREEN_X);
     AddImm(cpu, 0xbf6c, 0xfff0);
-    StaAbsY(cpu, 0xbf70, TASK_X);
+    StaAbsY(cpu, 0xbf70, TASK_SCREEN_X);
     Tyx(cpu, 0xbf73);
-    StzAbsX(cpu, 0xbf74, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xbf77, TASK_Y);
+    StzAbsX(cpu, 0xbf74, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xbf77, TASK_SCREEN_Y);
     AddImm(cpu, 0xbf7a, 0xf);
-    StaAbsY(cpu, 0xbf7e, TASK_Y);
+    StaAbsY(cpu, 0xbf7e, TASK_SCREEN_Y);
     Tyx(cpu, 0xbf81);
-    StzAbsX(cpu, 0xbf82, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbf82, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbf85, 0xa0, 0, 3, -0x32);
     SHOW_FRAME(0xbf8e, 9, 11);
     SHOW_FRAME(0xbf93, 0x11, 9);
     /* The second ray starts at the core again. */
     GUEST_CALL(JsrBody(cpu, 0xbf98, FireworkRayToCore));
-    LdaAbsY(cpu, 0xbf9b, TASK_X);
+    LdaAbsY(cpu, 0xbf9b, TASK_SCREEN_X);
     AddImm(cpu, 0xbf9e, 0xffea);
-    StaAbsY(cpu, 0xbfa2, TASK_X);
+    StaAbsY(cpu, 0xbfa2, TASK_SCREEN_X);
     Tyx(cpu, 0xbfa5);
-    StzAbsX(cpu, 0xbfa6, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xbfa9, TASK_Y);
+    StzAbsX(cpu, 0xbfa6, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xbfa9, TASK_SCREEN_Y);
     AddImm(cpu, 0xbfac, 0x17);
-    StaAbsY(cpu, 0xbfb0, TASK_Y);
+    StaAbsY(cpu, 0xbfb0, TASK_SCREEN_Y);
     Tyx(cpu, 0xbfb3);
-    StzAbsX(cpu, 0xbfb4, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbfb4, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbfb7, 0xa0, 0, 3, -0x39);
     SHOW_FRAME(0xbfc0, 9, 3);
     SHOW_FRAME(0xbfc5, 0x11, 11);
     LdyDp(cpu, 0xbfca, DP_TASK);
-    JmpLong(cpu, 0xbfcc, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbfcc, KdcHleTaskFree);
     }
 }
 
@@ -457,21 +446,20 @@ static RecompReturn FireworkRaysDownLeft(CpuState *cpu) {
 static RecompReturn FireworkQuickRayDownLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xbfd0, FireworkRaySetup));
-    LdaAbsY(cpu, 0xbfd3, TASK_X);
+    LdaAbsY(cpu, 0xbfd3, TASK_SCREEN_X);
     AddImm(cpu, 0xbfd6, 0xfff0);
-    StaAbsY(cpu, 0xbfda, TASK_X);
+    StaAbsY(cpu, 0xbfda, TASK_SCREEN_X);
     Tyx(cpu, 0xbfdd);
-    StzAbsX(cpu, 0xbfde, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xbfe1, TASK_Y);
+    StzAbsX(cpu, 0xbfde, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xbfe1, TASK_SCREEN_Y);
     AddImm(cpu, 0xbfe4, 0xf);
-    StaAbsY(cpu, 0xbfe8, TASK_Y);
+    StaAbsY(cpu, 0xbfe8, TASK_SCREEN_Y);
     Tyx(cpu, 0xbfeb);
-    StzAbsX(cpu, 0xbfec, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xbfec, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xbfef, 0xa0, 0, 4, -0x46);
     SHOW_FRAME(0xbff8, 9, 3);
     LdyDp(cpu, 0xbffd, DP_TASK);
-    JmpLong(cpu, 0xbfff, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbfff, KdcHleTaskFree);
     }
 }
 
@@ -481,27 +469,26 @@ static RecompReturn FireworkRaysDown(CpuState *cpu) {
     GUEST_RESUMABLE {
     SHOW_FRAME(0xc003, 0xff, 7);
     GUEST_CALL(JsrBody(cpu, 0xc008, FireworkRaySetup));
-    LdaAbsY(cpu, 0xc00b, TASK_Y);
+    LdaAbsY(cpu, 0xc00b, TASK_SCREEN_Y);
     AddImm(cpu, 0xc00e, 0x17);
-    StaAbsY(cpu, 0xc012, TASK_Y);
+    StaAbsY(cpu, 0xc012, TASK_SCREEN_Y);
     Tyx(cpu, 0xc015);
-    StzAbsX(cpu, 0xc016, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc016, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc019, 0xc0, 0, 3, -0x2a);
     SHOW_FRAME(0xc022, 0xa, 11);
     SHOW_FRAME(0xc027, 0x12, 9);
     /* The second ray starts at the core again. */
     GUEST_CALL(JsrBody(cpu, 0xc02c, FireworkRayToCore));
-    LdaAbsY(cpu, 0xc02f, TASK_Y);
+    LdaAbsY(cpu, 0xc02f, TASK_SCREEN_Y);
     AddImm(cpu, 0xc032, 0x1d);
-    StaAbsY(cpu, 0xc036, TASK_Y);
+    StaAbsY(cpu, 0xc036, TASK_SCREEN_Y);
     Tyx(cpu, 0xc039);
-    StzAbsX(cpu, 0xc03a, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc03a, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc03d, 0xc0, 0, 3, -0x30);
     SHOW_FRAME(0xc046, 0xa, 3);
     SHOW_FRAME(0xc04b, 0x12, 11);
     LdyDp(cpu, 0xc050, DP_TASK);
-    JmpLong(cpu, 0xc052, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc052, KdcHleTaskFree);
     }
 }
 
@@ -509,16 +496,15 @@ static RecompReturn FireworkRaysDown(CpuState *cpu) {
 static RecompReturn FireworkQuickRayDown(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xc056, FireworkRaySetup));
-    LdaAbsY(cpu, 0xc059, TASK_Y);
+    LdaAbsY(cpu, 0xc059, TASK_SCREEN_Y);
     AddImm(cpu, 0xc05c, 0x17);
-    StaAbsY(cpu, 0xc060, TASK_Y);
+    StaAbsY(cpu, 0xc060, TASK_SCREEN_Y);
     Tyx(cpu, 0xc063);
-    StzAbsX(cpu, 0xc064, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc064, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc067, 0xc0, 0, 4, -0x41);
     SHOW_FRAME(0xc070, 0xa, 3);
     LdyDp(cpu, 0xc075, DP_TASK);
-    JmpLong(cpu, 0xc077, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc077, KdcHleTaskFree);
     }
 }
 
@@ -528,37 +514,36 @@ static RecompReturn FireworkRaysDownRight(CpuState *cpu) {
     GUEST_RESUMABLE {
     SHOW_FRAME(0xc07b, 0xff, 7);
     GUEST_CALL(JsrBody(cpu, 0xc080, FireworkRaySetup));
-    LdaAbsY(cpu, 0xc083, TASK_X);
+    LdaAbsY(cpu, 0xc083, TASK_SCREEN_X);
     AddImm(cpu, 0xc086, 0x10);
-    StaAbsY(cpu, 0xc08a, TASK_X);
+    StaAbsY(cpu, 0xc08a, TASK_SCREEN_X);
     Tyx(cpu, 0xc08d);
-    StzAbsX(cpu, 0xc08e, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xc091, TASK_Y);
+    StzAbsX(cpu, 0xc08e, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xc091, TASK_SCREEN_Y);
     AddImm(cpu, 0xc094, 0xf);
-    StaAbsY(cpu, 0xc098, TASK_Y);
+    StaAbsY(cpu, 0xc098, TASK_SCREEN_Y);
     Tyx(cpu, 0xc09b);
-    StzAbsX(cpu, 0xc09c, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc09c, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc09f, 0xe0, 0, 3, -0x32);
     SHOW_FRAME(0xc0a8, 0xb, 11);
     SHOW_FRAME(0xc0ad, 0x13, 9);
     /* The second ray starts at the core again. */
     GUEST_CALL(JsrBody(cpu, 0xc0b2, FireworkRayToCore));
-    LdaAbsY(cpu, 0xc0b5, TASK_X);
+    LdaAbsY(cpu, 0xc0b5, TASK_SCREEN_X);
     AddImm(cpu, 0xc0b8, 0x16);
-    StaAbsY(cpu, 0xc0bc, TASK_X);
+    StaAbsY(cpu, 0xc0bc, TASK_SCREEN_X);
     Tyx(cpu, 0xc0bf);
-    StzAbsX(cpu, 0xc0c0, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xc0c3, TASK_Y);
+    StzAbsX(cpu, 0xc0c0, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xc0c3, TASK_SCREEN_Y);
     AddImm(cpu, 0xc0c6, 0x17);
-    StaAbsY(cpu, 0xc0ca, TASK_Y);
+    StaAbsY(cpu, 0xc0ca, TASK_SCREEN_Y);
     Tyx(cpu, 0xc0cd);
-    StzAbsX(cpu, 0xc0ce, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc0ce, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc0d1, 0xe0, 0, 3, -0x39);
     SHOW_FRAME(0xc0da, 0xb, 3);
     SHOW_FRAME(0xc0df, 0x13, 11);
     LdyDp(cpu, 0xc0e4, DP_TASK);
-    JmpLong(cpu, 0xc0e6, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc0e6, KdcHleTaskFree);
     }
 }
 
@@ -566,21 +551,20 @@ static RecompReturn FireworkRaysDownRight(CpuState *cpu) {
 static RecompReturn FireworkQuickRayDownRight(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xc0ea, FireworkRaySetup));
-    LdaAbsY(cpu, 0xc0ed, TASK_X);
+    LdaAbsY(cpu, 0xc0ed, TASK_SCREEN_X);
     AddImm(cpu, 0xc0f0, 0x10);
-    StaAbsY(cpu, 0xc0f4, TASK_X);
+    StaAbsY(cpu, 0xc0f4, TASK_SCREEN_X);
     Tyx(cpu, 0xc0f7);
-    StzAbsX(cpu, 0xc0f8, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xc0fb, TASK_Y);
+    StzAbsX(cpu, 0xc0f8, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xc0fb, TASK_SCREEN_Y);
     AddImm(cpu, 0xc0fe, 0xf);
-    StaAbsY(cpu, 0xc102, TASK_Y);
+    StaAbsY(cpu, 0xc102, TASK_SCREEN_Y);
     Tyx(cpu, 0xc105);
-    StzAbsX(cpu, 0xc106, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc106, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc109, 0xe0, 0, 4, -0x46);
     SHOW_FRAME(0xc112, 0xb, 3);
     LdyDp(cpu, 0xc117, DP_TASK);
-    JmpLong(cpu, 0xc119, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc119, KdcHleTaskFree);
     }
 }
 
@@ -590,37 +574,36 @@ static RecompReturn FireworkRaysRight(CpuState *cpu) {
     GUEST_RESUMABLE {
     SHOW_FRAME(0xc11d, 0xff, 7);
     GUEST_CALL(JsrBody(cpu, 0xc122, FireworkRaySetup));
-    LdaAbsY(cpu, 0xc125, TASK_X);
+    LdaAbsY(cpu, 0xc125, TASK_SCREEN_X);
     AddImm(cpu, 0xc128, 0x18);
-    StaAbsY(cpu, 0xc12c, TASK_X);
+    StaAbsY(cpu, 0xc12c, TASK_SCREEN_X);
     Tyx(cpu, 0xc12f);
-    StzAbsX(cpu, 0xc130, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xc133, TASK_Y);
+    StzAbsX(cpu, 0xc130, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xc133, TASK_SCREEN_Y);
     AddImm(cpu, 0xc136, 0xffff);
-    StaAbsY(cpu, 0xc13a, TASK_Y);
+    StaAbsY(cpu, 0xc13a, TASK_SCREEN_Y);
     Tyx(cpu, 0xc13d);
-    StzAbsX(cpu, 0xc13e, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc13e, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc141, 0, 0, 3, -0x35);
     SHOW_FRAME(0xc14a, 0xc, 11);
     SHOW_FRAME(0xc14f, 0x14, 9);
     /* The second ray starts at the core again. */
     GUEST_CALL(JsrBody(cpu, 0xc154, FireworkRayToCore));
-    LdaAbsY(cpu, 0xc157, TASK_X);
+    LdaAbsY(cpu, 0xc157, TASK_SCREEN_X);
     AddImm(cpu, 0xc15a, 0x1e);
-    StaAbsY(cpu, 0xc15e, TASK_X);
+    StaAbsY(cpu, 0xc15e, TASK_SCREEN_X);
     Tyx(cpu, 0xc161);
-    StzAbsX(cpu, 0xc162, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xc165, TASK_Y);
+    StzAbsX(cpu, 0xc162, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xc165, TASK_SCREEN_Y);
     AddImm(cpu, 0xc168, 0xffff);
-    StaAbsY(cpu, 0xc16c, TASK_Y);
+    StaAbsY(cpu, 0xc16c, TASK_SCREEN_Y);
     Tyx(cpu, 0xc16f);
-    StzAbsX(cpu, 0xc170, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc170, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc173, 0, 0, 3, -0x3c);
     SHOW_FRAME(0xc17c, 0xc, 3);
     SHOW_FRAME(0xc181, 0x14, 11);
     LdyDp(cpu, 0xc186, DP_TASK);
-    JmpLong(cpu, 0xc188, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc188, KdcHleTaskFree);
     }
 }
 
@@ -628,21 +611,20 @@ static RecompReturn FireworkRaysRight(CpuState *cpu) {
 static RecompReturn FireworkQuickRayRight(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xc18c, FireworkRaySetup));
-    LdaAbsY(cpu, 0xc18f, TASK_X);
+    LdaAbsY(cpu, 0xc18f, TASK_SCREEN_X);
     AddImm(cpu, 0xc192, 0x18);
-    StaAbsY(cpu, 0xc196, TASK_X);
+    StaAbsY(cpu, 0xc196, TASK_SCREEN_X);
     Tyx(cpu, 0xc199);
-    StzAbsX(cpu, 0xc19a, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xc19d, TASK_Y);
+    StzAbsX(cpu, 0xc19a, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xc19d, TASK_SCREEN_Y);
     AddImm(cpu, 0xc1a0, 0xffff);
-    StaAbsY(cpu, 0xc1a4, TASK_Y);
+    StaAbsY(cpu, 0xc1a4, TASK_SCREEN_Y);
     Tyx(cpu, 0xc1a7);
-    StzAbsX(cpu, 0xc1a8, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc1a8, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc1ab, 0, 0, 4, -0x48);
     SHOW_FRAME(0xc1b4, 0xc, 3);
     LdyDp(cpu, 0xc1b9, DP_TASK);
-    JmpLong(cpu, 0xc1bb, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc1bb, KdcHleTaskFree);
     }
 }
 
@@ -652,37 +634,36 @@ static RecompReturn FireworkRaysUpRight(CpuState *cpu) {
     GUEST_RESUMABLE {
     SHOW_FRAME(0xc1bf, 0xff, 7);
     GUEST_CALL(JsrBody(cpu, 0xc1c4, FireworkRaySetup));
-    LdaAbsY(cpu, 0xc1c7, TASK_X);
+    LdaAbsY(cpu, 0xc1c7, TASK_SCREEN_X);
     AddImm(cpu, 0xc1ca, 0x10);
-    StaAbsY(cpu, 0xc1ce, TASK_X);
+    StaAbsY(cpu, 0xc1ce, TASK_SCREEN_X);
     Tyx(cpu, 0xc1d1);
-    StzAbsX(cpu, 0xc1d2, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xc1d5, TASK_Y);
+    StzAbsX(cpu, 0xc1d2, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xc1d5, TASK_SCREEN_Y);
     AddImm(cpu, 0xc1d8, 0xffef);
-    StaAbsY(cpu, 0xc1dc, TASK_Y);
+    StaAbsY(cpu, 0xc1dc, TASK_SCREEN_Y);
     Tyx(cpu, 0xc1df);
-    StzAbsX(cpu, 0xc1e0, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc1e0, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc1e3, 0x20, 0, 3, -0x32);
     SHOW_FRAME(0xc1ec, 0xd, 11);
     SHOW_FRAME(0xc1f1, 0x15, 9);
     /* The second ray starts at the core again. */
     GUEST_CALL(JsrBody(cpu, 0xc1f6, FireworkRayToCore));
-    LdaAbsY(cpu, 0xc1f9, TASK_X);
+    LdaAbsY(cpu, 0xc1f9, TASK_SCREEN_X);
     AddImm(cpu, 0xc1fc, 0x16);
-    StaAbsY(cpu, 0xc200, TASK_X);
+    StaAbsY(cpu, 0xc200, TASK_SCREEN_X);
     Tyx(cpu, 0xc203);
-    StzAbsX(cpu, 0xc204, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xc207, TASK_Y);
+    StzAbsX(cpu, 0xc204, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xc207, TASK_SCREEN_Y);
     AddImm(cpu, 0xc20a, 0xffe7);
-    StaAbsY(cpu, 0xc20e, TASK_Y);
+    StaAbsY(cpu, 0xc20e, TASK_SCREEN_Y);
     Tyx(cpu, 0xc211);
-    StzAbsX(cpu, 0xc212, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc212, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc215, 0x20, 0, 3, -0x39);
     SHOW_FRAME(0xc21e, 0xd, 3);
     SHOW_FRAME(0xc223, 0x15, 11);
     LdyDp(cpu, 0xc228, DP_TASK);
-    JmpLong(cpu, 0xc22a, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc22a, KdcHleTaskFree);
     }
 }
 
@@ -690,21 +671,20 @@ static RecompReturn FireworkRaysUpRight(CpuState *cpu) {
 static RecompReturn FireworkQuickRayUpRight(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xc22e, FireworkRaySetup));
-    LdaAbsY(cpu, 0xc231, TASK_X);
+    LdaAbsY(cpu, 0xc231, TASK_SCREEN_X);
     AddImm(cpu, 0xc234, 0x10);
-    StaAbsY(cpu, 0xc238, TASK_X);
+    StaAbsY(cpu, 0xc238, TASK_SCREEN_X);
     Tyx(cpu, 0xc23b);
-    StzAbsX(cpu, 0xc23c, TASK_X_FRACTION);
-    LdaAbsY(cpu, 0xc23f, TASK_Y);
+    StzAbsX(cpu, 0xc23c, TASK_SCREEN_X_FRACTION);
+    LdaAbsY(cpu, 0xc23f, TASK_SCREEN_Y);
     AddImm(cpu, 0xc242, 0xffef);
-    StaAbsY(cpu, 0xc246, TASK_Y);
+    StaAbsY(cpu, 0xc246, TASK_SCREEN_Y);
     Tyx(cpu, 0xc249);
-    StzAbsX(cpu, 0xc24a, TASK_Y_FRACTION);
+    StzAbsX(cpu, 0xc24a, TASK_SCREEN_Y_FRACTION);
     TASK_MOVE(0xc24d, 0x20, 0, 4, -0x46);
     SHOW_FRAME(0xc256, 0xd, 3);
     LdyDp(cpu, 0xc25b, DP_TASK);
-    JmpLong(cpu, 0xc25d, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc25d, KdcHleTaskFree);
     }
 }
 
@@ -713,31 +693,31 @@ static RecompReturn FireworkQuickRayUpRight(CpuState *cpu) {
 static RecompReturn FireworkRayFollow(CpuState *cpu) {
     LdxAbsY(cpu, 0xc261, TASK_CLONE_PARENT);
     LdaAbsX(cpu, 0xc264, TASK_VELOCITY_X_FRACTION);
-    AddAbsY(cpu, 0xc267, TASK_X_FRACTION);
-    StaAbsY(cpu, 0xc26b, TASK_X_FRACTION);
+    AddAbsY(cpu, 0xc267, TASK_SCREEN_X_FRACTION);
+    StaAbsY(cpu, 0xc26b, TASK_SCREEN_X_FRACTION);
     LdaAbsX(cpu, 0xc26e, TASK_VELOCITY_X);
-    AdcAbsY(cpu, 0xc271, TASK_X);
-    StaAbsY(cpu, 0xc274, TASK_X);
+    AdcAbsY(cpu, 0xc271, TASK_SCREEN_X);
+    StaAbsY(cpu, 0xc274, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xc277, TASK_VELOCITY_Y_FRACTION);
-    AddAbsY(cpu, 0xc27a, TASK_Y_FRACTION);
-    StaAbsY(cpu, 0xc27e, TASK_Y_FRACTION);
+    AddAbsY(cpu, 0xc27a, TASK_SCREEN_Y_FRACTION);
+    StaAbsY(cpu, 0xc27e, TASK_SCREEN_Y_FRACTION);
     LdaAbsX(cpu, 0xc281, TASK_VELOCITY_Y);
-    AdcAbsY(cpu, 0xc284, TASK_Y);
-    StaAbsY(cpu, 0xc287, TASK_Y);
+    AdcAbsY(cpu, 0xc284, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0xc287, TASK_SCREEN_Y);
     return Rtl(cpu, 0xc28a);
 }
 
 /* $84:C28B: Y = a ray. Put it at the core, its clone parent. */
 static RecompReturn FireworkRayToCore(CpuState *cpu) {
     LdxAbsY(cpu, 0xc28b, TASK_CLONE_PARENT);
-    LdaAbsX(cpu, 0xc28e, TASK_X);
-    StaAbsY(cpu, 0xc291, TASK_X);
-    LdaAbsX(cpu, 0xc294, TASK_X_FRACTION);
-    StaAbsY(cpu, 0xc297, TASK_X_FRACTION);
-    LdaAbsX(cpu, 0xc29a, TASK_Y);
-    StaAbsY(cpu, 0xc29d, TASK_Y);
-    LdaAbsX(cpu, 0xc2a0, TASK_Y_FRACTION);
-    StaAbsY(cpu, 0xc2a3, TASK_Y_FRACTION);
+    LdaAbsX(cpu, 0xc28e, TASK_SCREEN_X);
+    StaAbsY(cpu, 0xc291, TASK_SCREEN_X);
+    LdaAbsX(cpu, 0xc294, TASK_SCREEN_X_FRACTION);
+    StaAbsY(cpu, 0xc297, TASK_SCREEN_X_FRACTION);
+    LdaAbsX(cpu, 0xc29a, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0xc29d, TASK_SCREEN_Y);
+    LdaAbsX(cpu, 0xc2a0, TASK_SCREEN_Y_FRACTION);
+    StaAbsY(cpu, 0xc2a3, TASK_SCREEN_Y_FRACTION);
     return Rts(cpu, 0xc2a6);
 }
 
@@ -745,10 +725,10 @@ static RecompReturn FireworkRayToCore(CpuState *cpu) {
  * with 24 small stars. Step through the pictures of the star, then end. */
 static RecompReturn OneUpSignTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0xc2a7, TASK_Y, 0);
-    SetAbsY(cpu, 0xc2ad, TASK_X, 8);
+    SetAbsY(cpu, 0xc2a7, TASK_SCREEN_Y, 0);
+    SetAbsY(cpu, 0xc2ad, TASK_SCREEN_X, 8);
     SetAbsY(cpu, 0xc2b3, TASK_SPRITE_BUCKET, 0);
-    SetTaskDraw(cpu, 0xc2b9, 0x84c367);   /* OneUpSignDraw */
+    SetTaskDraw(cpu, 0xc2b9, AT(OneUpSignDraw));
     SetAbsY(cpu, 0xc2c5, TASK_VELOCITY_X, 0);
     StaAbsY(cpu, 0xc2cb, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0xc2ce, TASK_VELOCITY_X_FRACTION);
@@ -767,19 +747,18 @@ static RecompReturn OneUpSignTask(CpuState *cpu) {
         StaAbsY(cpu, 0xc2f0, TASK_ANIMATION);
         LdaLongX(cpu, 0xc2f3, ONE_UP_TIMES);
         if (Bmi(cpu, 0xc2f7)) break;
-        JSL_AWAY(0xc2f9, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0xc2f9, AT(TaskSleep));
         Bra(cpu, 0xc2fd);
     }
     LdyDp(cpu, 0xc2ff, DP_TASK);
-    JmpLong(cpu, 0xc301, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc301, KdcHleTaskFree);
     }
 }
 
 /* $84:C367: Draw callback: the star layout in TASK_ANIMATION at all 24 places of
  * ONE_UP_PLACES, on the screen. TASK_WORD_A counts the places; layout 0 draws nothing. */
 static RecompReturn OneUpSignDraw(CpuState *cpu) {
-    GUEST_CALL(JslGuest(cpu, 0xc367, 0x80e5e2));   /* KdcHleSpritePositionUpdate */
+    GUEST_CALL(JslGuest(cpu, 0xc367, AT(KdcHleSpritePositionUpdate)));
     LdyDp(cpu, 0xc36b, DP_TASK);
     /* 24 places. */
     SetAbsY(cpu, 0xc36d, TASK_WORD_A, ONE_UP_LAST_PLACE);
@@ -787,9 +766,9 @@ static RecompReturn OneUpSignDraw(CpuState *cpu) {
         LdaAbsY(cpu, 0xc373, TASK_ANIMATION);
         if (Beq(cpu, 0xc376)) break;
         StaDp(cpu, 0xc378, 0xc0);
-        LdaAbsY(cpu, 0xc37a, TASK_X);
+        LdaAbsY(cpu, 0xc37a, TASK_SCREEN_X);
         StaDp(cpu, 0xc37d, 0x00);
-        LdaAbsY(cpu, 0xc37f, TASK_Y);
+        LdaAbsY(cpu, 0xc37f, TASK_SCREEN_Y);
         StaDp(cpu, 0xc382, 0x02);
         LdaAbsY(cpu, 0xc384, TASK_SPRITE_BUCKET);
         Pha(cpu, 0xc387);
@@ -804,7 +783,7 @@ static RecompReturn OneUpSignDraw(CpuState *cpu) {
         AddDp(cpu, 0xc39f, 0x00);
         Tax(cpu, 0xc3a2);
         Pla(cpu, 0xc3a3);
-        GUEST_CALL(JslGuest(cpu, 0xc3a4, 0x80e635));   /* KdcHleSpriteSubmitScreen */
+        GUEST_CALL(JslGuest(cpu, 0xc3a4, AT(KdcHleSpriteSubmitScreen)));
         LdyDp(cpu, 0xc3a8, DP_TASK);
         DecTask(cpu, 0xc3aa, TASK_WORD_A);
     } while (Bpl(cpu, 0xc3ae));

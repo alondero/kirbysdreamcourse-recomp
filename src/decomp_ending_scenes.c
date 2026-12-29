@@ -25,9 +25,8 @@ enum {
     TWINKLE_FAST_COLORS = 0x044e, TWINKLE_SLOW_COLORS = 0x046e, STAR_UPPER_PLACE = 0x1553,
     STAR_LOWER_PLACE = 0x155b, SKY_PAGE_SOURCE = 0x1570, SKY_PAGE_PLACE = 0x1573,
     SKY_CLEAR_PLACE = 0x157b, CAPTION_SOURCE_A = 0x15a0, CAPTION_SOURCE_B = 0x15a8,
-    CAPTION_SOURCE_C = 0x15b0, CAPTION_SOURCE_D = 0x15b8, TASK_WORD_B = 0x531c,
-    TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c, TASK_LAYOUTS = 0x5e1c,
-    TASK_LOOPS = 0x631c, SKY_STATE = 0xed9d, SKY_HALF = 0xed9f, SKY_PAGES = 0x84fc75,
+   CAPTION_SOURCE_C = 0x15b0, CAPTION_SOURCE_D = 0x15b8, 
+   SKY_PAGES = 0x84fc75,
     ENDING_FADE_TIMES = 0x85f2ee, ENDING_STAR_HEADINGS = 0x85f45b, TWINKLE_PHASES = 0x85f7e8,
     CAPTION_TIMES = 0x85f86f, CAPTION_PAUSES = 0x85f871, SKY_STAR_PLACES = 0x88eaa3,
     TWINKLE_COLORS = 0x98fd92,
@@ -49,11 +48,10 @@ static RecompReturn EndingFlickerColors(CpuState *cpu);
  * screen for 181 frames. */
 static RecompReturn EndingLoserTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xf20e, 0x85f227);   /* EndingLoserDraw */
+    SetTaskDraw(cpu, 0xf20e, AT(EndingLoserDraw));
     SLEEP(0xf21a, 180);
     LdyDp(cpu, 0xf221, DP_TASK);
-    JmpLong(cpu, 0xf223, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf223, KdcHleTaskFree);
     }
 }
 
@@ -63,8 +61,7 @@ static RecompReturn EndingLoserDraw(CpuState *cpu) {
     LdxImm(cpu, 0xf22c, 0x80);
     LdyImm(cpu, 0xf22f, 0x70);
     LdaImm(cpu, 0xf232, 5);
-    JmpLong(cpu, 0xf235, 0x80);
-    return KdcHleSpriteSubmitScreen(cpu);
+    return JmlBody(cpu, 0xf235, KdcHleSpriteSubmitScreen);
 }
 
 /* $85:F239: Task $E3, the course of the first scene: after a second fade the background by
@@ -82,7 +79,7 @@ static RecompReturn EndingBurstTask(CpuState *cpu) {
         LdxAbsY(cpu, 0xf24f, TASK_WORD_A);
         LdaLongX(cpu, 0xf252, ENDING_FADE_TIMES);
         AndImm(cpu, 0xf256, 0xff);
-        JSL_AWAY(0xf259, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0xf259, AT(TaskSleep));
         IncTask(cpu, 0xf25d, TASK_WORD_A);
         DecTask(cpu, 0xf261, TASK_LOOPS);
         if (Beq(cpu, 0xf265)) break;
@@ -122,8 +119,7 @@ static RecompReturn EndingBurstTask(CpuState *cpu) {
     Tyx(cpu, 0xf2c4);
     StzAbsX(cpu, 0xf2c5, TASK_WORD_B);
     LdyDp(cpu, 0xf2c8, DP_TASK);
-    JmpLong(cpu, 0xf2ca, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf2ca, KdcHleTaskFree);
     }
 }
 
@@ -138,7 +134,7 @@ static RecompReturn EndingFadeStep(CpuState *cpu) {
     Tax(cpu, 0xf2e0);
     LdyImm(cpu, 0xf2e1, 0x21);
     LdaImm(cpu, 0xf2e4, 0x1e);
-    GUEST_CALL(JslGuest(cpu, 0xf2e7, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xf2e7, AT(KdcHlePaletteCopy)));
     LdyDp(cpu, 0xf2eb, DP_TASK);
     return Rts(cpu, 0xf2ed);
 }
@@ -167,8 +163,7 @@ static RecompReturn EndingFlickerTask(CpuState *cpu) {
     LdxImm(cpu, 0xf33d, 0xf9b6);
     GUEST_CALL(JsrBody(cpu, 0xf340, EndingFlickerColors));
     LdyDp(cpu, 0xf343, DP_TASK);
-    JmpLong(cpu, 0xf345, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf345, KdcHleTaskFree);
     }
 }
 
@@ -176,7 +171,7 @@ static RecompReturn EndingFlickerTask(CpuState *cpu) {
 static RecompReturn EndingFlickerColors(CpuState *cpu) {
     LdyImm(cpu, 0xf349, 0x32);
     LdaImm(cpu, 0xf34c, 0x1c);
-    GUEST_CALL(JslGuest(cpu, 0xf34f, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xf34f, AT(KdcHlePaletteCopy)));
     LdyDp(cpu, 0xf353, DP_TASK);
     return Rts(cpu, 0xf355);
 }
@@ -200,7 +195,7 @@ static RecompReturn EndingStarTask(CpuState *cpu) {
         for (;;) {
             /* A star in the same direction. */
             LdaImm(cpu, 0xf370, TASK_ENDING_STAR);
-            GUEST_CALL(JslGuest(cpu, 0xf373, 0x80e526));   /* KdcHleTaskCreateScreen */
+            GUEST_CALL(JslGuest(cpu, 0xf373, AT(KdcHleTaskCreateScreen)));
             SetAbsY(cpu, 0xf377, TASK_CLONE_NUMBER, 1);
             LdxDp(cpu, 0xf37d, DP_TASK);
             LdaAbsX(cpu, 0xf37f, TASK_WORD_B);
@@ -212,16 +207,15 @@ static RecompReturn EndingStarTask(CpuState *cpu) {
             JmpAbs(cpu, 0xf393);
         }
         LdyDp(cpu, 0xf396, DP_TASK);
-        JmpLong(cpu, 0xf398, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xf398, KdcHleTaskFree);
     }
     /* A star: from the middle of the screen. */
-    GUEST_CALL(JslBody(cpu, 0xf39c, 0x80, TaskMotionClear));
-    SetTaskDraw(cpu, 0xf3a0, 0x80e974);   /* TaskMotionDrawScreen */
+    GUEST_CALL(JslBody(cpu, 0xf39c, TaskMotionClear));
+    SetTaskDraw(cpu, 0xf3a0, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xf3ac, TASK_LAYOUTS, LAYOUTS_ENDING_STAR);
     SetAbsY(cpu, 0xf3b2, TASK_SPRITE_BUCKET, 4);
-    SetAbsY(cpu, 0xf3b8, TASK_X, 0x80);
-    SetAbsY(cpu, 0xf3be, TASK_Y, 0x70);
+    SetAbsY(cpu, 0xf3b8, TASK_SCREEN_X, 0x80);
+    SetAbsY(cpu, 0xf3be, TASK_SCREEN_Y, 0x70);
     /* Its heading, 16 steps of the circle, comes from a table. */
     LdxAbsY(cpu, 0xf3c4, TASK_WORD_B);
     LdaLongX(cpu, 0xf3c7, ENDING_STAR_HEADINGS);
@@ -259,8 +253,7 @@ static RecompReturn EndingStarTask(CpuState *cpu) {
     IncTask(cpu, 0xf44a, TASK_ANIMATION);
     SLEEP(0xf44e, 3);
     LdyDp(cpu, 0xf455, DP_TASK);
-    JmpLong(cpu, 0xf457, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf457, KdcHleTaskFree);
     }
 }
 
@@ -270,13 +263,13 @@ static RecompReturn EndingStarTask(CpuState *cpu) {
 static RecompReturn EndingFlyerTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* A second of empty sky. */
-    GUEST_CALL(JslBody(cpu, 0xf46b, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xf46b, TaskMotionClear));
     SLEEP(0xf46f, 59);
     SetAbs(cpu, 0xf476, 0xeceb, 3);
     Tyx(cpu, 0xf47c);
     StzAbsX(cpu, 0xf47d, TASK_WORD_B);
     StzAbsX(cpu, 0xf480, TASK_WORD_A);
-    SetTaskDraw(cpu, 0xf483, 0x85f57d);   /* EndingFlyerDraw */
+    SetTaskDraw(cpu, 0xf483, AT(EndingFlyerDraw));
     for (;;) {
         /* Fly in from the left, and slow down near the middle. */
         TASK_PLACE(0xf48f, 0, 0xa0);
@@ -307,7 +300,7 @@ static RecompReturn EndingFlyerTask(CpuState *cpu) {
         SLEEP(0xf4ff, 53);
         /* Scroll the sky by one page of 256 pixels while he is away. */
         TASK_HALT(0xf506);
-        SetTaskUpdate(cpu, 0xf509, 0x85f5a3);   /* EndingSkyScroll */
+        SetTaskUpdate(cpu, 0xf509, AT(EndingSkyScroll));
         SLEEP(0xf515, 0);
         SLEEP(0xf51c, 170);
         /* Drop the rest that is less than a page. */
@@ -332,28 +325,26 @@ at_f535:
     TASK_MOVE_PULLED(0xf564, 0x40, 0x500, 2, 0, 0, 0xc);
     SLEEP(0xf570, 53);
     LdyDp(cpu, 0xf577, DP_TASK);
-    JmpLong(cpu, 0xf579, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf579, KdcHleTaskFree);
     }
 }
 
 /* $85:F57D: Draw routine: move, and draw the star with Kirby on it; the star alone while he
  * is off it to set stars (SKY_STATE is 0). */
 static RecompReturn EndingFlyerDraw(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xf57d, 0x80, TaskMotionStep));
-    GUEST_CALL(JslGuest(cpu, 0xf581, 0x80e5e2));   /* KdcHleSpritePositionUpdate */
+    GUEST_CALL(JslBody(cpu, 0xf57d, TaskMotionStep));
+    GUEST_CALL(JslGuest(cpu, 0xf581, AT(KdcHleSpritePositionUpdate)));
     LdxDp(cpu, 0xf585, DP_TASK);
     /* He is off the star only while the state is 0. */
     LdaImm(cpu, 0xf587, LAYOUT_STAR_ALONE);
     LdyAbs(cpu, 0xf58a, SKY_STATE);
     if (!Beq(cpu, 0xf58d)) LdaImm(cpu, 0xf58f, LAYOUT_KIRBY_ON_STAR);
     StaDp(cpu, 0xf592, 0xc0);
-    LdaAbsX(cpu, 0xf594, TASK_X);
+    LdaAbsX(cpu, 0xf594, TASK_SCREEN_X);
     StaDp(cpu, 0xf597, 0xc2);
-    LdyAbsX(cpu, 0xf599, TASK_Y);
+    LdyAbsX(cpu, 0xf599, TASK_SCREEN_Y);
     LdaImm(cpu, 0xf59c, 2);
-    JmpLong(cpu, 0xf59f, 0x80);
-    return KdcSpriteQueueEnqueue(cpu);
+    return JmlBody(cpu, 0xf59f, KdcSpriteQueueEnqueue);
 }
 
 /* $85:F5A3: Update: scroll the sky to the left by one and a half pixels a frame. */
@@ -374,7 +365,7 @@ static RecompReturn EndingSkyScroll(CpuState *cpu) {
  * loads the next page into the hidden half of the tilemap and frees itself after the eighth. */
 static RecompReturn EndingSkyStarsTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xf5ba, 0x85f6d4);   /* EndingSetterDraw */
+    SetTaskDraw(cpu, 0xf5ba, AT(EndingSetterDraw));
     Tyx(cpu, 0xf5c6);
     StzAbsX(cpu, 0xf5c7, TASK_ANIMATION);
     StzAbsX(cpu, 0xf5ca, TASK_WORD_B);
@@ -402,14 +393,14 @@ static RecompReturn EndingSkyStarsTask(CpuState *cpu) {
                 AslA(cpu, 0xf604);
                 AslA(cpu, 0xf605);
                 AslA(cpu, 0xf606);
-                StaAbsY(cpu, 0xf607, TASK_X);
+                StaAbsY(cpu, 0xf607, TASK_SCREEN_X);
                 Txa(cpu, 0xf60a);
                 Xba(cpu, 0xf60b);
                 AndImm(cpu, 0xf60c, 0xff);
                 AslA(cpu, 0xf60f);
                 AslA(cpu, 0xf610);
                 AslA(cpu, 0xf611);
-                StaAbsY(cpu, 0xf612, TASK_Y);
+                StaAbsY(cpu, 0xf612, TASK_SCREEN_Y);
                 /* Hold up a star, bright and brighter, and let go. */
                 SetAbsY(cpu, 0xf615, TASK_ANIMATION, LAYOUT_SETTER_A);
                 SLEEP(0xf61b, 7);
@@ -465,8 +456,7 @@ static RecompReturn EndingSkyStarsTask(CpuState *cpu) {
             if (!Bcc(cpu, 0xf6ba)) {
                 SetAbs(cpu, 0xf6bc, SKY_STATE, SKY_LAST_PAGE_DONE);
                 LdyDp(cpu, 0xf6c2, DP_TASK);
-                JmpLong(cpu, 0xf6c4, 0x80);
-                return KdcHleTaskFree(cpu);
+                return JmlBody(cpu, 0xf6c4, KdcHleTaskFree);
             }
             /* The flyer may turn the page. */
             StaAbsY(cpu, 0xf6c8, TASK_WORD_B);
@@ -483,12 +473,11 @@ static RecompReturn EndingSetterDraw(CpuState *cpu) {
     if (!Beq(cpu, 0xf6d7)) {
         StaDp(cpu, 0xf6d9, 0xc0);
         Tyx(cpu, 0xf6db);
-        LdaAbsX(cpu, 0xf6dc, TASK_X);
+        LdaAbsX(cpu, 0xf6dc, TASK_SCREEN_X);
         StaDp(cpu, 0xf6df, 0xc2);
-        LdyAbsX(cpu, 0xf6e1, TASK_Y);
+        LdyAbsX(cpu, 0xf6e1, TASK_SCREEN_Y);
         LdaImm(cpu, 0xf6e4, 4);
-        JmpLong(cpu, 0xf6e7, 0x80);
-        return KdcSpriteQueueEnqueue(cpu);
+        return JmlBody(cpu, 0xf6e7, KdcSpriteQueueEnqueue);
     }
     return Rtl(cpu, 0xf6eb);
 }
@@ -504,9 +493,9 @@ static RecompReturn EndingColorsTask(CpuState *cpu) {
     Tyx(cpu, 0xf6f5);
     StzAbsX(cpu, 0xf6f6, TASK_WORD_B);
     StzAbsX(cpu, 0xf6f9, TASK_WORD_C);
-    StzAbsX(cpu, 0xf6fc, 0x551c);
-    SetTaskUpdate(cpu, 0xf6ff, 0x85f773);   /* EndingTwinkle */
-    SetTaskDraw(cpu, 0xf70b, 0x85f763);   /* EndingLayerDrift */
+    StzAbsX(cpu, 0xf6fc, TASK_WORD_H);
+    SetTaskUpdate(cpu, 0xf6ff, AT(EndingTwinkle));
+    SetTaskDraw(cpu, 0xf70b, AT(EndingLayerDrift));
     for (;;) {
         /* Two sprite palettes, the brighter colours. */
         GUEST_CALL(CopyPalette(cpu, 0xf717, 8, 0xfdb0, 0xa2));
@@ -528,9 +517,9 @@ static RecompReturn EndingColorsTask(CpuState *cpu) {
 /* $85:F763: Draw routine, but draws nothing: move a background layer by one pixel every 102
  * frames or so. */
 static RecompReturn EndingLayerDrift(CpuState *cpu) {
-    LdaAbsY(cpu, 0xf763, 0x551c);
+    LdaAbsY(cpu, 0xf763, TASK_WORD_H);
     AddImm(cpu, 0xf766, 0x280);
-    StaAbsY(cpu, 0xf76a, 0x551c);
+    StaAbsY(cpu, 0xf76a, TASK_WORD_H);
     if (!Bcc(cpu, 0xf76d)) IncAbs(cpu, 0xf76f, BG2_SCROLL_X);
     return Rtl(cpu, 0xf772);
 }
@@ -599,8 +588,7 @@ static RecompReturn EndingCaptionsTask(CpuState *cpu) {
         CmpImm(cpu, 0xf80b, LIST_END);
         if (!Bne(cpu, 0xf80e)) {
             LdyDp(cpu, 0xf810, DP_TASK);
-            JmpLong(cpu, 0xf812, 0x80);
-            return KdcHleTaskFree(cpu);
+            return JmlBody(cpu, 0xf812, KdcHleTaskFree);
         }
         StaAbsY(cpu, 0xf816, TASK_WORD_C);
         LdaLongX(cpu, 0xf819, CAPTION_PAUSES);
@@ -622,12 +610,12 @@ static RecompReturn EndingCaptionsTask(CpuState *cpu) {
         LdaImm(cpu, 0xf84d, SCREEN_WITH_CAPTIONS);
         StaLong(cpu, 0xf850, TM);
         LdaAbsY(cpu, 0xf854, TASK_WORD_C);
-        JSL_AWAY(0xf857, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0xf857, AT(TaskSleep));
         /* And hide it for the pause. */
         LdaImm(cpu, 0xf85b, SCREEN_WITHOUT_CAPTIONS);
         StaLong(cpu, 0xf85e, TM);
         LdaAbsY(cpu, 0xf862, TASK_WORD_D);
-        JSL_AWAY(0xf865, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0xf865, AT(TaskSleep));
         IncTask(cpu, 0xf869, TASK_WORD_A);
         Bra(cpu, 0xf86d);
     }

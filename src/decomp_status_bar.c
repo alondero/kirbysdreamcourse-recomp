@@ -19,20 +19,13 @@
 
 enum {
     /* Memory and tables. */
-    PALETTES_CHANGED = 0xa0, PALETTE_COLORS = 0x0400, COLOR_1E = 0x043c, COLOR_1F = 0x043e,
-    COLOR_87 = 0x050e, COLOR_97 = 0x052e, TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c,
-    TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c, TASK_WORD_H = 0x551c, TASK_WORD_I = 0x559c,
-    TASK_WORD_E = 0x561c, TASK_WORD_F = 0x569c, TASK_WORD_J = 0x571c, TASK_WORD_G = 0x579c,
+   PALETTES_CHANGED = 0xa0, 
+   COLOR_87 = 0x050e, COLOR_97 = 0x052e, 
     TASK_COLOR_STEP = 0x5a1c, TASK_COLOR_TIME = 0x5a9c, TASK_FRAME_STEP = 0x5b1c,
-    TASK_LOOPS = 0x631c, LAST_SCENE_BUSY = 0x68f4, HUD_EVENT_NEXT = 0x68f6,
-    HUD_EVENT_CURSOR = 0x68f8, HUD_EVENTS = 0x68fa, SCENE_HOLD_A = 0x6a8c,
-    PORTRAIT_EXCHANGE = 0x6a8e, ABILITY_COUNT = 0xd776, ABILITY_MODE = 0xd77a,
-    COURSE_NOT_CHOSEN = 0xd7a2, IN_COURSE_SELECT = 0xd7a4, PLAYER_POSE = 0xd7d4,
-    PLAYER_2_POSE = 0xd7d6, STAR_LEAD = 0xd7e8, STAR_LEAD_SIZE = 0xd7ea, PLAYER_STOPPED = 0xd842,
-    PLAYER_2_STOPPED = 0xd844, PLAYER_ABILITY = 0xd852, PLAYER_2_ABILITY = 0xd854,
-    PLAYER_ABILITY_SPENT = 0xd85e, ABILITY_SPENT_2 = 0xd860, PLAYER_ABILITY_TIMER = 0xd862,
-    PLAYER_2_ABILITY_TIMER = 0xd864, PLAYER_IN_WATER = 0xd872, PLAYER_2_IN_WATER = 0xd874,
-    PLAYER_FELL_OUT = 0xd876, PLAYER_2_FELL_OUT = 0xd878, STATUS_COLOR_LIST = 0x8499ec,
+   HUD_EVENT_NEXT = 0x68f6,
+   ABILITY_SPENT_2 = 0xd860, 
+   PLAYER_2_ABILITY_TIMER = 0xd864, 
+   STATUS_COLOR_LIST = 0x8499ec,
     LIGHT_STEPS = 0x849d97, LIGHT_STEPS_PLAYER_2 = 0x849db9, FRAME_STEPS = 0x849ddb,
     PORTRAIT_UPLOADS = 0x849e07, PORTRAIT_UPLOADS_PLAYER_2 = 0x84a043,
     EXCHANGE_UPLOADS = 0x84a3ee, EXCHANGE_TIMES = 0x84a3f0, COUNTDOWN_ABILITY_UPLOADS = 0x84a554,
@@ -66,14 +59,14 @@ static RecompReturn PortraitReactionDone(CpuState *cpu);
 /* $84:9867: Task type $0F: the status bar on the two-player course select, without the
  * changing colors. */
 static RecompReturn StatusBarCourseSelect(CpuState *cpu) {
-    SetTaskUpdate(cpu, 0x9867, 0x8498f2);   /* StatusBarUpdate */
+    SetTaskUpdate(cpu, 0x9867, AT(StatusBarUpdate));
     Bra(cpu, 0x9873);
     return StatusBarStart(cpu);
 }
 
 /* $84:9875: Task type $0E: the status bar on a course. */
 static RecompReturn StatusBarCourse(CpuState *cpu) {
-    SetTaskUpdate(cpu, 0x9875, 0x8498ec);   /* StatusBarCourseUpdate */
+    SetTaskUpdate(cpu, 0x9875, AT(StatusBarCourseUpdate));
     return StatusBarStart(cpu);
 }
 
@@ -81,7 +74,7 @@ static RecompReturn StatusBarCourse(CpuState *cpu) {
  * what the portraits show and leave the rest to the callbacks. */
 static RecompReturn StatusBarStart(CpuState *cpu) {
     /* Word C: step of the events; word D: its countdown. */
-    SetTaskDraw(cpu, 0x9881, 0x8499fa);   /* StatusBarDraw */
+    SetTaskDraw(cpu, 0x9881, AT(StatusBarDraw));
     StzAbsX(cpu, 0x988d, TASK_WORD_C);
     StzAbsX(cpu, 0x9890, TASK_WORD_D);
     SetAbs(cpu, 0x9893, HUD_EVENTS_ON, 1);
@@ -114,7 +107,7 @@ static RecompReturn StatusBarStart(CpuState *cpu) {
     /* The callbacks do the rest. */
     LdyDp(cpu, 0x98d7, DP_TASK);
     SetAbsY(cpu, 0x98d9, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0x98df, 0x8498d7);
+    SetTaskResumeHere(cpu, 0x98df, StatusBarStart);
     return Rtl(cpu, 0x98eb);
 }
 
@@ -152,8 +145,7 @@ static RecompReturn StatusBarShow(CpuState *cpu) {
     IncTask(cpu, 0x991b, TASK_WORD_C);
     SetAbsX(cpu, 0x991f, TASK_WORD_D, EVENT_WAIT);
     IncAbs(cpu, 0x9925, LAST_SCENE_BUSY);
-    JmpLong(cpu, 0x9928, 0x83);
-    return StatusBarShowForEvent(cpu);
+    return JmlBody(cpu, 0x9928, StatusBarShowForEvent);
 }
 
 /* $84:992C: Step 1: count word D down, then go to step 2 in the same frame. */
@@ -170,9 +162,9 @@ static RecompReturn StatusBarTakeEvent(CpuState *cpu) {
     /* Change the number, write it into the bar, show the bar. */
     LdxAbs(cpu, 0x9935, HUD_EVENT_NEXT);
     LdaAbsX(cpu, 0x9938, HUD_EVENTS);
-    GUEST_CALL(JslBody(cpu, 0x993b, 0x83, EnergyChange));
-    GUEST_CALL(JslBody(cpu, 0x993f, 0x83, StatusBarEnergy));
-    GUEST_CALL(JslBody(cpu, 0x9943, 0x83, StatusBarShowForEvent));
+    GUEST_CALL(JslBody(cpu, 0x993b, EnergyChange));
+    GUEST_CALL(JslBody(cpu, 0x993f, StatusBarEnergy));
+    GUEST_CALL(JslBody(cpu, 0x9943, StatusBarShowForEvent));
     LdxDp(cpu, 0x9947, DP_TASK);
     Txy(cpu, 0x9949);
     /* The next of 16 places in the ring. */
@@ -211,8 +203,7 @@ static RecompReturn StatusBarHold(CpuState *cpu) {
         if (!Bne(cpu, 0x998b)) {
             StzAbsX(cpu, 0x998d, TASK_WORD_C);
             StzAbs(cpu, 0x9990, LAST_SCENE_BUSY);
-            JmpLong(cpu, 0x9993, 0x83);
-            return KdcHleAimStatusHide(cpu);
+            return JmlBody(cpu, 0x9993, KdcHleAimStatusHide);
         }
     }
     return Rtl(cpu, 0x9997);
@@ -457,7 +448,7 @@ at_9ad0:
             at_9b84:
                 LdaLongX(cpu, 0x9b84, PORTRAIT_UPLOADS);
             }
-            GUEST_CALL(JslGuest(cpu, 0x9b88, 0x808696));   /* KdcHleUploadListQueue */
+            GUEST_CALL(JslGuest(cpu, 0x9b88, AT(KdcHleUploadListQueue)));
         }
     at_9b8c:
         /* Is the bar on at all? */
@@ -482,8 +473,7 @@ at_9ad0:
         LdyAbs(cpu, 0x9bbb, IN_COURSE_SELECT);
         if (!Beq(cpu, 0x9bbe)) LdxImm(cpu, 0x9bc0, 0x50);
         LdyImm(cpu, 0x9bc3, 0xc3);
-        JmpLong(cpu, 0x9bc6, 0x80);
-        return KdcSpriteQueueEnqueueStaged(cpu);
+        return JmlBody(cpu, 0x9bc6, KdcSpriteQueueEnqueueStaged);
     }
     /* Two players. While the portraits change places, their pictures come from there; load
      * both again afterwards. */
@@ -548,7 +538,7 @@ at_9ad0:
             at_9c4c:
                 LdaLongX(cpu, 0x9c4c, PORTRAIT_UPLOADS);
             }
-            GUEST_CALL(JslGuest(cpu, 0x9c50, 0x808696));   /* KdcHleUploadListQueue */
+            GUEST_CALL(JslGuest(cpu, 0x9c50, AT(KdcHleUploadListQueue)));
         }
     at_9c54:
         LdxDp(cpu, 0x9c54, DP_TASK);
@@ -603,7 +593,7 @@ at_9ad0:
             at_9cbd:
                 LdaLongX(cpu, 0x9cbd, PORTRAIT_UPLOADS_PLAYER_2);
             }
-            GUEST_CALL(JslGuest(cpu, 0x9cc1, 0x808696));   /* KdcHleUploadListQueue */
+            GUEST_CALL(JslGuest(cpu, 0x9cc1, AT(KdcHleUploadListQueue)));
         }
     at_9cc5:
         LdaAbs(cpu, 0x9cc5, HUD_EVENTS_ON);
@@ -629,7 +619,7 @@ at_9ad0:
     LdaAbs(cpu, 0x9cf8, COURSE_NOT_CHOSEN);
     if (!Beq(cpu, 0x9cfb)) LdyImm(cpu, 0x9cfd, 0xbf);
     Pla(cpu, 0x9d00);
-    GUEST_CALL(JslGuest(cpu, 0x9d01, 0x808b02));   /* KdcSpriteQueueEnqueueStaged */
+    GUEST_CALL(JslGuest(cpu, 0x9d01, AT(KdcSpriteQueueEnqueueStaged)));
     /* Player 2's at the right. */
     SetAbs(cpu, 0x9d05, SPRITE_PRIORITY, 0);
     LdyImm(cpu, 0x9d0b, PORTRAIT_LAYOUT_PLAYER_2);
@@ -650,8 +640,7 @@ at_9ad0:
     LdaAbs(cpu, 0x9d32, COURSE_NOT_CHOSEN);
     if (!Beq(cpu, 0x9d35)) LdyImm(cpu, 0x9d37, 0xbf);
     Pla(cpu, 0x9d3a);
-    JmpLong(cpu, 0x9d3b, 0x80);
-    return KdcSpriteQueueEnqueueStaged(cpu);
+    return JmlBody(cpu, 0x9d3b, KdcSpriteQueueEnqueueStaged);
 }
 
 /* $84:9D3F: X = task. When player 1's ball has stopped or started, make StatusBarDraw load
@@ -811,7 +800,7 @@ static RecompReturn PortraitReactionDone(CpuState *cpu) {
     SetAbsY(cpu, 0xa388, TASK_WORD_A, 0);
     LdyDp(cpu, 0xa38e, DP_TASK);
     SetAbsY(cpu, 0xa390, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0xa396, 0x84a38e);
+    SetTaskResumeHere(cpu, 0xa396, PortraitReactionDone);
     return Rtl(cpu, 0xa3a2);
 }
 
@@ -835,10 +824,10 @@ static RecompReturn PortraitsExchange(CpuState *cpu) {
         LdaWordTable(cpu, 0xa3c0, EXCHANGE_UPLOADS);
         if (Beq(cpu, 0xa3c6)) break;
         Phx(cpu, 0xa3c8);
-        GUEST_CALL(JslGuest(cpu, 0xa3c9, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xa3c9, AT(KdcHleUploadListQueue)));
         Plx(cpu, 0xa3cd);
         LdaLongX(cpu, 0xa3ce, EXCHANGE_TIMES);
-        JSL_AWAY(0xa3d2, 0x808fb6);   /* WaitFrames */
+        JSL_AWAY(0xa3d2, AT(WaitFrames));
         IncAbs(cpu, 0xa3d6, PORTRAIT_EXCHANGE);
         Bra(cpu, 0xa3d9);
     }
@@ -870,7 +859,7 @@ RecompReturn PortraitUfoCountdown(CpuState *cpu) {
         AndImm(cpu, 0xa4fb, 0xff);
         if (Bne(cpu, 0xa4fe)) goto at_a50e;
     }
-    SetTaskUpdate(cpu, 0xa500, 0x85aea5);   /* UfoFollow */
+    SetTaskUpdate(cpu, 0xa500, AT(UfoFollow));
     Bra(cpu, 0xa50c);
     goto at_a51c;
 at_a50e:
@@ -881,26 +870,26 @@ at_a50e:
     StaAbsY(cpu, 0xa517, TASK_WORD_E);
     if (!Bne(cpu, 0xa51a)) {
     at_a51c:
-        LdxAbs(cpu, 0xa51c, PLAYER_WORD);
+        LdxAbs(cpu, 0xa51c, TURN_PLAYER);
         LdaAbsX(cpu, 0xa51f, PLAYER_ABILITY);
         AslA(cpu, 0xa522);
         AslA(cpu, 0xa523);
-        AddAbs(cpu, 0xa524, PLAYER_WORD);
+        AddAbs(cpu, 0xa524, TURN_PLAYER);
         Tax(cpu, 0xa528);
         LdaLongX(cpu, 0xa529, COUNTDOWN_ABILITY_UPLOADS);
-        GUEST_CALL(JslGuest(cpu, 0xa52d, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xa52d, AT(KdcHleUploadListQueue)));
         Bra(cpu, 0xa531);
     } else {
         /* The number of seconds. */
         LdaAbs(cpu, 0xa533, ABILITY_COUNT);
         LdxImm(cpu, 0xa536, FRAMES_PER_SECOND);
-        GUEST_CALL(JslBody(cpu, 0xa539, 0x80, Divide));
+        GUEST_CALL(JslBody(cpu, 0xa539, Divide));
         AslA(cpu, 0xa53d);
         AslA(cpu, 0xa53e);
-        AddAbs(cpu, 0xa53f, PLAYER_WORD);
+        AddAbs(cpu, 0xa53f, TURN_PLAYER);
         Tax(cpu, 0xa543);
         LdaLongX(cpu, 0xa544, COUNTDOWN_NUMBER_UPLOADS);
-        GUEST_CALL(JslGuest(cpu, 0xa548, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xa548, AT(KdcHleUploadListQueue)));
         GUEST_CALL(PlaySound(cpu, 0xa54c, SOUND_COUNTDOWN));
     }
     return Rtl(cpu, 0xa553);

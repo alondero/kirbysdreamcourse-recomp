@@ -5,32 +5,30 @@
  * with a checksum. docs/lessons-and-map-select.md. */
 #include "decomp_course_scenes.h"
 #include "decomp_shot_state.h"
+#include "decomp_scene_memory.h"
 
 enum {
     TEXT_HOLDS_GAME = 0x0008, KEPT_HELD = 0x000e, KEPT_REPEAT = 0x0010, KEPT_PRESSED = 0x0012,
     PADS_HELD = 0x0067, PADS_REPEAT = 0x0069, SCROLLS = 0x0086, WINDOW_ERASE_LIST = 0x0020,
     FRAME_COUNT = 0x004e, PAD_NOW = 0x004f, LAG_HOLD = 0x00a0, DEMO = 0x00c2,
-    FADE_REQUEST = 0x007f, COURSE = 0x6a5a, COURSE_WORD = 0x6a5c, HOLE = 0x6a5e, HOLE_WORD = 0x6a60,
+   FADE_REQUEST = 0x007f, 
 
     /* The text of a lesson: up to four windows, each with a text, a place and a duration. */
-    TEXT_CURSOR = 0x69a2, TEXT_PLACES = 0x69a6, TEXT_WINDOWS = 0x69b0, TEXT_TIMES = 0x69b8,
-    LESSON = 0xed5d, LESSON_COLUMN = 0xed5f, LESSON_ROW = 0xed61,
-    TEXT_WANTED = 0xed63, TEXT_TIME = 0xed65, TEXT_LAST_FRAME = 0xed67,
+   TEXT_PLACES = 0x69a6, TEXT_WINDOWS = 0x69b0, 
+   TEXT_TIME = 0xed65, TEXT_LAST_FRAME = 0xed67,
 
     /* MAP SELECT. Rows: 0 set of courses, 1 course, 2 hole, 3 start. */
     ROW_TILES = 0xed69, SET_TILES = 0xed85, NUMBER_TILE = 0xed89,
     ROW = 0xed91, HAS_EXTRA_SET = 0xed93, CHOSEN_COURSE = 0xed95, CHOSEN_HOLE = 0xed97,
-    CHOSEN_SET = 0xed99, SINGLE_HOLE = 0xed9b, EXTRA_UNLOCKED = 0xeab3, EXTRA_SET = 0xeab9,
+   CHOSEN_SET = 0xed99, 
     PALE = 0x2400, BRIGHT = 0x2800,
 
-    SPRITES_HELD = 0x2882, SPIN_DELAY = 0x6b38, SHOT_TASK = 0x6b48, SHOT_HOLD = 0x697e,
-    SHOT_COUNT = 0x6a64, LESSON_END = 0x6a02,
+   LESSON_END = 0x6a02,
 
     BUTTON_B = 0x8000, BUTTON_SELECT = 0x2000, BUTTON_START = 0x1000, BUTTON_UP = 0x800,
     BUTTON_DOWN = 0x400, BUTTON_LEFT = 0x200, BUTTON_RIGHT = 0x100, BUTTON_A = 0x80,
     BUTTON_L = 0x20, BUTTON_R = 0x10,
     CONTEXT_MENU = 0x16d9, CONTEXT_MAP_SELECT = 0x16e3, CONTEXT_COURSE = 0x16cf,
-    TM = 0x212c,
 };
 
 #define LESSONS_SEEN 0x701b3eu                   /* 20 bytes */
@@ -39,35 +37,11 @@ enum {
 #define SAVED_ROW 0x701b54u
 #define SAVED_CHECKSUM 0x701b56u
 #define LESSON_PICTURES 0x82f7c6u                /* place in the tilemap by lesson */
-#define DECODE 0x80ca9cu                       /* packed data from A:X to $7F:0000 */
-#define DECODE_AT 0x80ca9fu                    /* the same, to $7F:Y */
-#define MENU_WINDOW 0x83b33du
-#define WINDOW_ERASE 0x83b326u
 #define ROW_SOURCES 0x82fb6eu
 #define ROW_UPLOADS 0x82fba3u
 #define SET_SOURCES 0x82fbf0u
-#define SINGLE_HOLE_PLAY 0x82fbfcu
-#define MAP_SELECT_LOOP 0x82f9c7u
 
 /* The steps of a hole, as the ordinary course runs them. */
-#define COURSE_BEGIN 0x80c15fu
-#define COURSE_GRAPHICS 0x80c307u
-#define COURSE_OBJECTS 0x80c459u
-#define COURSE_READY 0x80c490u
-#define HOLE_OPEN 0x82b0c1u
-#define FIRST_SHOT_INTRO 0x82b271u
-#define TURN_WAKE 0x80c79au
-#define AIM_BEGIN 0x80c5f1u
-#define AIM 0x81a619u
-#define SHOT_START 0x81be7au
-#define SHOT_RUN 0x82bfbcu
-#define LIFE_LOST 0x82e1eeu
-#define BALL_LOST 0x80f830u                      /* fell off: message */
-#define BALL_RETURN 0x80f59au
-#define LIFE_SPENT 0x80f85cu
-#define WARP_OR_FALL 0x839589u
-#define SCORE_CAMERA 0x83c8a0u
-#define SCORE_MUSIC 0x83d2abu
 
 static RecompReturn LessonChecksum(CpuState *cpu);
 static RecompReturn LessonMarkSeen(CpuState *cpu);
@@ -97,15 +71,15 @@ static void SumSavedWords(CpuState *cpu, uint16_t pc) {
  * set: play lesson $ED5D. */
 static RecompReturn LessonSelect(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslGuest(cpu, 0xf5ba, SOUND_SILENCE));
-    GUEST_CALL(JslBody(cpu, 0xf5be, 0x80, SceneReset));
+    GUEST_CALL(JslGuest(cpu, 0xf5ba, AT(KdcHleSoundSilence)));
+    GUEST_CALL(JslBody(cpu, 0xf5be, SceneReset));
     LdaImm(cpu, 0xf5c2, 0xd);
-    GUEST_CALL(JslBody(cpu, 0xf5c5, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xf5c5, DisplayLayoutLoad));
     /* Damaged or never used save memory starts empty. */
-    GUEST_CALL(JslBody(cpu, 0xf5c9, 0x82, LessonChecksum));
+    GUEST_CALL(JslBody(cpu, 0xf5c9, LessonChecksum));
     CmpLong(cpu, 0xf5cd, SAVED_CHECKSUM);
     if (!Beq(cpu, 0xf5d1)) {
-        GUEST_CALL(JslBody(cpu, 0xf5d3, 0x82, LessonProgressClear));
+        GUEST_CALL(JslBody(cpu, 0xf5d3, LessonProgressClear));
     }
     StzAbs(cpu, 0xf5d7, 0x16);
     StzAbs(cpu, 0xf5da, SCROLLS);
@@ -122,23 +96,23 @@ static RecompReturn LessonSelect(CpuState *cpu) {
     StaAbs(cpu, 0xf5ff, LESSON_COLUMN);
     LdaLong(cpu, 0xf602, SAVED_ROW);
     StaAbs(cpu, 0xf606, LESSON_ROW);
-    GUEST_CALL(JslBody(cpu, 0xf609, 0x82, LessonChecksum));
+    GUEST_CALL(JslBody(cpu, 0xf609, LessonChecksum));
     StaLong(cpu, 0xf60d, SAVED_CHECKSUM);
     LdaImm(cpu, 0xf611, 0x92);
     LdxImm(cpu, 0xf614, 0xea9d);
-    JSL_AWAY(0xf617, DECODE);
+    JSL_AWAY(0xf617, AT(GraphicsDecode));
     LdaImm(cpu, 0xf61b, 0x8e);
     LdxImm(cpu, 0xf61e, 0x8ffb);
     LdyImm(cpu, 0xf621, 0x1000);
-    JSL_AWAY(0xf624, DECODE_AT);
+    JSL_AWAY(0xf624, AT(GraphicsDecodeTo));
     LdaImm(cpu, 0xf628, 0x91);
     LdxImm(cpu, 0xf62b, 0xbf95);
     LdyImm(cpu, 0xf62e, 0x3000);
-    JSL_AWAY(0xf631, DECODE_AT);
+    JSL_AWAY(0xf631, AT(GraphicsDecodeTo));
     LdaImm(cpu, 0xf635, 0x92);
     LdxImm(cpu, 0xf638, 0xfc08);
     LdyImm(cpu, 0xf63b, 0x3800);
-    JSL_AWAY(0xf63e, DECODE_AT);
+    JSL_AWAY(0xf63e, AT(GraphicsDecodeTo));
     LdxImm(cpu, 0xf642, 0x13);
     do {
         LdaLongX(cpu, 0xf645, LESSONS_SEEN);
@@ -166,10 +140,10 @@ static RecompReturn LessonSelect(CpuState *cpu) {
     GUEST_CALL(CreateTask(cpu, 0xf67c, 0x9));
     SetAbs(cpu, 0xf683, FADE_REQUEST, 0x101);
     GUEST_CALL(PlayMusic(cpu, 0xf689, 0x94));
-    GUEST_CALL(JslGuest(cpu, 0xf690, VOLUME_FULL));
-    JSL_AWAY(0xf694, FADE_IN_WAIT);
+    GUEST_CALL(JslGuest(cpu, 0xf690, AT(KdcHleVolumeFull)));
+    JSL_AWAY(0xf694, AT(ScreenFadeInWait));
     for (;;) {
-        JSL_AWAY(0xf698, FRAME_STEP);
+        JSL_AWAY(0xf698, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0xf69c, PAD_PRESSED);
         AndImm(cpu, 0xf69f, BUTTON_B | BUTTON_START | BUTTON_A);
         if (Bne(cpu, 0xf6a2)) break;
@@ -222,7 +196,7 @@ static RecompReturn LessonSelect(CpuState *cpu) {
     if (Bne(cpu, 0xf6fa)) goto at_f709;
     do {
         GUEST_CALL(PlaySound(cpu, 0xf6fc, 0xb));
-        JSL_AWAY(0xf703, FADE_OUT_MENU);
+        JSL_AWAY(0xf703, AT(ScreenFadeOut));
         Clc(cpu, 0xf707);
         return Rtl(cpu, 0xf708);
     at_f709:
@@ -235,7 +209,7 @@ static RecompReturn LessonSelect(CpuState *cpu) {
     StaLong(cpu, 0xf714, WRMPYA);
     LdaAbs(cpu, 0xf718, LESSON_COLUMN);
     AddLong(cpu, 0xf71b, RDMPYL);
-    StaAbs(cpu, 0xf720, LESSON);
+    StaAbs(cpu, 0xf720, LESSON_NUMBER);
     Tax(cpu, 0xf723);
     Sep(cpu, 0xf724, 0x20);
     LdaImm(cpu, 0xf726, 1);
@@ -245,10 +219,10 @@ static RecompReturn LessonSelect(CpuState *cpu) {
     StaLong(cpu, 0xf731, SAVED_COLUMN);
     LdaAbs(cpu, 0xf735, LESSON_ROW);
     StaLong(cpu, 0xf738, SAVED_ROW);
-    GUEST_CALL(JslBody(cpu, 0xf73c, 0x82, LessonChecksum));
+    GUEST_CALL(JslBody(cpu, 0xf73c, LessonChecksum));
     StaLong(cpu, 0xf740, SAVED_CHECKSUM);
     GUEST_CALL(PlaySound(cpu, 0xf744, 0x35));
-    JSL_AWAY(0xf74b, FADE_OUT_MENU);
+    JSL_AWAY(0xf74b, AT(ScreenFadeOut));
     Sec(cpu, 0xf74f);
     return Rtl(cpu, 0xf750);
     }
@@ -317,7 +291,7 @@ static RecompReturn LessonText(CpuState *cpu) {
             LdaAbsX(cpu, 0xf835, TEXT_WINDOWS);
             Tyx(cpu, 0xf838);
             LdyImm(cpu, 0xf839, 0x12);
-            JSL_AWAY(0xf83c, MENU_WINDOW);
+            JSL_AWAY(0xf83c, AT(MenuWindow));
             IncAbs(cpu, 0xf840, TEXT_CURSOR);
             IncAbs(cpu, 0xf843, TEXT_CURSOR);
             SetAbs(cpu, 0xf846, WINDOW_ERASE_LIST, 0x8386);
@@ -357,7 +331,7 @@ static RecompReturn LessonText(CpuState *cpu) {
         goto at_f827;
     at_f889:
         /* Done: the lesson goes on where it stopped. */
-        GUEST_CALL(JslGuest(cpu, 0xf889, WINDOW_ERASE));
+        GUEST_CALL(JslGuest(cpu, 0xf889, AT(KdcHleAimWindowErase)));
         SetAbs(cpu, 0xf88d, TEXT_LAST_FRAME, 0xffff);
         StzAbs(cpu, 0xf893, TEXT_TIME);
         StzAbs(cpu, 0xf896, TEXT_WANTED);
@@ -391,7 +365,7 @@ RecompReturn LessonProgressClear(CpuState *cpu) {
         Dex(cpu, 0xf8f6);
         Dex(cpu, 0xf8f7);
     } while (Bpl(cpu, 0xf8f8));
-    GUEST_CALL(JslBody(cpu, 0xf8fa, 0x82, LessonChecksum));
+    GUEST_CALL(JslBody(cpu, 0xf8fa, LessonChecksum));
     StaLong(cpu, 0xf8fe, SAVED_CHECKSUM);
     return Rtl(cpu, 0xf902);
 }
@@ -400,32 +374,32 @@ RecompReturn LessonProgressClear(CpuState *cpu) {
 static RecompReturn MapSelect(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0xf903, 0x11);
-    GUEST_CALL(JslBody(cpu, 0xf906, 0x80, DisplayLayoutLoad));
-    GUEST_CALL(JslBody(cpu, 0xf90a, 0x80, SceneReset));
-    GUEST_CALL(JslGuest(cpu, 0xf90e, SOUND_SILENCE));
-    GUEST_CALL(JslGuest(cpu, 0xf912, VOLUME_FULL));
+    GUEST_CALL(JslBody(cpu, 0xf906, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xf90a, SceneReset));
+    GUEST_CALL(JslGuest(cpu, 0xf90e, AT(KdcHleSoundSilence)));
+    GUEST_CALL(JslGuest(cpu, 0xf912, AT(KdcHleVolumeFull)));
     LdaImm(cpu, 0xf916, 0x92);
     LdxImm(cpu, 0xf919, 0xc1f2);
     LdyImm(cpu, 0xf91c, 0x1000);
-    JSL_AWAY(0xf91f, DECODE_AT);
+    JSL_AWAY(0xf91f, AT(GraphicsDecodeTo));
     LdaImm(cpu, 0xf923, 0x94);
     LdxImm(cpu, 0xf926, 0xa326);
-    JSL_AWAY(0xf929, DECODE);
+    JSL_AWAY(0xf929, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xf92d, 0xfb35));
     LdaImm(cpu, 0xf934, 0x1f);
-    JSL_AWAY(0xf937, PALETTE_LOAD);
+    JSL_AWAY(0xf937, AT(PaletteLoad));
     Sep(cpu, 0xf93b, 0x20);
     LdaImm(cpu, 0xf93d, 4);
     StaLong(cpu, 0xf93f, TM);
     Rep(cpu, 0xf943, 0x20);
-    LdaAbs(cpu, 0xf945, EXTRA_SET);
+    LdaAbs(cpu, 0xf945, EXTRA_COURSES);
     StaAbs(cpu, 0xf948, CHOSEN_SET);
     LdaAbs(cpu, 0xf94b, COURSE);
     StaAbs(cpu, 0xf94e, CHOSEN_COURSE);
     LdaAbs(cpu, 0xf951, HOLE);
     StaAbs(cpu, 0xf954, CHOSEN_HOLE);
     LdaImm(cpu, 0xf957, 0);
-    LdxAbs(cpu, 0xf95a, EXTRA_UNLOCKED);
+    LdxAbs(cpu, 0xf95a, MAP_SELECT_EXTRA_UNLOCKED);
     if (!Beq(cpu, 0xf95d)) IncA(cpu, 0xf95f);
     StaAbs(cpu, 0xf960, HAS_EXTRA_SET);
     /* Course in its set. */
@@ -456,7 +430,7 @@ static RecompReturn MapSelect(CpuState *cpu) {
     GUEST_CALL(CreateTask(cpu, 0xf9af, 0x7));
     SetAbs(cpu, 0xf9b6, FADE_REQUEST, 0x101);
     GUEST_CALL(PlayMusic(cpu, 0xf9bc, 0x83));
-    JSL_AWAY(0xf9c3, FADE_IN);
+    JSL_AWAY(0xf9c3, AT(ScreenFadeIn));
     return MapSelectLoop(cpu);
     }
 }
@@ -464,7 +438,7 @@ static RecompReturn MapSelect(CpuState *cpu) {
 /* $82:F9C7: each frame the row with the cursor handles the pad. */
 static RecompReturn MapSelectLoop(CpuState *cpu) {
     GUEST_RESUMABLE {
-    JSL_AWAY(0xf9c7, FRAME_STEP);
+    JSL_AWAY(0xf9c7, AT(KdcFlowFrameStep));
     LdaAbs(cpu, 0xf9cb, ROW);
     CmpImm(cpu, 0xf9ce, 4);
     while (Bcs(cpu, 0xf9d1)) {}
@@ -605,7 +579,7 @@ static RecompReturn MapSelectKeys(CpuState *cpu) {
         LdaAbs(cpu, 0xfab1, ROW);
         GUEST_CALL(JsrBody(cpu, 0xfab4, RowUploadBright));
         GUEST_CALL(PlaySound(cpu, 0xfab7, 0x53));
-        JSL_AWAY(0xfabe, FRAME_STEP);
+        JSL_AWAY(0xfabe, AT(KdcFlowFrameStep));
         Pla(cpu, 0xfac2);
         StaAbs(cpu, 0xfac3, ROW);
         StaDp(cpu, 0xfac6, 0x42);
@@ -618,11 +592,10 @@ static RecompReturn MapSelectKeys(CpuState *cpu) {
         return JmpTableAway(cpu, 0xfad5, 0xfad8);
     }
     GUEST_CALL(PlaySound(cpu, 0xfafb, 0xb));
-    JSL_AWAY(0xfb02, FADE_OUT_MENU);
+    JSL_AWAY(0xfb02, AT(ScreenFadeOut));
     LdaImm(cpu, 0xfb06, CONTEXT_MENU);
     Tax(cpu, 0xfb09);
-    JmpLong(cpu, 0xfb0a, 0x80);
-    return JumpAway(cpu, LONG_JUMP);
+    return JmlTo(cpu, 0xfb0a, AT(KdcHleContextRestore));
     }
 }
 
@@ -665,15 +638,15 @@ static RecompReturn MapSelectPlay(CpuState *cpu) {
     LdaImm(cpu, 0xfb15, CONTEXT_MAP_SELECT);
     /* Zero: the context was saved. Otherwise the game came back here. */
     Tax(cpu, 0xfb18);
-    GUEST_CALL(JslGuest(cpu, 0xfb19, CONTEXT_SAVE));
+    GUEST_CALL(JslGuest(cpu, 0xfb19, AT(KdcHleContextSave)));
     if (!Beq(cpu, 0xfb1d)) {
-        JSL_AWAY(0xfb1f, FADE_OUT);
+        JSL_AWAY(0xfb1f, AT(CourseFadeOut));
         JmpAbs(cpu, 0xfb23);
         return MapSelect(cpu);
     }
-    JSL_AWAY(0xfb26, FADE_OUT_MENU);
-    JSL_AWAY(0xfb2a, SINGLE_HOLE_PLAY);
-    JSL_AWAY(0xfb2e, FADE_OUT_MENU);
+    JSL_AWAY(0xfb26, AT(ScreenFadeOut));
+    JSL_AWAY(0xfb2a, AT(SingleHolePlay));
+    JSL_AWAY(0xfb2e, AT(ScreenFadeOut));
     JmpAbs(cpu, 0xfb32);
     return MapSelect(cpu);
     }
@@ -729,7 +702,7 @@ static RecompReturn RowUpload(CpuState *cpu) {
     } while (Bne(cpu, 0xfb94));
     LdaDp(cpu, 0xfb96, 0x42);
     LdaWordTable(cpu, 0xfb98, ROW_UPLOADS);
-    GUEST_CALL(JslGuest(cpu, 0xfb9e, UPLOAD_LIST));
+    GUEST_CALL(JslGuest(cpu, 0xfb9e, AT(KdcHleUploadListQueue)));
     return Rts(cpu, 0xfba2);
 }
 
@@ -767,16 +740,16 @@ static RecompReturn SingleHolePlay(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0xfbfc, CONTEXT_COURSE);
     Tax(cpu, 0xfbff);
-    GUEST_CALL(JslGuest(cpu, 0xfc00, CONTEXT_SAVE));
+    GUEST_CALL(JslGuest(cpu, 0xfc00, AT(KdcHleContextSave)));
     if (!Beq(cpu, 0xfc04)) {
-        JSL_AWAY(0xfc06, FADE_OUT);
+        JSL_AWAY(0xfc06, AT(CourseFadeOut));
     }
-    StzAbs(cpu, 0xfc0a, TWO_PLAYERS);
-    StzAbs(cpu, 0xfc0d, 0x6a58);
-    GUEST_CALL(JslBody(cpu, 0xfc10, 0x80, GameStateReset));
+    StzAbs(cpu, 0xfc0a, TWO_PLAYER);
+    StzAbs(cpu, 0xfc0d, FIRST_PLAYER);
+    GUEST_CALL(JslBody(cpu, 0xfc10, GameStateReset));
     LdaAbs(cpu, 0xfc14, CHOSEN_SET);
     /* Courses 8 to 15 are the extra set. */
-    StaAbs(cpu, 0xfc17, EXTRA_SET);
+    StaAbs(cpu, 0xfc17, EXTRA_COURSES);
     AslA(cpu, 0xfc1a);
     AslA(cpu, 0xfc1b);
     AslA(cpu, 0xfc1c);
@@ -789,49 +762,49 @@ static RecompReturn SingleHolePlay(CpuState *cpu) {
     AslA(cpu, 0xfc2e);
     StaAbs(cpu, 0xfc2f, HOLE_WORD);
     LdaImm(cpu, 0xfc32, 1);
-    GUEST_CALL(JslBody(cpu, 0xfc35, 0x80, BuiltInPictureLoad));
-    GUEST_CALL(JslBody(cpu, 0xfc39, 0x80, HoleOrderChoose));
-    JSL_AWAY(0xfc3d, COURSE_BEGIN);
-    GUEST_CALL(JslBody(cpu, 0xfc41, 0x80, LastHoleCheck));
-    JSL_AWAY(0xfc45, COURSE_GRAPHICS);
-    GUEST_CALL(JslBody(cpu, 0xfc49, 0x80, HoleBallsPlace));
-    JSL_AWAY(0xfc4d, COURSE_OBJECTS);
-    JSL_AWAY(0xfc51, COURSE_READY);
+    GUEST_CALL(JslBody(cpu, 0xfc35, BuiltInPictureLoad));
+    GUEST_CALL(JslBody(cpu, 0xfc39, HoleOrderChoose));
+    JSL_AWAY(0xfc3d, AT(HoleSetup));
+    GUEST_CALL(JslBody(cpu, 0xfc41, LastHoleCheck));
+    JSL_AWAY(0xfc45, AT(HoleGraphicsLoad));
+    GUEST_CALL(JslBody(cpu, 0xfc49, HoleBallsPlace));
+    JSL_AWAY(0xfc4d, AT(HoleObjectsBuild));
+    JSL_AWAY(0xfc51, AT(HoleViewOpen));
     for (;;) {
-        JSL_AWAY(0xfc55, HOLE_OPEN);
-        JSL_AWAY(0xfc59, FRAME_WAIT_LONG);
+        JSL_AWAY(0xfc55, AT(HoleOpen));
+        JSL_AWAY(0xfc59, AT(KdcHleFrameWaitLong));
         /* The ball starts off the course only after a fall. */
         LdaAbs(cpu, 0xfc5d, PLAYER_FELL_OUT);
         AndImm(cpu, 0xfc60, 1);
         if (!Beq(cpu, 0xfc63)) {
             LdaImm(cpu, 0xfc65, 0);
-            JSL_AWAY(0xfc68, WARP_OR_FALL);
+            JSL_AWAY(0xfc68, AT(BallReturnRun));
             LdaAbs(cpu, 0xfc6c, SINKING);
             if (!Beq(cpu, 0xfc6f)) {
                 JmpAbs(cpu, 0xfc71);
                 goto at_fd3f;
             }
         }
-        JSL_AWAY(0xfc74, FIRST_SHOT_INTRO);
+        JSL_AWAY(0xfc74, AT(FirstShotIntro));
         StzAbs(cpu, 0xfc78, SPRITES_HELD);
-        JSL_AWAY(0xfc7b, TURN_WAKE);
-        GUEST_CALL(JslBody(cpu, 0xfc7f, 0x80, TurnCountAndPrepare));
+        JSL_AWAY(0xfc7b, AT(TurnStartTired));
+        GUEST_CALL(JslBody(cpu, 0xfc7f, TurnCountAndPrepare));
         StzAbs(cpu, 0xfc83, SPIN_DELAY);
         for (;;) {
             /* Sprites that still move in. */
             LdaAbs(cpu, 0xfc86, SHOT_HOLD);
             if (Beq(cpu, 0xfc89)) break;
-            JSL_AWAY(0xfc8b, FRAME_WAIT);
+            JSL_AWAY(0xfc8b, AT(WaitForFrame));
             Bra(cpu, 0xfc8f);
         }
         do {
-            JSL_AWAY(0xfc91, AIM_BEGIN);
-            JSL_AWAY(0xfc95, AIM);
+            JSL_AWAY(0xfc91, AT(TurnAimOpen));
+            JSL_AWAY(0xfc95, AT(KdcFlowTurnBegin));
             LdaImm(cpu, 0xfc99, 2);
-            JSL_AWAY(0xfc9c, WAIT_FRAMES);
-            GUEST_CALL(JslGuest(cpu, 0xfca0, SHOT_START));
+            JSL_AWAY(0xfc9c, AT(WaitFrames));
+            GUEST_CALL(JslGuest(cpu, 0xfca0, AT(KdcHleAimShotStart)));
             do {
-                JSL_AWAY(0xfca4, FRAME_WAIT);
+                JSL_AWAY(0xfca4, AT(WaitForFrame));
                 LdyAbs(cpu, 0xfca8, SHOT_TASK);
                 /* The task of the shot: 0 waiting, 1 shot, negative cancelled. */
                 LdaAbsY(cpu, 0xfcab, TASK_WORD_B);
@@ -845,9 +818,9 @@ static RecompReturn SingleHolePlay(CpuState *cpu) {
         StaAbs(cpu, 0xfcc1, PLAYER_SPIN_SIDE);
         LdaAbs(cpu, 0xfcc4, CHOSEN_SPIN_AHEAD);
         StaAbs(cpu, 0xfcc7, PLAYER_SPIN_AHEAD);
-        GUEST_CALL(JslBody(cpu, 0xfcca, 0x82, ReturnPointsSave));
-        GUEST_CALL(JslBody(cpu, 0xfcce, 0x80, ShotBallPrepare));
-        JSL_AWAY(0xfcd2, SHOT_RUN);
+        GUEST_CALL(JslBody(cpu, 0xfcca, ReturnPointsSave));
+        GUEST_CALL(JslBody(cpu, 0xfcce, ShotBallPrepare));
+        JSL_AWAY(0xfcd2, AT(ShotRun));
         StzAbs(cpu, 0xfcd6, SHOT_STARTED);
         IncAbs(cpu, 0xfcd9, SHOT_COUNT);
         StzAbs(cpu, 0xfcdc, PLAYER_IN_VENT);
@@ -863,53 +836,53 @@ static RecompReturn SingleHolePlay(CpuState *cpu) {
                 JmpAbs(cpu, 0xfcf1);
                 break;
             }
-            JSL_AWAY(0xfcf4, BALL_LOST);
+            JSL_AWAY(0xfcf4, AT(FallEnergyLost));
             LdxImm(cpu, 0xfcf8, 0);
-            JSL_AWAY(0xfcfb, BALL_RETURN);
+            JSL_AWAY(0xfcfb, AT(FallScreenLeave));
             Bra(cpu, 0xfcff);
         } else {
             JmpAbs(cpu, 0xfd01);
             goto at_fd3f;
         at_fd04:
             LdaImm(cpu, 0xfd04, 0x1e);
-            JSL_AWAY(0xfd07, WAIT_FRAMES);
+            JSL_AWAY(0xfd07, AT(WaitFrames));
             SetAbs(cpu, 0xfd0b, PLAYER_LOFT, 0xffff);
             /* No energy left. */
             LdaAbs(cpu, 0xfd11, PLAYER_ENERGY);
             if (!Bne(cpu, 0xfd14)) {
-                JSL_AWAY(0xfd16, LIFE_LOST);
+                JSL_AWAY(0xfd16, AT(LifeLost));
                 LdaAbs(cpu, 0xfd1a, LIVES);
                 if (Beq(cpu, 0xfd1d)) break;
-                JSL_AWAY(0xfd1f, LIFE_SPENT);
+                JSL_AWAY(0xfd1f, AT(LifeSpend));
                 StzAbs(cpu, 0xfd23, PLAYER_ABILITY);
             }
         }
         IncAbs(cpu, 0xfd26, PLAYER_MISSES);
         StzAbs(cpu, 0xfd29, SHOT_STARTED);
-        JSL_AWAY(0xfd2c, FRAME_STEP);
+        JSL_AWAY(0xfd2c, AT(KdcFlowFrameStep));
         JmpAbs(cpu, 0xfd30);
     }
     /* Lost. */
     IncAbs(cpu, 0xfd33, PLAYER_MISSES);
-    JSL_AWAY(0xfd36, FADE_OUT);
-    GUEST_CALL(JslGuest(cpu, 0xfd3a, SOUND_SILENCE));
+    JSL_AWAY(0xfd36, AT(CourseFadeOut));
+    GUEST_CALL(JslGuest(cpu, 0xfd3a, AT(KdcHleSoundSilence)));
     return Rtl(cpu, 0xfd3e);
 at_fd3f:
     /* In the cup. */
     IncAbs(cpu, 0xfd3f, PLAYER_MISSES);
     LdaImm(cpu, 0xfd42, 3);
-    JSL_AWAY(0xfd45, PALETTE_LOAD);
-    JSL_AWAY(0xfd49, SCORE_CAMERA);
+    JSL_AWAY(0xfd45, AT(PaletteLoad));
+    JSL_AWAY(0xfd49, AT(CupCameraGoTo));
     LdaImm(cpu, 0xfd4d, 0x1e);
-    JSL_AWAY(0xfd50, WAIT_FRAMES);
+    JSL_AWAY(0xfd50, AT(WaitFrames));
     StzAbs(cpu, 0xfd54, LESSON_END);
-    JSL_AWAY(0xfd57, SCORE_MUSIC);
-    JSL_AWAY(0xfd5b, STATUS_BAR_TEXT);
-    GUEST_CALL(JslGuest(cpu, 0xfd5f, STATUS_SHOW));
-    GUEST_CALL(JslGuest(cpu, 0xfd63, VOLUME_FULL));
+    JSL_AWAY(0xfd57, AT(HoleInOneScene));
+    JSL_AWAY(0xfd5b, AT(StatusBarText));
+    GUEST_CALL(JslGuest(cpu, 0xfd5f, AT(KdcHleAimStatusShow)));
+    GUEST_CALL(JslGuest(cpu, 0xfd63, AT(KdcHleVolumeFull)));
     LdaImm(cpu, 0xfd67, 0x78);
-    JSL_AWAY(0xfd6a, WAIT_FRAMES);
-    JSL_AWAY(0xfd6e, FADE_OUT);
+    JSL_AWAY(0xfd6a, AT(WaitFrames));
+    JSL_AWAY(0xfd6e, AT(CourseFadeOut));
     return Rtl(cpu, 0xfd72);
     }
 }

@@ -14,13 +14,13 @@
 
 enum {
     /* Memory and tables. */
-    DEMO_NEXT = 0xece5, LESSON_NUMBER = 0xed5d, LESSON_LONG = 0x7eed5b,
+   LESSON_LONG = 0x7eed5b,
     DEMO_STATE_ADDRESSES = 0x83da7c, DEMO_RECORDINGS = 0x88c870, DEMO_RECORDING_BANKS = 0x88c872,
     LESSON_RECORDINGS = 0x88c880, LESSON_RECORDING_BANKS = 0x88c882,
 
     /* Direct page. */
-    PAD_NOW = 0x4f, PAD_BUTTONS = 0x5f, PAD_BUTTONS_PLAYER_2 = 0x61, PAD_HELD = 0x67,
-    PAD_PRESSED = 0x6b, DEMO_RUNNING = 0xc0, DEMO_MODE = 0xc2, DEMO_BUTTONS = 0xc4,
+   PAD_NOW = 0x4f, PAD_HELD = 0x67,
+   PAD_PRESSED = 0x6b, DEMO_BUTTONS = 0xc4,
     DEMO_FRAMES = 0xc6, DEMO_OFFSET = 0xc8, DEMO_TARGET = 0xcc, DEMO_DATA = 0xce,
     DEMO_DATA_BANK = 0xd0,
 
@@ -151,8 +151,7 @@ static RecompReturn DemoLeave(CpuState *cpu) {
     StzAbs(cpu, 0xdb05, 0xc2);
     LdaImm(cpu, 0xdb08, DEMO_CONTEXT);
     Tax(cpu, 0xdb0b);
-    JmpLong(cpu, 0xdb0c, 0x80);
-    return JumpAway(cpu, 0x80843e);
+    return JmlTo(cpu, 0xdb0c, AT(KdcHleContextRestore));
 }
 
 /* $83:DB10: Start the next of the four attract demos. */
@@ -168,8 +167,7 @@ RecompReturn DemoStartNext(CpuState *cpu) {
     Tay(cpu, 0xdb23);
     LdaLongX(cpu, 0xdb24, DEMO_RECORDINGS);
     Tax(cpu, 0xdb28);
-    JmpLong(cpu, 0xdb29, 0x83);
-    return DemoStart(cpu);
+    return JmlBody(cpu, 0xdb29, DemoStart);
 }
 
 /* $83:DB2D: Start the recording of the lesson in LESSON_NUMBER. */
@@ -180,8 +178,7 @@ RecompReturn DemoStartLesson(CpuState *cpu) {
     Tay(cpu, 0xdb37);
     LdaLongX(cpu, 0xdb38, LESSON_RECORDINGS);
     Tax(cpu, 0xdb3c);
-    JmpLong(cpu, 0xdb3d, 0x83);
-    return DemoStart(cpu);
+    return JmlBody(cpu, 0xdb3d, DemoStart);
 }
 
 const KdcRoutine kdc_demo_playback_routines[] = {

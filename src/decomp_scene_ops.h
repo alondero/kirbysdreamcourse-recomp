@@ -14,6 +14,7 @@
  * registers, as every caller has them. */
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
 #include "decomp_task_scheduler.h"
 
 /* One routine that jumps, calls and resumes can enter. */
@@ -43,6 +44,9 @@ static inline uint16_t GuestTakeResume(void) {
 static inline RecompReturn JumpAway(CpuState *cpu, uint32_t target) {
     return GuestResumeOriginal(cpu, (uint16_t)target);
 }
+/* JMP long */
+#define JmlTo(cpu, pc, target) \
+    (JmpLong(cpu, pc, (uint8_t)((uint32_t)(target) >> 16)), JumpAway(cpu, target))
 #define JSL_AWAY(pc, target) \
     PushLongFrame(cpu, pc, (uint8_t)((uint32_t)(target) >> 16)); \
     return JumpAway(cpu, target); \
@@ -134,19 +138,34 @@ static inline void SceneSetPointerX(CpuState *cpu, uint16_t pc, uint32_t target,
     SetAbsX(cpu, pc, word, (uint16_t)target);
     SetAbsX(cpu, (uint16_t)(pc + 6), bank, (uint16_t)(target >> 16));
 }
-#define SetTaskUpdate(cpu, pc, target) SceneSetPointer(cpu, pc, target, 0x509c, 0x511c)
-#define SetTaskDraw(cpu, pc, target) SceneSetPointer(cpu, pc, target, 0x519c, 0x521c)
-#define SetTaskReturn(cpu, pc, target) SceneSetPointer(cpu, pc, target, 0x641c, 0x649c)
-#define SetTaskResume(cpu, pc, target) SceneSetPointer(cpu, pc, target, 0x4f9c, 0x501c)
-#define SetTaskUpdateX(cpu, pc, target) SceneSetPointerX(cpu, pc, target, 0x509c, 0x511c)
-#define SetTaskDrawX(cpu, pc, target) SceneSetPointerX(cpu, pc, target, 0x519c, 0x521c)
-#define SetTaskReturnX(cpu, pc, target) SceneSetPointerX(cpu, pc, target, 0x641c, 0x649c)
-#define SetTaskResumeX(cpu, pc, target) SceneSetPointerX(cpu, pc, target, 0x4f9c, 0x501c)
+#define SetTaskUpdate(cpu, pc, target) SceneSetPointer(cpu, pc, target, TASK_CALLBACK_PC, TASK_CALLBACK_BANK)
+#define SetTaskDraw(cpu, pc, target) SceneSetPointer(cpu, pc, target, TASK_DRAW_PC, TASK_DRAW_BANK)
+#define SetTaskReturn(cpu, pc, target) SceneSetPointer(cpu, pc, target, TASK_RETURN_PC, TASK_RETURN_BANK)
+#define SetTaskResume(cpu, pc, target) SceneSetPointer(cpu, pc, target, TASK_RESUME_PC, TASK_RESUME_BANK)
+#define SetTaskUpdateX(cpu, pc, target) SceneSetPointerX(cpu, pc, target, TASK_CALLBACK_PC, TASK_CALLBACK_BANK)
+#define SetTaskDrawX(cpu, pc, target) SceneSetPointerX(cpu, pc, target, TASK_DRAW_PC, TASK_DRAW_BANK)
+#define SetTaskReturnX(cpu, pc, target) SceneSetPointerX(cpu, pc, target, TASK_RETURN_PC, TASK_RETURN_BANK)
+#define SetTaskResumeX(cpu, pc, target) SceneSetPointerX(cpu, pc, target, TASK_RESUME_PC, TASK_RESUME_BANK)
+
+/* The code of a part of `Routine` other than its start. */
+#define WITHIN(Routine, place) (((uint32_t)AT(Routine) & 0xff0000u) | (uint16_t)(place))
+/* The task goes on, when the pictures it plays are over, behind the jump to the player that
+ * follows this pair of stores: the next lines of `Routine`, with that jump's address plus 4. */
+#define SetTaskReturnBehindJump(cpu, pc, Routine) \
+    SetTaskReturn(cpu, pc, WITHIN(Routine, (pc) + 16))
+#define SetTaskReturnBehindJumpX(cpu, pc, Routine) \
+    SetTaskReturnX(cpu, pc, WITHIN(Routine, (pc) + 16))
+/* The task has no more to do of its own: whenever it wakes it goes back to the sleep in
+ * front of these stores. Its picture, movement and callback go on. */
+#define SetTaskResumeHere(cpu, pc, Routine) \
+    SetTaskResume(cpu, pc, WITHIN(Routine, (pc) - 8))
+#define SetTaskResumeHereX(cpu, pc, Routine) \
+    SetTaskResumeX(cpu, pc, WITHIN(Routine, (pc) - 8))
 
 /* Let the other tasks run and continue after `frames` frames (0: the next one). */
 #define SLEEP(pc, frames) \
     LdaImm(cpu, pc, frames); \
-    JSL_AWAY((pc) + 3, 0x80e445)
+    JSL_AWAY((pc) + 3, AT(TaskSleep))
 
 /* TYX, INC or DEC field,X */
 static inline void IncTask(CpuState *cpu, uint16_t pc, uint16_t field) {
@@ -161,7 +180,7 @@ static inline void DecTask(CpuState *cpu, uint16_t pc, uint16_t field) {
 /* The return value is that of the call at the end. */
 static inline RecompReturn CreateTask(CpuState *cpu, uint16_t pc, uint16_t type) {
     LdaImm(cpu, pc, type);
-    return JslGuest(cpu, (uint16_t)(pc + 3), 0x80dfba);
+    return JslGuest(cpu, (uint16_t)(pc + 3), AT(KdcHleTaskCreate));
 }
 #define SCENE_CALL3(Name, target) \
     static inline RecompReturn Name(CpuState *cpu, uint16_t pc, uint16_t a, uint16_t x, \
@@ -170,24 +189,24 @@ static inline RecompReturn CreateTask(CpuState *cpu, uint16_t pc, uint16_t type)
         LdxImm(cpu, (uint16_t)(pc + 3), x); \
         LdyImm(cpu, (uint16_t)(pc + 6), y); \
         return JslGuest(cpu, (uint16_t)(pc + 9), target); }
-SCENE_CALL3(CreateTaskAt, 0x80e4f2)                 /* type, course X, course Y */
-SCENE_CALL3(CreateFlippedTask, 0x80e4b6)
-SCENE_CALL3(CreateScreenTask, 0x80e526)             /* type, screen X, screen Y */
-SCENE_CALL3(CopyPalette, 0x8090c8)                  /* source, first color, bytes */
+SCENE_CALL3(CreateTaskAt, AT(KdcHleTaskCreateWorld))                 /* type, course X, course Y */
+SCENE_CALL3(CreateFlippedTask, AT(KdcHleTaskCreateWorldFlipped))
+SCENE_CALL3(CreateScreenTask, AT(KdcHleTaskCreateScreen))             /* type, screen X, screen Y */
+SCENE_CALL3(CopyPalette, AT(KdcHlePaletteCopy))                  /* source, first color, bytes */
 
 /* ---- Graphics and sound ------------------------------------------------------ */
 
 static inline RecompReturn QueueUpload(CpuState *cpu, uint16_t pc, uint16_t list) {
     LdaImm(cpu, pc, list);
-    return JslGuest(cpu, (uint16_t)(pc + 3), 0x808696);
+    return JslGuest(cpu, (uint16_t)(pc + 3), AT(KdcHleUploadListQueue));
 }
 static inline RecompReturn PlaySound(CpuState *cpu, uint16_t pc, uint16_t effect) {
     LdaImm(cpu, pc, effect);
-    return JslGuest(cpu, (uint16_t)(pc + 3), 0x80b542);
+    return JslGuest(cpu, (uint16_t)(pc + 3), AT(KdcHleSoundEffectPlay));
 }
 static inline RecompReturn PlayMusic(CpuState *cpu, uint16_t pc, uint16_t song) {
     LdaImm(cpu, pc, song);
-    return JslGuest(cpu, (uint16_t)(pc + 3), 0x80b4ac);
+    return JslGuest(cpu, (uint16_t)(pc + 3), AT(KdcHleMusicPlay));
 }
 
 /* ---- Task services ------------------------------------------------------------ */

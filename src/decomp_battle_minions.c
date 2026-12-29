@@ -20,24 +20,16 @@
 
 enum {
     /* Memory and tables. */
-    BALL_BUCKET_TWO = 0x0b20, MINION_STATE = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c,
-    TASK_WORD_D = 0x549c, MINION_SIDE = 0x551c, TASK_WORD_I = 0x559c, TASK_WORD_E = 0x561c,
-    MINION_VELOCITY_X = 0x569c, MINION_VELOCITY_Y = 0x571c, MINION_VELOCITY_Z = 0x579c,
-    MINION_Y_FRACTION = 0x591c, MINION_Y_CELL = 0x599c, MINION_Z_FRACTION = 0x5a1c,
-    MINION_Z_LEVEL = 0x5a9c, TASK_LAYOUTS = 0x5e1c, TASK_RETURN_PC = 0x641c,
-    TASK_RETURN_BANK = 0x649c, WORLD_X = 0x6a82, WORLD_Y = 0x6a86, PLAYER_OCCLUDER_HITS = 0x6a94,
-    PLAYER_2_OCCLUDER_HITS = 0x6a96, TEE_Y = 0x6b66, CELL_SHAPES = 0x6b90, COURSE_WIDTH = 0x8b92,
-    SHOT_CUT_SHORT = 0xd74a, PLAYER_STOPPED = 0xd842, PLAYER_2_STOPPED = 0xd844,
-    PLAYER_X_FRACTION = 0xd8aa, PLAYER_PRIORITY = 0xd962, PLAYER_2_PRIORITY = 0xd964,
-    FELL_OUT = 0xd9d2, SHOT_OVER = 0xed09, BOSS_X_FRACTION = 0xed2f, BOSS_X_CELL = 0xed31,
-    BOSS_Y_FRACTION = 0xed33, BOSS_Y_CELL = 0xed35, BOSS_Z_FRACTION = 0xed37,
-    BOSS_Z_LEVEL = 0xed39, MINION_TASKS = 0xed51, MINION_HIT_BALL = 0xed55, GRAVITY = 0x80db6f,
+   MINION_Z_FRACTION = 0x5a1c,
+   MINION_Z_LEVEL = 0x5a9c, 
+   PLAYER_2_PRIORITY = 0xd964,
+   MINION_TASKS = 0xed51, GRAVITY = 0x80db6f,
     MINION_DROP_SPEEDS = 0x879341, MINION_DROP_LIFT = 0x879345, MINION_CHASE_SPEEDS = 0x879349,
     MINION_WAIT = 0x87934d, MINION_FALL_LIFT = 0x87934f, MINION_CHASE_PICTURES = 0x8794e8,
     MINION_VANISH_TIMES = 0x879559, MINION_VANISH_PICTURES = 0x87956d,
     MINION_WALK_FIRST = 0x879593, MINION_WALK_ASIDE = 0x879595,
     MINION_ASIDE_DIRECTIONS = 0x87966f, MINION_SPEEDS_X = 0x8796b0, MINION_SPEEDS_Y = 0x8796c4,
-    MINION_BUCKETS = 0x8799da, BOSS_DEPTH_FRONT = 0x87eee4, BOSS_HALF_WIDTH = 0x87eee8,
+   MINION_BUCKETS = 0x8799da, 
 
     /* Values. */
     MINION_FLIES = 0, MINION_WALKS = 1, MINION_WAITS = 2, DIRECTION_AHEAD = 2, SHOT_RUNS = 2,
@@ -63,7 +55,7 @@ static RecompReturn BattleMinionTask(CpuState *cpu) {
     /* Wait half a second before it shows. */
     SetAbsY(cpu, 0x9351, MINION_STATE, MINION_FLIES);
     SLEEP(0x9357, 29);
-    SetTaskDraw(cpu, 0x935e, 0x879873);   /* BattleMinionDraw */
+    SetTaskDraw(cpu, 0x935e, AT(BattleMinionDraw));
     /* The task type tells the side. */
     LdaImm(cpu, 0x936a, 0);
     LdxAbsY(cpu, 0x936d, TASK_TYPE);
@@ -116,8 +108,8 @@ static RecompReturn BattleMinionTask(CpuState *cpu) {
     SLEEP(0x93f6, 7);
     /* From here on it can touch the ball. Walk to the tee; the way returns to $87:941F. */
     SetAbsY(cpu, 0x93fd, MINION_STATE, MINION_WALKS);
-    SetTaskUpdate(cpu, 0x9403, 0x879798);   /* BattleMinionBallTest */
-    SetTaskReturn(cpu, 0x940f, 0x87941f);
+    SetTaskUpdate(cpu, 0x9403, AT(BattleMinionBallTest));
+    SetTaskReturnBehindJump(cpu, 0x940f, BattleMinionTask);
     JmpLong(cpu, 0x941b, 0x87);
     goto at_9597;
     /* Stand exactly in the middle of the row. */
@@ -133,7 +125,7 @@ case 0x941f:
         /* Wait on the spot, a second at most, for a ball that is at rest in the same row. */
         LdaAbs(cpu, 0x943b, SHOT_OVER);
         if (!Bne(cpu, 0x943e)) {
-            LdaAbs(cpu, 0x9440, SAVED_Y);
+            LdaAbs(cpu, 0x9440, PLAYER_Y_CELL);
             CmpAbs(cpu, 0x9443, TEE_Y);
             if (Beq(cpu, 0x9446)) goto at_9460;
         }
@@ -153,7 +145,7 @@ at_9460:
     SLEEP(0x9469, 3);
     LdxImm(cpu, 0x9470, 0);
     LdaAbsY(cpu, 0x9473, TASK_CLONE_NUMBER);
-    CmpAbs(cpu, 0x9476, SAVED_X);
+    CmpAbs(cpu, 0x9476, PLAYER_X_CELL);
     if (!Bne(cpu, 0x9479)) {
         LdaAbsY(cpu, 0x947b, TASK_CLONE_PARENT);
         CmpAbs(cpu, 0x947e, PLAYER_X_FRACTION);
@@ -215,8 +207,7 @@ static RecompReturn BattleMinionLeave(CpuState *cpu) {
     LdxAbsY(cpu, 0x94dc, MINION_SIDE);
     StaAbsX(cpu, 0x94df, MINION_TASKS);
     LdyDp(cpu, 0x94e2, DP_TASK);
-    JmpLong(cpu, 0x94e4, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x94e4, KdcHleTaskFree);
 }
 
 /* $87:94EC: A ball has knocked the minion away; the contact check stores this place in the
@@ -224,11 +215,11 @@ static RecompReturn BattleMinionLeave(CpuState *cpu) {
 static RecompReturn BattleMinionKnocked(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x94ec, TASK_CALLBACK_PC, 0);
-    SetAbsY(cpu, 0x94f2, 0x631c, 0x20);
+    SetAbsY(cpu, 0x94f2, TASK_LOOPS, 0x20);
     for (;;) {
         GUEST_CALL(JsrBody(cpu, 0x94f8, BattleMinionMove));
         SLEEP(0x94fb, 0);
-        DecTask(cpu, 0x9502, 0x631c);
+        DecTask(cpu, 0x9502, TASK_LOOPS);
         if (Beq(cpu, 0x9506)) return BattleMinionVanish(cpu);
         JmpAbs(cpu, 0x9508);
     }
@@ -291,7 +282,7 @@ static RecompReturn BattleMinionWalkStraight(CpuState *cpu) {
     StaDp(cpu, 0x95d4, 0xde);
     LdaAbsY(cpu, 0x95d6, TASK_RETURN_BANK);
     StaDp(cpu, 0x95d9, 0xe0);
-    return JmlAway(cpu, 0x95db, 0x1ede);
+    return JmlAway(cpu, 0x95db, TASK_ENTRY);
     }
 }
 
@@ -350,7 +341,7 @@ at_965f:
     StaDp(cpu, 0x9665, 0xde);
     LdaAbsY(cpu, 0x9667, TASK_RETURN_BANK);
     StaDp(cpu, 0x966a, 0xe0);
-    return JmlAway(cpu, 0x966c, 0x1ede);
+    return JmlAway(cpu, 0x966c, TASK_ENTRY);
     }
 }
 
@@ -448,7 +439,7 @@ static RecompReturn BattleMinionMove(CpuState *cpu) {
     /* In the air it may still be inside the boss. */
     LdaAbsY(cpu, 0x9751, MINION_STATE);
     if (!Beq(cpu, 0x9754)) {
-        GUEST_CALL(JslBody(cpu, 0x9756, 0x87, BattleInsideBoss));
+        GUEST_CALL(JslBody(cpu, 0x9756, BattleInsideBoss));
         LdyDp(cpu, 0x975a, DP_TASK);
         if (!Bcc(cpu, 0x975c)) {
             /* Blocked: back to the old place. */
@@ -493,7 +484,7 @@ static RecompReturn BattleMinionBallTest(CpuState *cpu) {
         StaDp(cpu, (uint16_t)(0x97c7 + 5 * i), (uint16_t)(0x20 + 2 * i));
     }
     SetDp(cpu, 0x97e2, 0x2c, CONTACT_RADIUS);
-    GUEST_CALL(JslGuest(cpu, 0x97e7, 0x82e701));   /* KdcHleObstacleSphereTest */
+    GUEST_CALL(JslGuest(cpu, 0x97e7, AT(KdcHleObstacleSphereTest)));
     if (!Bcc(cpu, 0x97eb)) {
         /* They touch. Both have the same mass. */
         LdyDp(cpu, 0x97ed, DP_TASK);
@@ -507,7 +498,7 @@ static RecompReturn BattleMinionBallTest(CpuState *cpu) {
             LdaAbsY(cpu, (uint16_t)(0x9808 + 5 * i), (uint16_t)(MINION_VELOCITY_X + 128 * i));
             StaDp(cpu, (uint16_t)(0x980b + 5 * i), (uint16_t)(0x30 + 2 * i));
         }
-        GUEST_CALL(JslGuest(cpu, 0x9817, 0x82e7b0));   /* KdcHleObstacleSphereCollision */
+        GUEST_CALL(JslGuest(cpu, 0x9817, AT(KdcHleObstacleSphereCollision)));
         /* The ball's present step ends here. */
         IncAbs(cpu, 0x981b, SHOT_CUT_SHORT);
         LdyDp(cpu, 0x981e, DP_TASK);
@@ -559,28 +550,27 @@ static RecompReturn BattleMinionDraw(CpuState *cpu) {
     /* The projection writes FELL_OUT, which belongs to the ball. */
     LdaAbs(cpu, 0x9891, FELL_OUT);
     Pha(cpu, 0x9894);
-    GUEST_CALL(JslGuest(cpu, 0x9895, 0x81a4c6));   /* KdcHleProjectPosition */
+    GUEST_CALL(JslGuest(cpu, 0x9895, AT(KdcHleProjectPosition)));
     Pla(cpu, 0x9899);
     StaAbs(cpu, 0x989a, FELL_OUT);
     /* Draw order against the boss and the other machine. */
     LdyDp(cpu, 0x989d, DP_TASK);
     LdxAbsY(cpu, 0x989f, MINION_SIDE);
-    JSR_AWAY(0x98a2, 0x87996b);   /* BattleMinionBucket */
+    JSR_AWAY(0x98a2, AT(BattleMinionBucket));
     LdyDp(cpu, 0x98a5, DP_TASK);
     StaAbsY(cpu, 0x98a7, TASK_SPRITE_BUCKET);
     LdaAbsY(cpu, 0x98aa, TASK_LAYOUTS);
     StaDp(cpu, 0x98ad, 0xc0);
     LdaAbs(cpu, 0x98af, WORLD_X);
-    StaAbsY(cpu, 0x98b2, TASK_X);
+    StaAbsY(cpu, 0x98b2, TASK_SCREEN_X);
     Tax(cpu, 0x98b5);
-    LdaAbs(cpu, 0x98b6, SCREEN_FLIP_HEIGHT);
+    LdaAbs(cpu, 0x98b6, COURSE_PIXEL_HEIGHT);
     SubAbs(cpu, 0x98b9, WORLD_Y);
-    StaAbsY(cpu, 0x98bd, TASK_Y);
+    StaAbsY(cpu, 0x98bd, TASK_SCREEN_Y);
     Pha(cpu, 0x98c0);
     LdaAbsY(cpu, 0x98c1, TASK_SPRITE_BUCKET);
     Ply(cpu, 0x98c4);
-    JmpLong(cpu, 0x98c5, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0x98c5, KdcHleSpriteSubmitWorld);
     }
 }
 
@@ -644,13 +634,13 @@ static RecompReturn BallTerrainBucket(CpuState *cpu) {
         LdaAbs(cpu, (uint16_t)(0x9a40 + 5 * i), (uint16_t)(PLAYER_X_FRACTION + 4 * i));
         StaDp(cpu, (uint16_t)(0x9a43 + 5 * i), (uint16_t)(0x40 + 2 * i));
     }
-    LdaAbs(cpu, 0x9a54, BALL_COURSE_X);
+    LdaAbs(cpu, 0x9a54, PLAYER_VIEW_X);
     StaDp(cpu, 0x9a57, 0x48);
-    LdaAbs(cpu, 0x9a59, SCREEN_FLIP_HEIGHT);
-    SubAbs(cpu, 0x9a5c, BALL_COURSE_Y);
+    LdaAbs(cpu, 0x9a59, COURSE_PIXEL_HEIGHT);
+    SubAbs(cpu, 0x9a5c, PLAYER_VIEW_Y);
     StaDp(cpu, 0x9a60, 0x4a);
     SetDp(cpu, 0x9a62, 0x4c, 1);
-    GUEST_CALL(JslGuest(cpu, 0x9a67, 0x82e658));   /* KdcHleOccluderBucket */
+    GUEST_CALL(JslGuest(cpu, 0x9a67, AT(KdcHleOccluderBucket)));
     /* Remember that something covers it. */
     Pha(cpu, 0x9a6b);
     LdaAbs(cpu, 0x9a6c, OCCLUDER_HIT_COUNT);
@@ -681,11 +671,11 @@ static RecompReturn BallTerrainBucketPlayer2(CpuState *cpu) {
     }
     LdaAbs(cpu, 0x9aa7, 0xd974);
     StaDp(cpu, 0x9aaa, 0x48);
-    LdaAbs(cpu, 0x9aac, SCREEN_FLIP_HEIGHT);
+    LdaAbs(cpu, 0x9aac, COURSE_PIXEL_HEIGHT);
     SubAbs(cpu, 0x9aaf, 0xd97c);
     StaDp(cpu, 0x9ab3, 0x4a);
     SetDp(cpu, 0x9ab5, 0x4c, 1);
-    GUEST_CALL(JslGuest(cpu, 0x9aba, 0x82e658));   /* KdcHleOccluderBucket */
+    GUEST_CALL(JslGuest(cpu, 0x9aba, AT(KdcHleOccluderBucket)));
     /* Remember that something covers it. */
     Pha(cpu, 0x9abe);
     LdaAbs(cpu, 0x9abf, OCCLUDER_HIT_COUNT);

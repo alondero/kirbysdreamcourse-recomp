@@ -7,11 +7,9 @@
 #include "decomp_frame_core.h"
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
 
 enum {
-    INIDISP = 0x2100, BG1HOFS = 0x210d, VMAIN = 0x2115, VMADDL = 0x2116, CGADD = 0x2121,
-    MDMAEN = 0x420b, HDMAEN = 0x420c, JOY1L = 0x4218,
-    DMAP0 = 0x4300, BBAD0 = 0x4301, A1T0L = 0x4302, A1B0 = 0x4304, DAS0L = 0x4305,
 
     /* Direct page $0000. */
     SCRATCH = 0x14,
@@ -27,18 +25,13 @@ enum {
     PLAYER_HELD = 0x67, PLAYER_REPEAT = 0x69, PLAYER_PRESSED = 0x6b,
     REPEAT_TIMER = 0x6d, REPEAT_DELAY = 0x75, REPEAT_PERIOD = 0x77,
     NMI_ENABLED = 0x7d,
-    BRIGHTNESS = 0x7e,               /* as INIDISP; bit 7 blanks the screen */
     FADE_PERIOD = 0x7f, FADE_STEP = 0x80, FADE_TIMER = 0x81,
     SCROLLS = 0x86,                  /* three layers, horizontal then vertical */
     LATE_WRITE_ADDRESS = 0x96, LATE_WRITE_VALUE = 0x98,
     PALETTE_REQUEST = 0xa0,          /* index of a PALETTE_REGIONS entry */
     RESET_HOOK = 0xc2,
 
-    VRAM_REQUESTS = 0x0200,          /* ring of 64 eight-byte requests */
     REQUEST_SOURCE = 0x0203, REQUEST_SOURCE_BANK = 0x0205, REQUEST_ADDRESS = 0x0206,
-    DMA_KINDS = 0xff0a,              /* by kind: DMAP and BBAD, then VMAIN */
-    ACTIVE_PAD = 0x1803,             /* 0 or 2 */
-    RESET_ALLOWED = 0x16cd,
     RESET_BUTTONS = 0x3030,          /* Start, Select, L and R */
 
     /* Saved execution contexts. */

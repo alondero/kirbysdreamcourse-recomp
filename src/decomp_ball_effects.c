@@ -15,15 +15,8 @@
 
 enum {
     /* Memory and tables. */
-    PALETTES_CHANGED = 0xa0, PALETTE_COLORS = 0x0400, TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c,
-    TASK_WORD_C = 0x541c, TASK_WORD_H = 0x551c, TASK_WORD_I = 0x559c, TASK_WORD_E = 0x561c,
-    TASK_WORD_F = 0x569c, TASK_WORD_G = 0x579c, TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c,
-    LANDING_SOUND_OVERRIDE = 0x68f0, SCENE_HOLD_C = 0x68f2, NO_ENERGY_MARK = 0x692e,
-    PLAYER_VENT_EFFECT = 0x6a1a, BELT_CARRIES = 0x6a28, WARPING = 0x6a48, SCENE_HOLD_A = 0x6a8c,
-    SHOT_ROLLS = 0x6ad8, PLAYER_SPIN_A = 0x6b54, PLAYER_SPIN_B = 0x6b58, PLAYER_MISSES = 0xd76c,
-    ABILITY_COUNT = 0xd776, ABILITY_MODE = 0xd77a, PLAYER_STOPPED = 0xd842,
-    PLAYER_EFFECT = 0xd85a, PLAYER_FELL_OUT = 0xd876, PLAYER_VELOCITY_Z = 0xd882,
-    ACTIVE_EFFECT = 0xd9c8, FLOOR_KIND = 0xda0a, SPIN_SOUNDS = 0x84890c,
+   PALETTES_CHANGED = 0xa0, 
+   SPIN_SOUNDS = 0x84890c,
     SPIN_SOUND_PERIODS = 0x848913, ROLL_SOUNDS = 0x8489a6, ROLL_SOUND_PERIODS = 0x8489ad,
     SPIN_LANDING_SOUNDS = 0x8489d0, UFO_START_COLORS = 0x848af0, UFO_END_COLORS = 0x848af4,
     UFO_STAGE_FRAMES = 0x848af8, UFO_BLINK_FRAMES = 0x848b47, UFO_BLINK_STEPS = 0x848b4a,
@@ -49,7 +42,7 @@ static RecompReturn HitMarkGrow(CpuState *cpu);
  * their sound. Never ends. */
 static RecompReturn BeltColors(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0x876c, 0x8487d4);   /* BeltSound */
+    SetTaskUpdate(cpu, 0x876c, AT(BeltSound));
     /* Word B counts the frames until the sound must start again. */
     SetAbsY(cpu, 0x8778, TASK_WORD_B, 0);
     StaAbs(cpu, 0x877e, BELT_CARRIES);
@@ -86,7 +79,7 @@ static RecompReturn BeltSound(CpuState *cpu) {
             if (!Bne(cpu, 0x87f1)) {
                 /* Start the sound, more quietly than the others. */
                 LdaImm(cpu, 0x87f3, HALF_VOLUME);
-                GUEST_CALL(JslGuest(cpu, 0x87f6, 0x80b5f4));   /* KdcHleVolumeSet */
+                GUEST_CALL(JslGuest(cpu, 0x87f6, AT(KdcHleVolumeSet)));
                 GUEST_CALL(PlaySound(cpu, 0x87fa, SOUND_BELT));
                 LdxDp(cpu, 0x8801, DP_TASK);
                 SetAbsX(cpu, 0x8803, TASK_WORD_B, 0x22);
@@ -97,7 +90,7 @@ static RecompReturn BeltSound(CpuState *cpu) {
         at_880e:
             /* Off the belt. */
             LdaImm(cpu, 0x880e, FULL_VOLUME);
-            GUEST_CALL(JslGuest(cpu, 0x8811, 0x80b5f4));   /* KdcHleVolumeSet */
+            GUEST_CALL(JslGuest(cpu, 0x8811, AT(KdcHleVolumeSet)));
             GUEST_CALL(PlaySound(cpu, 0x8815, SOUND_NONE));
             StzAbs(cpu, 0x881c, BELT_CARRIES);
             LdxDp(cpu, 0x881f, DP_TASK);
@@ -124,8 +117,7 @@ static RecompReturn VentSound(CpuState *cpu) {
     StzAbsX(cpu, 0x8843, PLAYER_VENT_EFFECT);
     GUEST_CALL(PlaySound(cpu, 0x8846, SOUND_VENT_FALL));
     LdyDp(cpu, 0x884d, DP_TASK);
-    JmpLong(cpu, 0x884f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x884f, KdcHleTaskFree);
     }
 }
 
@@ -133,7 +125,7 @@ static RecompReturn VentSound(CpuState *cpu) {
  * a player whose mark says that he has no energy left. */
 static RecompReturn NoEnergyAlarm(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0x8853, 0x848882);   /* NoEnergyAlarmTest */
+    SetTaskUpdate(cpu, 0x8853, AT(NoEnergyAlarmTest));
     SetAbsY(cpu, 0x885f, TASK_LOOPS, 3);
     for (;;) {
         GUEST_CALL(PlaySound(cpu, 0x8865, SOUND_NO_ENERGY));
@@ -143,8 +135,7 @@ static RecompReturn NoEnergyAlarm(CpuState *cpu) {
         JmpAbs(cpu, 0x8879);
     }
     LdyDp(cpu, 0x887c, DP_TASK);
-    JmpLong(cpu, 0x887e, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x887e, KdcHleTaskFree);
     }
 }
 
@@ -155,8 +146,7 @@ static RecompReturn NoEnergyAlarmTest(CpuState *cpu) {
     LdaAbsX(cpu, 0x8885, NO_ENERGY_MARK);
     if (!Bne(cpu, 0x8888)) {
         LdyDp(cpu, 0x888a, DP_TASK);
-        JmpLong(cpu, 0x888c, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0x888c, KdcHleTaskFree);
     }
     return Rtl(cpu, 0x8890);
 }
@@ -167,14 +157,14 @@ static RecompReturn NoEnergyAlarmTest(CpuState *cpu) {
  * ball's landing. */
 static RecompReturn SpinSound(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0x8891, 0x84891a);   /* SpinSoundTest */
+    SetTaskUpdate(cpu, 0x8891, AT(SpinSoundTest));
     LdaAbs(cpu, 0x889d, SHOT_ROLLS);
     if (!Beq(cpu, 0x88a0)) {
         JmpAbs(cpu, 0x88a2);
     } else {
         /* Through the air. The larger of the two distances from the middle, 0-6, selects the
          * sound. */
-        LdxAbs(cpu, 0x88a5, PLAYER_WORD);
+        LdxAbs(cpu, 0x88a5, TURN_PLAYER);
         LdaAbsX(cpu, 0x88a8, PLAYER_SPIN_B);
         SubImm(cpu, 0x88ab, 6);
         if (!Bpl(cpu, 0x88af)) {
@@ -208,23 +198,22 @@ static RecompReturn SpinSound(CpuState *cpu) {
                 LdaAbs(cpu, 0x88ec, SCENE_HOLD_C);
                 if (!Bne(cpu, 0x88ef)) {
                     LdaAbsY(cpu, 0x88f1, TASK_WORD_B);
-                    GUEST_CALL(JslGuest(cpu, 0x88f4, 0x80b542));   /* KdcHleSoundEffectPlay */
+                    GUEST_CALL(JslGuest(cpu, 0x88f4, AT(KdcHleSoundEffectPlay)));
                 }
                 LdyDp(cpu, 0x88f8, DP_TASK);
                 LdaAbsY(cpu, 0x88fa, TASK_WORD_A);
-                JSL_AWAY(0x88fd, 0x80e445);   /* TaskSleep */
+                JSL_AWAY(0x88fd, AT(TaskSleep));
                 Bra(cpu, 0x8901);
             }
         }
         /* A shot without spin makes no such sound. */
         StzAbs(cpu, 0x8903, LANDING_SOUND_OVERRIDE);
         LdyDp(cpu, 0x8906, DP_TASK);
-        JmpLong(cpu, 0x8908, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0x8908, KdcHleTaskFree);
     }
     /* Along the ground. Only the sideways distance counts. */
     StzAbs(cpu, 0x8933, LANDING_SOUND_OVERRIDE);
-    LdxAbs(cpu, 0x8936, PLAYER_WORD);
+    LdxAbs(cpu, 0x8936, TURN_PLAYER);
     LdaAbsX(cpu, 0x8939, PLAYER_SPIN_A);
     SubImm(cpu, 0x893c, 6);
     if (!Bpl(cpu, 0x8940)) {
@@ -241,7 +230,7 @@ static RecompReturn SpinSound(CpuState *cpu) {
         AndImm(cpu, 0x8957, 0xff);
         StaAbsY(cpu, 0x895a, TASK_WORD_A);
         SetAbsY(cpu, 0x895d, TASK_WORD_C, 1);
-        SetTaskDraw(cpu, 0x8963, 0x8489b4);   /* SpinSoundRollRepeat */
+        SetTaskDraw(cpu, 0x8963, AT(SpinSoundRollRepeat));
         SetAbsY(cpu, 0x896f, TASK_LOOPS, 0x1e);
         for (;;) {
             /* For 30 frames, not counting those in a scene or a warp. */
@@ -249,7 +238,7 @@ static RecompReturn SpinSound(CpuState *cpu) {
             LdaAbs(cpu, 0x897c, SCENE_HOLD_C);
             OraAbs(cpu, 0x897f, WARPING);
             if (!Bne(cpu, 0x8982)) {
-                LdxAbs(cpu, 0x8984, PLAYER_WORD);
+                LdxAbs(cpu, 0x8984, TURN_PLAYER);
                 LdaAbsX(cpu, 0x8987, PLAYER_FELL_OUT);
                 AndImm(cpu, 0x898a, 1);
                 if (Bne(cpu, 0x898d)) break;
@@ -263,37 +252,33 @@ static RecompReturn SpinSound(CpuState *cpu) {
     }
     StzAbs(cpu, 0x899d, LANDING_SOUND_OVERRIDE);
     LdyDp(cpu, 0x89a0, DP_TASK);
-    JmpLong(cpu, 0x89a2, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x89a2, KdcHleTaskFree);
     }
 }
 
 /* $84:891A: Update callback of SpinSound: end the task when no spin is left, or when the
  * ball has left the course or stopped. */
 static RecompReturn SpinSoundTest(CpuState *cpu) {
-    LdxAbs(cpu, 0x891a, PLAYER_WORD);
-    LdaAbsX(cpu, 0x891d, SAVED_SPIN_X);
-    OraAbsX(cpu, 0x8920, SAVED_SPIN_Y);
+    LdxAbs(cpu, 0x891a, TURN_PLAYER);
+    LdaAbsX(cpu, 0x891d, PLAYER_SPIN_X);
+    OraAbsX(cpu, 0x8920, PLAYER_SPIN_Y);
     if (Beq(cpu, 0x8923)) {
         StzAbs(cpu, 0x8903, LANDING_SOUND_OVERRIDE);
         LdyDp(cpu, 0x8906, DP_TASK);
-        JmpLong(cpu, 0x8908, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0x8908, KdcHleTaskFree);
     }
     LdaAbsX(cpu, 0x8925, PLAYER_FELL_OUT);
     AndImm(cpu, 0x8928, 1);
     if (Bne(cpu, 0x892b)) {
         StzAbs(cpu, 0x8903, LANDING_SOUND_OVERRIDE);
         LdyDp(cpu, 0x8906, DP_TASK);
-        JmpLong(cpu, 0x8908, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0x8908, KdcHleTaskFree);
     }
     LdaAbsX(cpu, 0x892d, PLAYER_STOPPED);
     if (Bne(cpu, 0x8930)) {
         StzAbs(cpu, 0x8903, LANDING_SOUND_OVERRIDE);
         LdyDp(cpu, 0x8906, DP_TASK);
-        JmpLong(cpu, 0x8908, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0x8908, KdcHleTaskFree);
     }
     return Rtl(cpu, 0x8932);
 }
@@ -309,7 +294,7 @@ static RecompReturn SpinSoundRollRepeat(CpuState *cpu) {
             LdaAbsY(cpu, 0x89c2, TASK_WORD_A);
             StaAbsY(cpu, 0x89c5, TASK_WORD_C);
             LdaAbsY(cpu, 0x89c8, TASK_WORD_B);
-            GUEST_CALL(JslGuest(cpu, 0x89cb, 0x80b542));   /* KdcHleSoundEffectPlay */
+            GUEST_CALL(JslGuest(cpu, 0x89cb, AT(KdcHleSoundEffectPlay)));
         }
     }
     return Rtl(cpu, 0x89cf);
@@ -322,7 +307,7 @@ static RecompReturn UfoColors(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Word G: stage of the end. Word F: its frames. Words B and A: step and frames of the
      * blink. Word C: first color of the ball; word E: the single color of the light. */
-    SetAbsY(cpu, 0x89d7, 0x571c, 0xffff);
+    SetAbsY(cpu, 0x89d7, TASK_WORD_J, 0xffff);
     LdaImm(cpu, 0x89dd, UFO_LIGHT_COLOR);
     LdxImm(cpu, 0x89e0, BALL_COLOR);
     LdyAbs(cpu, 0x89e3, TURN);
@@ -336,16 +321,16 @@ static RecompReturn UfoColors(CpuState *cpu) {
     StaAbsY(cpu, 0x89f4, TASK_WORD_C);
     Tay(cpu, 0x89f7);
     /* The UFO's own colors in place of the ball's. */
-    LdxAbs(cpu, 0x89f8, PLAYER_WORD);
+    LdxAbs(cpu, 0x89f8, TURN_PLAYER);
     LdaLongX(cpu, 0x89fb, UFO_START_COLORS);
     Tax(cpu, 0x89ff);
     LdaImm(cpu, 0x8a00, FOUR_COLORS);
-    GUEST_CALL(JslGuest(cpu, 0x8a03, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0x8a03, AT(KdcHlePaletteCopy)));
     LdyDp(cpu, 0x8a07, DP_TASK);
-    SetTaskDraw(cpu, 0x8a09, 0x848b59);   /* UfoLightColor */
+    SetTaskDraw(cpu, 0x8a09, AT(UfoLightColor));
     do {
         /* Go on only while he is a UFO. */
-        SetTaskReturn(cpu, 0x8a15, 0x848a25);
+        SetTaskReturnBehindJump(cpu, 0x8a15, UfoColors);
         JmpLong(cpu, 0x8a21, 0x84);
         goto at_8ac2;
     case 0x8a25:
@@ -358,7 +343,7 @@ static RecompReturn UfoColors(CpuState *cpu) {
     } while (Bcs(cpu, 0x8a37));
     /* Yes. Three stages, the last one the shortest. */
     SetAbsY(cpu, 0x8a39, TASK_WORD_G, 2);
-    SetTaskUpdate(cpu, 0x8a3f, 0x848afb);   /* UfoBlink */
+    SetTaskUpdate(cpu, 0x8a3f, AT(UfoBlink));
     for (;;) {
         LdxAbsY(cpu, 0x8a4b, TASK_WORD_G);
         LdaLongX(cpu, 0x8a4e, UFO_STAGE_FRAMES);
@@ -368,7 +353,7 @@ static RecompReturn UfoColors(CpuState *cpu) {
         DecA(cpu, 0x8a5e);
         StaAbsY(cpu, 0x8a5f, TASK_WORD_B);
         for (;;) {
-            SetTaskReturn(cpu, 0x8a62, 0x848a72);
+            SetTaskReturnBehindJump(cpu, 0x8a62, UfoColors);
             JmpLong(cpu, 0x8a6e, 0x84);
             goto at_8ac2;
         case 0x8a72:
@@ -388,17 +373,17 @@ static RecompReturn UfoColors(CpuState *cpu) {
     }
     /* The last colors, until the ability is over. */
     SetAbsY(cpu, 0x8a8e, TASK_CALLBACK_PC, 0);
-    LdxAbs(cpu, 0x8a94, PLAYER_WORD);
+    LdxAbs(cpu, 0x8a94, TURN_PLAYER);
     LdaLongX(cpu, 0x8a97, UFO_END_COLORS);
     Tax(cpu, 0x8a9b);
     LdaAbsY(cpu, 0x8a9c, TASK_WORD_C);
     Tay(cpu, 0x8a9f);
     LdaImm(cpu, 0x8aa0, FOUR_COLORS);
-    GUEST_CALL(JslGuest(cpu, 0x8aa3, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0x8aa3, AT(KdcHlePaletteCopy)));
     LdyDp(cpu, 0x8aa7, DP_TASK);
     for (;;) {
     at_8aa9:
-        SetTaskReturn(cpu, 0x8aa9, 0x848ab9);
+        SetTaskReturnBehindJump(cpu, 0x8aa9, UfoColors);
         JmpLong(cpu, 0x8ab5, 0x84);
         break;
     case 0x8ab9:
@@ -407,26 +392,25 @@ static RecompReturn UfoColors(CpuState *cpu) {
     }
 at_8ac2:
     /* The test. The player is still a UFO and in play: go back to the address in the task. */
-    LdxAbs(cpu, 0x8ac2, PLAYER_WORD);
+    LdxAbs(cpu, 0x8ac2, TURN_PLAYER);
     LdaAbsX(cpu, 0x8ac5, PLAYER_EFFECT);
     CmpImm(cpu, 0x8ac8, EFFECT_UFO);
     if (!Bne(cpu, 0x8acb)) {
         LdaAbsX(cpu, 0x8acd, PLAYER_MISSES);
         if (!Bne(cpu, 0x8ad0)) {
-            LdaAbsY(cpu, 0x8ad2, 0x641c);
+            LdaAbsY(cpu, 0x8ad2, TASK_RETURN_PC);
             StaDp(cpu, 0x8ad5, 0xde);
-            LdaAbsY(cpu, 0x8ad7, 0x649c);
+            LdaAbsY(cpu, 0x8ad7, TASK_RETURN_BANK);
             StaDp(cpu, 0x8ada, 0xe0);
-            return JmlAway(cpu, 0x8adc, 0x1ede);
+            return JmlAway(cpu, 0x8adc, TASK_ENTRY);
         }
     }
     /* It is over: palette set 3 or 4, the ball's own. */
     LdaAbs(cpu, 0x8adf, TURN);
     AddImm(cpu, 0x8ae2, 3);
-    JSL_AWAY(0x8ae6, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0x8ae6, AT(PaletteLoad));
     LdyDp(cpu, 0x8aea, DP_TASK);
-    JmpLong(cpu, 0x8aec, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x8aec, KdcHleTaskFree);
     }
 }
 
@@ -449,7 +433,7 @@ static RecompReturn UfoBlink(CpuState *cpu) {
             Txa(cpu, 0x8b1c);
             AslA(cpu, 0x8b1d);
             AslA(cpu, 0x8b1e);
-            AddAbs(cpu, 0x8b1f, PLAYER_WORD);
+            AddAbs(cpu, 0x8b1f, TURN_PLAYER);
             Tax(cpu, 0x8b23);
             LdaAbsY(cpu, 0x8b24, TASK_WORD_B);
             IncA(cpu, 0x8b27);
@@ -465,7 +449,7 @@ static RecompReturn UfoBlink(CpuState *cpu) {
             LdaAbsY(cpu, 0x8b3b, TASK_WORD_C);
             Tay(cpu, 0x8b3e);
             LdaImm(cpu, 0x8b3f, FOUR_COLORS);
-            GUEST_CALL(JslGuest(cpu, 0x8b42, 0x8090c8));   /* KdcHlePaletteCopy */
+            GUEST_CALL(JslGuest(cpu, 0x8b42, AT(KdcHlePaletteCopy)));
         }
     }
     return Rtl(cpu, 0x8b46);
@@ -478,10 +462,10 @@ static RecompReturn UfoLightColor(CpuState *cpu) {
     if (!Bne(cpu, 0x8b5c)) {
         Tyx(cpu, 0x8b5e);
         LdaAbs(cpu, 0x8b5f, ABILITY_MODE);
-        CmpAbsX(cpu, 0x8b62, 0x571c);
+        CmpAbsX(cpu, 0x8b62, TASK_WORD_J);
         if (!Beq(cpu, 0x8b65)) {
             /* The mode has changed: start its list from the beginning. */
-            StaAbsY(cpu, 0x8b67, 0x571c);
+            StaAbsY(cpu, 0x8b67, TASK_WORD_J);
             Pha(cpu, 0x8b6a);
             SetAbsY(cpu, 0x8b6b, TASK_WORD_I, 1);
             DecA(cpu, 0x8b71);
@@ -542,11 +526,11 @@ static RecompReturn UfoLightColor(CpuState *cpu) {
 static RecompReturn BumperHitMark(CpuState *cpu) {
     LdaAbsY(cpu, 0x8e95, TASK_WORD_B);
     LdaWordTable(cpu, 0x8e98, BUMPER_SIDE_X);
-    AddAbsY(cpu, 0x8e9e, TASK_X);
-    StaAbsY(cpu, 0x8ea2, TASK_X);
+    AddAbsY(cpu, 0x8e9e, TASK_SCREEN_X);
+    StaAbsY(cpu, 0x8ea2, TASK_SCREEN_X);
     LdaLongX(cpu, 0x8ea5, BUMPER_SIDE_Y);
-    AddAbsY(cpu, 0x8ea9, TASK_Y);
-    StaAbsY(cpu, 0x8ead, TASK_Y);
+    AddAbsY(cpu, 0x8ea9, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0x8ead, TASK_SCREEN_Y);
     /* One picture list for each side. */
     LdaAbsY(cpu, 0x8eb0, TASK_WORD_B);
     CmpImm(cpu, 0x8eb3, BUMPER_SIDES);
@@ -624,8 +608,7 @@ static RecompReturn HitMarkGrow(CpuState *cpu) {
     DecTask(cpu, 0x8f72, TASK_ANIMATION);
     SLEEP(0x8f76, 0);
     LdyDp(cpu, 0x8f7d, DP_TASK);
-    JmpLong(cpu, 0x8f7f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x8f7f, KdcHleTaskFree);
     }
 }
 

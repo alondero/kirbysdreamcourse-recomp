@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from tests.native import NativeTest
+from tools.build_routine_addresses import routines
 
 UNITS = ('guest', 'sprite_queue', 'sprite_submit', 'projection', 'player_state',
          'task_scheduler', 'upload_queue', 'sprite_finish', 'camera_scroll', 'enemy_effects',
@@ -74,7 +75,8 @@ class DecompGuestUnitsTest(NativeTest):
         root = Path(__file__).resolve().parents[1]
         replaced = {int(pc, 16) for pc in compiled_call_targets()}
         header = (root / 'src/decomp_65816.h').read_text(encoding='utf-8')
-        shared = {}
+        shared = {f'AT({name})': f'0x{address:06x}'
+                  for rows in routines().values() for name, address in rows.items()}
         for name in ('decomp_ball_state.h', 'decomp_shot_state.h'):
             shared |= dict(DEFINE.findall((root / 'src' / name).read_text(encoding='utf-8')))
         missing, seen = set(), Counter()
@@ -84,7 +86,7 @@ class DecompGuestUnitsTest(NativeTest):
                                                   replaced, seen):
                 missing.add((path.stem.removeprefix('decomp_'), call, target))
         # The dispatcher runs tasks for whole frames; it is entered and left by its own rules.
-        self.assertEqual(missing, {('task_scheduler', 'JslGuest', 'TASK_DISPATCHER')})
+        self.assertEqual(missing, {('task_scheduler', 'JslGuest', 'AT(TaskDispatch)')})
         self.assertEqual(set(seen), set(CALLS))
         # The two wrappers are the only other way to the runtime's dispatch.
         self.assertEqual(header.count('cpu_dispatch_call_pc_pushed('), 2)

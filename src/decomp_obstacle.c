@@ -3,6 +3,13 @@
 #include "decomp_obstacle.h"
 
 #include "decomp_ball_state.h"
+#include "decomp_scene_memory.h"
+
+/* Bodies that this unit calls directly, for JslBody and JmlBody. */
+enum {
+    AT_VelocityRotate = AT(KdcHleObstacleVelocityRotate),
+    AT_VectorRotate = AT(KdcHleObstacleVectorRotate),
+};
 
 enum {                                           /* direct page */
     BALL_X = 0x00, BALL_Y = 0x04, BALL_Z = 0x08, BALL_RADIUS = 0x0c, MASS_A = 0x0e, IN_X = 0x10,
@@ -17,14 +24,6 @@ enum {                                           /* direct page */
     SIN_SIN = 0x6c, A_ALONG = 0x6e, A_ACROSS = 0x70, A_NORMAL = 0x72, A_NORMAL_NEW = 0x74,
     B_ALONG = 0x76, B_ACROSS = 0x78, B_NORMAL = 0x7a, B_NORMAL_NEW = 0x7c,
 };
-#define MULTIPLY_SIGNED 0x80a378u
-#define COSINE 0x80a4b3u
-#define SINE 0x80a4bau
-#define DIRECTION 0x80a4c1u
-#define TASK_CREATE_WORLD 0x80e4f2u
-#define VELOCITY_TRANSFORM 0x818dabu
-#define HEADING_UPDATE 0x818e60u
-#define FIXED_MULTIPLY 0x8197a9u
 
 #define OBSTACLE_MATRICES 0x889390u
 
@@ -43,7 +42,7 @@ static RecompReturn TimesFactor(CpuState *cpu, uint16_t pc, uint8_t d) {
     Tay(cpu, pc);
     NegateIfMinus(cpu, (uint16_t)(pc + 0x01));
     LdxDp(cpu, (uint16_t)(pc + 0x07), d);
-    GUEST_CALL(JslGuest(cpu, (uint16_t)(pc + 0x09), MULTIPLY_SIGNED));
+    GUEST_CALL(JslGuest(cpu, (uint16_t)(pc + 0x09), AT(KdcHleMultiplySigned)));
     AslAbs(cpu, (uint16_t)(pc + 0x0d), PRODUCT);
     LdaAbs(cpu, (uint16_t)(pc + 0x10), PRODUCT_HIGH);
     RolA(cpu, (uint16_t)(pc + 0x13));
@@ -66,7 +65,7 @@ static RecompReturn ReflectFromCellCenter(CpuState *cpu) {
  * the direction to it. The matrix is in rows; the middle column is zero but for the
  * vertical axis. */
 static RecompReturn ReflectFromPoint(CpuState *cpu) {
-    GUEST_CALL(JslGuest(cpu, 0xe6c1, DIRECTION));
+    GUEST_CALL(JslGuest(cpu, 0xe6c1, AT(KdcHleDirection)));
     AslA(cpu, 0xe6c5);
     AslA(cpu, 0xe6c6);
     StaDp(cpu, 0xe6c7, 0x00);
@@ -89,8 +88,8 @@ static RecompReturn ReflectFromPoint(CpuState *cpu) {
     StaDp(cpu, 0xe6f0, M21);
     LdaLongX(cpu, 0xe6f2, OBSTACLE_MATRICES + 10);
     StaDp(cpu, 0xe6f6, M22);
-    GUEST_CALL(JslGuest(cpu, 0xe6f8, VELOCITY_TRANSFORM));
-    GUEST_CALL(JslGuest(cpu, 0xe6fc, HEADING_UPDATE));
+    GUEST_CALL(JslGuest(cpu, 0xe6f8, AT(KdcHleBallVelocityTransformFar)));
+    GUEST_CALL(JslGuest(cpu, 0xe6fc, AT(KdcHleBallHeadingUpdate)));
     return Rtl(cpu, 0xe700);
 }
 
@@ -174,12 +173,12 @@ static RecompReturn SphereTest(CpuState *cpu) {
 static RecompReturn SphereCollision(CpuState *cpu) {
     LdxDp(cpu, 0xe7b0, APART_Y);
     LdaDp(cpu, 0xe7b2, APART_Z);
-    GUEST_CALL(JslGuest(cpu, 0xe7b4, DIRECTION));
+    GUEST_CALL(JslGuest(cpu, 0xe7b4, AT(KdcHleDirection)));
     StaDp(cpu, 0xe7b8, AZIMUTH);
-    GUEST_CALL(JslGuest(cpu, 0xe7ba, SINE));
+    GUEST_CALL(JslGuest(cpu, 0xe7ba, AT(KdcHleSine)));
     StaDp(cpu, 0xe7be, SIN_AZIMUTH);
     LdaDp(cpu, 0xe7c0, AZIMUTH);
-    GUEST_CALL(JslGuest(cpu, 0xe7c2, COSINE));
+    GUEST_CALL(JslGuest(cpu, 0xe7c2, AT(KdcHleCosine)));
     StaDp(cpu, 0xe7c6, COS_AZIMUTH);
     LdaDp(cpu, 0xe7c8, APART_Y);
     GUEST_CALL(TimesFactor(cpu, 0xe7ca, SIN_AZIMUTH));
@@ -189,12 +188,12 @@ static RecompReturn SphereCollision(CpuState *cpu) {
     Clc(cpu, 0xe804);
     AdcDp(cpu, 0xe805, TERM_A);
     LdxDp(cpu, 0xe807, APART_X);
-    GUEST_CALL(JslGuest(cpu, 0xe809, DIRECTION));
+    GUEST_CALL(JslGuest(cpu, 0xe809, AT(KdcHleDirection)));
     StaDp(cpu, 0xe80d, POLAR);
-    GUEST_CALL(JslGuest(cpu, 0xe80f, SINE));
+    GUEST_CALL(JslGuest(cpu, 0xe80f, AT(KdcHleSine)));
     StaDp(cpu, 0xe813, SIN_POLAR);
     LdaDp(cpu, 0xe815, POLAR);
-    GUEST_CALL(JslGuest(cpu, 0xe817, COSINE));
+    GUEST_CALL(JslGuest(cpu, 0xe817, AT(KdcHleCosine)));
     StaDp(cpu, 0xe81b, COS_POLAR);
     LdaDp(cpu, 0xe81d, COS_AZIMUTH);
     GUEST_CALL(TimesFactor(cpu, 0xe81f, COS_POLAR));
@@ -409,10 +408,10 @@ static RecompReturn ArrowTurnPlusY(CpuState *cpu) {
 static RecompReturn ArrowTurnY(CpuState *cpu) {
     Sec(cpu, 0xed16);
     SbcAbs(cpu, 0xed17, HEADING);
-    GUEST_CALL(JslBody(cpu, 0xed1a, 0x82, VelocityRotate));
+    GUEST_CALL(JslBody(cpu, 0xed1a, VelocityRotate));
     StzAbs(cpu, 0xed1e, VELOCITY_X);
     Bra(cpu, 0xed21);
-    GUEST_CALL(JslGuest(cpu, 0xed36, HEADING_UPDATE));
+    GUEST_CALL(JslGuest(cpu, 0xed36, AT(KdcHleBallHeadingUpdate)));
     return Rtl(cpu, 0xed3a);
 }
 
@@ -433,9 +432,9 @@ static RecompReturn ArrowTurnMinusX(CpuState *cpu) {
 static RecompReturn ArrowTurnX(CpuState *cpu) {
     Sec(cpu, 0xed2b);
     SbcAbs(cpu, 0xed2c, HEADING);
-    GUEST_CALL(JslBody(cpu, 0xed2f, 0x82, VelocityRotate));
+    GUEST_CALL(JslBody(cpu, 0xed2f, VelocityRotate));
     StzAbs(cpu, 0xed33, VELOCITY_Y);
-    GUEST_CALL(JslGuest(cpu, 0xed36, HEADING_UPDATE));
+    GUEST_CALL(JslGuest(cpu, 0xed36, AT(KdcHleBallHeadingUpdate)));
     return Rtl(cpu, 0xed3a);
 }
 
@@ -443,7 +442,7 @@ static RecompReturn ArrowTurnX(CpuState *cpu) {
 static RecompReturn VelocityRotate(CpuState *cpu) {
     LdxAbs(cpu, 0xed3b, VELOCITY_X);
     LdyAbs(cpu, 0xed3e, VELOCITY_Y);
-    GUEST_CALL(JslBody(cpu, 0xed41, 0x82, VectorRotate));
+    GUEST_CALL(JslBody(cpu, 0xed41, VectorRotate));
     StxAbs(cpu, 0xed45, VELOCITY_X);
     StyAbs(cpu, 0xed48, VELOCITY_Y);
     return Rtl(cpu, 0xed4b);
@@ -457,24 +456,24 @@ static RecompReturn VectorRotate(CpuState *cpu) {
     Php(cpu, 0xed51);
     NegateIfMinus(cpu, 0xed52);
     StaDp(cpu, 0xed58, 0x40);
-    GUEST_CALL(JslGuest(cpu, 0xed5a, COSINE));
+    GUEST_CALL(JslGuest(cpu, 0xed5a, AT(KdcHleCosine)));
     LdxDp(cpu, 0xed5e, 0x4a);
-    GUEST_CALL(JslGuest(cpu, 0xed60, FIXED_MULTIPLY));
+    GUEST_CALL(JslGuest(cpu, 0xed60, AT(KdcHleBallFixedMultiply)));
     StaDp(cpu, 0xed64, 0x42);
     LdaDp(cpu, 0xed66, 0x40);
-    GUEST_CALL(JslGuest(cpu, 0xed68, SINE));
+    GUEST_CALL(JslGuest(cpu, 0xed68, AT(KdcHleSine)));
     LdxDp(cpu, 0xed6c, 0x4c);
-    GUEST_CALL(JslGuest(cpu, 0xed6e, FIXED_MULTIPLY));
+    GUEST_CALL(JslGuest(cpu, 0xed6e, AT(KdcHleBallFixedMultiply)));
     StaDp(cpu, 0xed72, 0x44);
     LdaDp(cpu, 0xed74, 0x40);
-    GUEST_CALL(JslGuest(cpu, 0xed76, SINE));
+    GUEST_CALL(JslGuest(cpu, 0xed76, AT(KdcHleSine)));
     LdxDp(cpu, 0xed7a, 0x4a);
-    GUEST_CALL(JslGuest(cpu, 0xed7c, FIXED_MULTIPLY));
+    GUEST_CALL(JslGuest(cpu, 0xed7c, AT(KdcHleBallFixedMultiply)));
     StaDp(cpu, 0xed80, 0x46);
     LdaDp(cpu, 0xed82, 0x40);
-    GUEST_CALL(JslGuest(cpu, 0xed84, COSINE));
+    GUEST_CALL(JslGuest(cpu, 0xed84, AT(KdcHleCosine)));
     LdxDp(cpu, 0xed88, 0x4c);
-    GUEST_CALL(JslGuest(cpu, 0xed8a, FIXED_MULTIPLY));
+    GUEST_CALL(JslGuest(cpu, 0xed8a, AT(KdcHleBallFixedMultiply)));
     StaDp(cpu, 0xed8e, 0x48);
     Plp(cpu, 0xed90);
     if (!Bmi(cpu, 0xed91)) {
@@ -529,30 +528,30 @@ static RecompReturn MirrorInLine(CpuState *cpu) {
     SbcDp(cpu, 0xedf3, 0x40);
     StaDp(cpu, 0xedf5, 0x42);
     LdaDp(cpu, 0xedf7, 0x42);
-    GUEST_CALL(JslGuest(cpu, 0xedf9, COSINE));
+    GUEST_CALL(JslGuest(cpu, 0xedf9, AT(KdcHleCosine)));
     StaDp(cpu, 0xedfd, 0x50);
     LdxDp(cpu, 0xedff, 0x44);
-    GUEST_CALL(JslGuest(cpu, 0xee01, MULTIPLY_SIGNED));
+    GUEST_CALL(JslGuest(cpu, 0xee01, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee05, PRODUCT_HIGH);
     AslA(cpu, 0xee08);
     StaDp(cpu, 0xee09, 0x48);
     LdaDp(cpu, 0xee0b, 0x42);
-    GUEST_CALL(JslGuest(cpu, 0xee0d, SINE));
+    GUEST_CALL(JslGuest(cpu, 0xee0d, AT(KdcHleSine)));
     StaDp(cpu, 0xee11, 0x52);
     LdxDp(cpu, 0xee13, 0x44);
-    GUEST_CALL(JslGuest(cpu, 0xee15, MULTIPLY_SIGNED));
+    GUEST_CALL(JslGuest(cpu, 0xee15, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee19, PRODUCT_HIGH);
     AslA(cpu, 0xee1c);
     StaDp(cpu, 0xee1d, 0x4a);
     LdaDp(cpu, 0xee1f, 0x52);
     LdxDp(cpu, 0xee21, 0x46);
-    GUEST_CALL(JslGuest(cpu, 0xee23, MULTIPLY_SIGNED));
+    GUEST_CALL(JslGuest(cpu, 0xee23, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee27, PRODUCT_HIGH);
     AslA(cpu, 0xee2a);
     StaDp(cpu, 0xee2b, 0x4e);
     LdaDp(cpu, 0xee2d, 0x50);
     LdxDp(cpu, 0xee2f, 0x46);
-    GUEST_CALL(JslGuest(cpu, 0xee31, MULTIPLY_SIGNED));
+    GUEST_CALL(JslGuest(cpu, 0xee31, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee35, PRODUCT_HIGH);
     AslA(cpu, 0xee38);
     StaDp(cpu, 0xee39, 0x4c);
@@ -565,30 +564,30 @@ static RecompReturn MirrorInLine(CpuState *cpu) {
     AdcDp(cpu, 0xee45, 0x4c);
     StaDp(cpu, 0xee47, 0x56);
     LdaDp(cpu, 0xee49, 0x40);
-    GUEST_CALL(JslGuest(cpu, 0xee4b, COSINE));
+    GUEST_CALL(JslGuest(cpu, 0xee4b, AT(KdcHleCosine)));
     StaDp(cpu, 0xee4f, 0x50);
     LdxDp(cpu, 0xee51, 0x54);
-    GUEST_CALL(JslGuest(cpu, 0xee53, MULTIPLY_SIGNED));
+    GUEST_CALL(JslGuest(cpu, 0xee53, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee57, PRODUCT_HIGH);
     AslA(cpu, 0xee5a);
     StaDp(cpu, 0xee5b, 0x48);
     LdaDp(cpu, 0xee5d, 0x40);
-    GUEST_CALL(JslGuest(cpu, 0xee5f, SINE));
+    GUEST_CALL(JslGuest(cpu, 0xee5f, AT(KdcHleSine)));
     StaDp(cpu, 0xee63, 0x52);
     LdxDp(cpu, 0xee65, 0x54);
-    GUEST_CALL(JslGuest(cpu, 0xee67, MULTIPLY_SIGNED));
+    GUEST_CALL(JslGuest(cpu, 0xee67, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee6b, PRODUCT_HIGH);
     AslA(cpu, 0xee6e);
     StaDp(cpu, 0xee6f, 0x4a);
     LdaDp(cpu, 0xee71, 0x52);
     LdxDp(cpu, 0xee73, 0x56);
-    GUEST_CALL(JslGuest(cpu, 0xee75, MULTIPLY_SIGNED));
+    GUEST_CALL(JslGuest(cpu, 0xee75, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee79, PRODUCT_HIGH);
     AslA(cpu, 0xee7c);
     StaDp(cpu, 0xee7d, 0x4e);
     LdaDp(cpu, 0xee7f, 0x50);
     LdxDp(cpu, 0xee81, 0x56);
-    GUEST_CALL(JslGuest(cpu, 0xee83, MULTIPLY_SIGNED));
+    GUEST_CALL(JslGuest(cpu, 0xee83, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee87, PRODUCT_HIGH);
     AslA(cpu, 0xee8a);
     StaDp(cpu, 0xee8b, 0x4c);
@@ -636,8 +635,8 @@ static RecompReturn SparkDestroyObject(CpuState *cpu) {
 /* $82:EED8 */
 static RecompReturn ImpactEffect(CpuState *cpu) {
     LdaImm(cpu, 0xeed8, 0x002f);
-    GUEST_CALL(JslGuest(cpu, 0xeedb, TASK_CREATE_WORLD));
-    LdaAbs(cpu, 0xeedf, PLAYER);
+    GUEST_CALL(JslGuest(cpu, 0xeedb, AT(KdcHleTaskCreateWorld)));
+    LdaAbs(cpu, 0xeedf, LIVE_PLAYER);
     StaAbsY(cpu, 0xeee2, TASK_PLAYER);
     LdaAbs(cpu, 0xeee5, HEADING_HALF_STEP);
     LsrA(cpu, 0xeee8);
@@ -663,15 +662,15 @@ static RecompReturn MinimumSpeed(CpuState *cpu) {
         CmpImm(cpu, 0xef44, 0);
         if (!Bne(cpu, 0xef47)) {
             LdaAbs(cpu, 0xef49, LAST_HEADING);
-            GUEST_CALL(JslGuest(cpu, 0xef4c, COSINE));
+            GUEST_CALL(JslGuest(cpu, 0xef4c, AT(KdcHleCosine)));
             LdxDp(cpu, 0xef50, 0xbe);
-            GUEST_CALL(JslGuest(cpu, 0xef52, MULTIPLY_SIGNED));
+            GUEST_CALL(JslGuest(cpu, 0xef52, AT(KdcHleMultiplySigned)));
             LdxAbs(cpu, 0xef56, PRODUCT_HIGH);
             Phx(cpu, 0xef59);
             LdaAbs(cpu, 0xef5a, LAST_HEADING);
-            GUEST_CALL(JslGuest(cpu, 0xef5d, SINE));
+            GUEST_CALL(JslGuest(cpu, 0xef5d, AT(KdcHleSine)));
             LdxDp(cpu, 0xef61, 0xbe);
-            GUEST_CALL(JslGuest(cpu, 0xef63, MULTIPLY_SIGNED));
+            GUEST_CALL(JslGuest(cpu, 0xef63, AT(KdcHleMultiplySigned)));
             LdyAbs(cpu, 0xef67, PRODUCT_HIGH);
             Plx(cpu, 0xef6a);
             Bra(cpu, 0xef6b);

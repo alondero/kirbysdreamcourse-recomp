@@ -7,12 +7,9 @@
 #include "decomp_player_state.h"
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
 
 enum {
-    ACTIVE_PLAYER = 0x1807,        /* word offset of the player on turn */
-    MARSHALLED_PLAYER = 0x180b,    /* word offset used by load and store */
-    LIVE_REST_WORD = 0xda2c,
-    STORED_REST_SOURCE = 0xd9da,
     BALL_LIVE = 0xd9ec,            /* sixteen consecutive words */
     BALL_SNAPSHOT = 0xda0c,
 };
@@ -96,7 +93,7 @@ enum { PLAYER_FIELD_COUNT = sizeof(kPlayerFields) / sizeof(kPlayerFields[0]) };
 /* $82:EFCF: saved words of the marshalled player into the live record. */
 static RecompReturn PlayerStateLoad(CpuState *cpu) {
     uint16_t pc = 0xefd2;
-    LdxAbs(cpu, 0xefcf, MARSHALLED_PLAYER);
+    LdxAbs(cpu, 0xefcf, LIVE_PLAYER);
     for (unsigned i = 0; i < PLAYER_FIELD_COUNT; ++i, pc += 6) {
         LdaAbsX(cpu, pc, kPlayerFields[i].saved);
         StaAbs(cpu, (uint16_t)(pc + 3), kPlayerFields[i].live);
@@ -108,10 +105,10 @@ static RecompReturn PlayerStateLoad(CpuState *cpu) {
  * stored back from $D9DA. That is how the original behaves. */
 static RecompReturn PlayerStateStore(CpuState *cpu) {
     uint16_t pc = 0xf162;
-    LdxAbs(cpu, 0xf15f, MARSHALLED_PLAYER);
+    LdxAbs(cpu, 0xf15f, LIVE_PLAYER);
     for (unsigned i = 0; i < PLAYER_FIELD_COUNT; ++i, pc += 6) {
         uint16_t live = kPlayerFields[i].live;
-        LdaAbs(cpu, pc, live == LIVE_REST_WORD ? STORED_REST_SOURCE : live);
+        LdaAbs(cpu, pc, live == WARP_HEADING_BASE ? HEADING : live);
         StaAbsX(cpu, (uint16_t)(pc + 3), kPlayerFields[i].saved);
     }
     return Rtl(cpu, pc);
@@ -121,7 +118,7 @@ static RecompReturn PlayerStateStore(CpuState *cpu) {
 static RecompReturn PlayerMotionClear(CpuState *cpu) {
     static const uint16_t kCleared[] = { 0xd87a, 0xd87e, 0xd882, 0xd8a6, 0xd86e };
     uint16_t pc = 0xf2f2;
-    LdxAbs(cpu, 0xf2ef, ACTIVE_PLAYER);
+    LdxAbs(cpu, 0xf2ef, WAITING_PLAYER);
     for (unsigned i = 0; i < 5; ++i, pc += 3) StzAbsX(cpu, pc, kCleared[i]);
     return Rtl(cpu, pc);
 }

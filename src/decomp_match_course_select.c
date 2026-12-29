@@ -14,10 +14,8 @@
 enum {
     /* Memory and tables. */
     PAD_HELD = 0x67, PAD_PRESSED = 0x6b, FADE_REQUEST = 0x7f, PALETTES_CHANGED = 0xa0,
-    PALETTE_COLORS = 0x0400, MATCH_WINS_PLAYER_2 = 0xd800, MATCH_TIES = 0xd802,
-    MATCH_WINS_SHOWN = 0xd804, MATCH_WINS_PLAYER_2_SHOWN = 0xd806, MATCH_TIES_SHOWN = 0xd808,
-    PLAYER_ABILITY = 0xd852, TALLY_TILES = 0xdadc, TALLY_TILES_LOWER = 0xdb1c,
-    EXTRA_COURSES = 0xeab9, COURSE_CHOSEN = 0xecdf, COURSE_COLOR_PLACES = 0x83d846,
+   TALLY_TILES = 0xdadc, 
+   COURSE_COLOR_PLACES = 0x83d846,
     COURSE_COLOR_SOURCES = 0x83d847, FRAME_COLOR_PLACES = 0x83d848,
     FRAME_COLOR_SOURCES = 0x83d849, TALLY_DIGITS = 0x94f1aa, TALLY_DIGITS_LOWER = 0x94f1be,
     EXTRA_COURSE_COLORS = 0x98d6bc,
@@ -46,23 +44,23 @@ static RecompReturn MatchCourseColorsCopy(CpuState *cpu);
  * screen blank. */
 static RecompReturn MatchCourseSelect(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslBody(cpu, 0xd535, 0x80, SceneReset));
+    GUEST_CALL(JslBody(cpu, 0xd535, SceneReset));
     LdaImm(cpu, 0xd539, COURSE_SELECT_LAYOUT);
-    GUEST_CALL(JslBody(cpu, 0xd53c, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xd53c, DisplayLayoutLoad));
     /* The pictures of the courses, the windows and the tilemaps. */
     LdaImm(cpu, 0xd540, 0x8d);
     LdxImm(cpu, 0xd543, 0xb825);
-    JSL_AWAY(0xd546, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xd546, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xd54a, 0xd6d7));
     LdaImm(cpu, 0xd551, 0x92);
     LdxImm(cpu, 0xd554, 0xf368);
-    JSL_AWAY(0xd557, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xd557, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xd55b, 0xd6e0));
     LdaImm(cpu, 0xd562, 2);
-    JSL_AWAY(0xd565, 0x80cd89);   /* WindowGraphicsLoad */
+    JSL_AWAY(0xd565, AT(WindowGraphicsLoad));
     LdaImm(cpu, 0xd569, 0x92);
     LdxImm(cpu, 0xd56c, 0x9a23);
-    JSL_AWAY(0xd56f, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xd56f, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xd573, 0xd6e9));
     /* All palettes to the copy of the palette memory. */
     LdaImm(cpu, 0xd57a, 0x200);
@@ -114,23 +112,23 @@ static RecompReturn MatchCourseSelect(CpuState *cpu) {
     StzAbs(cpu, 0xd60a, COURSE_CHOSEN);
     /* Light it and draw the tally as it was. */
     GUEST_CALL(JsrBody(cpu, 0xd60d, MatchCourseHighlight));
-    JSR_AWAY(0xd610, 0x83d761);   /* MatchTallyLoad */
+    JSR_AWAY(0xd610, AT(MatchTallyLoad));
     /* Both players show ability $C here; the panel tasks read it. */
     SetAbs(cpu, 0xd613, PLAYER_ABILITY, 0xc);
-    StaAbs(cpu, 0xd619, 0xd854);
+    StaAbs(cpu, 0xd619, PLAYER_2_ABILITY);
     GUEST_CALL(CreateTask(cpu, 0xd61c, TASK_ABILITY_PANEL));
     GUEST_CALL(CreateTask(cpu, 0xd623, TASK_COURSE_BLINK));
-    JSL_AWAY(0xd62a, 0x808f5b);
+    JSL_AWAY(0xd62a, AT(KdcFlowFrameStep));
     SetAbs(cpu, 0xd62e, FADE_REQUEST, FADE_IN);
     GUEST_CALL(PlayMusic(cpu, 0xd634, MUSIC_COURSE_SELECT));
-    JSL_AWAY(0xd63b, 0x808fc8);   /* ScreenFadeInWait */
+    JSL_AWAY(0xd63b, AT(ScreenFadeInWait));
     /* The first press counts at once. Then show what the last match changed. */
     SetDp(cpu, 0xd63f, REPEAT_DELAY, 1);
     StzDp(cpu, 0xd644, REPEATING);
-    JSR_AWAY(0xd646, 0x83d6fa);   /* MatchTallyUpdate */
+    JSR_AWAY(0xd646, AT(MatchTallyUpdate));
     for (;;) {
         /* Nothing held: the next press counts at once again. */
-        JSL_AWAY(0xd649, 0x808f5b);
+        JSL_AWAY(0xd649, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0xd64d, PAD_HELD);
         AndImm(cpu, 0xd650, BUTTONS_COURSE_SELECT);
         if (!Bne(cpu, 0xd653)) {
@@ -177,8 +175,8 @@ static RecompReturn MatchCourseSelect(CpuState *cpu) {
     IncAbs(cpu, 0xd6a7, COURSE_CHOSEN);
     GUEST_CALL(PlaySound(cpu, 0xd6aa, SOUND_START));
     LdaImm(cpu, 0xd6b1, FRAMES_ONE_SECOND);
-    JSL_AWAY(0xd6b4, 0x808faa);   /* MenuWaitFrames */
-    JSL_AWAY(0xd6b8, 0x808fd8);   /* ScreenFadeOut */
+    JSL_AWAY(0xd6b4, AT(MenuWaitFrames));
+    JSL_AWAY(0xd6b8, AT(ScreenFadeOut));
     /* Match courses are $10-$13 and, for the extra ones, $18-$1B. */
     LdaAbs(cpu, 0xd6bc, COURSE);
     AddImm(cpu, 0xd6bf, MATCH_COURSES);
@@ -211,7 +209,7 @@ static RecompReturn MatchTallyUpdate(CpuState *cpu) {
     }
     /* Let the players see the old numbers for a second. */
     LdaImm(cpu, 0xd712, FRAMES_ONE_SECOND);
-    JSL_AWAY(0xd715, 0x808faa);   /* MenuWaitFrames */
+    JSL_AWAY(0xd715, AT(MenuWaitFrames));
     for (unsigned i = 0; i < 3; ++i) {
         LdaAbs(cpu, (uint16_t)(0xd719 + 6 * i), (uint16_t)(MATCH_WINS + 2 * i));
         StaAbs(cpu, (uint16_t)(0xd71c + 6 * i), (uint16_t)(MATCH_WINS_SHOWN + 2 * i));
@@ -221,16 +219,16 @@ static RecompReturn MatchTallyUpdate(CpuState *cpu) {
     LdxAbs(cpu, 0xd72e, MATCH_LEAD);
     CpxImm(cpu, 0xd731, LEAD_TIE);
     if (!Beq(cpu, 0xd734)) {
-        SetAbs(cpu, 0xd736, 0xd7ea, 3);
+        SetAbs(cpu, 0xd736, STAR_LEAD_SIZE, 3);
         LdxAbs(cpu, 0xd73c, MATCH_LEAD);
         if (!Beq(cpu, 0xd73f)) LdaImm(cpu, 0xd741, 0xfffd);
-        StaAbs(cpu, 0xd744, 0xd7e8);
+        StaAbs(cpu, 0xd744, STAR_LEAD);
         LdxImm(cpu, 0xd747, 1);
-        JSL_AWAY(0xd74a, 0x83b12a);   /* PortraitReactionsRun */
+        JSL_AWAY(0xd74a, AT(PortraitReactionsRun));
     }
 at_d74e:
-    StzAbs(cpu, 0xd74e, 0xd7ea);
-    StzAbs(cpu, 0xd751, 0xd7e8);
+    StzAbs(cpu, 0xd74e, STAR_LEAD_SIZE);
+    StzAbs(cpu, 0xd751, STAR_LEAD);
     StzAbs(cpu, 0xd754, 0xd7e4);
     StzAbs(cpu, 0xd757, 0xd7e6);
     SetAbs(cpu, 0xd75a, 0xece1, 0xffff);
@@ -244,7 +242,7 @@ static RecompReturn MatchTallyLoad(CpuState *cpu) {
     LdaImm(cpu, 0xd761, 0x94);
     LdxImm(cpu, 0xd764, 0xdfa8);
     LdyImm(cpu, 0xd767, 0xdadc);
-    JSL_AWAY(0xd76a, 0x809f18);   /* KdcHleCourseStreamDecode */
+    JSL_AWAY(0xd76a, AT(KdcHleCourseStreamDecode));
     return MatchTallyDraw(cpu);
     }
 }
@@ -283,7 +281,7 @@ static RecompReturn MatchTallyDraw(CpuState *cpu) {
  * color), Y = offset of the last digit. Draw two digits. */
 static RecompReturn MatchTallyNumber(CpuState *cpu) {
     StxDp(cpu, 0xd7b2, 0xb6);
-    GUEST_CALL(JslBody(cpu, 0xd7b4, 0x83, NumberToDigits));
+    GUEST_CALL(JslBody(cpu, 0xd7b4, NumberToDigits));
     LdaDp(cpu, 0xd7b8, OLD_COURSE);
     GUEST_CALL(JsrBody(cpu, 0xd7ba, MatchTallyDigit));
     LdaDp(cpu, 0xd7bd, 0x43);
@@ -349,7 +347,7 @@ static RecompReturn MatchCourseColorsCopy(CpuState *cpu) {
     AddDp(cpu, 0xd81e, 0x02);
     Tax(cpu, 0xd821);
     LdaImm(cpu, 0xd822, 0xa);
-    GUEST_CALL(JslGuest(cpu, 0xd825, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xd825, AT(KdcHlePaletteCopy)));
     /* Its frame; the same for normal and extra courses. */
     LdxDp(cpu, 0xd829, 0xba);
     LdaLongX(cpu, 0xd82b, FRAME_COLOR_PLACES);
@@ -360,7 +358,7 @@ static RecompReturn MatchCourseColorsCopy(CpuState *cpu) {
     AddDp(cpu, 0xd83a, 0x00);
     Tax(cpu, 0xd83d);
     LdaImm(cpu, 0xd83e, 0xe);
-    GUEST_CALL(JslGuest(cpu, 0xd841, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xd841, AT(KdcHlePaletteCopy)));
     return Rts(cpu, 0xd845);
 }
 

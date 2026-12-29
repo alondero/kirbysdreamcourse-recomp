@@ -16,16 +16,14 @@
 
 enum {
     /* Memory and tables. */
-    DECODE_STREAM = 0xa2, DECODE_STREAM_BANK = 0xa4, DECODE_OUTPUT = 0xa5, FADE_BUSY = 0xab,
+   DECODE_STREAM = 0xa2, DECODE_STREAM_BANK = 0xa4, DECODE_OUTPUT = 0xa5, 
     DECODE_OUTPUT_PLACE = 0xad, DECODE_STREAM_PLACE = 0xaf, STREAM_CHUNK = 0xb1,
     STREAM_UPLOAD_LIST = 0xb5, STREAM_VRAM = 0xb7, DISSOLVE_MODE = 0x083c,
     DISSOLVE_TILE_BYTES = 0x0840, DISSOLVE_TILES = 0x0844, DISSOLVE_SOURCE = 0x0848,
     DISSOLVE_SOURCE_BANK = 0x084c, DISSOLVE_LIST = 0x0850, DISSOLVE_STEP = 0x0854,
-    DISSOLVE_SLOT = 0x0858, DISSOLVE_LIST_BYTES = 0x4ddb, DISSOLVE_LIST_SOURCE = 0x4ddd,
-    DISSOLVE_LIST_VRAM = 0x4de0, TASK_STREAM = 0x531c, TASK_STREAM_BANK = 0x539c,
-    TASK_OUTPUT = 0x541c, TASK_OUTPUT_BANK = 0x549c, TASK_PART_BYTES = 0x551c,
-    TASK_DECODE_BUSY = 0x559c, TASK_OUTPUT_PLACE = 0x561c, TASK_STREAM_PLACE = 0x569c,
-    TASK_UPLOAD_LIST = 0x571c, TASK_VRAM = 0x579c, DISSOLVE_LIST_PLACES = 0x809200,
+   DISSOLVE_LIST_BYTES = 0x4ddb, DISSOLVE_LIST_SOURCE = 0x4ddd,
+   DISSOLVE_LIST_VRAM = 0x4de0, TASK_STREAM_BANK = 0x539c,
+   DISSOLVE_LIST_PLACES = 0x809200,
     DISSOLVE_BUFFER_PLACES = 0x809204, DISSOLVE_ORDER = 0x809271, DISSOLVE_PIXEL_SET = 0x80931c,
     DISSOLVE_PIXEL_CLEAR = 0x80932c,
 
@@ -219,7 +217,7 @@ static RecompReturn DissolvePixel(CpuState *cpu) {
     StaDp(cpu, 0x9265, DISSOLVE_COLUMN);
     GUEST_CALL(JsrBody(cpu, 0x9267, DissolveTiles));
     LdaDp(cpu, 0x926a, DISSOLVE_LIST_HERE);
-    GUEST_CALL(JslGuest(cpu, 0x926c, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0x926c, AT(KdcHleUploadListQueue)));
     return Rts(cpu, 0x9270);
 }
 
@@ -363,7 +361,7 @@ static RecompReturn PacedUploadTask(CpuState *cpu) {
     Plb(cpu, 0xa0ab);
     LdaDp(cpu, 0xa0ac, 0xb6);
     LdyDp(cpu, 0xa0ae, 0xb8);
-    GUEST_CALL(JslGuest(cpu, 0xa0b0, 0x80a206));   /* KdcHlePacedStreamDecode */
+    GUEST_CALL(JslGuest(cpu, 0xa0b0, AT(KdcHlePacedStreamDecode)));
     Plb(cpu, 0xa0b4);
     Bra(cpu, 0xa0b5);
     goto at_a0ed;
@@ -388,7 +386,7 @@ static RecompReturn PacedUploadTask(CpuState *cpu) {
         LdaAbsY(cpu, 0xa0e3, TASK_OUTPUT_BANK);
         Pha(cpu, 0xa0e6);
         Plb(cpu, 0xa0e7);
-        GUEST_CALL(JslGuest(cpu, 0xa0e8, 0x80a206));   /* KdcHlePacedStreamDecode */
+        GUEST_CALL(JslGuest(cpu, 0xa0e8, AT(KdcHlePacedStreamDecode)));
         Plb(cpu, 0xa0ec);
     at_a0ed:
         /* Save the decoder's state and upload the part. */
@@ -398,7 +396,7 @@ static RecompReturn PacedUploadTask(CpuState *cpu) {
         LdaAbs(cpu, 0xa0f5, DECODE_STREAM_PLACE);
         StaAbsY(cpu, 0xa0f8, TASK_STREAM_PLACE);
         LdaAbsY(cpu, 0xa0fb, TASK_UPLOAD_LIST);
-        GUEST_CALL(JslGuest(cpu, 0xa0fe, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xa0fe, AT(KdcHleUploadListQueue)));
         /* Move the list on to the next part. VRAM addresses count words. */
         LdxDp(cpu, 0xa102, DP_TASK);
         LdaAbsX(cpu, 0xa104, TASK_UPLOAD_LIST);
@@ -423,8 +421,7 @@ static RecompReturn PacedUploadTask(CpuState *cpu) {
     }
     SLEEP(0xa137, 2);
     LdyDp(cpu, 0xa13e, DP_TASK);
-    JmpLong(cpu, 0xa140, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa140, KdcHleTaskFree);
     }
 }
 
@@ -479,7 +476,7 @@ static RecompReturn PacedDecodeTask(CpuState *cpu) {
     Plb(cpu, 0xa18e);
     LdaDp(cpu, 0xa18f, 0xb6);
     LdyDp(cpu, 0xa191, 0xb8);
-    GUEST_CALL(JslGuest(cpu, 0xa193, 0x80a206));   /* KdcHlePacedStreamDecode */
+    GUEST_CALL(JslGuest(cpu, 0xa193, AT(KdcHlePacedStreamDecode)));
     Plb(cpu, 0xa197);
     Bra(cpu, 0xa198);
     goto at_a1d0;
@@ -503,7 +500,7 @@ static RecompReturn PacedDecodeTask(CpuState *cpu) {
         LdaAbsY(cpu, 0xa1c6, TASK_OUTPUT_BANK);
         Pha(cpu, 0xa1c9);
         Plb(cpu, 0xa1ca);
-        GUEST_CALL(JslGuest(cpu, 0xa1cb, 0x80a206));   /* KdcHlePacedStreamDecode */
+        GUEST_CALL(JslGuest(cpu, 0xa1cb, AT(KdcHlePacedStreamDecode)));
         Plb(cpu, 0xa1cf);
     at_a1d0:
         /* Save the decoder's state. */
@@ -520,8 +517,7 @@ static RecompReturn PacedDecodeTask(CpuState *cpu) {
     }
     SLEEP(0xa1f0, 2);
     LdyDp(cpu, 0xa1f7, DP_TASK);
-    JmpLong(cpu, 0xa1f9, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa1f9, KdcHleTaskFree);
     }
 }
 
@@ -613,7 +609,7 @@ RecompReturn SoundDriverBoot(CpuState *cpu) {
         CpxImm(cpu, 0xaa7a, 1);
         LdaImm(cpu, 0xaa7d, 0);
         RolA(cpu, 0xaa7f);
-        StaAbs(cpu, 0xaa80, 0x2141);
+        StaAbs(cpu, 0xaa80, APU_EFFECT);
         AdcImm(cpu, 0xaa83, 0x7f);
         Pla(cpu, 0xaa85);
         StaAbs(cpu, 0xaa86, APU_COMMAND);

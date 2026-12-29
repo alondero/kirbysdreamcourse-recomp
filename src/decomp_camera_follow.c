@@ -17,14 +17,6 @@
 
 enum {
     /* Memory and tables. */
-    PLAYER_INDEX = 0x1809, CAMERA_TRAIL_X = 0x38c2, CAMERA_TRAIL_Y = 0x38c4,
-    CAMERA_OFFSET_X = 0x38c6, CAMERA_OFFSET_Y = 0x38c8, CAMERA_FOLLOW_PHASE = 0x39d6,
-    PLAYER_STOPPED = 0xd842, PLAYER_FELL_OUT = 0xd876, PLAYER_VELOCITY_X = 0xd87a,
-    PLAYER_VELOCITY_Y = 0xd87e, PLAYER_VELOCITY_Z = 0xd882, STOPPED = 0xd9be, VELOCITY_X = 0xd9d4,
-    VELOCITY_Y = 0xd9d6, VELOCITY_Z = 0xd9d8, BALL_PICTURE_X_FRACTION = 0xda56,
-    BALL_PICTURE_X = 0xda58, BALL_PICTURE_Y_FRACTION = 0xda5a, BALL_PICTURE_Y = 0xda5c,
-    OLD_PICTURE_X_FRACTION = 0xda5e, OLD_PICTURE_X = 0xda60, OLD_PICTURE_Y_FRACTION = 0xda62,
-    OLD_PICTURE_Y = 0xda64,
 
     /* Direct page. */
     GOAL_X = 0x08, GOAL_Y = 0x0a, NEXT_X = 0x0c, NEXT_Y = 0x0e, FOLLOWED_BALL = 0x10,
@@ -45,7 +37,7 @@ static RecompReturn CameraTrailUpdate(CpuState *cpu);
 RecompReturn CameraFollowBall(CpuState *cpu) {
     /* The live ball belongs to the player on turn: follow it while it moves. */
     LdaAbs(cpu, 0xb943, TURN);
-    CmpAbs(cpu, 0xb946, PLAYER_INDEX);
+    CmpAbs(cpu, 0xb946, LIVE_PLAYER_INDEX);
     if (!Bne(cpu, 0xb949)) {
         LdaAbs(cpu, 0xb94b, STOPPED);
         if (!Bne(cpu, 0xb94e)) {
@@ -62,7 +54,7 @@ RecompReturn CameraFollowBall(CpuState *cpu) {
     }
     /* It is the other ball: follow it only when the ball of the player on turn has stopped
      * or fallen. */
-    LdxAbs(cpu, 0xb961, PLAYER_WORD);
+    LdxAbs(cpu, 0xb961, TURN_PLAYER);
     LdaAbsX(cpu, 0xb964, PLAYER_FELL_OUT);
     AndImm(cpu, 0xb967, 1);
     if (!Bne(cpu, 0xb96a)) {

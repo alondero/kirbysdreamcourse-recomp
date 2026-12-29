@@ -18,17 +18,11 @@
 
 enum {
     /* Memory and tables. */
-    BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, PALETTES_CHANGED = 0xa0, PALETTE_COLORS = 0x0400,
-    COLOR_0B = 0x0416, COLOR_0F = 0x041e, COLOR_1E = 0x043c, COLOR_1F = 0x043e, COLOR_3B = 0x0476,
-    COLOR_6A = 0x04d4, COLOR_71 = 0x04e2, COLOR_7F = 0x04fe, TASK_WORD_B = 0x531c,
-    TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c, TASK_WORD_H = 0x551c,
-    TASK_WORD_I = 0x559c, TASK_LOOPS = 0x631c, TASK_LOOPS_A = 0x639c, WATER_OFF = 0x69ca,
-    WATER_FROZEN = 0x69da, LAST_FOE_KIND = 0x6a00, CUP_OPEN = 0x6a02, PLAYER_IN_VENT = 0x6a1e,
-    PLAYER_2_IN_VENT = 0x6a20, SPINNERS_ON = 0x6a2a, SKY_SWITCH_USES = 0x6a3a,
-    LAST_MATCH_WINNER = 0xd7fc, MATCH_WINS_PLAYER_2 = 0xd800, MATCH_TIES = 0xd802,
-    MATCH_WINS_SHOWN = 0xd804, MATCH_WINS_PLAYER_2_SHOWN = 0xd806, MATCH_TIES_SHOWN = 0xd808,
-    PLAYER_EFFECT = 0xd85a, PLAYER_IN_WATER = 0xd872, PLAYER_BRAKE_TIME = 0xd9aa,
-    SCREEN_TIMER = 0xea82, EXTRA_COURSES = 0xeab9, COURSE_CHOSEN = 0xecdf,
+   BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, PALETTES_CHANGED = 0xa0, 
+   COLOR_0B = 0x0416, COLOR_0F = 0x041e, COLOR_3B = 0x0476,
+   COLOR_6A = 0x04d4, COLOR_71 = 0x04e2, COLOR_7F = 0x04fe, 
+   LAST_MATCH_WINNER = 0xd7fc, 
+   PLAYER_BRAKE_TIME = 0xd9aa,
     INTRO_COLOR_LISTS = 0x84809f, FLOOR_GLOW_STEPS = 0x84828b, WATER_RIPPLE_FRAMES = 0x848576,
     WATER_RIPPLE_STEPS = 0x84857e, LEADER_COLORS = 0x848dc5, LEADER_COLOR_A = 0x848dcb,
     LEADER_COLOR_B = 0x848dcd, MEDAL_COLOR_ORDER = 0x848e1e, TITLE_GLEAM = 0x98cc3e,
@@ -69,7 +63,7 @@ static RecompReturn IntroScreenColors(CpuState *cpu) {
     for (;;) {
         LdaAbsY(cpu, 0x806c, TASK_WORD_B);
         LdaWordTable(cpu, 0x806f, INTRO_COLOR_LISTS);
-        GUEST_CALL(JslBody(cpu, 0x8075, 0x80, CopyCoursePalette));
+        GUEST_CALL(JslBody(cpu, 0x8075, CopyCoursePalette));
         LdxDp(cpu, 0x8079, DP_TASK);
         IncAbsX(cpu, 0x807b, TASK_WORD_B);
         Txy(cpu, 0x807e);
@@ -82,8 +76,7 @@ static RecompReturn IntroScreenColors(CpuState *cpu) {
     SLEEP(0x808f, 89);
     IncAbs(cpu, 0x8096, SCREEN_TIMER);
     LdyDp(cpu, 0x8099, DP_TASK);
-    JmpLong(cpu, 0x809b, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x809b, KdcHleTaskFree);
     }
 }
 
@@ -108,7 +101,7 @@ static RecompReturn CupGlow(CpuState *cpu) {
         Tax(cpu, 0x810e);
         LdyImm(cpu, 0x810f, CUP_COLOR);
         LdaImm(cpu, 0x8112, FIVE_COLORS);
-        GUEST_CALL(JslGuest(cpu, 0x8115, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0x8115, AT(KdcHlePaletteCopy)));
         LdyDp(cpu, 0x8119, DP_TASK);
         SLEEP(0x811b, 7);
         Bra(cpu, 0x8122);
@@ -126,7 +119,7 @@ static RecompReturn CupGlow(CpuState *cpu) {
         Tax(cpu, 0x813c);
         LdyImm(cpu, 0x813d, CUP_COLOR);
         LdaImm(cpu, 0x8140, FIVE_COLORS);
-        GUEST_CALL(JslGuest(cpu, 0x8143, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0x8143, AT(KdcHlePaletteCopy)));
         LdyDp(cpu, 0x8147, DP_TASK);
         SLEEP(0x8149, 3);
         Bra(cpu, 0x8150);
@@ -158,7 +151,7 @@ static RecompReturn CourseGlow(CpuState *cpu) {
     StaAbsY(cpu, 0x816a, TASK_WORD_A);
     StaAbsY(cpu, 0x816d, TASK_WORD_H);
     StaAbsY(cpu, 0x8170, TASK_WORD_I);
-    SetTaskUpdate(cpu, 0x8173, 0x8481b7);   /* CourseGlowSecondColor */
+    SetTaskUpdate(cpu, 0x8173, AT(CourseGlowSecondColor));
     for (;;) {
         Tyx(cpu, 0x817f);
         LdyImm(cpu, 0x8180, 1);
@@ -222,7 +215,7 @@ static RecompReturn VentGlow(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x81f0, TASK_WORD_B, 0xffff);
     StaAbsY(cpu, 0x81f6, TASK_WORD_A);
-    SetTaskUpdate(cpu, 0x81f9, 0x848240);   /* VentGlowDirection */
+    SetTaskUpdate(cpu, 0x81f9, AT(VentGlowDirection));
     for (;;) {
         SLEEP(0x8205, 1);
         LdaAbsY(cpu, 0x820c, TASK_WORD_B);
@@ -299,10 +292,10 @@ static RecompReturn FloorGlowRun(CpuState *cpu) {
         Tax(cpu, 0x8275);
         LdyImm(cpu, 0x8276, FLOOR_GLOW_COLOR);
         LdaImm(cpu, 0x8279, FIVE_COLORS);
-        GUEST_CALL(JslGuest(cpu, 0x827c, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0x827c, AT(KdcHlePaletteCopy)));
         LdyDp(cpu, 0x8280, DP_TASK);
         LdaAbsY(cpu, 0x8282, TASK_WORD_A);
-        JSL_AWAY(0x8285, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0x8285, AT(TaskSleep));
         Bra(cpu, 0x8289);
     }
     }
@@ -319,21 +312,21 @@ static RecompReturn WaterColors(CpuState *cpu) {
         SetAbsY(cpu, 0x8293, TASK_WORD_B, 0xffff);
         SetAbsY(cpu, 0x8299, TASK_WORD_A, 1);
         LdaAbs(cpu, 0x829f, LESSON);
-        if (Beq(cpu, 0x82a2)) return JumpAway(cpu, 0x8482b2);
+        if (Beq(cpu, 0x82a2)) return JumpAway(cpu, AT(KdcFlowPaletteScripts));
         SetAbsY(cpu, 0x82a4, TASK_WORD_C, LESSON_WATER_DAY);
         SetAbsY(cpu, 0x82aa, TASK_WORD_D, LESSON_WATER_NIGHT);
         Bra(cpu, 0x82b0);
         /* Water that ripples. Remember the sky and look for a change every frame. */
     case 0x82c3:
-        LdaAbs(cpu, 0x82c3, ALTERNATE_COLORS);
+        LdaAbs(cpu, 0x82c3, IS_NIGHT);
         StaAbsY(cpu, 0x82c6, TASK_WORD_H);
-        SetTaskUpdate(cpu, 0x82c9, 0x848533);   /* WaterRipple */
+        SetTaskUpdate(cpu, 0x82c9, AT(WaterRipple));
         for (;;) {
             SLEEP(0x82d5, 0);
             LdaAbs(cpu, 0x82dc, WATER_FROZEN);
             if (Bne(cpu, 0x82df)) break;
             Tyx(cpu, 0x82e1);
-            LdaAbs(cpu, 0x82e2, ALTERNATE_COLORS);
+            LdaAbs(cpu, 0x82e2, IS_NIGHT);
             CmpAbsX(cpu, 0x82e5, TASK_WORD_H);
             if (!Beq(cpu, 0x82e8)) {
                 /* Day or night has just begun: show the palette now, not at the next ripple. */
@@ -347,7 +340,7 @@ static RecompReturn WaterColors(CpuState *cpu) {
                 }
                 LdaAbs(cpu, 0x82f8, WATER_OFF);
                 if (!Bne(cpu, 0x82fb)) {
-                    GUEST_CALL(JslBody(cpu, 0x82fd, 0x84, WaterColorsCopy));
+                    GUEST_CALL(JslBody(cpu, 0x82fd, WaterColorsCopy));
                     LdyDp(cpu, 0x8301, DP_TASK);
                     Bra(cpu, 0x8303);
                 }
@@ -439,7 +432,7 @@ static RecompReturn WaterRipple(CpuState *cpu) {
     StaAbsY(cpu, 0x854e, TASK_WORD_A);
     /* Day or night. */
     LdxAbsY(cpu, 0x8551, TASK_WORD_C);
-    LdaAbs(cpu, 0x8554, ALTERNATE_COLORS);
+    LdaAbs(cpu, 0x8554, IS_NIGHT);
     if (Beq(cpu, 0x8557)) return WaterColorsCopy(cpu);
     LdxAbsY(cpu, 0x8559, TASK_WORD_D);
     return WaterColorsCopy(cpu);
@@ -455,7 +448,7 @@ static RecompReturn WaterColorsCopy(CpuState *cpu) {
     Tax(cpu, 0x856a);
     LdaImm(cpu, 0x856b, SEVEN_COLORS);
     LdyImm(cpu, 0x856e, WATER_COLOR);
-    GUEST_CALL(JslGuest(cpu, 0x8571, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0x8571, AT(KdcHlePaletteCopy)));
     return WaterRippleDone(cpu);
 }
 
@@ -469,10 +462,10 @@ static RecompReturn WaterRippleDone(CpuState *cpu) {
  * dead colors and end. */
 static RecompReturn SkySwitchColors(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0x8586, 0x84869d);   /* SwitchBlink */
+    SetTaskUpdate(cpu, 0x8586, AT(SwitchBlink));
     SetAbsY(cpu, 0x8592, TASK_WORD_D, SKY_SWITCH_COLOR);
     /* Night first, if the course starts dark. */
-    LdaAbs(cpu, 0x8598, ALTERNATE_COLORS);
+    LdaAbs(cpu, 0x8598, IS_NIGHT);
     if (Beq(cpu, 0x859b)) goto at_85be;
     for (;;) {
         SetAbsY(cpu, 0x859d, TASK_WORD_B, 0);
@@ -483,7 +476,7 @@ static RecompReturn SkySwitchColors(CpuState *cpu) {
             SLEEP(0x85ad, 0);
             LdaAbs(cpu, 0x85b4, SKY_SWITCH_USES);
             if (Beq(cpu, 0x85b7)) goto at_85e1;
-            LdaAbs(cpu, 0x85b9, ALTERNATE_COLORS);
+            LdaAbs(cpu, 0x85b9, IS_NIGHT);
         } while (Bne(cpu, 0x85bc));
     at_85be:
         /* Day. */
@@ -495,7 +488,7 @@ static RecompReturn SkySwitchColors(CpuState *cpu) {
             SLEEP(0x85ce, 0);
             LdaAbs(cpu, 0x85d5, SKY_SWITCH_USES);
             if (Beq(cpu, 0x85d8)) goto at_85e1;
-            LdaAbs(cpu, 0x85da, ALTERNATE_COLORS);
+            LdaAbs(cpu, 0x85da, IS_NIGHT);
         } while (Beq(cpu, 0x85dd));
         Bra(cpu, 0x85df);
     }
@@ -506,10 +499,9 @@ at_85e1:
     Txy(cpu, 0x85ea);
     LdxImm(cpu, 0x85eb, SKY_SWITCH_DEAD);
     LdaImm(cpu, 0x85ee, FOUR_COLORS);
-    GUEST_CALL(JslGuest(cpu, 0x85f1, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0x85f1, AT(KdcHlePaletteCopy)));
     LdyDp(cpu, 0x85f5, DP_TASK);
-    JmpLong(cpu, 0x85f7, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x85f7, KdcHleTaskFree);
     }
 }
 
@@ -517,7 +509,7 @@ at_85e1:
  * spinners turn. Never ends. */
 static RecompReturn SpinnerSwitchColors(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0x85fb, 0x84869d);   /* SwitchBlink */
+    SetTaskUpdate(cpu, 0x85fb, AT(SwitchBlink));
     SetAbsY(cpu, 0x8607, TASK_WORD_D, SPINNER_SWITCH_COLOR);
     /* The spinners may turn from the start. */
     LdaAbs(cpu, 0x860d, SPINNERS_ON);
@@ -550,7 +542,7 @@ static RecompReturn SpinnerSwitchColors(CpuState *cpu) {
  * water is drained. Never ends. */
 static RecompReturn WaterSwitchColors(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0x864c, 0x84869d);   /* SwitchBlink */
+    SetTaskUpdate(cpu, 0x864c, AT(SwitchBlink));
     SetAbsY(cpu, 0x8658, TASK_WORD_D, WATER_SWITCH_COLOR);
     /* The water may be drained from the start. */
     LdaAbs(cpu, 0x865e, WATER_OFF);
@@ -598,8 +590,7 @@ static RecompReturn SwitchBlink(CpuState *cpu) {
         LdyAbsX(cpu, 0x86bc, TASK_WORD_D);
         Tax(cpu, 0x86bf);
         LdaImm(cpu, 0x86c0, FOUR_COLORS);
-        JmpLong(cpu, 0x86c3, 0x80);
-        return KdcHlePaletteCopy(cpu);
+        return JmlBody(cpu, 0x86c3, KdcHlePaletteCopy);
     }
     return Rtl(cpu, 0x86c7);
 }
@@ -620,7 +611,7 @@ static RecompReturn BallFlash(CpuState *cpu) {
     }
     AddImm(cpu, 0x86e5, 0xee00);
     StaAbsY(cpu, 0x86e9, TASK_WORD_D);
-    SetTaskUpdate(cpu, 0x86ec, 0x848749);   /* BallFlashTest */
+    SetTaskUpdate(cpu, 0x86ec, AT(BallFlashTest));
     SetAbsY(cpu, 0x86f8, TASK_LOOPS, BALL_FLASHES);
     for (;;) {
         SLEEP(0x86fe, 1);
@@ -645,7 +636,7 @@ static RecompReturn BallFlash(CpuState *cpu) {
         Tay(cpu, 0x8732);
         LdxDp(cpu, 0x8733, 0xb0);
         LdaImm(cpu, 0x8735, FIVE_COLORS);
-        GUEST_CALL(JslGuest(cpu, 0x8738, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0x8738, AT(KdcHlePaletteCopy)));
         LdyDp(cpu, 0x873c, DP_TASK);
         DecTask(cpu, 0x873e, TASK_LOOPS);
         if (Beq(cpu, 0x8742)) break;
@@ -673,10 +664,9 @@ static RecompReturn BallFlashEnd(CpuState *cpu) {
     LdaImm(cpu, 0x8757, 3);
     LdxAbsY(cpu, 0x875a, TASK_WORD_B);
     if (!Beq(cpu, 0x875d)) LdaImm(cpu, 0x875f, 4);
-    JSL_AWAY(0x8762, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0x8762, AT(PaletteLoad));
     LdyDp(cpu, 0x8766, DP_TASK);
-    JmpLong(cpu, 0x8768, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x8768, KdcHleTaskFree);
     }
 }
 
@@ -687,7 +677,7 @@ static RecompReturn TitleColors(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x8bf4, TASK_WORD_H, 0);
     SetAbsY(cpu, 0x8bfa, TASK_WORD_D, 2);
-    SetTaskUpdate(cpu, 0x8c00, 0x848c87);   /* TitleFlicker */
+    SetTaskUpdate(cpu, 0x8c00, AT(TitleFlicker));
     SLEEP(0x8c0c, 119);
     for (;;) {
         /* Three gleams in a row, then a rest. */
@@ -742,7 +732,7 @@ static RecompReturn TitleFlicker(CpuState *cpu) {
         if (!Beq(cpu, 0x8c9f)) LdxImm(cpu, 0x8ca1, TITLE_COLORS_B);
         LdyImm(cpu, 0x8ca4, 0x10);
         LdaImm(cpu, 0x8ca7, 0x60);
-        GUEST_CALL(JslGuest(cpu, 0x8caa, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0x8caa, AT(KdcHlePaletteCopy)));
     }
     return Rtl(cpu, 0x8cae);
 }
@@ -765,7 +755,7 @@ static RecompReturn CourseSelectColors(CpuState *cpu) {
     StaAbsY(cpu, 0x8ccc, TASK_WORD_H);
     DecA(cpu, 0x8ccf);
     StaAbsY(cpu, 0x8cd0, TASK_WORD_I);
-    SetTaskUpdate(cpu, 0x8cd3, 0x848d37);   /* CourseSelectGlow */
+    SetTaskUpdate(cpu, 0x8cd3, AT(CourseSelectGlow));
     /* Has the match changed the results since they were last shown here? */
     LdaAbs(cpu, 0x8cdf, MATCH_WINS);
     CmpAbs(cpu, 0x8ce2, MATCH_WINS_SHOWN);
@@ -779,7 +769,7 @@ static RecompReturn CourseSelectColors(CpuState *cpu) {
         }
     }
     /* Yes: blink. */
-    SetTaskDraw(cpu, 0x8cf7, 0x848d8f);   /* CourseSelectLeaderBlink */
+    SetTaskDraw(cpu, 0x8cf7, AT(CourseSelectLeaderBlink));
     do {
     at_8d03:
         /* Wait for the choice. */
@@ -790,12 +780,12 @@ static RecompReturn CourseSelectColors(CpuState *cpu) {
         /* The chosen course flashes between its two palettes. */
         LdxImm(cpu, 0x8d0f, COURSE_BLINK_A);
         LdyImm(cpu, 0x8d12, 0xd720);
-        GUEST_CALL(JslBody(cpu, 0x8d15, 0x83, MatchCourseColors));
+        GUEST_CALL(JslBody(cpu, 0x8d15, MatchCourseColors));
         LdyDp(cpu, 0x8d19, DP_TASK);
         SLEEP(0x8d1b, 1);
         LdxImm(cpu, 0x8d22, COURSE_BLINK_B);
         LdyImm(cpu, 0x8d25, 0xd748);
-        GUEST_CALL(JslBody(cpu, 0x8d28, 0x83, MatchCourseColors));
+        GUEST_CALL(JslBody(cpu, 0x8d28, MatchCourseColors));
         LdyDp(cpu, 0x8d2c, DP_TASK);
         SLEEP(0x8d2e, 1);
         Bra(cpu, 0x8d35);
@@ -840,8 +830,7 @@ static RecompReturn CourseSelectGlow(CpuState *cpu) {
     SetDp(cpu, 0x8d7f, 0xc2, 0x36);
     LdyImm(cpu, 0x8d84, 0x1b);
     LdaImm(cpu, 0x8d87, 1);
-    JmpLong(cpu, 0x8d8a, 0x80);
-    return KdcSpriteQueueEnqueue(cpu);
+    return JmlBody(cpu, 0x8d8a, KdcSpriteQueueEnqueue);
 }
 
 /* $84:8D8E: An RTL behind a jump, never reached. */
@@ -883,7 +872,7 @@ static RecompReturn CourseSelectColorsDone(CpuState *cpu) {
  * and down through four shades, 10 frames each. The callback scrolls the background. */
 static RecompReturn MedalScreenColors(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0x8dd7, 0x848e24);   /* MedalScreenScroll */
+    SetTaskUpdate(cpu, 0x8dd7, AT(MedalScreenScroll));
     SetAbsY(cpu, 0x8de3, TASK_WORD_B, 0);
     for (;;) {
         LdaAbsY(cpu, 0x8de9, TASK_WORD_B);

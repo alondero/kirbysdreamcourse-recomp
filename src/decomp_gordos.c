@@ -17,18 +17,13 @@
 
 enum {
     /* Memory and tables. */
-    LAYOUT_BANK = 0x9e, TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c,
-    TASK_WORD_D = 0x549c, TASK_WORD_H = 0x551c, TASK_WORD_I = 0x559c, TASK_WORD_E = 0x561c,
-    TASK_WORD_F = 0x569c, TASK_WORD_J = 0x571c, TASK_WORD_G = 0x579c, GORDO_Y_FRACTION = 0x591c,
-    GORDO_Y_CELL = 0x599c, GORDO_Z_FRACTION = 0x5a1c, GORDO_Z_LEVEL = 0x5a9c,
-    TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c, WHISPY_COUNT = 0x693a, GORDOS_STOPPED = 0x6a26,
-    SPINNERS_ON = 0x6a2a, WORLD_X = 0x6a82, WORLD_Y = 0x6a86, SCENE_HOLD_A = 0x6a8c,
-    CELL_FLOOR_KINDS = 0x8390, COURSE_WIDTH = 0x8b92, OBJECT_SCREEN_X = 0xb638,
-    OBJECT_SCREEN_Y = 0xb678, WHISPY_UPDATES = 0x84d20e, WHISPY_FIRST_TIMES = 0x84d214,
+   LAYOUT_BANK = 0x9e, 
+   GORDO_Z_FRACTION = 0x5a1c, GORDO_Z_LEVEL = 0x5a9c,
+   WHISPY_UPDATES = 0x84d20e, WHISPY_FIRST_TIMES = 0x84d214,
     WHISPY_BLINK_TIMES = 0x84d26c, WHISPY_BLINK_LAYOUTS = 0x84d27c, SPINNER_SLOW_TIMES = 0x84dc42,
     SPINNER_FAST_TIMES = 0x84dc4d, SPINNER_UPLOADS = 0x84dc58, GORDO_LAYOUTS = 0x84dd55,
-    GORDO_DIRECTIONS = 0x84dd85, GORDO_BOB_STEPS = 0x84de0f, GORDO_BOB_SHADOWS = 0x84de10,
-    GORDO_BOB_TIMES = 0x84de11, GORDO_BOB_WAYS = 0x84de12, GORDO_SPEED = 0x84e04f,
+   GORDO_DIRECTIONS = 0x84dd85, GORDO_BOB_STEPS = 0x84de0f, 
+   GORDO_SPEED = 0x84e04f,
     GORDO_TURNS = 0x84e051,
 
     /* Values. */
@@ -66,7 +61,7 @@ static RecompReturn WhispyTask(CpuState *cpu) {
     StaAbsY(cpu, 0xd183, TASK_WORD_A);
     /* The idle tree draws itself from its update. */
     SetAbsY(cpu, 0xd186, TASK_ANIMATION, LAYOUT_WHISPY);
-    SetTaskUpdate(cpu, 0xd18c, 0x84d21c);   /* WhispyIdleDraw */
+    SetTaskUpdate(cpu, 0xd18c, AT(WhispyIdleDraw));
     SetAbsY(cpu, 0xd198, TASK_DRAW_PC, 0);
     for (;;) {
         /* Wait for an order. */
@@ -88,7 +83,7 @@ static RecompReturn WhispyTask(CpuState *cpu) {
 at_d1c9:
     /* Destroyed: eleven pictures of a burst. */
     SetAbsY(cpu, 0xd1c9, TASK_CALLBACK_PC, 0);
-    SetTaskDraw(cpu, 0xd1cf, 0x80e55a);   /* KdcHleSpriteDrawWorld */
+    SetTaskDraw(cpu, 0xd1cf, AT(KdcHleSpriteDrawWorld));
     SetAbsY(cpu, 0xd1db, TASK_LAYOUTS, LAYOUTS_WHISPY_BURST);
     SetAbsY(cpu, 0xd1e1, TASK_ANIMATION, 0);
     SLEEP(0xd1e7, 3);
@@ -101,8 +96,7 @@ at_d1c9:
         JmpAbs(cpu, 0xd205);
     }
     LdyDp(cpu, 0xd208, DP_TASK);
-    JmpLong(cpu, 0xd20a, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd20a, KdcHleTaskFree);
     }
 }
 
@@ -126,20 +120,19 @@ static RecompReturn WhispyIdleDraw(CpuState *cpu) {
     /* The face. */
     LdaAbsY(cpu, 0xd244, TASK_ANIMATION);
     StaDp(cpu, 0xd247, 0xc0);
-    LdxAbsY(cpu, 0xd249, TASK_X);
-    LdaAbsY(cpu, 0xd24c, TASK_Y);
+    LdxAbsY(cpu, 0xd249, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xd24c, TASK_SCREEN_Y);
     Tay(cpu, 0xd24f);
     LdaImm(cpu, 0xd250, 4);
-    GUEST_CALL(JslGuest(cpu, 0xd253, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0xd253, AT(KdcHleSpriteSubmitWorld)));
     LdyDp(cpu, 0xd257, DP_TASK);
     /* The part that never changes. */
     SetDp(cpu, 0xd259, 0xc0, LAYOUT_WHISPY_BASE);
-    LdxAbsY(cpu, 0xd25e, TASK_X);
-    LdaAbsY(cpu, 0xd261, TASK_Y);
+    LdxAbsY(cpu, 0xd25e, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xd261, TASK_SCREEN_Y);
     Tay(cpu, 0xd264);
     LdaImm(cpu, 0xd265, 4);
-    JmpLong(cpu, 0xd268, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0xd268, KdcHleSpriteSubmitWorld);
 }
 
 /* $84:D284: Draw the tree with the face of order 1. */
@@ -160,19 +153,19 @@ static RecompReturn WhispyFaceStruck(CpuState *cpu) {
 static RecompReturn WhispyFaceDraw(CpuState *cpu) {
     /* The face. */
     StaDp(cpu, 0xd28c, 0xc0);
-    LdxAbsY(cpu, 0xd28e, TASK_X);
-    LdaAbsY(cpu, 0xd291, TASK_Y);
+    LdxAbsY(cpu, 0xd28e, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xd291, TASK_SCREEN_Y);
     Tay(cpu, 0xd294);
     LdaImm(cpu, 0xd295, 4);
-    GUEST_CALL(JslGuest(cpu, 0xd298, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0xd298, AT(KdcHleSpriteSubmitWorld)));
     /* The part that never changes. */
     SetDp(cpu, 0xd29c, 0xc0, LAYOUT_WHISPY_BASE);
     LdyDp(cpu, 0xd2a1, DP_TASK);
-    LdxAbsY(cpu, 0xd2a3, TASK_X);
-    LdaAbsY(cpu, 0xd2a6, TASK_Y);
+    LdxAbsY(cpu, 0xd2a3, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xd2a6, TASK_SCREEN_Y);
     Tay(cpu, 0xd2a9);
     LdaImm(cpu, 0xd2aa, 4);
-    GUEST_CALL(JslGuest(cpu, 0xd2ad, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0xd2ad, AT(KdcHleSpriteSubmitWorld)));
     /* Back to the idle tree. */
     LdxDp(cpu, 0xd2b1, DP_TASK);
     DecAbsX(cpu, 0xd2b3, TASK_WORD_H);
@@ -188,12 +181,12 @@ static RecompReturn WhispyFaceDraw(CpuState *cpu) {
  * the spinners. TASK_WORD_B = the pair's word offset, TASK_WORD_A = offset of its uploads.
  * The task itself sleeps; its update works. */
 static RecompReturn SpinnerTask(CpuState *cpu) {
-    SetTaskUpdate(cpu, 0xdb6a, 0x84db97);   /* SpinnerUpdate */
+    SetTaskUpdate(cpu, 0xdb6a, AT(SpinnerUpdate));
     SetAbsY(cpu, 0xdb76, TASK_WORD_C, 0xffff);
     SetAbsY(cpu, 0xdb7c, TASK_WORD_D, 1);
     LdyDp(cpu, 0xdb82, DP_TASK);
     SetAbsY(cpu, 0xdb84, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xdb8a, 0x84db82);
+    SetTaskResumeHere(cpu, 0xdb8a, SpinnerTask);
     return Rtl(cpu, 0xdb96);
 }
 
@@ -247,7 +240,7 @@ static RecompReturn SpinnerSlow(CpuState *cpu) {
     AddAbsX(cpu, 0xdbe8, TASK_WORD_A);
     Tax(cpu, 0xdbec);
     LdaLongX(cpu, 0xdbed, SPINNER_UPLOADS);
-    GUEST_CALL(JslGuest(cpu, 0xdbf1, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xdbf1, AT(KdcHleUploadListQueue)));
     return SpinnerSlowDone(cpu);
 }
 
@@ -298,7 +291,7 @@ static RecompReturn SpinnerFast(CpuState *cpu) {
     AddAbsX(cpu, 0xdc34, TASK_WORD_A);
     Tax(cpu, 0xdc38);
     LdaLongX(cpu, 0xdc39, SPINNER_UPLOADS);
-    GUEST_CALL(JslGuest(cpu, 0xdc3d, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xdc3d, AT(KdcHleUploadListQueue)));
     return SpinnerFastDone(cpu);
 }
 
@@ -327,8 +320,8 @@ RecompReturn GordoSetup(CpuState *cpu) {
  * TASK_WORD_H is also what the ball test reads as the height. */
 static RecompReturn GordoBobTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslBody(cpu, 0xdd9d, 0x84, GordoSetup));
-    SetTaskDraw(cpu, 0xdda1, 0x84de68);   /* GordoDraw */
+    GUEST_CALL(JslBody(cpu, 0xdd9d, GordoSetup));
+    SetTaskDraw(cpu, 0xdda1, AT(GordoDraw));
     SetAbsY(cpu, 0xddad, TASK_WORD_J, 0);
     /* The first step: 0, or 11 for the kinds that start later. */
     SetAbsY(cpu, 0xddb3, TASK_WORD_H, 0xa);
@@ -358,7 +351,7 @@ static RecompReturn GordoBobTask(CpuState *cpu) {
         StaAbsY(cpu, 0xddf3, TASK_WORD_D);
         LdaLongX(cpu, 0xddf6, GORDO_BOB_TIMES);
         AndImm(cpu, 0xddfa, 0xff);
-        JSL_AWAY(0xddfd, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0xddfd, AT(TaskSleep));
     at_de01:
         /* Something else holds the Gordos. */
         LdaAbs(cpu, 0xde01, GORDOS_STOPPED);
@@ -402,11 +395,11 @@ static RecompReturn GordoDraw(CpuState *cpu) {
     StaDp(cpu, 0xde9f, 0xe0);
     LdaDpLong(cpu, 0xdea1, 0xde);
     StaDp(cpu, 0xdea3, 0xc0);
-    LdxAbsY(cpu, 0xdea5, TASK_X);
-    LdaAbsY(cpu, 0xdea8, TASK_Y);
+    LdxAbsY(cpu, 0xdea5, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xdea8, TASK_SCREEN_Y);
     Tay(cpu, 0xdeab);
     LdaImm(cpu, 0xdeac, 4);
-    GUEST_CALL(JslGuest(cpu, 0xdeaf, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0xdeaf, AT(KdcHleSpriteSubmitWorld)));
     LdyDp(cpu, 0xdeb3, DP_TASK);
     /* The shadow, below other sprites. */
     LdaAbsY(cpu, 0xdeb5, TASK_WORD_I);
@@ -421,8 +414,7 @@ static RecompReturn GordoDraw(CpuState *cpu) {
     LdaAbsY(cpu, 0xdecb, TASK_WORD_F);
     Tay(cpu, 0xdece);
     LdaImm(cpu, 0xdecf, 8);
-    JmpLong(cpu, 0xded2, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0xded2, KdcHleSpriteSubmitWorld);
 }
 
 /* $84:DED6: Task $4C, a Gordo that flies along a path of course cells, kinds $80 to $8F. On
@@ -441,9 +433,9 @@ static RecompReturn GordoPathTask(CpuState *cpu) {
     AndImm(cpu, 0xdeed, 0xff);
     CmpImm(cpu, 0xdef0, KIND_GORDO_STAYS);
     if (!Beq(cpu, 0xdef3)) {
-        SetTaskUpdate(cpu, 0xdef5, 0x84df75);   /* GordoPathStep */
+        SetTaskUpdate(cpu, 0xdef5, AT(GordoPathStep));
     }
-    SetTaskDraw(cpu, 0xdf01, 0x84df2f);   /* DrawGordo */
+    SetTaskDraw(cpu, 0xdf01, AT(DrawGordo));
     SetAbsY(cpu, 0xdf0d, TASK_WORD_I, GORDO_SHADOW_PATH);
     for (;;) {
         SetAbsY(cpu, 0xdf13, TASK_ANIMATION, 0);
@@ -463,17 +455,17 @@ static RecompReturn DrawGordo(CpuState *cpu) {
         LdaAbsY(cpu, (uint16_t)(0xdf2f + 5 * i), (uint16_t)(TASK_CLONE_PARENT + 128 * i));
         StaDp(cpu, (uint16_t)(0xdf32 + 5 * i), (uint16_t)(0x40 + 2 * i));
     }
-    GUEST_CALL(JslGuest(cpu, 0xdf4d, 0x81a4c6));   /* KdcHleProjectPosition */
+    GUEST_CALL(JslGuest(cpu, 0xdf4d, AT(KdcHleProjectPosition)));
     LdyDp(cpu, 0xdf51, DP_TASK);
     /* The ball test and the camera read the place from the object table. */
     LdxAbsY(cpu, 0xdf53, TASK_WORD_A);
     LdaAbs(cpu, 0xdf56, WORLD_X);
-    StaAbsY(cpu, 0xdf59, TASK_X);
+    StaAbsY(cpu, 0xdf59, TASK_SCREEN_X);
     StaAbsY(cpu, 0xdf5c, TASK_WORD_E);
     StaAbsX(cpu, 0xdf5f, OBJECT_SCREEN_X);
-    LdaAbs(cpu, 0xdf62, SCREEN_FLIP_HEIGHT);
+    LdaAbs(cpu, 0xdf62, COURSE_PIXEL_HEIGHT);
     SubAbs(cpu, 0xdf65, WORLD_Y);
-    StaAbsY(cpu, 0xdf69, TASK_Y);
+    StaAbsY(cpu, 0xdf69, TASK_SCREEN_Y);
     StaAbsY(cpu, 0xdf6c, TASK_WORD_F);
     StaAbsX(cpu, 0xdf6f, OBJECT_SCREEN_Y);
     JmpAbs(cpu, 0xdf72);
@@ -581,7 +573,7 @@ static RecompReturn GordoPathHeight(CpuState *cpu) {
         LdaAbsY(cpu, (uint16_t)(0xdff4 + 5 * i), (uint16_t)(TASK_CLONE_PARENT + 128 * i));
         StaDp(cpu, (uint16_t)(0xdff7 + 5 * i), (uint16_t)(0x00 + 2 * i));
     }
-    GUEST_CALL(JslGuest(cpu, 0xe008, 0x819661));   /* KdcHleCourseSurfaceSampler */
+    GUEST_CALL(JslGuest(cpu, 0xe008, AT(KdcHleCourseSurfaceSampler)));
     LdyDp(cpu, 0xe00c, DP_TASK);
     LdaDp(cpu, 0xe00e, 0x08);
     StaAbsY(cpu, 0xe010, GORDO_Z_FRACTION);
@@ -618,8 +610,7 @@ static RecompReturn GordoBurstTask(CpuState *cpu) {
     IncTask(cpu, 0xe155, TASK_ANIMATION);
     SLEEP(0xe159, 3);
     LdyDp(cpu, 0xe160, DP_TASK);
-    JmpLong(cpu, 0xe162, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe162, KdcHleTaskFree);
     }
 }
 

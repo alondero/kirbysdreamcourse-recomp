@@ -19,14 +19,8 @@
 
 enum {
     /* Memory and tables. */
-    BG2_SCROLL_X = 0x8a, BG2_SCROLL_Y = 0x8c, PICTURE_PLAYER = 0x17f9, TASK_WORD_B = 0x531c,
-    TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c, TASK_WORD_E = 0x561c,
-    TASK_WORD_F = 0x569c, TASK_WORD_J = 0x571c, TASK_WORD_G = 0x579c, TASK_LAYOUTS = 0x5e1c,
-    TASK_LOOPS = 0x631c, TASK_LOOPS_A = 0x639c, TASK_RETURN_PC = 0x641c,
-    TASK_RETURN_BANK = 0x649c, AWARD_DANCE_STATE = 0x698a, AWARD_COURSE = 0x698c,
-    MATCH_LEAD_WORD = 0xd7fc, PLAYER_OCCLUSION = 0xd96a, OTHER_PLAYER_OCCLUSION = 0xd96c,
-    MEDAL_KIND = 0xec3b, NEW_MEDAL = 0xec4b, AWARD_SCORES_SHOWN = 0xecb7,
-    AWARD_STARS_BURST = 0xeccb, AWARD_STAR_FACES = 0x85bce9, AWARD_SPARK_TARGETS_X = 0x85bd96,
+   BG2_SCROLL_X = 0x8a, BG2_SCROLL_Y = 0x8c, 
+   AWARD_STAR_FACES = 0x85bce9, AWARD_SPARK_TARGETS_X = 0x85bd96,
     AWARD_SPARK_TARGETS_Y = 0x85bdb4, AWARD_LEAD_DANCES = 0x85c2d6, AWARD_LEAD_FINALES = 0x85c319,
     AWARD_LEFT_DANCES = 0x85c3c3, AWARD_LEFT_FINALES = 0x85c406, AWARD_RIGHT_DANCES = 0x85c4af,
     AWARD_RIGHT_FINALES = 0x85c4f2, AWARD_SHADOW_DANCES = 0x85c7a7,
@@ -68,8 +62,8 @@ static RecompReturn AwardStarTask(CpuState *cpu) {
     StzAbsX(cpu, 0xbbb6, TASK_WORD_C);
     StzAbs(cpu, 0xbbb9, AWARD_DANCE_STATE);
     SetAbs(cpu, 0xbbbc, 0xeceb, 3);
-    SetTaskUpdate(cpu, 0xbbc2, 0x80e5a2);   /* KdcHleSpriteDrawScreen */
-    SetTaskDraw(cpu, 0xbbce, 0x85bc6c);   /* AwardStarDraw */
+    SetTaskUpdate(cpu, 0xbbc2, AT(KdcHleSpriteDrawScreen));
+    SetTaskDraw(cpu, 0xbbce, AT(AwardStarDraw));
     SetAbsY(cpu, 0xbbda, TASK_SPRITE_BUCKET, 1);
     SetAbsY(cpu, 0xbbe0, TASK_LAYOUTS, 0xb315);
     SetAbsY(cpu, 0xbbe6, TASK_ANIMATION, 1);
@@ -77,7 +71,7 @@ static RecompReturn AwardStarTask(CpuState *cpu) {
     LdyImm(cpu, 0xbbec, 0xffff);
     Tyx(cpu, 0xbbef);
     LdaImm(cpu, 0xbbf0, 0x8f);
-    GUEST_CALL(JslGuest(cpu, 0xbbf3, 0x80e526));   /* KdcHleTaskCreateScreen */
+    GUEST_CALL(JslGuest(cpu, 0xbbf3, AT(KdcHleTaskCreateScreen)));
     LdaDp(cpu, 0xbbf7, DP_TASK);
     StaAbsY(cpu, 0xbbf9, TASK_WORD_B);
     Tay(cpu, 0xbbfc);
@@ -104,7 +98,7 @@ static RecompReturn AwardStarTask(CpuState *cpu) {
     /* The draw routine does the rest. */
     LdyDp(cpu, 0xbc57, DP_TASK);
     SetAbsY(cpu, 0xbc59, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0xbc5f, 0x85bc57);
+    SetTaskResumeHere(cpu, 0xbc5f, AwardStarTask);
     return Rtl(cpu, 0xbc6b);
     }
 }
@@ -135,17 +129,17 @@ static RecompReturn AwardStarDraw(CpuState *cpu) {
     /* Draw the face two pixels above the place of the star. */
     LdaAbsY(cpu, 0xbc96, TASK_WORD_D);
     StaDp(cpu, 0xbc99, 0xc0);
-    LdaAbsY(cpu, 0xbc9b, TASK_Y);
+    LdaAbsY(cpu, 0xbc9b, TASK_SCREEN_Y);
     AddImm(cpu, 0xbc9e, 0xfffe);
     Tax(cpu, 0xbca2);
-    LdaAbsY(cpu, 0xbca3, TASK_X);
+    LdaAbsY(cpu, 0xbca3, TASK_SCREEN_X);
     StaDp(cpu, 0xbca6, 0xc2);
     Txy(cpu, 0xbca8);
     LdaImm(cpu, 0xbca9, 2);
-    GUEST_CALL(JslGuest(cpu, 0xbcac, 0x808b09));   /* KdcSpriteQueueEnqueue */
+    GUEST_CALL(JslGuest(cpu, 0xbcac, AT(KdcSpriteQueueEnqueue)));
     LdyDp(cpu, 0xbcb0, DP_TASK);
     /* Below the line where it bursts? */
-    LdaAbsY(cpu, 0xbcb2, TASK_Y);
+    LdaAbsY(cpu, 0xbcb2, TASK_SCREEN_Y);
     CmpImm(cpu, 0xbcb5, AWARD_BURST_LINE);
     if (!Bcc(cpu, 0xbcb8)) return Rtl(cpu, 0xbcba);
     IncAbs(cpu, 0xbcbb, AWARD_STARS_BURST);
@@ -159,15 +153,14 @@ static RecompReturn AwardStarDraw(CpuState *cpu) {
     LdaImm(cpu, 0xbccc, TASK_AWARD_KIRBY_ONE);
     LdxAbsY(cpu, 0xbccf, TASK_WORD_B);
     if (!Beq(cpu, 0xbcd2)) LdaImm(cpu, 0xbcd4, TASK_AWARD_KIRBY_TWO);
-    GUEST_CALL(JslGuest(cpu, 0xbcd7, 0x80dfba));   /* KdcHleTaskCreate */
+    GUEST_CALL(JslGuest(cpu, 0xbcd7, AT(KdcHleTaskCreate)));
     Tyx(cpu, 0xbcdb);
     StzAbsX(cpu, 0xbcdc, TASK_CLONE_NUMBER);
     /* A check of the game's own code and hardware: when it fails it wipes the save memory
      * and halts. */
-    GUEST_CALL(JslBody(cpu, 0xbcdf, 0x87, AwardCodeCheck));
+    GUEST_CALL(JslBody(cpu, 0xbcdf, AwardCodeCheck));
     LdyDp(cpu, 0xbce3, DP_TASK);
-    JmpLong(cpu, 0xbce5, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbce5, KdcHleTaskFree);
 }
 
 /* $85:BCF1: Task $8A: load the pictures of the sparks, send them off, and after 32 more
@@ -182,8 +175,7 @@ static RecompReturn AwardBurstTask(CpuState *cpu) {
     SetAbs(cpu, 0xbd09, BG2_SCROLL_X, 0);
     SetAbs(cpu, 0xbd0f, BG2_SCROLL_Y, 0x100);
     LdyDp(cpu, 0xbd15, DP_TASK);
-    JmpLong(cpu, 0xbd17, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbd17, KdcHleTaskFree);
     }
 }
 
@@ -208,7 +200,7 @@ static RecompReturn AwardSparksCreate(CpuState *cpu) {
         LdxDp(cpu, 0xbd37, 0xbc);
         LdyDp(cpu, 0xbd39, 0xbe);
         LdaImm(cpu, 0xbd3b, TASK_AWARD_SPARK);
-        GUEST_CALL(JslGuest(cpu, 0xbd3e, 0x80e526));   /* KdcHleTaskCreateScreen */
+        GUEST_CALL(JslGuest(cpu, 0xbd3e, AT(KdcHleTaskCreateScreen)));
         Plx(cpu, 0xbd42);
         /* Velocity = distance / 32, as 16.16 bits: the distance times eight goes one byte
          * up. */
@@ -276,15 +268,14 @@ static RecompReturn AwardSparkTask(CpuState *cpu) {
         JmpAbs(cpu, 0xbe21);
     }
     LdyDp(cpu, 0xbe24, DP_TASK);
-    JmpLong(cpu, 0xbe26, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbe26, KdcHleTaskFree);
     }
 }
 
 /* $85:BE2A: Task $94: player 1's side of the stage. Jumps by the clone number: 0 Kirby, 1
  * his shadow, 2 the right dancer, 3 the left dancer, 4 and 5 their shadows. */
 static RecompReturn AwardKirbyOneTask(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xbe2a, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xbe2a, TaskMotionClear));
     LdaAbsY(cpu, 0xbe2e, TASK_CLONE_NUMBER);
     CmpImm(cpu, 0xbe31, 6);
     while (Bcs(cpu, 0xbe34)) {}
@@ -307,7 +298,7 @@ static RecompReturn AwardKirbyOneEnter(CpuState *cpu) {
     StaAbsY(cpu, 0xbe68, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0xbe6b, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0xbe6e, TASK_VELOCITY_Y_FRACTION);
-    SetTaskDraw(cpu, 0xbe71, 0x85cd87);   /* AwardDancerDraw */
+    SetTaskDraw(cpu, 0xbe71, AT(AwardDancerDraw));
     /* Wait for the star to burst, then appear in its place. */
     SetAbsY(cpu, 0xbe7d, TASK_SPRITE_BUCKET, 3);
     SLEEP(0xbe83, 15);
@@ -335,24 +326,21 @@ static RecompReturn AwardKirbyOneWins(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Fall in to the middle of the stage. */
     TASK_DRIFT(0xbebf, 0x150, 0);
-    SetTaskReturn(cpu, 0xbec6, 0x85bed6);
-    JmpLong(cpu, 0xbed2, 0x85);
-    return AwardFallIn(cpu);
+    SetTaskReturnBehindJump(cpu, 0xbec6, AwardKirbyOneWins);
+    return JmlBody(cpu, 0xbed2, AwardFallIn);
     /* Then the new medal, if there is one. */
 case 0xbed6:
-    SetTaskReturn(cpu, 0xbed6, 0x85bee6);
+    SetTaskReturnBehindJump(cpu, 0xbed6, AwardKirbyOneWins);
     JmpLong(cpu, 0xbee2, 0x85);
     goto at_c028;
     /* Then make the two other dancers. */
 case 0xbee6:
-    SetTaskReturn(cpu, 0xbee6, 0x85bef6);
-    JmpLong(cpu, 0xbef2, 0x85);
-    return AwardDancersSplit(cpu);
+    SetTaskReturnBehindJump(cpu, 0xbee6, AwardKirbyOneWins);
+    return JmlBody(cpu, 0xbef2, AwardDancersSplit);
     /* The shadow may move by itself now. */
 case 0xbef6:
     IncTask(cpu, 0xbef6, TASK_WORD_C);
-    JmpLong(cpu, 0xbefa, 0x85);
-    return AwardLeadDance(cpu);
+    return JmlBody(cpu, 0xbefa, AwardLeadDance);
 at_c028:
     /* Only a player alone can win a medal here. */
     LdaAbs(cpu, 0xc028, TWO_PLAYER);
@@ -365,12 +353,12 @@ at_c028:
     StaDp(cpu, 0xc038, 0xde);
     LdaAbsY(cpu, 0xc03a, TASK_RETURN_BANK);
     StaDp(cpu, 0xc03d, 0xe0);
-    return JmlAway(cpu, 0xc03f, 0x1ede);
+    return JmlAway(cpu, 0xc03f, TASK_ENTRY);
 at_c042:
     /* The colours of the medal, and the medal itself. */
     LdyAbs(cpu, 0xc042, MEDAL_KIND);
     LdaImm(cpu, 0xc045, 0xe);
-    JSL_AWAY(0xc048, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xc048, AT(PaletteLoad));
     GUEST_CALL(CreateTask(cpu, 0xc04c, TASK_AWARD_MEDAL));
     Tyx(cpu, 0xc053);
     StzAbsX(cpu, 0xc054, TASK_CLONE_NUMBER);
@@ -383,37 +371,37 @@ at_c042:
     GUEST_CALL(PlaySound(cpu, 0xc076, 0x27));
     LdyDp(cpu, 0xc07d, DP_TASK);
     LdaImm(cpu, 0xc07f, 0xe);
-    GUEST_CALL(JslBody(cpu, 0xc082, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xc082, AwardPoseRollFacing));
     SLEEP(0xc086, 11);
     LdaImm(cpu, 0xc08d, 0x10e);
-    GUEST_CALL(JslBody(cpu, 0xc090, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xc090, AwardPoseRollFacing));
     SLEEP(0xc094, 5);
     LdaImm(cpu, 0xc09b, 0x20e);
-    GUEST_CALL(JslBody(cpu, 0xc09e, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xc09e, AwardPoseRollFacing));
     SLEEP(0xc0a2, 5);
     LdaImm(cpu, 0xc0a9, 0x30e);
-    GUEST_CALL(JslBody(cpu, 0xc0ac, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xc0ac, AwardPoseRollFacing));
     SLEEP(0xc0b0, 5);
     LdaImm(cpu, 0xc0b7, 0x40e);
-    GUEST_CALL(JslBody(cpu, 0xc0ba, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xc0ba, AwardPoseRollFacing));
     SLEEP(0xc0be, 5);
     LdaImm(cpu, 0xc0c5, 0x50e);
-    GUEST_CALL(JslBody(cpu, 0xc0c8, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xc0c8, AwardPoseRollFacing));
     SLEEP(0xc0cc, 12);
     /* Land, and stand for two and a half seconds. */
     TASK_HALT(0xc0d3);
-    GUEST_CALL(JslBody(cpu, 0xc0d6, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xc0d6, AwardPoseLand));
     GUEST_CALL(PlaySound(cpu, 0xc0da, 0x3));
     LdyDp(cpu, 0xc0e1, DP_TASK);
     SLEEP(0xc0e3, 15);
-    GUEST_CALL(JslBody(cpu, 0xc0ea, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xc0ea, AwardPoseStand));
     SLEEP(0xc0ee, 119);
     SLEEP(0xc0f5, 31);
     LdaAbsY(cpu, 0xc0fc, TASK_RETURN_PC);
     StaDp(cpu, 0xc0ff, 0xde);
     LdaAbsY(cpu, 0xc101, TASK_RETURN_BANK);
     StaDp(cpu, 0xc104, 0xe0);
-    return JmlAway(cpu, 0xc106, 0x1ede);
+    return JmlAway(cpu, 0xc106, TASK_ENTRY);
     }
 }
 
@@ -421,9 +409,8 @@ at_c042:
 static RecompReturn AwardKirbyOneTies(CpuState *cpu) {
     GUEST_RESUMABLE {
     TASK_DRIFT(0xbefe, 0x100, 0);
-    SetTaskReturn(cpu, 0xbf05, 0x85bf15);
-    JmpLong(cpu, 0xbf11, 0x85);
-    return AwardFallInTie(cpu);
+    SetTaskReturnBehindJump(cpu, 0xbf05, AwardKirbyOneTies);
+    return JmlBody(cpu, 0xbf11, AwardFallInTie);
     /* The one partner goes to the left. */
 case 0xbf15:
     LdaImm(cpu, 0xbf15, 3);
@@ -431,8 +418,7 @@ case 0xbf15:
     SLEEP(0xbf1b, 87);
     /* The shadow may move by itself now. */
     IncTask(cpu, 0xbf22, TASK_WORD_C);
-    JmpLong(cpu, 0xbf26, 0x83);
-    return JumpAway(cpu, 0x83efe7);
+    return JmlTo(cpu, 0xbf26, AT(TieDancePlayerOne));
     }
 }
 
@@ -446,7 +432,7 @@ static RecompReturn AwardKirbyOneLoses(CpuState *cpu) {
 /* $85:BF34: Task $95: player 2's side of the stage. Jumps by the clone number: 0 Kirby, 1
  * his shadow, 2 the right dancer, 3 the left dancer. */
 static RecompReturn AwardKirbyTwoTask(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xbf34, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xbf34, TaskMotionClear));
     LdaAbsY(cpu, 0xbf38, TASK_CLONE_NUMBER);
     CmpImm(cpu, 0xbf3b, 6);
     while (Bcs(cpu, 0xbf3e)) {}
@@ -470,7 +456,7 @@ static RecompReturn AwardKirbyTwoEnter(CpuState *cpu) {
     StaAbsY(cpu, 0xbf6f, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0xbf72, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0xbf75, TASK_VELOCITY_Y_FRACTION);
-    SetTaskDraw(cpu, 0xbf78, 0x85cd87);   /* AwardDancerDraw */
+    SetTaskDraw(cpu, 0xbf78, AT(AwardDancerDraw));
     /* Wait for the star to burst, then appear in its place. */
     SetAbsY(cpu, 0xbf84, TASK_SPRITE_BUCKET, 3);
     SLEEP(0xbf8a, 15);
@@ -494,18 +480,15 @@ static RecompReturn AwardKirbyTwoEnter(CpuState *cpu) {
 static RecompReturn AwardKirbyTwoWins(CpuState *cpu) {
     GUEST_RESUMABLE {
     TASK_DRIFT(0xbfc3, -0x150, 0);
-    SetTaskReturn(cpu, 0xbfca, 0x85bfda);
-    JmpLong(cpu, 0xbfd6, 0x85);
-    return AwardFallIn(cpu);
+    SetTaskReturnBehindJump(cpu, 0xbfca, AwardKirbyTwoWins);
+    return JmlBody(cpu, 0xbfd6, AwardFallIn);
     /* Then make the two other dancers. */
 case 0xbfda:
-    SetTaskReturn(cpu, 0xbfda, 0x85bfea);
-    JmpLong(cpu, 0xbfe6, 0x85);
-    return AwardDancersSplit(cpu);
+    SetTaskReturnBehindJump(cpu, 0xbfda, AwardKirbyTwoWins);
+    return JmlBody(cpu, 0xbfe6, AwardDancersSplit);
 case 0xbfea:
     IncTask(cpu, 0xbfea, TASK_WORD_C);
-    JmpLong(cpu, 0xbfee, 0x85);
-    return AwardLeadDance(cpu);
+    return JmlBody(cpu, 0xbfee, AwardLeadDance);
     }
 }
 
@@ -513,17 +496,15 @@ case 0xbfea:
 static RecompReturn AwardKirbyTwoTies(CpuState *cpu) {
     GUEST_RESUMABLE {
     TASK_DRIFT(0xbff2, -0x100, 0);
-    SetTaskReturn(cpu, 0xbff9, 0x85c009);
-    JmpLong(cpu, 0xc005, 0x85);
-    return AwardFallInTie(cpu);
+    SetTaskReturnBehindJump(cpu, 0xbff9, AwardKirbyTwoTies);
+    return JmlBody(cpu, 0xc005, AwardFallInTie);
     /* The one partner goes to the right. */
 case 0xc009:
     LdaImm(cpu, 0xc009, 2);
     GUEST_CALL(JsrBody(cpu, 0xc00c, AwardPartnerCreate));
     SLEEP(0xc00f, 87);
     IncTask(cpu, 0xc016, TASK_WORD_C);
-    JmpLong(cpu, 0xc01a, 0x83);
-    return JumpAway(cpu, 0x83f373);
+    return JmlTo(cpu, 0xc01a, AT(TieDancePlayerTwo));
     }
 }
 
@@ -539,8 +520,8 @@ static RecompReturn AwardKirbyTwoLoses(CpuState *cpu) {
  * its place on the stage. The spin is a subroutine of the task that returns to $641C. */
 static RecompReturn AwardMedalTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslBody(cpu, 0xc109, 0x80, TaskMotionClear));
-    SetTaskDraw(cpu, 0xc10d, 0x80e974);   /* TaskMotionDrawScreen */
+    GUEST_CALL(JslBody(cpu, 0xc109, TaskMotionClear));
+    SetTaskDraw(cpu, 0xc10d, AT(TaskMotionDrawScreen));
     LdaAbsY(cpu, 0xc119, TASK_CLONE_NUMBER);
     if (!Beq(cpu, 0xc11c)) {
         JmpAbs(cpu, 0xc11e);
@@ -553,7 +534,7 @@ static RecompReturn AwardMedalTask(CpuState *cpu) {
         TASK_MOVE(0xc139, 0xc0, 0, 3, -9);
         for (;;) {
             /* Four turns on the way down. */
-            SetTaskReturn(cpu, 0xc142, 0x85c152);
+            SetTaskReturnBehindJump(cpu, 0xc142, AwardMedalTask);
             JmpLong(cpu, 0xc14e, 0x85);
             goto at_c1e5;
         case 0xc152:
@@ -566,7 +547,7 @@ static RecompReturn AwardMedalTask(CpuState *cpu) {
         /* Three more turns on the spot. */
         TASK_MOVE(0xc166, 0, 0, 0, 0);
         for (;;) {
-            SetTaskReturn(cpu, 0xc16f, 0x85c17f);
+            SetTaskReturnBehindJump(cpu, 0xc16f, AwardMedalTask);
             JmpLong(cpu, 0xc17b, 0x85);
             goto at_c1e5;
         case 0xc17f:
@@ -580,11 +561,11 @@ static RecompReturn AwardMedalTask(CpuState *cpu) {
         LdaImm(cpu, 0xc193, 4);
         do {
             Pha(cpu, 0xc196);
-            GUEST_CALL(JslGuest(cpu, 0xc197, 0x80e74a));   /* KdcHleTaskClone */
-            LdaAbsY(cpu, 0xc19b, TASK_X);
-            StaAbsX(cpu, 0xc19e, TASK_X);
-            LdaAbsY(cpu, 0xc1a1, TASK_Y);
-            StaAbsX(cpu, 0xc1a4, TASK_Y);
+            GUEST_CALL(JslGuest(cpu, 0xc197, AT(KdcHleTaskClone)));
+            LdaAbsY(cpu, 0xc19b, TASK_SCREEN_X);
+            StaAbsX(cpu, 0xc19e, TASK_SCREEN_X);
+            LdaAbsY(cpu, 0xc1a1, TASK_SCREEN_Y);
+            StaAbsX(cpu, 0xc1a4, TASK_SCREEN_Y);
             Pla(cpu, 0xc1a7);
             DecA(cpu, 0xc1a8);
         } while (Bne(cpu, 0xc1a9));
@@ -603,8 +584,7 @@ static RecompReturn AwardMedalTask(CpuState *cpu) {
             JmpAbs(cpu, 0xc1dc);
         }
         LdyDp(cpu, 0xc1df, DP_TASK);
-        JmpLong(cpu, 0xc1e1, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xc1e1, KdcHleTaskFree);
     at_c1e5:
         /* One turn: five pictures from the front to the edge, then the back, in reverse. */
         SHOW_FRAME(0xc1e5, 0, 1);
@@ -627,7 +607,7 @@ static RecompReturn AwardMedalTask(CpuState *cpu) {
         StaDp(cpu, 0xc23e, 0xde);
         LdaAbsY(cpu, 0xc240, TASK_RETURN_BANK);
         StaDp(cpu, 0xc243, 0xe0);
-        return JmlAway(cpu, 0xc245, 0x1ede);
+        return JmlAway(cpu, 0xc245, TASK_ENTRY);
     }
     /* The sparks, by their clone number. */
     SetAbsY(cpu, 0xc248, TASK_SPRITE_BUCKET, 2);
@@ -675,8 +655,7 @@ static RecompReturn AwardMedalSparkEnd(CpuState *cpu) {
     GUEST_RESUMABLE {
     SLEEP(0xc29a, 11);
     LdyDp(cpu, 0xc2a1, DP_TASK);
-    JmpLong(cpu, 0xc2a3, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc2a3, KdcHleTaskFree);
     }
 }
 
@@ -699,7 +678,7 @@ static RecompReturn AwardLeadDance(CpuState *cpu) {
     StaDp(cpu, 0xc2cb, 0xbc);
     LdaLongX(cpu, 0xc2cd, 0x85c2d7);
     StaDp(cpu, 0xc2d1, 0xbd);
-    return JmlAway(cpu, 0xc2d3, 0x1ebc);
+    return JmlAway(cpu, 0xc2d3, HANDLER_ADDRESS);
     /* The finale of the course. */
 case 0xc2fa:
     LdaAbs(cpu, 0xc2fa, AWARD_COURSE);
@@ -714,7 +693,7 @@ case 0xc2fa:
     StaDp(cpu, 0xc30e, 0xbc);
     LdaLongX(cpu, 0xc310, 0x85c31a);
     StaDp(cpu, 0xc314, 0xbd);
-    return JmlAway(cpu, 0xc316, 0x1ebc);
+    return JmlAway(cpu, 0xc316, HANDLER_ADDRESS);
     }
 }
 
@@ -725,12 +704,11 @@ static RecompReturn AwardLeftDance(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Step out 24 pixels to the left. */
     SetAbsY(cpu, 0xc33d, TASK_WORD_G, 2);
-    LdaAbsY(cpu, 0xc343, TASK_X);
+    LdaAbsY(cpu, 0xc343, TASK_SCREEN_X);
     SubImm(cpu, 0xc346, 0x18);
-    StaAbsY(cpu, 0xc34a, TASK_X);
-    SetTaskReturn(cpu, 0xc34d, 0x85c35d);
-    JmpLong(cpu, 0xc359, 0x85);
-    return AwardDancerSplit(cpu);
+    StaAbsY(cpu, 0xc34a, TASK_SCREEN_X);
+    SetTaskReturnBehindJump(cpu, 0xc34d, AwardLeftDance);
+    return JmlBody(cpu, 0xc359, AwardDancerSplit);
     /* His shadow. */
 case 0xc35d:
     GUEST_CALL(CreateTask(cpu, 0xc35d, TASK_AWARD_KIRBY_ONE));
@@ -740,15 +718,14 @@ case 0xc35d:
     Tay(cpu, 0xc36f);
     /* When all stand in line the dance starts for all, and the music a little later. */
     SLEEP(0xc370, 59);
-    SetTaskUpdate(cpu, 0xc377, 0x85c42a);   /* AwardMusicStart */
+    SetTaskUpdate(cpu, 0xc377, AT(AwardMusicStart));
     SetAbsY(cpu, 0xc383, TASK_WORD_E, 0xa);
     IncAbs(cpu, 0xc389, AWARD_DANCE_STATE);
     /* A tie has one dance for all courses. */
     LdaAbs(cpu, 0xc38c, MATCH_LEAD);
     CmpImm(cpu, 0xc38f, LEAD_TIE);
     if (!Bne(cpu, 0xc392)) {
-        JmpLong(cpu, 0xc394, 0x83);
-        return JumpAway(cpu, 0x83f1de);
+        return JmlTo(cpu, 0xc394, AT(TieDanceLeft));
     }
     /* The dance of the course; it comes back to the finale. */
     SetTaskReturn(cpu, 0xc398, 0x85c3e7);
@@ -764,7 +741,7 @@ case 0xc35d:
     StaDp(cpu, 0xc3b8, 0xbc);
     LdaLongX(cpu, 0xc3ba, 0x85c3c4);
     StaDp(cpu, 0xc3be, 0xbd);
-    return JmlAway(cpu, 0xc3c0, 0x1ebc);
+    return JmlAway(cpu, 0xc3c0, HANDLER_ADDRESS);
     /* The finale of the course. */
 case 0xc3e7:
     LdaAbs(cpu, 0xc3e7, AWARD_COURSE);
@@ -779,7 +756,7 @@ case 0xc3e7:
     StaDp(cpu, 0xc3fb, 0xbc);
     LdaLongX(cpu, 0xc3fd, 0x85c407);
     StaDp(cpu, 0xc401, 0xbd);
-    return JmlAway(cpu, 0xc403, 0x1ebc);
+    return JmlAway(cpu, 0xc403, HANDLER_ADDRESS);
     }
 }
 
@@ -800,12 +777,11 @@ static RecompReturn AwardRightDance(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Step out 24 pixels to the right. */
     SetAbsY(cpu, 0xc43e, TASK_WORD_G, 3);
-    LdaAbsY(cpu, 0xc444, TASK_X);
+    LdaAbsY(cpu, 0xc444, TASK_SCREEN_X);
     AddImm(cpu, 0xc447, 0x18);
-    StaAbsY(cpu, 0xc44b, TASK_X);
-    SetTaskReturn(cpu, 0xc44e, 0x85c45e);
-    JmpLong(cpu, 0xc45a, 0x85);
-    return AwardDancerSplit(cpu);
+    StaAbsY(cpu, 0xc44b, TASK_SCREEN_X);
+    SetTaskReturnBehindJump(cpu, 0xc44e, AwardRightDance);
+    return JmlBody(cpu, 0xc45a, AwardDancerSplit);
     /* His shadow. */
 case 0xc45e:
     GUEST_CALL(CreateTask(cpu, 0xc45e, TASK_AWARD_KIRBY_ONE));
@@ -818,8 +794,7 @@ case 0xc45e:
     LdaAbs(cpu, 0xc478, MATCH_LEAD);
     CmpImm(cpu, 0xc47b, LEAD_TIE);
     if (!Bne(cpu, 0xc47e)) {
-        JmpLong(cpu, 0xc480, 0x83);
-        return JumpAway(cpu, 0x83f55a);
+        return JmlTo(cpu, 0xc480, AT(TieDanceRight));
     }
     /* The dance of the course; it comes back to the finale. */
     SetTaskReturn(cpu, 0xc484, 0x85c4d3);
@@ -835,7 +810,7 @@ case 0xc45e:
     StaDp(cpu, 0xc4a4, 0xbc);
     LdaLongX(cpu, 0xc4a6, 0x85c4b0);
     StaDp(cpu, 0xc4aa, 0xbd);
-    return JmlAway(cpu, 0xc4ac, 0x1ebc);
+    return JmlAway(cpu, 0xc4ac, HANDLER_ADDRESS);
     /* The finale of the course. */
 case 0xc4d3:
     LdaAbs(cpu, 0xc4d3, AWARD_COURSE);
@@ -850,7 +825,7 @@ case 0xc4d3:
     StaDp(cpu, 0xc4e7, 0xbc);
     LdaLongX(cpu, 0xc4e9, 0x85c4f3);
     StaDp(cpu, 0xc4ed, 0xbd);
-    return JmlAway(cpu, 0xc4ef, 0x1ebc);
+    return JmlAway(cpu, 0xc4ef, HANDLER_ADDRESS);
     }
 }
 
@@ -889,13 +864,13 @@ static RecompReturn AwardFallIn(CpuState *cpu) {
     SLEEP(0xc586, 5);
     /* The scores appear; stand for 45 frames. */
     GUEST_CALL(CreateTask(cpu, 0xc58d, TASK_AWARD_SCORES));
-    GUEST_CALL(JslBody(cpu, 0xc594, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xc594, AwardPoseStand));
     SLEEP(0xc598, 44);
     LdaAbsY(cpu, 0xc59f, TASK_RETURN_PC);
     StaDp(cpu, 0xc5a2, 0xde);
     LdaAbsY(cpu, 0xc5a4, TASK_RETURN_BANK);
     StaDp(cpu, 0xc5a7, 0xe0);
-    return JmlAway(cpu, 0xc5a9, 0x1ede);
+    return JmlAway(cpu, 0xc5a9, TASK_ENTRY);
     }
 }
 
@@ -945,13 +920,13 @@ static RecompReturn AwardLoserPant(CpuState *cpu) {
             LdyImm(cpu, 0xc63e, 0x100);
         }
         LdaImm(cpu, 0xc641, 3);
-        GUEST_CALL(JslBody(cpu, 0xc644, 0x85, AwardPoseSet));
-        IncTask(cpu, 0xc648, TASK_Y);
-        IncAbsX(cpu, 0xc64c, TASK_Y);
+        GUEST_CALL(JslBody(cpu, 0xc644, AwardPoseSet));
+        IncTask(cpu, 0xc648, TASK_SCREEN_Y);
+        IncAbsX(cpu, 0xc64c, TASK_SCREEN_Y);
         SLEEP(0xc64f, 3);
         /* And up again. */
-        DecTask(cpu, 0xc656, TASK_Y);
-        DecAbsX(cpu, 0xc65a, TASK_Y);
+        DecTask(cpu, 0xc656, TASK_SCREEN_Y);
+        DecAbsX(cpu, 0xc65a, TASK_SCREEN_Y);
         LdaImm(cpu, 0xc65d, 0x200);
         GUEST_CALL(JsrBody(cpu, 0xc660, AwardPoseRoll));
         SLEEP(0xc663, 3);
@@ -1001,7 +976,7 @@ static RecompReturn AwardFallInTie(CpuState *cpu) {
     GUEST_CALL(PlaySound(cpu, 0xc6ee, 0x2));
     LdyDp(cpu, 0xc6f5, DP_TASK);
     SLEEP(0xc6f7, 15);
-    GUEST_CALL(JslBody(cpu, 0xc6fe, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xc6fe, AwardPoseStand));
     /* Only one of the two brings up the scores. */
     LdaAbs(cpu, 0xc702, AWARD_SCORES_SHOWN);
     if (!Bne(cpu, 0xc705)) {
@@ -1014,7 +989,7 @@ static RecompReturn AwardFallInTie(CpuState *cpu) {
     StaDp(cpu, 0xc71d, 0xde);
     LdaAbsY(cpu, 0xc71f, TASK_RETURN_BANK);
     StaDp(cpu, 0xc722, 0xe0);
-    return JmlAway(cpu, 0xc724, 0x1ede);
+    return JmlAway(cpu, 0xc724, TASK_ENTRY);
     }
 }
 
@@ -1042,7 +1017,7 @@ static RecompReturn AwardKirbyShadow(CpuState *cpu) {
     LdaImm(cpu, 0xc736, 0xa8);
     LdxAbsY(cpu, 0xc739, TASK_WORD_A);
     if (!Bne(cpu, 0xc73c)) LdaImm(cpu, 0xc73e, 0x98);
-    StaAbsY(cpu, 0xc741, TASK_Y);
+    StaAbsY(cpu, 0xc741, TASK_SCREEN_Y);
     for (;;) {
         /* Wait until Kirby is ready and the dance starts. */
         SLEEP(0xc744, 0);
@@ -1055,18 +1030,16 @@ static RecompReturn AwardKirbyShadow(CpuState *cpu) {
     }
     /* From here it moves by itself. */
     GUEST_CALL(JsrBody(cpu, 0xc758, AwardShadowPlace));
-    SetTaskDraw(cpu, 0xc75b, 0x85cd87);   /* AwardDancerDraw */
+    SetTaskDraw(cpu, 0xc75b, AT(AwardDancerDraw));
     /* A tie has its own list for each player. */
     LdaAbs(cpu, 0xc767, MATCH_LEAD);
     CmpImm(cpu, 0xc76a, LEAD_TIE);
     if (!Bne(cpu, 0xc76d)) {
         LdaAbsY(cpu, 0xc76f, TASK_WORD_D);
         if (!Bne(cpu, 0xc772)) {
-            JmpLong(cpu, 0xc774, 0x83);
-            return JumpAway(cpu, 0x83f6e9);
+            return JmlTo(cpu, 0xc774, AT(TieDancePlayerOneShadow));
         }
-        JmpLong(cpu, 0xc778, 0x83);
-        return JumpAway(cpu, 0x83f837);
+        return JmlTo(cpu, 0xc778, AT(TieDancePlayerTwoShadow));
     }
     /* The moves of the course. */
     SetTaskReturn(cpu, 0xc77c, 0x85c7cb);
@@ -1082,10 +1055,10 @@ static RecompReturn AwardKirbyShadow(CpuState *cpu) {
     StaDp(cpu, 0xc79c, 0xbc);
     LdaLongX(cpu, 0xc79e, 0x85c7a8);
     StaDp(cpu, 0xc7a2, 0xbd);
-    return JmlAway(cpu, 0xc7a4, 0x1ebc);
+    return JmlAway(cpu, 0xc7a4, HANDLER_ADDRESS);
     /* Meet the dancer again, then the moves of the finale. */
 case 0xc7cb:
-    GUEST_CALL(JslBody(cpu, 0xc7cb, 0x85, AwardShadowToParent));
+    GUEST_CALL(JslBody(cpu, 0xc7cb, AwardShadowToParent));
     LdaAbs(cpu, 0xc7cf, AWARD_COURSE);
     LsrA(cpu, 0xc7d2);
     CmpImm(cpu, 0xc7d3, AWARD_COURSES);
@@ -1098,7 +1071,7 @@ case 0xc7cb:
     StaDp(cpu, 0xc7e3, 0xbc);
     LdaLongX(cpu, 0xc7e5, 0x85c7ef);
     StaDp(cpu, 0xc7e9, 0xbd);
-    return JmlAway(cpu, 0xc7eb, 0x1ebc);
+    return JmlAway(cpu, 0xc7eb, HANDLER_ADDRESS);
     }
 }
 
@@ -1113,13 +1086,12 @@ static RecompReturn AwardLeftShadow(CpuState *cpu) {
         LdaAbs(cpu, 0xc81c, AWARD_DANCE_STATE);
     } while (Beq(cpu, 0xc81f));
     GUEST_CALL(JsrBody(cpu, 0xc821, AwardShadowPlace));
-    SetTaskDraw(cpu, 0xc824, 0x85cd87);   /* AwardDancerDraw */
+    SetTaskDraw(cpu, 0xc824, AT(AwardDancerDraw));
     /* A tie has its own list. */
     LdaAbs(cpu, 0xc830, MATCH_LEAD);
     CmpImm(cpu, 0xc833, LEAD_TIE);
     if (!Bne(cpu, 0xc836)) {
-        JmpLong(cpu, 0xc838, 0x83);
-        return JumpAway(cpu, 0x83f7bc);
+        return JmlTo(cpu, 0xc838, AT(TieDanceLeftShadow));
     }
     /* The moves of the course. */
     SetTaskReturn(cpu, 0xc83c, 0x85c88b);
@@ -1135,10 +1107,10 @@ static RecompReturn AwardLeftShadow(CpuState *cpu) {
     StaDp(cpu, 0xc85c, 0xbc);
     LdaLongX(cpu, 0xc85e, 0x85c868);
     StaDp(cpu, 0xc862, 0xbd);
-    return JmlAway(cpu, 0xc864, 0x1ebc);
+    return JmlAway(cpu, 0xc864, HANDLER_ADDRESS);
     /* Meet the dancer again, then the moves of the finale. */
 case 0xc88b:
-    GUEST_CALL(JslBody(cpu, 0xc88b, 0x85, AwardShadowToParent));
+    GUEST_CALL(JslBody(cpu, 0xc88b, AwardShadowToParent));
     LdaAbs(cpu, 0xc88f, AWARD_COURSE);
     LsrA(cpu, 0xc892);
     CmpImm(cpu, 0xc893, AWARD_COURSES);
@@ -1151,7 +1123,7 @@ case 0xc88b:
     StaDp(cpu, 0xc8a3, 0xbc);
     LdaLongX(cpu, 0xc8a5, 0x85c8af);
     StaDp(cpu, 0xc8a9, 0xbd);
-    return JmlAway(cpu, 0xc8ab, 0x1ebc);
+    return JmlAway(cpu, 0xc8ab, HANDLER_ADDRESS);
     }
 }
 
@@ -1165,13 +1137,12 @@ static RecompReturn AwardRightShadow(CpuState *cpu) {
         LdaAbs(cpu, 0xc8dc, AWARD_DANCE_STATE);
     } while (Beq(cpu, 0xc8df));
     GUEST_CALL(JsrBody(cpu, 0xc8e1, AwardShadowPlace));
-    SetTaskDraw(cpu, 0xc8e4, 0x85cd87);   /* AwardDancerDraw */
+    SetTaskDraw(cpu, 0xc8e4, AT(AwardDancerDraw));
     /* A tie has its own list. */
     LdaAbs(cpu, 0xc8f0, MATCH_LEAD);
     CmpImm(cpu, 0xc8f3, LEAD_TIE);
     if (!Bne(cpu, 0xc8f6)) {
-        JmpLong(cpu, 0xc8f8, 0x83);
-        return JumpAway(cpu, 0x83f90a);
+        return JmlTo(cpu, 0xc8f8, AT(TieDanceRightShadow));
     }
     /* The moves of the course. */
     SetTaskReturn(cpu, 0xc8fc, 0x85c94b);
@@ -1187,10 +1158,10 @@ static RecompReturn AwardRightShadow(CpuState *cpu) {
     StaDp(cpu, 0xc91c, 0xbc);
     LdaLongX(cpu, 0xc91e, 0x85c928);
     StaDp(cpu, 0xc922, 0xbd);
-    return JmlAway(cpu, 0xc924, 0x1ebc);
+    return JmlAway(cpu, 0xc924, HANDLER_ADDRESS);
     /* Meet the dancer again, then the moves of the finale. */
 case 0xc94b:
-    GUEST_CALL(JslBody(cpu, 0xc94b, 0x85, AwardShadowToParent));
+    GUEST_CALL(JslBody(cpu, 0xc94b, AwardShadowToParent));
     LdaAbs(cpu, 0xc94f, AWARD_COURSE);
     LsrA(cpu, 0xc952);
     CmpImm(cpu, 0xc953, 0xc);
@@ -1203,7 +1174,7 @@ case 0xc94b:
     StaDp(cpu, 0xc963, 0xbc);
     LdaLongX(cpu, 0xc965, 0x85c96f);
     StaDp(cpu, 0xc969, 0xbd);
-    return JmlAway(cpu, 0xc96b, 0x1ebc);
+    return JmlAway(cpu, 0xc96b, HANDLER_ADDRESS);
     }
 }
 
@@ -1211,10 +1182,10 @@ case 0xc94b:
  * and draw routine of a shadow. */
 static RecompReturn AwardShadowPlace(CpuState *cpu) {
     LdxAbsY(cpu, 0xc992, TASK_WORD_B);
-    LdaAbsX(cpu, 0xc995, TASK_X);
-    StaAbsY(cpu, 0xc998, TASK_X);
-    LdaAbsX(cpu, 0xc99b, TASK_Y);
-    StaAbsY(cpu, 0xc99e, TASK_Y);
+    LdaAbsX(cpu, 0xc995, TASK_SCREEN_X);
+    StaAbsY(cpu, 0xc998, TASK_SCREEN_X);
+    LdaAbsX(cpu, 0xc99b, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0xc99e, TASK_SCREEN_Y);
     return AwardShadowSet(cpu);
 }
 
@@ -1222,7 +1193,7 @@ static RecompReturn AwardShadowPlace(CpuState *cpu) {
  * draw routine that follows the dancer sideways only. */
 static RecompReturn AwardShadowSet(CpuState *cpu) {
     SetAbsY(cpu, 0xc9a1, TASK_SPRITE_BUCKET, 8);
-    SetTaskDraw(cpu, 0xc9a7, 0x85cda9);   /* AwardShadowDraw */
+    SetTaskDraw(cpu, 0xc9a7, AT(AwardShadowDraw));
     SetAbsY(cpu, 0xc9b3, TASK_ANIMATION, 0x9cf4);
     return Rts(cpu, 0xc9b9);
 }
@@ -1238,7 +1209,7 @@ static RecompReturn AwardDancersSplit(CpuState *cpu) {
         Phx(cpu, 0xc9c0);
         Pha(cpu, 0xc9c1);
         LdaAbsY(cpu, 0xc9c2, TASK_TYPE);
-        GUEST_CALL(JslGuest(cpu, 0xc9c5, 0x80dfba));   /* KdcHleTaskCreate */
+        GUEST_CALL(JslGuest(cpu, 0xc9c5, AT(KdcHleTaskCreate)));
         Tyx(cpu, 0xc9c9);
         LdyDp(cpu, 0xc9ca, DP_TASK);
         LdaAbsY(cpu, 0xc9cc, TASK_WORD_B);
@@ -1255,16 +1226,16 @@ static RecompReturn AwardDancersSplit(CpuState *cpu) {
     StaDp(cpu, 0xc9e8, 0xde);
     LdaAbsY(cpu, 0xc9ea, TASK_RETURN_BANK);
     StaDp(cpu, 0xc9ed, 0xe0);
-    return JmlAway(cpu, 0xc9ef, 0x1ede);
+    return JmlAway(cpu, 0xc9ef, TASK_ENTRY);
     }
 }
 
 /* $85:C9F2: Task $96: a small star of the split. Jumps by the clone number: 0 and 1 circle
  * beside the new dancer, 2-5 burst from him when he appears. */
 static RecompReturn AwardSplitStarTask(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xc9f2, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xc9f2, TaskMotionClear));
     SetAbsY(cpu, 0xc9f6, TASK_LAYOUTS, 0xf109);
-    SetTaskDraw(cpu, 0xc9fc, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xc9fc, AT(TaskMotionDrawScreen));
     LdaAbsY(cpu, 0xca08, TASK_CLONE_NUMBER);
     CmpImm(cpu, 0xca0b, 6);
     while (Bcs(cpu, 0xca0e)) {}
@@ -1292,14 +1263,14 @@ static RecompReturn AwardDancerSplit(CpuState *cpu) {
         DecA(cpu, 0xca39);
     } while (Bpl(cpu, 0xca3a));
     /* Remember where he shall stand. */
-    LdaAbsY(cpu, 0xca3c, TASK_X);
+    LdaAbsY(cpu, 0xca3c, TASK_SCREEN_X);
     StaAbsY(cpu, 0xca3f, TASK_WORD_F);
-    LdaAbsY(cpu, 0xca42, TASK_Y);
+    LdaAbsY(cpu, 0xca42, TASK_SCREEN_Y);
     StaAbsY(cpu, 0xca45, TASK_WORD_J);
     SubImm(cpu, 0xca48, 9);
-    StaAbsY(cpu, 0xca4c, TASK_Y);
+    StaAbsY(cpu, 0xca4c, TASK_SCREEN_Y);
     /* He is a star as well for now, and flies a circle. */
-    SetTaskDraw(cpu, 0xca4f, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xca4f, AT(TaskMotionDrawScreen));
     GUEST_CALL(PlaySound(cpu, 0xca5b, 0x2e));
     LdyDp(cpu, 0xca62, DP_TASK);
     SetAbsY(cpu, 0xca64, TASK_LAYOUTS, 0xf109);
@@ -1331,9 +1302,9 @@ static RecompReturn AwardDancerSplit(CpuState *cpu) {
         Tyx(cpu, 0xcad6);
         LdyDp(cpu, 0xcad7, DP_TASK);
         GUEST_CALL(JsrBody(cpu, 0xcad9, AwardPlaceCopy));
-        LdaAbsX(cpu, 0xcadc, TASK_Y);
+        LdaAbsX(cpu, 0xcadc, TASK_SCREEN_Y);
         SubImm(cpu, 0xcadf, 3);
-        StaAbsX(cpu, 0xcae3, TASK_Y);
+        StaAbsX(cpu, 0xcae3, TASK_SCREEN_Y);
         DecAbsX(cpu, 0xcae6, TASK_SPRITE_BUCKET);
         Pla(cpu, 0xcae9);
         StaAbsX(cpu, 0xcaea, TASK_CLONE_NUMBER);
@@ -1344,21 +1315,21 @@ static RecompReturn AwardDancerSplit(CpuState *cpu) {
     /* Kirby stands at the place he started from. */
     LdyDp(cpu, 0xcaf2, DP_TASK);
     LdaAbsY(cpu, 0xcaf4, TASK_WORD_F);
-    StaAbsY(cpu, 0xcaf7, TASK_X);
+    StaAbsY(cpu, 0xcaf7, TASK_SCREEN_X);
     LdaAbsY(cpu, 0xcafa, TASK_WORD_J);
-    StaAbsY(cpu, 0xcafd, TASK_Y);
-    SetTaskDraw(cpu, 0xcb00, 0x85cd87);   /* AwardDancerDraw */
+    StaAbsY(cpu, 0xcafd, TASK_SCREEN_Y);
+    SetTaskDraw(cpu, 0xcb00, AT(AwardDancerDraw));
     LdxAbsY(cpu, 0xcb0c, TASK_WORD_B);
     LdyImm(cpu, 0xcb0f, 0);
     LdaImm(cpu, 0xcb12, 0);
-    GUEST_CALL(JslBody(cpu, 0xcb15, 0x85, AwardPoseSet));
+    GUEST_CALL(JslBody(cpu, 0xcb15, AwardPoseSet));
     SLEEP(0xcb19, 1);
-    GUEST_CALL(JslBody(cpu, 0xcb20, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xcb20, AwardPoseStand));
     LdaAbsY(cpu, 0xcb24, TASK_RETURN_PC);
     StaDp(cpu, 0xcb27, 0xde);
     LdaAbsY(cpu, 0xcb29, TASK_RETURN_BANK);
     StaDp(cpu, 0xcb2c, 0xe0);
-    return JmlAway(cpu, 0xcb2e, 0x1ede);
+    return JmlAway(cpu, 0xcb2e, TASK_ENTRY);
     }
 }
 
@@ -1366,10 +1337,10 @@ static RecompReturn AwardDancerSplit(CpuState *cpu) {
 static RecompReturn AwardSplitStarLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Start six pixels to the left; one and a half circles in colours. */
-    LdaAbsY(cpu, 0xcb31, TASK_X);
+    LdaAbsY(cpu, 0xcb31, TASK_SCREEN_X);
     SubImm(cpu, 0xcb34, 6);
-    StaAbsY(cpu, 0xcb38, TASK_X);
-    DecTask(cpu, 0xcb3b, TASK_Y);
+    StaAbsY(cpu, 0xcb38, TASK_SCREEN_X);
+    DecTask(cpu, 0xcb3b, TASK_SCREEN_Y);
     TASK_MOVE(0xcb3f, 0x40, -0xc00, 2, -0x16);
     SHOW_FRAME(0xcb48, 0x10, 2);
     SHOW_FRAME(0xcb4d, 0xd, 0);
@@ -1386,8 +1357,7 @@ static RecompReturn AwardSplitStarLeft(CpuState *cpu) {
     SHOW_FRAME(0xcb84, 0x17, 0);
     SHOW_FRAME(0xcb89, 0x18, 1);
     LdyDp(cpu, 0xcb8e, DP_TASK);
-    JmpLong(cpu, 0xcb90, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcb90, KdcHleTaskFree);
     }
 }
 
@@ -1395,10 +1365,10 @@ static RecompReturn AwardSplitStarLeft(CpuState *cpu) {
 static RecompReturn AwardSplitStarRight(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Start seven pixels to the right; one and a half circles in colours. */
-    LdaAbsY(cpu, 0xcb94, TASK_X);
+    LdaAbsY(cpu, 0xcb94, TASK_SCREEN_X);
     AddImm(cpu, 0xcb97, 7);
-    StaAbsY(cpu, 0xcb9b, TASK_X);
-    DecTask(cpu, 0xcb9e, TASK_Y);
+    StaAbsY(cpu, 0xcb9b, TASK_SCREEN_X);
+    DecTask(cpu, 0xcb9e, TASK_SCREEN_Y);
     TASK_MOVE(0xcba2, 0xa0, -0xc00, 2, -0x16);
     SHOW_FRAME(0xcbab, 8, 1);
     SHOW_FRAME(0xcbb0, 0xc, 0);
@@ -1415,8 +1385,7 @@ static RecompReturn AwardSplitStarRight(CpuState *cpu) {
     SHOW_FRAME(0xcbe7, 0x17, 0);
     SHOW_FRAME(0xcbec, 0x13, 1);
     LdyDp(cpu, 0xcbf1, DP_TASK);
-    JmpLong(cpu, 0xcbf3, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcbf3, KdcHleTaskFree);
     }
 }
 
@@ -1425,24 +1394,23 @@ static RecompReturn AwardSplitStarRight(CpuState *cpu) {
 static RecompReturn AwardSplitBurstUp(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Out and back, bright. */
-    LdaAbsY(cpu, 0xcbf7, TASK_X);
+    LdaAbsY(cpu, 0xcbf7, TASK_SCREEN_X);
     StaAbsY(cpu, 0xcbfa, TASK_WORD_B);
-    LdaAbsY(cpu, 0xcbfd, TASK_Y);
+    LdaAbsY(cpu, 0xcbfd, TASK_SCREEN_Y);
     StaAbsY(cpu, 0xcc00, TASK_WORD_A);
     TASK_MOVE_PULLED(0xcc03, 0x40, 0, 6, 0, 0xc0, 0x138);
     SHOW_FRAME(0xcc0f, 0x22, 5);
     /* Again from the same place, in the next direction. */
     LdaAbsY(cpu, 0xcc14, TASK_WORD_B);
-    StaAbsY(cpu, 0xcc17, TASK_X);
+    StaAbsY(cpu, 0xcc17, TASK_SCREEN_X);
     LdaAbsY(cpu, 0xcc1a, TASK_WORD_A);
-    StaAbsY(cpu, 0xcc1d, TASK_Y);
+    StaAbsY(cpu, 0xcc1d, TASK_SCREEN_Y);
     TASK_MOVE_PULLED(0xcc20, 0x60, 0, 6, 0, 0xe0, 0x138);
     SHOW_FRAME(0xcc2c, 0x21, 5);
     TASK_HALT(0xcc31);
     SLEEP(0xcc34, 3);
     LdyDp(cpu, 0xcc3b, DP_TASK);
-    JmpLong(cpu, 0xcc3d, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcc3d, KdcHleTaskFree);
     }
 }
 
@@ -1450,24 +1418,23 @@ static RecompReturn AwardSplitBurstUp(CpuState *cpu) {
 static RecompReturn AwardSplitBurstLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Out and back, bright. */
-    LdaAbsY(cpu, 0xcc41, TASK_X);
+    LdaAbsY(cpu, 0xcc41, TASK_SCREEN_X);
     StaAbsY(cpu, 0xcc44, TASK_WORD_B);
-    LdaAbsY(cpu, 0xcc47, TASK_Y);
+    LdaAbsY(cpu, 0xcc47, TASK_SCREEN_Y);
     StaAbsY(cpu, 0xcc4a, TASK_WORD_A);
     TASK_MOVE_PULLED(0xcc4d, 0x80, 0, 6, 0, 0, 0x138);
     SHOW_FRAME(0xcc59, 0x22, 5);
     /* Again from the same place, in the next direction. */
     LdaAbsY(cpu, 0xcc5e, TASK_WORD_B);
-    StaAbsY(cpu, 0xcc61, TASK_X);
+    StaAbsY(cpu, 0xcc61, TASK_SCREEN_X);
     LdaAbsY(cpu, 0xcc64, TASK_WORD_A);
-    StaAbsY(cpu, 0xcc67, TASK_Y);
+    StaAbsY(cpu, 0xcc67, TASK_SCREEN_Y);
     TASK_MOVE_PULLED(0xcc6a, 0xa0, 0, 6, 0, 0x20, 0x138);
     SHOW_FRAME(0xcc76, 0x21, 5);
     TASK_HALT(0xcc7b);
     SLEEP(0xcc7e, 1);
     LdyDp(cpu, 0xcc85, DP_TASK);
-    JmpLong(cpu, 0xcc87, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcc87, KdcHleTaskFree);
     }
 }
 
@@ -1475,24 +1442,23 @@ static RecompReturn AwardSplitBurstLeft(CpuState *cpu) {
 static RecompReturn AwardSplitBurstDown(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Out and back, bright. */
-    LdaAbsY(cpu, 0xcc8b, TASK_X);
+    LdaAbsY(cpu, 0xcc8b, TASK_SCREEN_X);
     StaAbsY(cpu, 0xcc8e, TASK_WORD_B);
-    LdaAbsY(cpu, 0xcc91, TASK_Y);
+    LdaAbsY(cpu, 0xcc91, TASK_SCREEN_Y);
     StaAbsY(cpu, 0xcc94, TASK_WORD_A);
     TASK_MOVE_PULLED(0xcc97, 0xc0, 0, 6, 0, 0x40, 0x138);
     SHOW_FRAME(0xcca3, 0x22, 5);
     /* Again from the same place, in the next direction. */
     LdaAbsY(cpu, 0xcca8, TASK_WORD_B);
-    StaAbsY(cpu, 0xccab, TASK_X);
+    StaAbsY(cpu, 0xccab, TASK_SCREEN_X);
     LdaAbsY(cpu, 0xccae, TASK_WORD_A);
-    StaAbsY(cpu, 0xccb1, TASK_Y);
+    StaAbsY(cpu, 0xccb1, TASK_SCREEN_Y);
     TASK_MOVE_PULLED(0xccb4, 0xe0, 0, 6, 0, 0x60, 0x138);
     SHOW_FRAME(0xccc0, 0x21, 5);
     TASK_HALT(0xccc5);
     SLEEP(0xccc8, 3);
     LdyDp(cpu, 0xcccf, DP_TASK);
-    JmpLong(cpu, 0xccd1, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xccd1, KdcHleTaskFree);
     }
 }
 
@@ -1500,24 +1466,23 @@ static RecompReturn AwardSplitBurstDown(CpuState *cpu) {
 static RecompReturn AwardSplitBurstRight(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Out and back, bright. */
-    LdaAbsY(cpu, 0xccd5, TASK_X);
+    LdaAbsY(cpu, 0xccd5, TASK_SCREEN_X);
     StaAbsY(cpu, 0xccd8, TASK_WORD_B);
-    LdaAbsY(cpu, 0xccdb, TASK_Y);
+    LdaAbsY(cpu, 0xccdb, TASK_SCREEN_Y);
     StaAbsY(cpu, 0xccde, TASK_WORD_A);
     TASK_MOVE_PULLED(0xcce1, 0, 0, 6, 0, 0x80, 0x138);
     SHOW_FRAME(0xcced, 0x22, 5);
     /* Again from the same place, in the next direction. */
     LdaAbsY(cpu, 0xccf2, TASK_WORD_B);
-    StaAbsY(cpu, 0xccf5, TASK_X);
+    StaAbsY(cpu, 0xccf5, TASK_SCREEN_X);
     LdaAbsY(cpu, 0xccf8, TASK_WORD_A);
-    StaAbsY(cpu, 0xccfb, TASK_Y);
+    StaAbsY(cpu, 0xccfb, TASK_SCREEN_Y);
     TASK_MOVE_PULLED(0xccfe, 0x20, 0, 6, 0, 0xa0, 0x138);
     SHOW_FRAME(0xcd0a, 0x21, 5);
     TASK_HALT(0xcd0f);
     SLEEP(0xcd12, 3);
     LdyDp(cpu, 0xcd19, DP_TASK);
-    JmpLong(cpu, 0xcd1b, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcd1b, KdcHleTaskFree);
     }
 }
 
@@ -1553,12 +1518,12 @@ RecompReturn AwardPoseSet(CpuState *cpu) {
     StaAbs(cpu, 0xcd4a, PICTURE_PLAYER);
     Plx(cpu, 0xcd4d);
     Pla(cpu, 0xcd4e);
-    GUEST_CALL(JslBody(cpu, 0xcd4f, 0x87, KirbyPictureBuild));
+    GUEST_CALL(JslBody(cpu, 0xcd4f, KirbyPictureBuild));
     /* Show the layout and upload the pictures. */
     LdyDp(cpu, 0xcd53, DP_TASK);
     StaAbsY(cpu, 0xcd55, TASK_ANIMATION);
     Txa(cpu, 0xcd58);
-    GUEST_CALL(JslGuest(cpu, 0xcd59, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xcd59, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xcd5d, DP_TASK);
     return Rtl(cpu, 0xcd5f);
 }
@@ -1566,10 +1531,10 @@ RecompReturn AwardPoseSet(CpuState *cpu) {
 /* $85:CD64: Y = task. Take over the place of the task in $531C. */
 static RecompReturn AwardShadowToParent(CpuState *cpu) {
     LdxAbsY(cpu, 0xcd64, TASK_WORD_B);
-    LdaAbsX(cpu, 0xcd67, TASK_X);
-    StaAbsY(cpu, 0xcd6a, TASK_X);
-    LdaAbsX(cpu, 0xcd6d, TASK_Y);
-    StaAbsY(cpu, 0xcd70, TASK_Y);
+    LdaAbsX(cpu, 0xcd67, TASK_SCREEN_X);
+    StaAbsY(cpu, 0xcd6a, TASK_SCREEN_X);
+    LdaAbsX(cpu, 0xcd6d, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0xcd70, TASK_SCREEN_Y);
     return Rtl(cpu, 0xcd73);
 }
 
@@ -1585,19 +1550,18 @@ static RecompReturn AwardPlaceCopy(CpuState *cpu) {
 /* $85:CD87: Draw routine: move by the motion words and draw the layout in TASK_ANIMATION at
  * the task's place on the screen; 0 draws nothing. */
 static RecompReturn AwardDancerDraw(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xcd87, 0x80, TaskMotionStep));
-    GUEST_CALL(JslGuest(cpu, 0xcd8b, 0x80e5e2));   /* KdcHleSpritePositionUpdate */
+    GUEST_CALL(JslBody(cpu, 0xcd87, TaskMotionStep));
+    GUEST_CALL(JslGuest(cpu, 0xcd8b, AT(KdcHleSpritePositionUpdate)));
     LdyDp(cpu, 0xcd8f, DP_TASK);
     LdaAbsY(cpu, 0xcd91, TASK_ANIMATION);
     if (!Beq(cpu, 0xcd94)) {
         StaDp(cpu, 0xcd96, 0xc0);
-        LdaAbsY(cpu, 0xcd98, TASK_X);
+        LdaAbsY(cpu, 0xcd98, TASK_SCREEN_X);
         StaDp(cpu, 0xcd9b, 0xc2);
-        LdxAbsY(cpu, 0xcd9d, TASK_Y);
+        LdxAbsY(cpu, 0xcd9d, TASK_SCREEN_Y);
         LdaAbsY(cpu, 0xcda0, TASK_SPRITE_BUCKET);
         Txy(cpu, 0xcda3);
-        JmpLong(cpu, 0xcda4, 0x80);
-        return KdcSpriteQueueEnqueue(cpu);
+        return JmlBody(cpu, 0xcda4, KdcSpriteQueueEnqueue);
     }
     return Rtl(cpu, 0xcda8);
 }
@@ -1608,13 +1572,12 @@ static RecompReturn AwardShadowDraw(CpuState *cpu) {
     LdaAbsY(cpu, 0xcdac, TASK_ANIMATION);
     if (!Beq(cpu, 0xcdaf)) {
         StaDp(cpu, 0xcdb1, 0xc0);
-        LdaAbsX(cpu, 0xcdb3, TASK_X);
+        LdaAbsX(cpu, 0xcdb3, TASK_SCREEN_X);
         StaDp(cpu, 0xcdb6, 0xc2);
-        LdxAbsY(cpu, 0xcdb8, TASK_Y);
+        LdxAbsY(cpu, 0xcdb8, TASK_SCREEN_Y);
         LdaAbsY(cpu, 0xcdbb, TASK_SPRITE_BUCKET);
         Txy(cpu, 0xcdbe);
-        JmpLong(cpu, 0xcdbf, 0x80);
-        return KdcSpriteQueueEnqueue(cpu);
+        return JmlBody(cpu, 0xcdbf, KdcSpriteQueueEnqueue);
     }
     return Rtl(cpu, 0xcdc3);
 }
@@ -1626,7 +1589,7 @@ static RecompReturn AwardPoseRoll(CpuState *cpu) {
     OraAbsX(cpu, 0xcdc5, TASK_WORD_A);
     Tay(cpu, 0xcdc8);
     LdaImm(cpu, 0xcdc9, 2);
-    GUEST_CALL(JslBody(cpu, 0xcdcc, 0x85, AwardPoseSet));
+    GUEST_CALL(JslBody(cpu, 0xcdcc, AwardPoseSet));
     return Rts(cpu, 0xcdd0);
 }
 
@@ -1641,24 +1604,21 @@ RecompReturn AwardPoseLand(CpuState *cpu) {
 RecompReturn AwardPoseRollFacing(CpuState *cpu) {
     Tay(cpu, 0xcdd4);
     LdaImm(cpu, 0xcdd5, 2);
-    JmpLong(cpu, 0xcdd8, 0x85);
-    return AwardPoseSet(cpu);
+    return JmlBody(cpu, 0xcdd8, AwardPoseSet);
 }
 
 /* $85:CDDC: A = picture * $100 + facing. Picture set 4, walking. */
 RecompReturn AwardPoseWalk(CpuState *cpu) {
     Tay(cpu, 0xcddc);
     LdaImm(cpu, 0xcddd, 4);
-    JmpLong(cpu, 0xcde0, 0x85);
-    return AwardPoseSet(cpu);
+    return JmlBody(cpu, 0xcde0, AwardPoseSet);
 }
 
 /* $85:CDE4: A = picture * $100 + facing. Picture set 1, standing. */
 RecompReturn AwardPoseReady(CpuState *cpu) {
     Tay(cpu, 0xcde4);
     LdaImm(cpu, 0xcde5, 1);
-    JmpLong(cpu, 0xcde8, 0x85);
-    return AwardPoseSet(cpu);
+    return JmlBody(cpu, 0xcde8, AwardPoseSet);
 }
 
 /* $85:CDEC: Show Kirby standing with his face to the player: picture 0 of set 3. */
@@ -1671,40 +1631,35 @@ RecompReturn AwardPoseStand(CpuState *cpu) {
 RecompReturn AwardPoseGesture(CpuState *cpu) {
     Tay(cpu, 0xcdef);
     LdaImm(cpu, 0xcdf0, 3);
-    JmpLong(cpu, 0xcdf3, 0x85);
-    return AwardPoseSet(cpu);
+    return JmlBody(cpu, 0xcdf3, AwardPoseSet);
 }
 
 /* $85:CDF7: A = facing. Picture set 5. */
 RecompReturn AwardPoseCrouch(CpuState *cpu) {
     Tay(cpu, 0xcdf7);
     LdaImm(cpu, 0xcdf8, 5);
-    JmpLong(cpu, 0xcdfb, 0x85);
-    return AwardPoseSet(cpu);
+    return JmlBody(cpu, 0xcdfb, AwardPoseSet);
 }
 
 /* $85:CDFF: A = facing. Picture set 6, arms up. */
 RecompReturn AwardPoseArmsUp(CpuState *cpu) {
     Tay(cpu, 0xcdff);
     LdaImm(cpu, 0xce00, 6);
-    JmpLong(cpu, 0xce03, 0x85);
-    return AwardPoseSet(cpu);
+    return JmlBody(cpu, 0xce03, AwardPoseSet);
 }
 
 /* $85:CE07: A = facing. Picture set 8, one leg in the air. */
 RecompReturn AwardPoseKick(CpuState *cpu) {
     Tay(cpu, 0xce07);
     LdaImm(cpu, 0xce08, 8);
-    JmpLong(cpu, 0xce0b, 0x85);
-    return AwardPoseSet(cpu);
+    return JmlBody(cpu, 0xce0b, AwardPoseSet);
 }
 
 /* $85:CE0F: A = picture * $100 + facing. Picture set 9, wide-open eyes. */
 RecompReturn AwardPoseDizzy(CpuState *cpu) {
     Tay(cpu, 0xce0f);
     LdaImm(cpu, 0xce10, 9);
-    JmpLong(cpu, 0xce13, 0x85);
-    return AwardPoseSet(cpu);
+    return JmlBody(cpu, 0xce13, AwardPoseSet);
 }
 
 const KdcRoutine kdc_award_ceremony_routines[] = {

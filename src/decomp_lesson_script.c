@@ -14,10 +14,9 @@
 
 enum {
     /* Memory and tables. */
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c,
-    HOLE_OPENED = 0x699e, STATUS_HELD_BACK = 0x69a0, TEXT_CURSOR = 0x69a2, TEXT_COUNT = 0x69a4,
-    TEXT_BANKS = 0x69a6, TEXT_ADDRESSES = 0x69b0, TEXT_TIMES = 0x69b8, LESSON_NUMBER = 0xed5d,
-    LESSON_COLUMN = 0xed5f, LESSON_ROW = 0xed61, TEXT_WANTED = 0xed63, LESSON_SCRIPTS = 0x88d8ec,
+   HOLE_OPENED = 0x699e, TEXT_COUNT = 0x69a4,
+   TEXT_BANKS = 0x69a6, TEXT_ADDRESSES = 0x69b0, 
+   LESSON_SCRIPTS = 0x88d8ec,
     LESSON_CURSOR_COLORS = 0x98f53a,
 
     /* Values. */
@@ -30,7 +29,7 @@ enum {
  * twelve shades, four frames each. */
 static RecompReturn LessonCursorTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0x9409, 0x839446);   /* LessonCursorUpdate */
+    SetTaskUpdate(cpu, 0x9409, AT(LessonCursorUpdate));
     SetAbsY(cpu, 0x9415, TASK_WORD_B, 0xffff);
     IncA(cpu, 0x941b);
     StaAbsY(cpu, 0x941c, TASK_WORD_A);
@@ -89,7 +88,7 @@ static RecompReturn LessonCursorUpdate(CpuState *cpu) {
     Tax(cpu, 0x9487);
     LdyDp(cpu, 0x9488, 0xb6);
     LdaImm(cpu, 0x948a, 4);
-    GUEST_CALL(JslGuest(cpu, 0x948d, 0x80e635));   /* KdcHleSpriteSubmitScreen */
+    GUEST_CALL(JslGuest(cpu, 0x948d, AT(KdcHleSpriteSubmitScreen)));
     /* Half a pixel a frame: the carry comes every second time. */
     LdaAbsY(cpu, 0x9491, TASK_WORD_A);
     AddImm(cpu, 0x9494, 0x8000);
@@ -109,7 +108,7 @@ static RecompReturn LessonScriptTask(CpuState *cpu) {
     /* Hold the status bar back while texts are expected. */
     StzAbs(cpu, 0x94a4, HOLE_OPENED);
     SetAbs(cpu, 0x94a7, STATUS_HELD_BACK, 1);
-    LdaAbs(cpu, 0x94ad, 0xffff);
+    LdaAbs(cpu, 0x94ad, TEXTS_END);
     StaAbs(cpu, 0x94b0, TEXT_ADDRESSES);
     StzAbs(cpu, 0x94b3, TEXT_CURSOR);
     StzAbs(cpu, 0x94b6, TEXT_COUNT);
@@ -131,7 +130,7 @@ static RecompReturn LessonScriptTask(CpuState *cpu) {
     /* Its first word: the frames until the first text. */
     LdaDpLong(cpu, 0x94e3, 0xbc);
     if (!Beq(cpu, 0x94e5)) {
-        JSL_AWAY(0x94e7, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0x94e7, AT(TaskSleep));
     }
     for (;;) {
         /* The next entry; zero ends the list. */
@@ -177,24 +176,23 @@ static RecompReturn LessonScriptTask(CpuState *cpu) {
             AndImm(cpu, 0x9541, BUTTONS_START_A_B);
             if (!Bne(cpu, 0x9544)) {
                 IncAbs(cpu, 0x9546, TEXT_WANTED);
-                GUEST_CALL(JslGuest(cpu, 0x9549, 0x83af96));   /* KdcHleAimStatusClear */
+                GUEST_CALL(JslGuest(cpu, 0x9549, AT(KdcHleAimStatusClear)));
                 LdyDp(cpu, 0x954d, DP_TASK);
                 LdaImm(cpu, 0x954f, 0xa);
-                JSL_AWAY(0x9552, 0x80d2fe);   /* PaletteLoad */
+                JSL_AWAY(0x9552, AT(PaletteLoad));
                 SLEEP(0x9556, 0);
-                JSR_AWAY(0x955d, 0x839576);   /* LessonScriptEnd */
+                JSR_AWAY(0x955d, AT(LessonScriptEnd));
             }
             /* Wait until the next group is due. LessonText has shown this one by then. */
             LdaAbsY(cpu, 0x9560, TASK_WORD_A);
-            JSL_AWAY(0x9563, 0x80e445);   /* TaskSleep */
+            JSL_AWAY(0x9563, AT(TaskSleep));
             StzAbs(cpu, 0x9567, TEXT_COUNT);
             JmpAbs(cpu, 0x956a);
         }
     }
-    JSR_AWAY(0x956d, 0x839576);   /* LessonScriptEnd */
+    JSR_AWAY(0x956d, AT(LessonScriptEnd));
     LdyDp(cpu, 0x9570, DP_TASK);
-    JmpLong(cpu, 0x9572, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x9572, KdcHleTaskFree);
     }
 }
 
@@ -205,7 +203,7 @@ static RecompReturn LessonScriptEnd(CpuState *cpu) {
     StzAbs(cpu, 0x9576, STATUS_DELAY);
     SetAbs(cpu, 0x9579, HUD_EVENTS_ON, 1);
     LdaImm(cpu, 0x957f, 9);
-    JSL_AWAY(0x9582, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0x9582, AT(PaletteLoad));
     LdyDp(cpu, 0x9586, DP_TASK);
     return Rts(cpu, 0x9588);
     }

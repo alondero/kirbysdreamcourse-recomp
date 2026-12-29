@@ -17,11 +17,9 @@
 enum {
     /* Memory and tables. */
     FRAME_COUNTER = 0x4e, BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, BG2_SCROLL_X = 0x8a,
-    BG2_SCROLL_Y = 0x8c, BG3_SCROLL_X = 0x8e, BG3_SCROLL_Y = 0x90, TASK_WORD_B = 0x531c,
-    TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, DIGIT_TILES = 0xdadc, EXTRA_COURSES = 0xeab9,
-    MEDAL_TASKS = 0xec3d, WINDOW_MAP = 0xec6f, WINDOW_COLUMN = 0xec71, WINDOW_ROW = 0xec73,
-    WINDOW_RIGHT = 0xec75, WINDOW_BOTTOM = 0xec77, FILE_LINE = 0xec7b, WINDOW_DIGITS = 0xec7f,
-    RECORDS_SHOWN = 0xec8b, SAVED_COURSE = 0x700010, MEDAL_SPRITES = 0x81ecc8,
+   BG2_SCROLL_Y = 0x8c, BG3_SCROLL_X = 0x8e, BG3_SCROLL_Y = 0x90, 
+   DIGIT_TILES = 0xdadc, 
+   MEDAL_SPRITES = 0x81ecc8,
     PICTURE_PLACES = 0x81f0fa, COURSE_PLACES = 0x81f14d, TITLE_PLACES = 0x81f1ad,
     DIGIT_OFFSETS = 0x81f1d3, COURSE_TILE_OFFSETS = 0x81f1e9, FILE_ROWS = 0x81f25e,
 
@@ -128,7 +126,7 @@ RecompReturn RecordSoundPage(CpuState *cpu) {
 
 /* $81:C890: Play sound A. The end of all the sounds above. */
 static RecompReturn FileSoundPlay(CpuState *cpu) {
-    GUEST_CALL(JslGuest(cpu, 0xc890, 0x80b542));   /* KdcHleSoundEffectPlay */
+    GUEST_CALL(JslGuest(cpu, 0xc890, AT(KdcHleSoundEffectPlay)));
     return Rts(cpu, 0xc894);
 }
 
@@ -151,7 +149,7 @@ static RecompReturn FileScreenDecorate(CpuState *cpu) {
         SubAbs(cpu, 0xebd1, BG_SCROLL_Y);
         Tay(cpu, 0xebd5);
         LdaImm(cpu, 0xebd6, 0);
-        GUEST_CALL(JslGuest(cpu, 0xebd9, 0x808b09));   /* KdcSpriteQueueEnqueue */
+        GUEST_CALL(JslGuest(cpu, 0xebd9, AT(KdcSpriteQueueEnqueue)));
     }
     /* Arrows: 16 frames on, 16 frames off, but only on a page of records. */
     LdyDp(cpu, 0xebdd, DP_TASK);
@@ -176,11 +174,11 @@ static RecompReturn FileScreenDecorate(CpuState *cpu) {
             LdaImm(cpu, 0xec0c, SPRITE_ARROW_LEFT);
             LdxImm(cpu, 0xec0f, 0x13);
             LdyImm(cpu, 0xec12, 0x70);
-            GUEST_CALL(JslGuest(cpu, 0xec15, 0x808b02));   /* KdcSpriteQueueEnqueueStaged */
+            GUEST_CALL(JslGuest(cpu, 0xec15, AT(KdcSpriteQueueEnqueueStaged)));
             LdaImm(cpu, 0xec19, SPRITE_ARROW_RIGHT);
             LdxImm(cpu, 0xec1c, 0xed);
             LdyImm(cpu, 0xec1f, 0x70);
-            GUEST_CALL(JslGuest(cpu, 0xec22, 0x808b02));   /* KdcSpriteQueueEnqueueStaged */
+            GUEST_CALL(JslGuest(cpu, 0xec22, AT(KdcSpriteQueueEnqueueStaged)));
         }
     }
     return Rtl(cpu, 0xec26);
@@ -190,10 +188,10 @@ static RecompReturn FileScreenDecorate(CpuState *cpu) {
  * the place, 0-4 in the list, 5 the erase window, 6 the window of the chosen file,
  * TASK_WORD_C 1 for the lit pictures. */
 static RecompReturn FileMedalsTask(CpuState *cpu) {
-    SetTaskUpdate(cpu, 0xec27, 0x81ec48);   /* FileMedalsDraw */
+    SetTaskUpdate(cpu, 0xec27, AT(FileMedalsDraw));
     LdyDp(cpu, 0xec33, DP_TASK);
     SetAbsY(cpu, 0xec35, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0xec3b, 0x81ec33);
+    SetTaskResumeHere(cpu, 0xec3b, FileMedalsTask);
     return Rtl(cpu, 0xec47);
 }
 
@@ -265,7 +263,7 @@ static RecompReturn FileMedalDraw(CpuState *cpu) {
     SubAbs(cpu, 0xecbb, BG_SCROLL_Y);
     Tay(cpu, 0xecbf);
     LdaImm(cpu, 0xecc0, 0);
-    GUEST_CALL(JslGuest(cpu, 0xecc3, 0x808b09));   /* KdcSpriteQueueEnqueue */
+    GUEST_CALL(JslGuest(cpu, 0xecc3, AT(KdcSpriteQueueEnqueue)));
     return Rts(cpu, 0xecc7);
 }
 
@@ -322,7 +320,7 @@ static RecompReturn ScreenMapsUpload(CpuState *cpu) {
 /* $81:EE4E: Wait for the next frame after an upload was queued. */
 static RecompReturn ScreenMapsWait(CpuState *cpu) {
     GUEST_RESUMABLE {
-    JSL_AWAY(0xee4e, 0x808f5b);
+    JSL_AWAY(0xee4e, AT(KdcFlowFrameStep));
     return Rts(cpu, 0xee52);
     }
 }
@@ -369,7 +367,7 @@ static RecompReturn ScreenMapsEraseFile(CpuState *cpu) {
 static RecompReturn ScreenMapsRecords(CpuState *cpu) {
     Tya(cpu, 0xeed8);
     LdaWordTable(cpu, 0xeed9, 0x81eee6);
-    GUEST_CALL(JslGuest(cpu, 0xeedf, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xeedf, AT(KdcHleUploadListQueue)));
     JmpAbs(cpu, 0xeee3);
     return ScreenMapsWait(cpu);
 }
@@ -379,7 +377,7 @@ static RecompReturn ScreenMapsRecords(CpuState *cpu) {
 static RecompReturn ScreenMapsRecordsClear(CpuState *cpu) {
     Tya(cpu, 0xef1f);
     LdaWordTable(cpu, 0xef20, 0x81ef2d);
-    GUEST_CALL(JslGuest(cpu, 0xef26, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xef26, AT(KdcHleUploadListQueue)));
     JmpAbs(cpu, 0xef2a);
     return ScreenMapsWait(cpu);
 }
@@ -452,7 +450,7 @@ static RecompReturn ScreenSlide(CpuState *cpu) {
         LdaDp(cpu, 0xefcd, 0xbe);
         Pha(cpu, 0xefcf);
         Phy(cpu, 0xefd0);
-        JSL_AWAY(0xefd1, 0x808f5b);
+        JSL_AWAY(0xefd1, AT(KdcFlowFrameStep));
         Ply(cpu, 0xefd5);
         Pla(cpu, 0xefd6);
         StaDp(cpu, 0xefd7, 0xbe);
@@ -563,15 +561,15 @@ RecompReturn WindowTextPlain(CpuState *cpu) {
 
 /* $81:F081: A = number. Draw WINDOW_DIGITS digits of it, 1-3, with blanks for leading zeros. */
 RecompReturn WindowNumberBlanks(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xf081, 0x83, NumberToDigits));
-    GUEST_CALL(JslBody(cpu, 0xf085, 0x83, NumberBlankZeros));
+    GUEST_CALL(JslBody(cpu, 0xf081, NumberToDigits));
+    GUEST_CALL(JslBody(cpu, 0xf085, NumberBlankZeros));
     Bra(cpu, 0xf089);
     return WindowNumberDraw(cpu);
 }
 
 /* $81:F08B: A = number. Draw WINDOW_DIGITS digits of it with leading zeros. */
 RecompReturn WindowNumberZeros(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xf08b, 0x83, NumberToDigits));
+    GUEST_CALL(JslBody(cpu, 0xf08b, NumberToDigits));
     return WindowNumberDraw(cpu);
 }
 
@@ -688,7 +686,7 @@ RecompReturn WindowCourseTitle(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xf184, WindowPlacePointer));
     Tya(cpu, 0xf187);
     LdxImm(cpu, 0xf188, TITLE_BYTES);
-    GUEST_CALL(JslGuest(cpu, 0xf18b, 0x80a3e2));   /* KdcHleMultiplyBytes */
+    GUEST_CALL(JslGuest(cpu, 0xf18b, AT(KdcHleMultiplyBytes)));
     AddImm(cpu, 0xf18f, TITLE_TILES);
     StaDp(cpu, 0xf193, 0xb6);
     /* Copy the 14 tiles. */
@@ -804,7 +802,7 @@ RecompReturn FileMedalsRemove(CpuState *cpu) {
     CpyImm(cpu, 0xf2c8, NO_TASK);
     if (!Beq(cpu, 0xf2cb)) {
         SetAbsX(cpu, 0xf2cd, MEDAL_TASKS, NO_TASK);
-        GUEST_CALL(JslGuest(cpu, 0xf2d3, 0x80e060));   /* KdcHleTaskFree */
+        GUEST_CALL(JslGuest(cpu, 0xf2d3, AT(KdcHleTaskFree)));
     }
     return Rts(cpu, 0xf2d7);
 }

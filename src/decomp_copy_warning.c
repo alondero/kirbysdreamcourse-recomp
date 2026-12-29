@@ -12,7 +12,7 @@
 
 enum {
     /* Memory and tables. */
-    FADE_REQUEST = 0x7f, PALETTES_CHANGED = 0xa0, PALETTE_COLORS = 0x0400,
+   FADE_REQUEST = 0x7f, PALETTES_CHANGED = 0xa0, 
     COPY_WARNING_COLORS = 0x98f850,
 
     /* Values. */
@@ -31,11 +31,11 @@ static RecompReturn CopyWarningScreen(CpuState *cpu) {
     /* Background 3 has its tiles at VRAM $5000 and its map at $5800. */
     LdxImm(cpu, 0x8007, 0x5000);
     LdyImm(cpu, 0x800a, 0x5800);
-    GUEST_CALL(JslBody(cpu, 0x800d, 0x80, Layer3Setup));
+    GUEST_CALL(JslBody(cpu, 0x800d, Layer3Setup));
     /* Unpack the picture and send its tiles and its map to VRAM. */
     LdaImm(cpu, 0x8011, COPY_WARNING_BANK);
     LdxImm(cpu, 0x8014, COPY_WARNING_PICTURE);
-    JSL_AWAY(0x8017, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0x8017, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0x801b, COPY_WARNING_UPLOAD));
     /* Five colors, copied from the last one down. The words pushed here are never pulled;
      * nothing returns. */

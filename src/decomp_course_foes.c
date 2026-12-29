@@ -24,18 +24,11 @@ enum {
     FOE_KIND_EIGHT_UPLOAD_FIRST = 0x15d0, FOE_KIND_EIGHT_UPLOAD_SECOND = 0x15d8,
     FOE_KIND_NINE_UPLOAD_FIRST = 0x15e0, FOE_KIND_NINE_UPLOAD_SECOND = 0x15e8,
     FOE_KIND_TWELVE_UPLOAD_FIRST = 0x1610, FOE_KIND_TWELVE_UPLOAD_SECOND = 0x1618,
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c,
-    TASK_WORD_H = 0x551c, TASK_WORD_I = 0x559c, TASK_WORD_E = 0x561c, TASK_WORD_F = 0x569c,
-    TASK_WORD_J = 0x571c, TASK_WORD_G = 0x579c, FOE_KIND = 0x591c, FOE_CELL_SHAPE = 0x599c,
     FOE_HOME_X = 0x5a1c, FOE_HOME_Y = 0x5a9c, FOE_HEIGHT = 0x5b1c, FOE_SHADOW_Y = 0x5b9c,
-    TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c, READY_SIGN_DONE = 0x692a,
     FOE_IMAGES_QUEUED = 0x6942, FOE_KIND_EIGHT_QUEUED = 0x694a, FOE_KIND_NINE_QUEUED = 0x694b,
-    FOE_KIND_TWELVE_QUEUED = 0x694e, FOE_ART_NUMBER = 0x695a, SCENE_HOLD_B = 0x6976,
-    STAR_COLORS_SWAPPED = 0x6978, STARS_CHANGED_HANDS = 0x697c, SHOT_HOLD = 0x697e,
-    LAST_FOE_TASK = 0x69fe, CUP_SHAPE = 0x6b86, CUP_SCENE_A = 0x6b88, PLAYER_VELOCITY_X = 0xd87a,
-    PLAYER_VELOCITY_Y = 0xd87e, PLAYER_X_FRACTION = 0xd8aa, PLAYER_Y_FRACTION = 0xd8b2,
-    FOE_COLOR_TIMES = 0x859119, FOE_FIRST_LAYOUTS = 0x859220, FOE_UPDATES = 0x859238,
-    CUP_LAYOUTS = 0x859268, FOE_SHAPE_OFFSETS = 0x85926e, FOE_KIND_ZERO_TIMES = 0x859394,
+   FOE_KIND_TWELVE_QUEUED = 0x694e, 
+   FOE_COLOR_TIMES = 0x859119, FOE_UPDATES = 0x859238,
+   CUP_LAYOUTS = 0x859268, FOE_KIND_ZERO_TIMES = 0x859394,
     FOE_KIND_ZERO_IMAGES_FIRST = 0x859399, FOE_KIND_ZERO_IMAGES_SECOND = 0x8593a3,
     FOE_KIND_EIGHT_TIMES = 0x85940e, FOE_KIND_EIGHT_LAYOUTS = 0x859412,
     FOE_KIND_EIGHT_IMAGES_FIRST = 0x859416, FOE_KIND_EIGHT_IMAGES_SECOND = 0x85941e,
@@ -62,10 +55,10 @@ static RecompReturn FoeColorsTask(CpuState *cpu) {
     Tyx(cpu, 0x90ad);
     StzAbsX(cpu, 0x90ae, TASK_WORD_B);
     StzAbsX(cpu, 0x90b1, TASK_WORD_A);
-    SetTaskUpdate(cpu, 0x90b4, 0x8590d5);   /* FoeColorsUpdate */
+    SetTaskUpdate(cpu, 0x90b4, AT(FoeColorsUpdate));
     LdyDp(cpu, 0x90c0, DP_TASK);
     SetAbsY(cpu, 0x90c2, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0x90c8, 0x8590c0);
+    SetTaskResumeHere(cpu, 0x90c8, FoeColorsTask);
     return Rtl(cpu, 0x90d4);
 }
 
@@ -77,8 +70,7 @@ static RecompReturn FoeColorsUpdate(CpuState *cpu) {
     LdaAbs(cpu, 0x90d5, LAST_FOE_TASK);
     if (!Bmi(cpu, 0x90d8)) {
         LdyDp(cpu, 0x90da, DP_TASK);
-        JmpLong(cpu, 0x90dc, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0x90dc, KdcHleTaskFree);
     }
     DecTask(cpu, 0x90e0, TASK_WORD_A);
     if (!Bpl(cpu, 0x90e4)) {
@@ -105,8 +97,7 @@ static RecompReturn FoeColorsUpdate(CpuState *cpu) {
         Tax(cpu, 0x910d);
         LdyImm(cpu, 0x910e, 0xf0);
         LdaImm(cpu, 0x9111, 0x20);
-        JmpLong(cpu, 0x9114, 0x80);
-        return KdcHlePaletteCopy(cpu);
+        return JmlBody(cpu, 0x9114, KdcHlePaletteCopy);
     }
     return Rtl(cpu, 0x9118);
 }
@@ -118,9 +109,9 @@ static RecompReturn FoeTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x9126, TASK_LAYOUTS, LAYOUTS_FOES);
     /* The cup will stand here. */
-    LdaAbsY(cpu, 0x912c, TASK_X);
+    LdaAbsY(cpu, 0x912c, TASK_SCREEN_X);
     StaAbsY(cpu, 0x912f, FOE_HOME_X);
-    LdaAbsY(cpu, 0x9132, TASK_Y);
+    LdaAbsY(cpu, 0x9132, TASK_SCREEN_Y);
     StaAbsY(cpu, 0x9135, FOE_HOME_Y);
     SetAbsY(cpu, 0x9138, TASK_WORD_H, 0);
     StaAbsY(cpu, 0x913e, TASK_WORD_I);
@@ -130,9 +121,9 @@ static RecompReturn FoeTask(CpuState *cpu) {
     LdaAbsY(cpu, 0x9145, FOE_CELL_SHAPE);
     AslA(cpu, 0x9148);
     Tax(cpu, 0x9149);
-    LdaAbsY(cpu, 0x914a, TASK_Y);
+    LdaAbsY(cpu, 0x914a, TASK_SCREEN_Y);
     AddLongX(cpu, 0x914d, FOE_SHAPE_OFFSETS);
-    StaAbsY(cpu, 0x9152, TASK_Y);
+    StaAbsY(cpu, 0x9152, TASK_SCREEN_Y);
     StaAbsY(cpu, 0x9155, FOE_SHADOW_Y);
     LdaAbsY(cpu, 0x9158, TASK_WORD_A);
     StaAbsY(cpu, 0x915b, TASK_WORD_E);
@@ -146,7 +137,7 @@ static RecompReturn FoeTask(CpuState *cpu) {
      * same frame. */
     LdaAbsX(cpu, 0x916c, FOE_ART_NUMBER);
     AndImm(cpu, 0x916f, 0xff);
-    JSL_AWAY(0x9172, 0x80e445);   /* TaskSleep */
+    JSL_AWAY(0x9172, AT(TaskSleep));
     /* From here on the update of its kind animates it. */
     LdaAbsY(cpu, 0x9176, FOE_KIND);
     LdaWordTable(cpu, 0x9179, FOE_UPDATES);
@@ -156,7 +147,7 @@ static RecompReturn FoeTask(CpuState *cpu) {
     LdaAbsY(cpu, 0x9188, FOE_HEIGHT);
     if (!Beq(cpu, 0x918b)) {
         IncAbs(cpu, 0x918d, SHOT_HOLD);
-        SetTaskReturn(cpu, 0x9190, 0x8591a0);
+        SetTaskReturnBehindJump(cpu, 0x9190, FoeTask);
         JmpLong(cpu, 0x919c, 0x85);
         goto at_927a;
     }
@@ -175,8 +166,8 @@ static RecompReturn FoeTask(CpuState *cpu) {
             continue;
         }
         /* Hit: a star from now on. A later hit comes here again. */
-        JSR_AWAY(0x91b5, 0x8597dc);   /* FoeHitStar */
-        SetTaskUpdate(cpu, 0x91b8, 0x859892);   /* FoeStarUpdate */
+        JSR_AWAY(0x91b5, AT(FoeHitStar));
+        SetTaskUpdate(cpu, 0x91b8, AT(FoeStarUpdate));
         Bra(cpu, 0x91c4);
     }
     /* The last foe hides, with only its shadow, as long as the cup scene keeps TASK_WORD_C
@@ -187,16 +178,16 @@ static RecompReturn FoeTask(CpuState *cpu) {
         LdaAbsY(cpu, 0x91d2, TASK_WORD_C);
         DecA(cpu, 0x91d5);
         if (Bne(cpu, 0x91d6)) break;
-        GUEST_CALL(JslGuest(cpu, 0x91d8, 0x859753));   /* KdcHleEnemyShadow */
+        GUEST_CALL(JslGuest(cpu, 0x91d8, AT(KdcHleEnemyShadow)));
         LdyDp(cpu, 0x91dc, DP_TASK);
         SLEEP(0x91de, 0);
         Bra(cpu, 0x91e5);
     }
     /* Then it is the cup, on the ground of the cell. */
     LdaAbsY(cpu, 0x91e7, FOE_HOME_X);
-    StaAbsX(cpu, 0x91ea, TASK_X);
+    StaAbsX(cpu, 0x91ea, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x91ed, FOE_HOME_Y);
-    StaAbsX(cpu, 0x91f0, TASK_Y);
+    StaAbsX(cpu, 0x91f0, TASK_SCREEN_Y);
     /* Three shapes of the cup, for flat ground and two slopes. */
     LdaAbs(cpu, 0x91f3, CUP_SHAPE);
     LdaWordTable(cpu, 0x91f6, CUP_LAYOUTS);
@@ -206,7 +197,7 @@ static RecompReturn FoeTask(CpuState *cpu) {
     /* It stays like this for the rest of the hole. */
     LdyDp(cpu, 0x920b, DP_TASK);
     SetAbsY(cpu, 0x920d, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0x9213, 0x85920b);
+    SetTaskResumeHere(cpu, 0x9213, FoeTask);
     return Rtl(cpu, 0x921f);
     for (;;) {
     at_927a:
@@ -224,14 +215,14 @@ static RecompReturn FoeTask(CpuState *cpu) {
         StaLong(cpu, 0x9290, WRMPYA);
         /* Is the foe on the screen? With a screen place 1 to 3 pixels above the top this
          * test repeats without a pause. */
-        LdaAbsY(cpu, 0x9294, TASK_X);
+        LdaAbsY(cpu, 0x9294, TASK_SCREEN_X);
         SubAbs(cpu, 0x9297, BG_SCROLL_X);
         CmpImm(cpu, 0x929b, 0xffd6);
         if (!Bcs(cpu, 0x929e)) {
             CmpImm(cpu, 0x92a0, 0xe8);
             if (Bcs(cpu, 0x92a3)) goto at_92e6;
         }
-        LdaAbsY(cpu, 0x92a5, TASK_Y);
+        LdaAbsY(cpu, 0x92a5, TASK_SCREEN_Y);
         SubAbs(cpu, 0x92a8, BG_SCROLL_Y);
         CmpImm(cpu, 0x92ac, 0xfffd);
     } while (Bcs(cpu, 0x92af));
@@ -244,7 +235,7 @@ static RecompReturn FoeTask(CpuState *cpu) {
         AslA(cpu, 0x92c6);
         StaAbsY(cpu, 0x92c7, TASK_LOOPS);
         do {
-            GUEST_CALL(JslGuest(cpu, 0x92ca, 0x859753));   /* KdcHleEnemyShadow */
+            GUEST_CALL(JslGuest(cpu, 0x92ca, AT(KdcHleEnemyShadow)));
             SLEEP(0x92ce, 0);
             DecTask(cpu, 0x92d5, TASK_LOOPS);
         } while (Bne(cpu, 0x92d9));
@@ -256,9 +247,9 @@ static RecompReturn FoeTask(CpuState *cpu) {
     } else {
     at_92e6:
         /* Off the screen: it is up at once. */
-        LdaAbsY(cpu, 0x92e6, TASK_Y);
+        LdaAbsY(cpu, 0x92e6, TASK_SCREEN_Y);
         SubLong(cpu, 0x92e9, RDMPYL);
-        StaAbsY(cpu, 0x92ee, TASK_Y);
+        StaAbsY(cpu, 0x92ee, TASK_SCREEN_Y);
         DecAbs(cpu, 0x92f1, SHOT_HOLD);
     }
     /* The last one that rises ends the sound. */
@@ -268,11 +259,11 @@ static RecompReturn FoeTask(CpuState *cpu) {
     }
     LdyDp(cpu, 0x9300, DP_TASK);
     /* Go on at the return address. */
-    LdaAbsY(cpu, 0x9302, 0x641c);
+    LdaAbsY(cpu, 0x9302, TASK_RETURN_PC);
     StaDp(cpu, 0x9305, 0xde);
-    LdaAbsY(cpu, 0x9307, 0x649c);
+    LdaAbsY(cpu, 0x9307, TASK_RETURN_BANK);
     StaDp(cpu, 0x930a, 0xe0);
-    return JmlAway(cpu, 0x930c, 0x1ede);
+    return JmlAway(cpu, 0x930c, TASK_ENTRY);
     }
 }
 
@@ -298,7 +289,7 @@ static RecompReturn FoeKindZeroUpdate(CpuState *cpu) {
     /* The scene holds the course: only the shadow until it is over. */
     LdaAbs(cpu, 0x932a, SCENE_HOLD_B);
     if (!Beq(cpu, 0x932d)) {
-        SetTaskUpdate(cpu, 0x932f, 0x85930f);   /* FoeHeldUpdate */
+        SetTaskUpdate(cpu, 0x932f, AT(FoeHeldUpdate));
         JmpAbs(cpu, 0x933b);
         return KdcHleEnemyShadow(cpu);
     }
@@ -333,7 +324,7 @@ static RecompReturn FoeKindZeroUpdate(CpuState *cpu) {
             LdaLongX(cpu, 0x9383, FOE_KIND_ZERO_IMAGES_SECOND);
             StaAbs(cpu, 0x9387, FOE_UPLOAD_SECOND);
             LdaImm(cpu, 0x938a, 0x154d);
-            GUEST_CALL(JslBody(cpu, 0x938d, 0x85, FoeImageUpload));
+            GUEST_CALL(JslBody(cpu, 0x938d, FoeImageUpload));
         }
     }
     JmpAbs(cpu, 0x9391);
@@ -346,7 +337,7 @@ static RecompReturn FoeKindEightUpdate(CpuState *cpu) {
     /* The scene holds the course: only the shadow until it is over. */
     LdaAbs(cpu, 0x93ad, SCENE_HOLD_B);
     if (!Beq(cpu, 0x93b0)) {
-        SetTaskUpdate(cpu, 0x93b2, 0x85930f);   /* FoeHeldUpdate */
+        SetTaskUpdate(cpu, 0x93b2, AT(FoeHeldUpdate));
         JmpAbs(cpu, 0x93be);
         return KdcHleEnemyShadow(cpu);
     }
@@ -376,7 +367,7 @@ static RecompReturn FoeKindEightUpdate(CpuState *cpu) {
                 LdaLongX(cpu, 0x93fd, FOE_KIND_EIGHT_IMAGES_SECOND);
                 StaAbs(cpu, 0x9401, FOE_KIND_EIGHT_UPLOAD_SECOND);
                 LdaImm(cpu, 0x9404, 0x15cd);
-                GUEST_CALL(JslBody(cpu, 0x9407, 0x85, FoeImageUpload));
+                GUEST_CALL(JslBody(cpu, 0x9407, FoeImageUpload));
             }
         }
     }
@@ -390,7 +381,7 @@ static RecompReturn FoeKindNineUpdate(CpuState *cpu) {
     /* The scene holds the course: only the shadow until it is over. */
     LdaAbs(cpu, 0x9426, SCENE_HOLD_B);
     if (!Beq(cpu, 0x9429)) {
-        SetTaskUpdate(cpu, 0x942b, 0x85930f);   /* FoeHeldUpdate */
+        SetTaskUpdate(cpu, 0x942b, AT(FoeHeldUpdate));
         JmpAbs(cpu, 0x9437);
         return KdcHleEnemyShadow(cpu);
     }
@@ -419,7 +410,7 @@ static RecompReturn FoeKindNineUpdate(CpuState *cpu) {
             LdaLongX(cpu, 0x9474, FOE_KIND_NINE_IMAGES_SECOND);
             StaAbs(cpu, 0x9478, FOE_KIND_NINE_UPLOAD_SECOND);
             LdaImm(cpu, 0x947b, 0x15dd);
-            GUEST_CALL(JslBody(cpu, 0x947e, 0x85, FoeImageUpload));
+            GUEST_CALL(JslBody(cpu, 0x947e, FoeImageUpload));
         }
     }
     JmpAbs(cpu, 0x9482);
@@ -432,7 +423,7 @@ static RecompReturn FoeKindTwelveUpdate(CpuState *cpu) {
     /* The scene holds the course: only the shadow until it is over. */
     LdaAbs(cpu, 0x949d, SCENE_HOLD_B);
     if (!Beq(cpu, 0x94a0)) {
-        SetTaskUpdate(cpu, 0x94a2, 0x85930f);   /* FoeHeldUpdate */
+        SetTaskUpdate(cpu, 0x94a2, AT(FoeHeldUpdate));
         JmpAbs(cpu, 0x94ae);
         return KdcHleEnemyShadow(cpu);
     }
@@ -461,7 +452,7 @@ static RecompReturn FoeKindTwelveUpdate(CpuState *cpu) {
             LdaLongX(cpu, 0x94eb, FOE_KIND_TWELVE_IMAGES_SECOND);
             StaAbs(cpu, 0x94ef, FOE_KIND_TWELVE_UPLOAD_SECOND);
             LdaImm(cpu, 0x94f2, 0x160d);
-            GUEST_CALL(JslBody(cpu, 0x94f5, 0x85, FoeImageUpload));
+            GUEST_CALL(JslBody(cpu, 0x94f5, FoeImageUpload));
         }
     }
     JmpAbs(cpu, 0x94f9);
@@ -474,7 +465,7 @@ static RecompReturn FoeUpdate(CpuState *cpu) {
     /* The scene holds the course: only the shadow until it is over. */
     LdaAbs(cpu, 0x952c, SCENE_HOLD_B);
     if (!Beq(cpu, 0x952f)) {
-        SetTaskUpdate(cpu, 0x9531, 0x85930f);   /* FoeHeldUpdate */
+        SetTaskUpdate(cpu, 0x9531, AT(FoeHeldUpdate));
         JmpAbs(cpu, 0x953d);
         return KdcHleEnemyShadow(cpu);
     }
@@ -535,7 +526,7 @@ static RecompReturn FoeUpdate(CpuState *cpu) {
             StaAbsX(cpu, 0x95ac, FOE_UPLOAD_SECOND);
             Txa(cpu, 0x95af);
             AddImm(cpu, 0x95b0, 0x154d);
-            GUEST_CALL(JslBody(cpu, 0x95b4, 0x85, FoeImageUpload));
+            GUEST_CALL(JslBody(cpu, 0x95b4, FoeImageUpload));
         }
     }
     JmpAbs(cpu, 0x95b8);
@@ -554,13 +545,13 @@ RecompReturn FoeImageUpload(CpuState *cpu) {
     Plb(cpu, 0x97c2);
     Plb(cpu, 0x97c3);
     LdaImm(cpu, 0x97c4, 0);
-    GUEST_CALL(JslGuest(cpu, 0x97c7, 0x8086e6));   /* KdcHleUploadQueue */
+    GUEST_CALL(JslGuest(cpu, 0x97c7, AT(KdcHleUploadQueue)));
     Pla(cpu, 0x97cb);
     AddImm(cpu, 0x97cc, 8);
     Pha(cpu, 0x97d0);
     Pld(cpu, 0x97d1);
     LdaImm(cpu, 0x97d2, 0);
-    GUEST_CALL(JslGuest(cpu, 0x97d5, 0x8086e6));   /* KdcHleUploadQueue */
+    GUEST_CALL(JslGuest(cpu, 0x97d5, AT(KdcHleUploadQueue)));
     Pld(cpu, 0x97d9);
     Plb(cpu, 0x97da);
     return Rtl(cpu, 0x97db);
@@ -579,12 +570,12 @@ static RecompReturn FoeHitStar(CpuState *cpu) {
     if (!Bne(cpu, 0x97e4)) {
         IncDp(cpu, 0x97e6, 0x06);
         SetAbsY(cpu, 0x97e8, TASK_ANIMATION, 0);
-        LdaAbsY(cpu, 0x97ee, TASK_X);
+        LdaAbsY(cpu, 0x97ee, TASK_SCREEN_X);
         Tax(cpu, 0x97f1);
-        LdaAbsY(cpu, 0x97f2, TASK_Y);
+        LdaAbsY(cpu, 0x97f2, TASK_SCREEN_Y);
         Tay(cpu, 0x97f5);
         LdaImm(cpu, 0x97f6, TASK_FOE_FLASH);
-        GUEST_CALL(JslGuest(cpu, 0x97f9, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+        GUEST_CALL(JslGuest(cpu, 0x97f9, AT(KdcHleTaskCreateWorld)));
         IncAbs(cpu, 0x97fd, STARS_CHANGED_HANDS);
         LdyDp(cpu, 0x9800, DP_TASK);
     }
@@ -634,13 +625,13 @@ static RecompReturn FoeHitStar(CpuState *cpu) {
     LdxDp(cpu, 0x984d, 0x06);
     if (!Bne(cpu, 0x984f)) {
         AddImm(cpu, 0x9851, 0x28);
-        GUEST_CALL(JslGuest(cpu, 0x9855, 0x80b542));   /* KdcHleSoundEffectPlay */
+        GUEST_CALL(JslGuest(cpu, 0x9855, AT(KdcHleSoundEffectPlay)));
     }
     /* Which way it turns, and the new owner. */
     LdaAbsY(cpu, 0x9859, TASK_WORD_A);
     AslA(cpu, 0x985c);
     Tax(cpu, 0x985d);
-    JSL_AWAY(0x985e, 0x859951);   /* FoeStarSpinDirection */
+    JSL_AWAY(0x985e, AT(FoeStarSpinDirection));
     LdyDp(cpu, 0x9862, DP_TASK);
     StaAbsY(cpu, 0x9864, TASK_CLONE_PARENT);
     LdaAbsY(cpu, 0x9867, TASK_WORD_A);
@@ -658,7 +649,7 @@ static RecompReturn FoeHitStar(CpuState *cpu) {
 static RecompReturn FoeStarHeldUpdate(CpuState *cpu) {
     LdaAbs(cpu, 0x987e, SCENE_HOLD_B);
     if (!Bne(cpu, 0x9881)) {
-        SetTaskUpdate(cpu, 0x9883, 0x859892);   /* FoeStarUpdate */
+        SetTaskUpdate(cpu, 0x9883, AT(FoeStarUpdate));
     }
     JmpAbs(cpu, 0x988f);
     return FoeStarShadow(cpu);
@@ -672,7 +663,7 @@ static RecompReturn FoeStarUpdate(CpuState *cpu) {
     /* Stand still while the scene holds the course. */
     LdaAbs(cpu, 0x9892, SCENE_HOLD_B);
     if (!Beq(cpu, 0x9895)) {
-        SetTaskUpdate(cpu, 0x9897, 0x85987e);   /* FoeStarHeldUpdate */
+        SetTaskUpdate(cpu, 0x9897, AT(FoeStarHeldUpdate));
         JmpAbs(cpu, 0x98a3);
         return FoeStarShadow(cpu);
     }
@@ -727,14 +718,13 @@ static RecompReturn FoeStarShadow(CpuState *cpu) {
     LdaImm(cpu, 0x9915, 0x10);
     Rep(cpu, 0x9917, 0x20);
     StaLong(cpu, 0x9919, WRMPYA);
-    LdaAbsY(cpu, 0x991d, TASK_X);
+    LdaAbsY(cpu, 0x991d, TASK_SCREEN_X);
     Tax(cpu, 0x9920);
-    LdaAbsY(cpu, 0x9921, TASK_Y);
+    LdaAbsY(cpu, 0x9921, TASK_SCREEN_Y);
     AddLong(cpu, 0x9924, RDMPYL);
     Tay(cpu, 0x9929);
     LdaImm(cpu, 0x992a, 8);
-    JmpLong(cpu, 0x992d, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0x992d, KdcHleSpriteSubmitWorld);
 }
 
 /* $85:9951: X = player word of the ball, direct page $04 = 1 when it moves more along x than
@@ -841,7 +831,7 @@ static RecompReturn FoeStarSpinBack(CpuState *cpu) {
 }
 
 /* $85:99D0: Task $5C of the cup scene: a flash that falls from the last foe to the ground.
- * TASK_WORD_A = number of steps of 5 pixels, TASK_WORD_C = TASK_Y at the end. Clears
+ * TASK_WORD_A = number of steps of 5 pixels, TASK_WORD_C = TASK_SCREEN_Y at the end. Clears
  * CUP_SCENE_A when it is there, and ends. */
 static RecompReturn CupFlashFallTask(CpuState *cpu) {
     GUEST_RESUMABLE {
@@ -852,16 +842,16 @@ static RecompReturn CupFlashFallTask(CpuState *cpu) {
     IncTask(cpu, 0x99e3, TASK_ANIMATION);
     SLEEP(0x99e7, 3);
     /* It flickers while it falls. */
-    SetTaskUpdate(cpu, 0x99ee, 0x859a43);   /* CupFlashFallUpdate */
+    SetTaskUpdate(cpu, 0x99ee, AT(CupFlashFallUpdate));
     for (;;) {
         /* Five pixels a frame, TASK_WORD_A times. */
         SLEEP(0x99fa, 0);
         LdaAbsY(cpu, 0x9a01, TASK_WORD_A);
         if (Beq(cpu, 0x9a04)) break;
         Tax(cpu, 0x9a06);
-        LdaAbsY(cpu, 0x9a07, TASK_Y);
+        LdaAbsY(cpu, 0x9a07, TASK_SCREEN_Y);
         AddImm(cpu, 0x9a0a, 5);
-        StaAbsY(cpu, 0x9a0e, TASK_Y);
+        StaAbsY(cpu, 0x9a0e, TASK_SCREEN_Y);
         Dex(cpu, 0x9a11);
         Txa(cpu, 0x9a12);
         StaAbsY(cpu, 0x9a13, TASK_WORD_A);
@@ -869,15 +859,14 @@ static RecompReturn CupFlashFallTask(CpuState *cpu) {
     }
     /* Exactly on the ground. */
     LdaAbsY(cpu, 0x9a18, TASK_WORD_C);
-    StaAbsY(cpu, 0x9a1b, TASK_Y);
+    StaAbsY(cpu, 0x9a1b, TASK_SCREEN_Y);
     SLEEP(0x9a1e, 0);
     /* Tell the cup scene, and leave a frame later. */
     SetAbsY(cpu, 0x9a25, TASK_CALLBACK_PC, 0);
     StzAbs(cpu, 0x9a2b, CUP_SCENE_A);
     SLEEP(0x9a2e, 0);
     LdyDp(cpu, 0x9a35, DP_TASK);
-    JmpLong(cpu, 0x9a37, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x9a37, KdcHleTaskFree);
     }
 }
 

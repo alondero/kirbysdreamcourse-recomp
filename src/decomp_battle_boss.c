@@ -24,28 +24,19 @@
 
 enum {
     /* Memory and tables. */
-    PAD_BUTTONS_PLAYER_2 = 0x61, BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88,
-    SKY_SCROLL_VALUES = 0x1210, TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c,
-    TASK_WORD_D = 0x549c, TASK_WORD_H = 0x551c, TASK_WORD_I = 0x559c, TASK_WORD_E = 0x561c,
-    TASK_WORD_F = 0x569c, TASK_WORD_J = 0x571c, TASK_WORD_G = 0x579c, TASK_LAYOUTS = 0x5e1c,
-    TASK_LOOPS = 0x631c, TASK_RETURN_PC = 0x641c, TASK_RETURN_BANK = 0x649c,
-    BATTLE_STAGE = 0x69c4, WORLD_X = 0x6a82, WORLD_Y = 0x6a86, TEE_Y = 0x6b66,
-    CELL_SHAPES = 0x6b90, COURSE_WIDTH = 0x8b92, SHOT_CUT_SHORT = 0xd74a, LIVES = 0xd7f4,
-    EXTRA_COURSES = 0xeab9, BOSS_WON = 0xed0b, BOSS_BODY = 0xed11, BOSS_BODY_SECOND = 0xed13,
+   BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88,
+   BATTLE_STAGE = 0x69c4, 
+   BOSS_BODY = 0xed11, BOSS_BODY_SECOND = 0xed13,
     BOSS_BODY_THIRD = 0xed15, BOSS_SHADOW = 0xed17, BOSS_BUCKET = 0xed19,
-    BOSS_PICTURE_WANTED = 0xed1d, BOSS_PICTURE_SHOWN = 0xed20, BOSS_SCREEN_X = 0xed23,
-    BOSS_SCREEN_Y = 0xed25, BOSS_SHADOW_X = 0xed27, BOSS_SHADOW_Y = 0xed29, BOSS_TASK = 0xed2b,
-    BOSS_STRENGTH = 0xed2d, BOSS_X_FRACTION = 0xed2f, BOSS_X_CELL = 0xed31,
-    BOSS_Y_FRACTION = 0xed33, BOSS_Y_CELL = 0xed35, BOSS_Z_FRACTION = 0xed37,
-    BOSS_Z_LEVEL = 0xed39, BOSS_VELOCITY_X = 0xed3b, BOSS_VELOCITY_Y = 0xed3d,
-    BOSS_VELOCITY_Z = 0xed3f, BOSS_READY = 0xed41, BOSS_HIT = 0xed47, BOSS_HIT_FORCE = 0xed49,
-    BOSS_PART_A = 0xed4b, BOSS_PART_B = 0xed4d, BOSS_PART_C = 0xed4f, MINION_TASK = 0xed51,
-    MINION_TASK_SECOND = 0xed53, STAGE_TIMES = 0x878951, MINION_INTERVALS = 0x878959,
+   BOSS_SHADOW_X = 0xed27, BOSS_SHADOW_Y = 0xed29, 
+   BOSS_VELOCITY_X = 0xed3b, BOSS_VELOCITY_Y = 0xed3d,
+   BOSS_VELOCITY_Z = 0xed3f, 
+   STAGE_TIMES = 0x878951, MINION_INTERVALS = 0x878959,
     GAIT_STEPS = 0x878969, GAIT_DELAYS = 0x878979, MINION_KINDS = 0x878989,
     GAIT_SPEEDS = 0x878999, KNOCK_SPEEDS = 0x8789a9, KNOCK_BRAKES = 0x8789c9,
     MINION_TASK_TYPES = 0x878b7b, BOSS_ARMS = 0x878b7f, BOSS_PALETTES = 0x878b83,
     EXPLOSION_PLACES_X = 0x879216, EXPLOSION_PLACES_Y = 0x879226, BOSS_PART_UPLOADS = 0x87ea24,
-    DEDEDE_POSES = 0x87ebe4, BOSS_DEPTH_FRONT = 0x87eee4, BOSS_DEPTH_BACK = 0x87eee6,
+   DEDEDE_POSES = 0x87ebe4, 
 
     /* Values. */
     MINION_GONE = 3, BATTLE_STAGES = 4, DEDEDE_POSE_COUNT = 0x24, BUTTON_X = 0x40,
@@ -69,10 +60,10 @@ static RecompReturn BattleDededeDraw(CpuState *cpu);
 static RecompReturn BattleDisplayTask(CpuState *cpu) {
     SetAbsY(cpu, 0x85bd, TASK_WORD_B, 0xffff);
     StaAbsY(cpu, 0x85c3, TASK_WORD_A);
-    SetTaskDraw(cpu, 0x85c6, 0x8785e7);   /* BattleDisplayDraw */
+    SetTaskDraw(cpu, 0x85c6, AT(BattleDisplayDraw));
     LdyDp(cpu, 0x85d2, DP_TASK);
     SetAbsY(cpu, 0x85d4, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0x85da, 0x8785d2);
+    SetTaskResumeHere(cpu, 0x85da, BattleDisplayTask);
     return Rtl(cpu, 0x85e6);
 }
 
@@ -98,24 +89,24 @@ static RecompReturn BattleDisplayDraw(CpuState *cpu) {
     }
     /* The lives: two digits and the panel behind them. */
     LdaAbs(cpu, 0x8603, LIVES);
-    GUEST_CALL(JslBody(cpu, 0x8606, 0x83, NumberToDigits));
+    GUEST_CALL(JslBody(cpu, 0x8606, NumberToDigits));
     SetAbs(cpu, 0x860a, SPRITE_PRIORITY, 0);
     LdaDp(cpu, 0x8610, 0x43);
     AndImm(cpu, 0x8612, 0xff);
     LdaWordTable(cpu, 0x8615, 0x89b247);
     LdxImm(cpu, 0x861b, 0xdf);
     LdyImm(cpu, 0x861e, 0xc2);
-    GUEST_CALL(JslGuest(cpu, 0x8621, 0x808b02));   /* KdcSpriteQueueEnqueueStaged */
+    GUEST_CALL(JslGuest(cpu, 0x8621, AT(KdcSpriteQueueEnqueueStaged)));
     LdaDp(cpu, 0x8625, 0x44);
     AndImm(cpu, 0x8627, 0xff);
     LdaWordTable(cpu, 0x862a, 0x89b247);
     LdxImm(cpu, 0x8630, 0xe7);
     LdyImm(cpu, 0x8633, 0xc2);
-    GUEST_CALL(JslGuest(cpu, 0x8636, 0x808b02));   /* KdcSpriteQueueEnqueueStaged */
+    GUEST_CALL(JslGuest(cpu, 0x8636, AT(KdcSpriteQueueEnqueueStaged)));
     LdaImm(cpu, 0x863a, 0xc653);
     LdxImm(cpu, 0x863d, 0xd8);
     LdyImm(cpu, 0x8640, 0xc0);
-    GUEST_CALL(JslGuest(cpu, 0x8643, 0x808b02));   /* KdcSpriteQueueEnqueueStaged */
+    GUEST_CALL(JslGuest(cpu, 0x8643, AT(KdcSpriteQueueEnqueueStaged)));
     /* Time for the next colors? */
     LdyDp(cpu, 0x8647, DP_TASK);
     DecTask(cpu, 0x8649, TASK_WORD_B);
@@ -172,8 +163,8 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
     StaAbsY(cpu, 0x86ce, TASK_WORD_J);
     LdaLong(cpu, 0x86d1, GAIT_DELAYS);
     StaAbsY(cpu, 0x86d5, TASK_WORD_G);
-    SetTaskUpdate(cpu, 0x86d8, 0x878a2c);   /* BattleBossUpdate */
-    SetTaskDraw(cpu, 0x86e4, 0x878ac0);   /* BattleBossDraw */
+    SetTaskUpdate(cpu, 0x86d8, AT(BattleBossUpdate));
+    SetTaskDraw(cpu, 0x86e4, AT(BattleBossDraw));
     for (;;) {
         /* Not yet time for a step. */
         DecAbsX(cpu, 0x86f0, TASK_WORD_G);
@@ -367,8 +358,8 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
     Tyx(cpu, 0x88f3);
     SetAbsY(cpu, 0x88f4, TASK_WORD_F, 0xffff);
     StaAbsY(cpu, 0x88fa, TASK_WORD_J);
-    SetTaskUpdate(cpu, 0x88fd, 0x8789e9);   /* BattleBossWonColors */
-    SetTaskDraw(cpu, 0x8909, 0x878ac0);   /* BattleBossDraw */
+    SetTaskUpdate(cpu, 0x88fd, AT(BattleBossWonColors));
+    SetTaskDraw(cpu, 0x8909, AT(BattleBossDraw));
     SetAbs(cpu, 0x8915, BOSS_PART_A, 1);
     for (;;) {
         /* One foot, eight frames. */
@@ -389,7 +380,7 @@ at_8f45:
     LdyDp(cpu, 0x8f45, DP_TASK);
     SetAbsY(cpu, 0x8f47, TASK_WORD_B, 0);
     StaAbsY(cpu, 0x8f4d, TASK_WORD_A);
-    SetTaskUpdate(cpu, 0x8f50, 0x87916b);   /* BattleExplosionsUpdate */
+    SetTaskUpdate(cpu, 0x8f50, AT(BattleExplosionsUpdate));
     SetAbsY(cpu, 0x8f5c, TASK_VELOCITY_X, 0);
     StaAbsY(cpu, 0x8f62, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0x8f65, TASK_VELOCITY_X_FRACTION);
@@ -418,40 +409,40 @@ at_8f45:
     SLEEP(0x8faa, 9);
     /* The machine is gone; Dedede stands in its place. */
     StzAbs(cpu, 0x8fb1, BOSS_PICTURE_SHOWN);
-    SetTaskDraw(cpu, 0x8fb4, 0x87917e);   /* BattleDefeatDededeDraw */
+    SetTaskDraw(cpu, 0x8fb4, AT(BattleDefeatDededeDraw));
     LdaAbs(cpu, 0x8fc0, BOSS_SCREEN_X);
-    StaAbsY(cpu, 0x8fc3, TASK_X);
+    StaAbsY(cpu, 0x8fc3, TASK_SCREEN_X);
     StaAbs(cpu, 0x8fc6, BOSS_SHADOW_X);
     LdaAbs(cpu, 0x8fc9, BOSS_SCREEN_Y);
-    StaAbsY(cpu, 0x8fcc, TASK_Y);
+    StaAbsY(cpu, 0x8fcc, TASK_SCREEN_Y);
     StaAbs(cpu, 0x8fcf, BOSS_SHADOW_Y);
     LdaImm(cpu, 0x8fd2, 0x1b);
-    JSL_AWAY(0x8fd5, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0x8fd5, AT(PaletteLoad));
     LdyDp(cpu, 0x8fd9, DP_TASK);
     /* He flickers between two poses, faster and faster: high byte = times, low byte = frames
      * of the first pose. */
     LdxImm(cpu, 0x8fdb, 0x801);
-    SetTaskReturn(cpu, 0x8fde, 0x878fee);
+    SetTaskReturnBehindJump(cpu, 0x8fde, BattleBossTask);
     JmpLong(cpu, 0x8fea, 0x87);
     goto at_911a;
 case 0x8fee:
     LdxImm(cpu, 0x8fee, 0x602);
-    SetTaskReturn(cpu, 0x8ff1, 0x879001);
+    SetTaskReturnBehindJump(cpu, 0x8ff1, BattleBossTask);
     JmpLong(cpu, 0x8ffd, 0x87);
     goto at_911a;
 case 0x9001:
     LdxImm(cpu, 0x9001, 0x404);
-    SetTaskReturn(cpu, 0x9004, 0x879014);
+    SetTaskReturnBehindJump(cpu, 0x9004, BattleBossTask);
     JmpLong(cpu, 0x9010, 0x87);
     goto at_911a;
 case 0x9014:
     LdxImm(cpu, 0x9014, 0x206);
-    SetTaskReturn(cpu, 0x9017, 0x879027);
+    SetTaskReturnBehindJump(cpu, 0x9017, BattleBossTask);
     JmpLong(cpu, 0x9023, 0x87);
     goto at_911a;
 case 0x9027:
     LdxImm(cpu, 0x9027, 0x206);
-    SetTaskReturn(cpu, 0x902a, 0x87903a);
+    SetTaskReturnBehindJump(cpu, 0x902a, BattleBossTask);
     JmpLong(cpu, 0x9036, 0x87);
     goto at_911a;
     /* He comes to rest. */
@@ -501,7 +492,7 @@ case 0x903a:
     IncAbsX(cpu, 0x9102, TASK_WORD_B);
     LdyDp(cpu, 0x9105, DP_TASK);
     SetAbsY(cpu, 0x9107, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0x910d, 0x879105);
+    SetTaskResumeHere(cpu, 0x910d, BattleBossTask);
     return Rtl(cpu, 0x9119);
 at_911a:
     /* A subroutine of the task: X = times and frames, returns to TASK_RETURN_PC. */
@@ -517,7 +508,7 @@ at_911a:
         SetAbs(cpu, 0x9129, BOSS_PICTURE_WANTED, 0x15);
         GUEST_CALL(JsrBody(cpu, 0x912f, BattleDededeRise));
         LdaAbsY(cpu, 0x9132, TASK_WORD_D);
-        JSL_AWAY(0x9135, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0x9135, AT(TaskSleep));
         SetAbs(cpu, 0x9139, BOSS_PICTURE_WANTED, 0x23);
         GUEST_CALL(JsrBody(cpu, 0x913f, BattleDededeSink));
         SLEEP(0x9142, 0);
@@ -527,7 +518,7 @@ at_911a:
     StaDp(cpu, 0x9151, 0xde);
     LdaAbsY(cpu, 0x9153, TASK_RETURN_BANK);
     StaDp(cpu, 0x9156, 0xe0);
-    return JmlAway(cpu, 0x9158, 0x1ede);
+    return JmlAway(cpu, 0x9158, TASK_ENTRY);
     }
 }
 
@@ -589,7 +580,7 @@ static RecompReturn BattleBossUpdate(CpuState *cpu) {
         LdaAbs(cpu, 0x8a5e, MINION_TASK);
         CmpAbs(cpu, 0x8a61, MINION_TASK_SECOND);
         if (!Bne(cpu, 0x8a64)) {
-            GUEST_CALL(JslGuest(cpu, 0x8a66, 0x8087dd));   /* KdcHleRandom */
+            GUEST_CALL(JslGuest(cpu, 0x8a66, AT(KdcHleRandom)));
             AndImm(cpu, 0x8a6a, 2);
             Tax(cpu, 0x8a6d);
             Bra(cpu, 0x8a6e);
@@ -609,7 +600,7 @@ static RecompReturn BattleBossUpdate(CpuState *cpu) {
         /* Kind of path and row of speeds depend on the stage. */
         LdaLongX(cpu, 0x8a82, MINION_TASK_TYPES);
         Phx(cpu, 0x8a86);
-        GUEST_CALL(JslGuest(cpu, 0x8a87, 0x80dfba));   /* KdcHleTaskCreate */
+        GUEST_CALL(JslGuest(cpu, 0x8a87, AT(KdcHleTaskCreate)));
         Plx(cpu, 0x8a8b);
         Tya(cpu, 0x8a8c);
         StaAbsX(cpu, 0x8a8d, MINION_TASK);
@@ -674,7 +665,7 @@ static RecompReturn BattleBossDraw(CpuState *cpu) {
     Tax(cpu, 0x8b08);
     LdaImm(cpu, 0x8b09, 0x20);
     LdyImm(cpu, 0x8b0c, 0xf0);
-    GUEST_CALL(JslGuest(cpu, 0x8b0f, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0x8b0f, AT(KdcHlePaletteCopy)));
     /* Project his place on the course to the screen. */
     for (unsigned i = 0; i < 4; ++i) {
         LdaAbs(cpu, (uint16_t)(0x8b13 + 5 * i), (uint16_t)(BOSS_X_FRACTION + 2 * i));
@@ -686,17 +677,17 @@ static RecompReturn BattleBossDraw(CpuState *cpu) {
     LdaAbs(cpu, 0x8b30, BOSS_Z_LEVEL);
     AdcImm(cpu, 0x8b33, 0);
     StaDp(cpu, 0x8b36, 0x4a);
-    GUEST_CALL(JslGuest(cpu, 0x8b38, 0x81a4c6));   /* KdcHleProjectPosition */
+    GUEST_CALL(JslGuest(cpu, 0x8b38, AT(KdcHleProjectPosition)));
     LdaAbs(cpu, 0x8b3c, WORLD_X);
     StaAbs(cpu, 0x8b3f, BOSS_SCREEN_X);
-    LdaAbs(cpu, 0x8b42, SCREEN_FLIP_HEIGHT);
+    LdaAbs(cpu, 0x8b42, COURSE_PIXEL_HEIGHT);
     SubAbs(cpu, 0x8b45, WORLD_Y);
     StaAbs(cpu, 0x8b49, BOSS_SCREEN_Y);
     SetDp(cpu, 0x8b4c, 0xc0, 0xc4f0);
     LdxAbs(cpu, 0x8b51, BOSS_SCREEN_X);
     LdyAbs(cpu, 0x8b54, BOSS_SCREEN_Y);
     LdaAbs(cpu, 0x8b57, BOSS_BUCKET);
-    GUEST_CALL(JslGuest(cpu, 0x8b5a, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0x8b5a, AT(KdcHleSpriteSubmitWorld)));
     /* The arms, one of two pictures. */
     LdyDp(cpu, 0x8b5e, DP_TASK);
     LdxAbsY(cpu, 0x8b60, TASK_WORD_E);
@@ -706,8 +697,7 @@ static RecompReturn BattleBossDraw(CpuState *cpu) {
     LdxAbs(cpu, 0x8b6e, BOSS_SCREEN_X);
     LdyAbs(cpu, 0x8b71, BOSS_SCREEN_Y);
     LdaAbs(cpu, 0x8b74, BOSS_BUCKET);
-    JmpLong(cpu, 0x8b77, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0x8b77, KdcHleSpriteSubmitWorld);
 }
 
 /* $87:8B91: Velocity = 0. */
@@ -777,16 +767,16 @@ static RecompReturn BattleBossMove(CpuState *cpu) {
 static RecompReturn BattleHitFlashTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* At the ball, in front of the machine. */
-    LdaAbs(cpu, 0x8c15, BALL_COURSE_X);
-    StaAbsY(cpu, 0x8c18, TASK_X);
-    LdaAbs(cpu, 0x8c1b, SCREEN_FLIP_HEIGHT);
-    SubAbs(cpu, 0x8c1e, BALL_COURSE_Y);
-    StaAbsY(cpu, 0x8c22, TASK_Y);
+    LdaAbs(cpu, 0x8c15, PLAYER_VIEW_X);
+    StaAbsY(cpu, 0x8c18, TASK_SCREEN_X);
+    LdaAbs(cpu, 0x8c1b, COURSE_PIXEL_HEIGHT);
+    SubAbs(cpu, 0x8c1e, PLAYER_VIEW_Y);
+    StaAbsY(cpu, 0x8c22, TASK_SCREEN_Y);
     LdaAbs(cpu, 0x8c25, BOSS_BUCKET);
     DecA(cpu, 0x8c28);
     AndImm(cpu, 0x8c29, 7);
     StaAbsY(cpu, 0x8c2c, TASK_SPRITE_BUCKET);
-    SetTaskDraw(cpu, 0x8c2f, 0x878c7f);   /* BattleHitFlashDraw */
+    SetTaskDraw(cpu, 0x8c2f, AT(BattleHitFlashDraw));
     SetAbsY(cpu, 0x8c3b, TASK_LAYOUTS, 0xc5ae);
     SLEEP(0x8c41, 3);
     /* The palette for its strength comes back. */
@@ -799,8 +789,7 @@ static RecompReturn BattleHitFlashTask(CpuState *cpu) {
     SetAbsY(cpu, 0x8c6c, TASK_LAYOUTS, 0xc608);
     SLEEP(0x8c72, 1);
     LdyDp(cpu, 0x8c79, DP_TASK);
-    JmpLong(cpu, 0x8c7b, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x8c7b, KdcHleTaskFree);
     }
 }
 
@@ -814,14 +803,13 @@ static RecompReturn BattleHitFlashDraw(CpuState *cpu) {
     LdyDp(cpu, 0x8c91, DP_TASK);
     LdaAbsY(cpu, 0x8c93, TASK_LAYOUTS);
     StaDp(cpu, 0x8c96, 0xc0);
-    LdxAbsY(cpu, 0x8c98, TASK_X);
+    LdxAbsY(cpu, 0x8c98, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8c9b, TASK_SPRITE_BUCKET);
     Pha(cpu, 0x8c9e);
-    LdaAbsY(cpu, 0x8c9f, TASK_Y);
+    LdaAbsY(cpu, 0x8c9f, TASK_SCREEN_Y);
     Tay(cpu, 0x8ca2);
     Pla(cpu, 0x8ca3);
-    JmpLong(cpu, 0x8ca4, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0x8ca4, KdcHleSpriteSubmitWorld);
 }
 
 /* $87:8CA8: Task $DF: Dedede drops from the sky, strikes some poses, jumps up and away, and
@@ -833,17 +821,17 @@ static RecompReturn BattleEntranceTask(CpuState *cpu) {
     /* In the middle of the screen at the top; the shadow is where he lands. */
     LdaAbs(cpu, 0x8cab, BG_SCROLL_X);
     AddImm(cpu, 0x8cae, 0x80);
-    StaAbsY(cpu, 0x8cb2, TASK_X);
+    StaAbsY(cpu, 0x8cb2, TASK_SCREEN_X);
     StaAbs(cpu, 0x8cb5, BOSS_SHADOW_X);
     LdaAbs(cpu, 0x8cb8, BG_SCROLL_Y);
     AddImm(cpu, 0x8cbb, 0);
-    StaAbsY(cpu, 0x8cbf, TASK_Y);
+    StaAbsY(cpu, 0x8cbf, TASK_SCREEN_Y);
     AddImm(cpu, 0x8cc2, 0x6e);
     StaAbs(cpu, 0x8cc6, BOSS_SHADOW_Y);
     LdaImm(cpu, 0x8cc9, 0x1b);
-    JSL_AWAY(0x8ccc, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0x8ccc, AT(PaletteLoad));
     LdyDp(cpu, 0x8cd0, DP_TASK);
-    SetTaskDraw(cpu, 0x8cd2, 0x878e96);   /* BattleEntranceDededeDraw */
+    SetTaskDraw(cpu, 0x8cd2, AT(BattleEntranceDededeDraw));
     SetAbsY(cpu, 0x8cde, TASK_VELOCITY_X, 0);
     StaAbsY(cpu, 0x8ce4, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0x8ce7, TASK_VELOCITY_X_FRACTION);
@@ -874,7 +862,7 @@ static RecompReturn BattleEntranceTask(CpuState *cpu) {
     SLEEP(0x8d5b, 5);
     /* The music of the battle begins. */
     GUEST_CALL(PlayMusic(cpu, 0x8d62, SONG_BOSS_ENTERS));
-    GUEST_CALL(JslGuest(cpu, 0x8d69, 0x80b5f1));   /* KdcHleVolumeFull */
+    GUEST_CALL(JslGuest(cpu, 0x8d69, AT(KdcHleVolumeFull)));
     SetAbs(cpu, 0x8d6d, BOSS_PICTURE_WANTED, 2);
     SLEEP(0x8d73, 5);
     SetAbs(cpu, 0x8d7a, BOSS_PICTURE_WANTED, 1);
@@ -893,7 +881,7 @@ static RecompReturn BattleEntranceTask(CpuState *cpu) {
     StaAbsY(cpu, 0x8dc3, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0x8dc6, TASK_VELOCITY_Y_FRACTION);
     /* The machine comes down with him inside. */
-    SetTaskDraw(cpu, 0x8dc9, 0x878eac);   /* BattleEntranceMachineDraw */
+    SetTaskDraw(cpu, 0x8dc9, AT(BattleEntranceMachineDraw));
     SetAbsY(cpu, 0x8dd5, TASK_VELOCITY_Y_FRACTION, 0);
     SetAbsY(cpu, 0x8ddb, TASK_VELOCITY_Y, 3);
     SLEEP(0x8de1, 73);
@@ -902,7 +890,7 @@ static RecompReturn BattleEntranceTask(CpuState *cpu) {
     StaAbsY(cpu, 0x8df1, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0x8df4, TASK_VELOCITY_Y_FRACTION);
     /* It lands: shake the camera up and down, less each time. */
-    IncTask(cpu, 0x8df7, TASK_Y);
+    IncTask(cpu, 0x8df7, TASK_SCREEN_Y);
     LdaImm(cpu, 0x8dfb, 4);
     GUEST_CALL(JsrBody(cpu, 0x8dfe, BattleCameraShake));
     SLEEP(0x8e01, 1);
@@ -937,46 +925,43 @@ static RecompReturn BattleEntranceTask(CpuState *cpu) {
     GUEST_CALL(CreateTask(cpu, 0x8e86, TASK_BATTLE_BOSS));
     StyAbs(cpu, 0x8e8d, BOSS_TASK);
     LdyDp(cpu, 0x8e90, DP_TASK);
-    JmpLong(cpu, 0x8e92, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x8e92, KdcHleTaskFree);
     }
 }
 
 /* $87:8E96: Draw routine of Dedede in the entrance: move, and draw the pose wanted. */
 static RecompReturn BattleEntranceDededeDraw(CpuState *cpu) {
     LdyDp(cpu, 0x8e96, DP_TASK);
-    GUEST_CALL(JslGuest(cpu, 0x8e98, 0x80e5e2));   /* KdcHleSpritePositionUpdate */
-    LdaAbsY(cpu, 0x8e9c, TASK_X);
+    GUEST_CALL(JslGuest(cpu, 0x8e98, AT(KdcHleSpritePositionUpdate)));
+    LdaAbsY(cpu, 0x8e9c, TASK_SCREEN_X);
     StaAbs(cpu, 0x8e9f, BOSS_SCREEN_X);
-    LdaAbsY(cpu, 0x8ea2, TASK_Y);
+    LdaAbsY(cpu, 0x8ea2, TASK_SCREEN_Y);
     StaAbs(cpu, 0x8ea5, BOSS_SCREEN_Y);
-    JmpLong(cpu, 0x8ea8, 0x87);
-    return BattleDededeDraw(cpu);
+    return JmlBody(cpu, 0x8ea8, BattleDededeDraw);
 }
 
 /* $87:8EAC: Draw routine of the falling machine, with a shadow on the ground where it will
  * land. */
 static RecompReturn BattleEntranceMachineDraw(CpuState *cpu) {
-    GUEST_CALL(JslGuest(cpu, 0x8eac, 0x80e5e2));   /* KdcHleSpritePositionUpdate */
-    LdxAbsY(cpu, 0x8eb0, TASK_X);
-    LdaAbsY(cpu, 0x8eb3, TASK_Y);
+    GUEST_CALL(JslGuest(cpu, 0x8eac, AT(KdcHleSpritePositionUpdate)));
+    LdxAbsY(cpu, 0x8eb0, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0x8eb3, TASK_SCREEN_Y);
     Tay(cpu, 0x8eb6);
     SetDp(cpu, 0x8eb7, 0xc0, 0xc4f0);
     LdaAbs(cpu, 0x8ebc, BOSS_BUCKET);
-    GUEST_CALL(JslGuest(cpu, 0x8ebf, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0x8ebf, AT(KdcHleSpriteSubmitWorld)));
     LdyDp(cpu, 0x8ec3, DP_TASK);
-    LdxAbsY(cpu, 0x8ec5, TASK_X);
-    LdaAbsY(cpu, 0x8ec8, TASK_Y);
+    LdxAbsY(cpu, 0x8ec5, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0x8ec8, TASK_SCREEN_Y);
     Tay(cpu, 0x8ecb);
     SetDp(cpu, 0x8ecc, 0xc0, 0xc58b);
     LdaAbs(cpu, 0x8ed1, BOSS_BUCKET);
-    GUEST_CALL(JslGuest(cpu, 0x8ed4, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0x8ed4, AT(KdcHleSpriteSubmitWorld)));
     SetDp(cpu, 0x8ed8, 0xc0, 0xc4c8);
     LdxAbs(cpu, 0x8edd, BOSS_SHADOW_X);
     LdyAbs(cpu, 0x8ee0, BOSS_SHADOW_Y);
     LdaImm(cpu, 0x8ee3, 9);
-    JmpLong(cpu, 0x8ee6, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0x8ee6, KdcHleSpriteSubmitWorld);
 }
 
 /* $87:8EEA: A = lines. Move the camera by that much. */
@@ -1001,7 +986,7 @@ static RecompReturn BattleBossPartsTask(CpuState *cpu) {
     LsrA(cpu, 0x8efd);
     if (!Bcc(cpu, 0x8efe)) {
         LdaAbs(cpu, 0x8f00, BOSS_PART_C);
-        GUEST_CALL(JslBody(cpu, 0x8f03, 0x87, BattleBossPartQueue));
+        GUEST_CALL(JslBody(cpu, 0x8f03, BattleBossPartQueue));
         StaAbs(cpu, 0x8f07, BOSS_PART_C);
         SLEEP(0x8f0a, 0);
     }
@@ -1010,7 +995,7 @@ static RecompReturn BattleBossPartsTask(CpuState *cpu) {
     LsrA(cpu, 0x8f14);
     if (!Bcc(cpu, 0x8f15)) {
         LdaAbs(cpu, 0x8f17, BOSS_PART_B);
-        GUEST_CALL(JslBody(cpu, 0x8f1a, 0x87, BattleBossPartQueue));
+        GUEST_CALL(JslBody(cpu, 0x8f1a, BattleBossPartQueue));
         StaAbs(cpu, 0x8f1e, BOSS_PART_B);
         SLEEP(0x8f21, 0);
     }
@@ -1019,13 +1004,12 @@ static RecompReturn BattleBossPartsTask(CpuState *cpu) {
     LsrA(cpu, 0x8f2b);
     if (!Bcc(cpu, 0x8f2c)) {
         LdaAbs(cpu, 0x8f2e, BOSS_PART_A);
-        GUEST_CALL(JslBody(cpu, 0x8f31, 0x87, BattleBossPartQueue));
+        GUEST_CALL(JslBody(cpu, 0x8f31, BattleBossPartQueue));
         StaAbs(cpu, 0x8f35, BOSS_PART_A);
         SLEEP(0x8f38, 0);
     }
     LdyDp(cpu, 0x8f3f, DP_TASK);
-    JmpLong(cpu, 0x8f41, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x8f41, KdcHleTaskFree);
     }
 }
 
@@ -1044,8 +1028,8 @@ static RecompReturn BattleDededeSink(CpuState *cpu) {
 
 /* $87:9163: A = lines, Y = task. The rest of the two. */
 static RecompReturn BattleDededeShift(CpuState *cpu) {
-    AddAbsY(cpu, 0x9163, TASK_Y);
-    StaAbsY(cpu, 0x9167, TASK_Y);
+    AddAbsY(cpu, 0x9163, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0x9167, TASK_SCREEN_Y);
     return Rts(cpu, 0x916a);
 }
 
@@ -1056,7 +1040,7 @@ static RecompReturn BattleExplosionsUpdate(CpuState *cpu) {
     if (!Bpl(cpu, 0x916e)) {
         SetAbsX(cpu, 0x9170, TASK_WORD_A, 8);
         LdaImm(cpu, 0x9176, TASK_BATTLE_EXPLOSION);
-        GUEST_CALL(JslGuest(cpu, 0x9179, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+        GUEST_CALL(JslGuest(cpu, 0x9179, AT(KdcHleTaskCreateWorld)));
     }
     return Rtl(cpu, 0x917d);
 }
@@ -1065,19 +1049,18 @@ static RecompReturn BattleExplosionsUpdate(CpuState *cpu) {
  * same as in the entrance. */
 static RecompReturn BattleDefeatDededeDraw(CpuState *cpu) {
     LdyDp(cpu, 0x917e, DP_TASK);
-    GUEST_CALL(JslGuest(cpu, 0x9180, 0x80e5e2));   /* KdcHleSpritePositionUpdate */
-    LdaAbsY(cpu, 0x9184, TASK_X);
+    GUEST_CALL(JslGuest(cpu, 0x9180, AT(KdcHleSpritePositionUpdate)));
+    LdaAbsY(cpu, 0x9184, TASK_SCREEN_X);
     StaAbs(cpu, 0x9187, BOSS_SCREEN_X);
-    LdaAbsY(cpu, 0x918a, TASK_Y);
+    LdaAbsY(cpu, 0x918a, TASK_SCREEN_Y);
     StaAbs(cpu, 0x918d, BOSS_SCREEN_Y);
-    JmpLong(cpu, 0x9190, 0x87);
-    return BattleDededeDraw(cpu);
+    return JmlBody(cpu, 0x9190, BattleDededeDraw);
 }
 
 /* $87:9194: Task $E0: one explosion at one of eight places on the machine, seven pictures. */
 static RecompReturn BattleExplosionTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslGuest(cpu, 0x9194, 0x8087dd));   /* KdcHleRandom */
+    GUEST_CALL(JslGuest(cpu, 0x9194, AT(KdcHleRandom)));
     AndImm(cpu, 0x9198, 7);
     AslA(cpu, 0x919b);
     Tax(cpu, 0x919c);
@@ -1085,10 +1068,10 @@ static RecompReturn BattleExplosionTask(CpuState *cpu) {
     /* A place on the machine by chance. */
     LdaAbs(cpu, 0x919f, BOSS_SCREEN_X);
     AddLongX(cpu, 0x91a2, EXPLOSION_PLACES_X);
-    StaAbsY(cpu, 0x91a7, TASK_X);
+    StaAbsY(cpu, 0x91a7, TASK_SCREEN_X);
     LdaAbs(cpu, 0x91aa, BOSS_SCREEN_Y);
     AddLongX(cpu, 0x91ad, EXPLOSION_PLACES_Y);
-    StaAbsY(cpu, 0x91b2, TASK_Y);
+    StaAbsY(cpu, 0x91b2, TASK_SCREEN_Y);
     SetAbsY(cpu, 0x91b5, TASK_SPRITE_BUCKET, 1);
     SetAbsY(cpu, 0x91bb, TASK_LAYOUTS, 0xb37b);
     SetAbsY(cpu, 0x91c1, TASK_ANIMATION, 0);
@@ -1107,8 +1090,7 @@ static RecompReturn BattleExplosionTask(CpuState *cpu) {
     IncTask(cpu, 0x9205, TASK_ANIMATION);
     SLEEP(0x9209, 2);
     LdyDp(cpu, 0x9210, DP_TASK);
-    JmpLong(cpu, 0x9212, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0x9212, KdcHleTaskFree);
     }
 }
 
@@ -1119,7 +1101,7 @@ RecompReturn BattleBossPartQueue(CpuState *cpu) {
     LsrA(cpu, 0xea12);
     if (!Bcc(cpu, 0xea13)) {
         LdaWordTable(cpu, 0xea15, BOSS_PART_UPLOADS);
-        GUEST_CALL(JslGuest(cpu, 0xea1b, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xea1b, AT(KdcHleUploadListQueue)));
     }
     Pla(cpu, 0xea1f);
     AndImm(cpu, 0xea20, 0xfffe);
@@ -1133,7 +1115,7 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
     LdaAbs(cpu, 0xeacf, BOSS_PICTURE_WANTED);
     CmpAbs(cpu, 0xead2, BOSS_PICTURE_SHOWN);
     if (!Beq(cpu, 0xead5)) {
-        GUEST_CALL(JslBody(cpu, 0xead7, 0x87, BattleDededePoseLoad));
+        GUEST_CALL(JslBody(cpu, 0xead7, BattleDededePoseLoad));
         LdaAbs(cpu, 0xeadb, BOSS_PICTURE_WANTED);
         StaAbs(cpu, 0xeade, BOSS_PICTURE_SHOWN);
     }
@@ -1148,7 +1130,7 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
     LdxAbs(cpu, 0xeaf4, BOSS_SHADOW_X);
     LdyAbs(cpu, 0xeaf7, BOSS_SHADOW_Y);
     LdaImm(cpu, 0xeafa, 9);
-    GUEST_CALL(JslGuest(cpu, 0xeafd, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0xeafd, AT(KdcHleSpriteSubmitWorld)));
     /* The body. */
     LdaAbs(cpu, 0xeb01, BOSS_BODY);
     AslA(cpu, 0xeb04);
@@ -1158,7 +1140,7 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
     LdxAbs(cpu, 0xeb0a, BOSS_SCREEN_X);
     LdyAbs(cpu, 0xeb0d, BOSS_SCREEN_Y);
     LdaAbs(cpu, 0xeb10, BOSS_BUCKET);
-    GUEST_CALL(JslGuest(cpu, 0xeb13, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0xeb13, AT(KdcHleSpriteSubmitWorld)));
     /* Two more parts, if the pose has them. */
     LdaAbs(cpu, 0xeb17, BOSS_BODY_SECOND);
     if (!Beq(cpu, 0xeb1a)) {
@@ -1169,7 +1151,7 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
         LdxAbs(cpu, 0xeb22, BOSS_SCREEN_X);
         LdyAbs(cpu, 0xeb25, BOSS_SCREEN_Y);
         LdaAbs(cpu, 0xeb28, BOSS_BUCKET);
-        GUEST_CALL(JslGuest(cpu, 0xeb2b, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+        GUEST_CALL(JslGuest(cpu, 0xeb2b, AT(KdcHleSpriteSubmitWorld)));
     }
     LdaAbs(cpu, 0xeb2f, BOSS_BODY_THIRD);
     if (!Beq(cpu, 0xeb32)) {
@@ -1180,7 +1162,7 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
         LdxAbs(cpu, 0xeb3a, BOSS_SCREEN_X);
         LdyAbs(cpu, 0xeb3d, BOSS_SCREEN_Y);
         LdaAbs(cpu, 0xeb40, BOSS_BUCKET);
-        GUEST_CALL(JslGuest(cpu, 0xeb43, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+        GUEST_CALL(JslGuest(cpu, 0xeb43, AT(KdcHleSpriteSubmitWorld)));
     }
     return Rtl(cpu, 0xeb47);
 }
@@ -1191,7 +1173,7 @@ static RecompReturn BattleBossGraphicsDecode(CpuState *cpu) {
     GUEST_RESUMABLE {
     Pha(cpu, 0xeb48);
     LdaImm(cpu, 0xeb49, 0x1b);
-    JSL_AWAY(0xeb4c, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xeb4c, AT(PaletteLoad));
     Pla(cpu, 0xeb50);
     Pea(cpu, 0xeb51, 0x7e7f);
     Plb(cpu, 0xeb54);
@@ -1202,11 +1184,11 @@ static RecompReturn BattleBossGraphicsDecode(CpuState *cpu) {
         LdaImm(cpu, 0xeb59, 0x8e);
         LdxImm(cpu, 0xeb5c, 0xec7f);
         LdyImm(cpu, 0xeb5f, 0x7800);
-        JSL_AWAY(0xeb62, 0x809f18);   /* KdcHleCourseStreamDecode */
+        JSL_AWAY(0xeb62, AT(KdcHleCourseStreamDecode));
         LdaImm(cpu, 0xeb66, 0x8d);
         LdxImm(cpu, 0xeb69, 0x9400);
         LdyImm(cpu, 0xeb6c, 0xe000);
-        JSL_AWAY(0xeb6f, 0x809f18);   /* KdcHleCourseStreamDecode */
+        JSL_AWAY(0xeb6f, AT(KdcHleCourseStreamDecode));
         Pla(cpu, 0xeb73);
         DecA(cpu, 0xeb74);
         if (Beq(cpu, 0xeb75)) {
@@ -1218,7 +1200,7 @@ static RecompReturn BattleBossGraphicsDecode(CpuState *cpu) {
     LdaImm(cpu, 0xeb77, 0x8f);
     LdxImm(cpu, 0xeb7a, 0xe6a4);
     LdyImm(cpu, 0xeb7d, 0x1fc0);
-    JSL_AWAY(0xeb80, 0x809f18);   /* KdcHleCourseStreamDecode */
+    JSL_AWAY(0xeb80, AT(KdcHleCourseStreamDecode));
     Plb(cpu, 0xeb84);
     return Rtl(cpu, 0xeb85);
     }
@@ -1251,7 +1233,7 @@ RecompReturn BattleDededePoseLoad(CpuState *cpu) {
             Pha(cpu, 0xebb1);
             Phy(cpu, 0xebb2);
             LdaDpLongY(cpu, 0xebb3, 0xbc);
-            GUEST_CALL(JslGuest(cpu, 0xebb5, 0x808696));   /* KdcHleUploadListQueue */
+            GUEST_CALL(JslGuest(cpu, 0xebb5, AT(KdcHleUploadListQueue)));
             Ply(cpu, 0xebb9);
             Iny(cpu, 0xebba);
             Iny(cpu, 0xebbb);

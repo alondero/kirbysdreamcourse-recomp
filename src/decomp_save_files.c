@@ -25,21 +25,12 @@
 
 enum {
     /* Memory and tables. */
-    SORT_ORDER = 0x3a1a, LAST_HOLE_DONE = 0x6a62, RECORD_BUFFER = 0x6b90,
+   LAST_HOLE_DONE = 0x6a62, 
     RECORD_BUFFER_TOTAL = 0x6b91, RECORD_BUFFER_PLAYS = 0x6b93, RECORD_BUFFER_PLACE = 0x6b95,
-    RECORD_BUFFER_STROKES = 0x6b96, COURSE_MAP_FURTHEST = 0xd7bc, COURSE_MAP_COURSE = 0xd7be,
-    COURSE_MAP_COURSE_WORD = 0xd7c0, TOTAL_SCORE = 0xd7e0, TWO_PLAYER_EXTRA_UNLOCKED = 0xeaa9,
-    ONE_PLAYER_EXTRA_UNLOCKED = 0xeaab, MAP_SELECT_UNLOCKED = 0xeaad,
-    SOUND_TEST_UNLOCKED = 0xeaaf, DANCE_SELECT_UNLOCKED = 0xeab1,
-    MAP_SELECT_EXTRA_UNLOCKED = 0xeab3, SAVE_MEMBER = 0xeab7, EXTRA_COURSES = 0xeab9,
-    MEDAL_KIND = 0xec3b, NEW_MEDAL = 0xec4b, NEW_RECORD_PLACE = 0xec4d, COURSE_MEDALS = 0xec4f,
-    SAVED_COURSE = 0x700010, SAVED_FLAGS = 0x70001a, SAVED_AGE = 0x700024,
-    SAVED_PICTURE = 0x70002e, SAVED_CHECKSUM = 0x70020e, SAVED_PLAYS = 0x700218,
-    SAVED_MEDAL = 0x70021a, SAVED_RECORD_MEMBER = 0x700358, SAVED_RECORD_ORDER = 0x701958,
-    SAVED_RECORD_ORDER_NEXT = 0x701959, FILE_COUNT = 0x701b38, FAR_FILE_COUNT = 0x701b3a,
-    NEXT_AGE = 0x701b3c, COURSE_RECORD_OFFSETS = 0x81c394, RECORD_OFFSETS = 0x81c3b4,
-    COURSE_ORDER_OFFSETS = 0x81c3f4, NEXT_COURSE_ORDER_OFFSETS = 0x81c3f6,
-    MEDAL_LIMITS = 0x81c735, ROM_RECORDS = 0x81cab7, PICTURE_OFFSETS = 0x81f1c9,
+   RECORD_BUFFER_STROKES = 0x6b96, 
+   SAVED_CHECKSUM = 0x70020e, SAVED_PLAYS = 0x700218,
+   SAVED_RECORD_ORDER_NEXT = 0x701959, FAR_FILE_COUNT = 0x701b3a,
+   NEXT_COURSE_ORDER_OFFSETS = 0x81c3f6,
 
     /* Values. */
     NEWS_MEDAL = 1, NEWS_COURSE = 2, FLAG_SET_FINISHED = 4, FILES = 5, NEWS_FINISHED = 6,
@@ -77,7 +68,7 @@ RecompReturn SaveFilesCheck(CpuState *cpu) {
             Tax(cpu, 0xc326);
             if (Bmi(cpu, 0xc327)) goto at_c339;
             LdaDp(cpu, 0xc329, 0xba);
-            GUEST_CALL(JslBody(cpu, 0xc32b, 0x81, SaveChecksum));
+            GUEST_CALL(JslBody(cpu, 0xc32b, SaveChecksum));
             LdxDp(cpu, 0xc32f, 0xb6);
             CmpLongX(cpu, 0xc331, SAVED_CHECKSUM);
             if (Bne(cpu, 0xc335)) goto at_c339;
@@ -86,7 +77,7 @@ RecompReturn SaveFilesCheck(CpuState *cpu) {
         at_c339:
             /* Empty or damaged. */
             LdaDp(cpu, 0xc339, 0xba);
-            GUEST_CALL(JslBody(cpu, 0xc33b, 0x81, SaveFileErase));
+            GUEST_CALL(JslBody(cpu, 0xc33b, SaveFileErase));
         }
         IncDp(cpu, 0xc33f, 0xba);
         LdaDp(cpu, 0xc341, 0xba);
@@ -94,7 +85,7 @@ RecompReturn SaveFilesCheck(CpuState *cpu) {
     } while (Bne(cpu, 0xc346));
     /* Count the files, and those that have reached the second set of courses. Nothing in
      * this bank reads the second number. */
-    GUEST_CALL(JslBody(cpu, 0xc348, 0x81, SaveFilesCount));
+    GUEST_CALL(JslBody(cpu, 0xc348, SaveFilesCount));
     LdyImm(cpu, 0xc34c, 0);
     LdxImm(cpu, 0xc34f, 8);
     do {
@@ -111,13 +102,12 @@ RecompReturn SaveFilesCheck(CpuState *cpu) {
     LdaImm(cpu, 0xc895, 0);
     do {
         Pha(cpu, 0xc898);
-        GUEST_CALL(JslBody(cpu, 0xc899, 0x81, RecordsSortCourse));
+        GUEST_CALL(JslBody(cpu, 0xc899, RecordsSortCourse));
         Pla(cpu, 0xc89d);
         IncA(cpu, 0xc89e);
         CmpImm(cpu, 0xc89f, COURSES);
     } while (Bcc(cpu, 0xc8a2));
-    JmpLong(cpu, 0xc8a4, 0x81);
-    return SaveChecksumsWrite(cpu);
+    return JmlBody(cpu, 0xc8a4, SaveChecksumsWrite);
 }
 
 /* $81:C369: Count the files in use and number them again by age. Without any file, reset
@@ -193,7 +183,7 @@ static RecompReturn SaveChecksumsWrite(CpuState *cpu) {
     do {
         Pha(cpu, 0xc47f);
         Phx(cpu, 0xc480);
-        GUEST_CALL(JslBody(cpu, 0xc481, 0x81, SaveChecksum));
+        GUEST_CALL(JslBody(cpu, 0xc481, SaveChecksum));
         Plx(cpu, 0xc485);
         StaLongX(cpu, 0xc486, SAVED_CHECKSUM);
         Pla(cpu, 0xc48a);
@@ -212,7 +202,7 @@ RecompReturn SaveChecksumsTest(CpuState *cpu) {
     do {
         Pha(cpu, 0xc498);
         Phx(cpu, 0xc499);
-        GUEST_CALL(JslBody(cpu, 0xc49a, 0x81, SaveChecksum));
+        GUEST_CALL(JslBody(cpu, 0xc49a, SaveChecksum));
         Plx(cpu, 0xc49e);
         CmpLongX(cpu, 0xc49f, SAVED_CHECKSUM);
         if (!Beq(cpu, 0xc4a3)) {
@@ -220,7 +210,7 @@ RecompReturn SaveChecksumsTest(CpuState *cpu) {
             Pla(cpu, 0xc4a5);
             Pha(cpu, 0xc4a6);
             Phx(cpu, 0xc4a7);
-            GUEST_CALL(JslBody(cpu, 0xc4a8, 0x81, SaveFileErase));
+            GUEST_CALL(JslBody(cpu, 0xc4a8, SaveFileErase));
             Plx(cpu, 0xc4ac);
         }
         Pla(cpu, 0xc4ad);
@@ -304,7 +294,7 @@ RecompReturn SaveCountPlay(CpuState *cpu) {
     if (!Bcs(cpu, 0xc549)) StaLongX(cpu, 0xc54b, SAVED_PLAYS);
     /* The new checksum. */
     LdaAbs(cpu, 0xc54f, SAVE_MEMBER);
-    GUEST_CALL(JslBody(cpu, 0xc552, 0x81, SaveChecksum));
+    GUEST_CALL(JslBody(cpu, 0xc552, SaveChecksum));
     Tay(cpu, 0xc556);
     LdaAbs(cpu, 0xc557, SAVE_MEMBER);
     AslA(cpu, 0xc55a);
@@ -403,12 +393,12 @@ static RecompReturn SaveFilesRenumber(CpuState *cpu) {
                 StaAbsX(cpu, 0xc606, 0x1e00);
                 LdaDp(cpu, 0xc609, 0xb6);
                 StaAbsY(cpu, 0xc60b, 0x1e00);
-                LdaAbsX(cpu, 0xc60e, 0x1e20);
+                LdaAbsX(cpu, 0xc60e, RECORD_SCORES);
                 StaDp(cpu, 0xc611, 0xb6);
-                LdaAbsY(cpu, 0xc613, 0x1e20);
-                StaAbsX(cpu, 0xc616, 0x1e20);
+                LdaAbsY(cpu, 0xc613, RECORD_SCORES);
+                StaAbsX(cpu, 0xc616, RECORD_SCORES);
                 LdaDp(cpu, 0xc619, 0xb6);
-                StaAbsY(cpu, 0xc61b, 0x1e20);
+                StaAbsY(cpu, 0xc61b, RECORD_SCORES);
             }
             LdaDp(cpu, 0xc61e, 0xbe);
             IncA(cpu, 0xc620);
@@ -457,7 +447,7 @@ RecompReturn SaveCourseFinished(CpuState *cpu) {
     return Rtl(cpu, 0xc665);
 at_c666:
     /* The unlock words of this file alone, to compare them later. */
-    GUEST_CALL(JslBody(cpu, 0xc666, 0x81, UnlocksOfFileInUse));
+    GUEST_CALL(JslBody(cpu, 0xc666, UnlocksOfFileInUse));
     StzAbs(cpu, 0xc66a, NEW_MEDAL);
     LdxImm(cpu, 0xc66d, 0);
     StzDp(cpu, 0xc670, 0xb0);
@@ -476,9 +466,9 @@ at_c666:
     /* A better medal than the saved one replaces it. */
     LdaDp(cpu, 0xc68c, 0xb0);
     StaAbs(cpu, 0xc68e, TOTAL_SCORE);
-    GUEST_CALL(JslBody(cpu, 0xc691, 0x81, MedalForTotal));
+    GUEST_CALL(JslBody(cpu, 0xc691, MedalForTotal));
     StaDp(cpu, 0xc695, 0xb6);
-    GUEST_CALL(JslBody(cpu, 0xc697, 0x81, SavedMedalLoad));
+    GUEST_CALL(JslBody(cpu, 0xc697, SavedMedalLoad));
     CmpDp(cpu, 0xc69b, 0xb6);
     if (!Bcs(cpu, 0xc69d)) {
         SetAbs(cpu, 0xc69f, NEW_MEDAL, NEWS_MEDAL);
@@ -537,14 +527,14 @@ at_c666:
         }
     }
     /* Enter the score in the records. */
-    GUEST_CALL(JslBody(cpu, 0xc721, 0x81, RecordEnter));
+    GUEST_CALL(JslBody(cpu, 0xc721, RecordEnter));
     if (!Bcc(cpu, 0xc725)) {
         LdaAbs(cpu, 0xc727, NEW_MEDAL);
         OraImm(cpu, 0xc72a, NEWS_RECORD);
         StaAbs(cpu, 0xc72d, NEW_MEDAL);
     }
     /* Everything changed: write the checksums. */
-    GUEST_CALL(JslBody(cpu, 0xc730, 0x81, SaveChecksumsWrite));
+    GUEST_CALL(JslBody(cpu, 0xc730, SaveChecksumsWrite));
     return Rtl(cpu, 0xc734);
 }
 
@@ -608,7 +598,7 @@ RecompReturn RebuildUnlocks(CpuState *cpu) {
     do {
         /* Each file from the last to the first. */
         Pha(cpu, 0xc7c1);
-        GUEST_CALL(JslBody(cpu, 0xc7c2, 0x81, UnlocksOfFile));
+        GUEST_CALL(JslBody(cpu, 0xc7c2, UnlocksOfFile));
         LdxImm(cpu, 0xc7c6, 0xa);
         do {
             LdaAbsX(cpu, 0xc7c9, TWO_PLAYER_EXTRA_UNLOCKED);
@@ -700,14 +690,13 @@ RecompReturn RecordsSortSet(CpuState *cpu) {
     do {
         Phy(cpu, 0xc8b6);
         Pha(cpu, 0xc8b7);
-        GUEST_CALL(JslBody(cpu, 0xc8b8, 0x81, RecordsSortCourse));
+        GUEST_CALL(JslBody(cpu, 0xc8b8, RecordsSortCourse));
         Pla(cpu, 0xc8bc);
         IncA(cpu, 0xc8bd);
         Ply(cpu, 0xc8be);
         Dey(cpu, 0xc8bf);
     } while (Bne(cpu, 0xc8c0));
-    JmpLong(cpu, 0xc8c2, 0x81);
-    return SaveChecksumsWrite(cpu);
+    return JmlBody(cpu, 0xc8c2, SaveChecksumsWrite);
 }
 
 /* $81:C8C6: Compare the finished course with the last of the 25 saved records. If the total

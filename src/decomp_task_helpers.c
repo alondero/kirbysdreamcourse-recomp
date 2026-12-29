@@ -17,7 +17,7 @@
 
 enum {
     /* Memory and tables. */
-    TASK_ENTRY = 0x1ede, TASK_LOOPS_A = 0x639c, COSINES = 0x80eaba, SINES_DOWN = 0x80eb3a,
+   COSINES = 0x80eaba, SINES_DOWN = 0x80eb3a,
 
     /* Direct page. */
     VECTOR_X = 0x00, VECTOR_Y = 0x02, PRODUCT = 0x04, PRODUCT_HIGH = 0x05, FACTOR_ONE = 0x08,
@@ -57,7 +57,7 @@ RecompReturn TasksReset(CpuState *cpu) {
         Inx(cpu, 0xdfaf);
         CpxImm(cpu, 0xdfb0, SLOTS_END);
     } while (Bne(cpu, 0xdfb3));
-    GUEST_CALL(JslBody(cpu, 0xdfb5, 0x80, TaskServicesCopy));
+    GUEST_CALL(JslBody(cpu, 0xdfb5, TaskServicesCopy));
     return Rtl(cpu, 0xdfb9);
 }
 
@@ -184,17 +184,15 @@ RecompReturn TaskMotionClear(CpuState *cpu) {
 /* $80:E96C: Y = task. Draw callback: take one step of the mover, then draw at a place on the
  * course. */
 static RecompReturn TaskMotionDrawWorld(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xe96c, 0x80, TaskMotionStep));
-    JmpLong(cpu, 0xe970, 0x80);
-    return KdcHleSpriteDrawWorld(cpu);
+    GUEST_CALL(JslBody(cpu, 0xe96c, TaskMotionStep));
+    return JmlBody(cpu, 0xe970, KdcHleSpriteDrawWorld);
 }
 
 /* $80:E974: Y = task. Draw callback: take one step of the mover, then draw at a place on the
  * screen. */
 static RecompReturn TaskMotionDrawScreen(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xe974, 0x80, TaskMotionStep));
-    JmpLong(cpu, 0xe978, 0x80);
-    return KdcHleSpriteDrawScreen(cpu);
+    GUEST_CALL(JslBody(cpu, 0xe974, TaskMotionStep));
+    return JmlBody(cpu, 0xe978, KdcHleSpriteDrawScreen);
 }
 
 /* $80:E97C: Y = task. Make the task's velocity from heading and speed, drift and pull; then

@@ -6,17 +6,16 @@
 
 #include "course_sprites.h"
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
 
-#define SPRITE_ENQUEUE 0x808b09u
-#define SPRITE_QUEUE_CONSUME 0x808c08u
-#define COURSE_ACTOR_SUBMIT 0x809ebdu
-#define TERRAIN_OCCLUSION 0x8798c9u      /* returns A = queue bucket */
+/* Bodies that this unit calls directly, for JslBody and JmlBody. */
+enum {
+    AT_OccluderTest = AT(KdcHleOccluderTest),
+    AT_BallsSubmit = AT(KdcHleBallsSubmit),
+};
+
 
 enum {
-    SCREEN_FLIP_HEIGHT = 0x8b9a,
-    CAMERA_X = 0x38ac,
-    CAMERA_Y = 0x38ae,
-    TERRAIN_BUCKETS_ENABLED = 0xed07,
 
     /* Direct page shared with the queue and the occlusion classifier. */
     DP_LAYOUT = 0xc0,
@@ -61,18 +60,18 @@ static RecompReturn IsBeforeCorner(CpuState *cpu) {
  * of its center; 37 bytes. */
 static RecompReturn IsBeforeObject(CpuState *cpu, uint16_t pc, uint16_t task) {
     LdyAbs(cpu, pc, task);
-    LdaAbsY(cpu, (uint16_t)(pc + 0x03), 0x581c);
+    LdaAbsY(cpu, (uint16_t)(pc + 0x03), TASK_X_FRACTION);
     Clc(cpu, (uint16_t)(pc + 0x06));
     AdcImm(cpu, (uint16_t)(pc + 0x07), 0x2800);
     StaDp(cpu, (uint16_t)(pc + 0x0a), 0x48);
-    LdaAbsY(cpu, (uint16_t)(pc + 0x0c), 0x589c);
+    LdaAbsY(cpu, (uint16_t)(pc + 0x0c), TASK_X_CELL);
     AdcImm(cpu, (uint16_t)(pc + 0x0f), 0);
     StaDp(cpu, (uint16_t)(pc + 0x12), 0x4a);
-    LdaAbsY(cpu, (uint16_t)(pc + 0x14), 0x591c);
+    LdaAbsY(cpu, (uint16_t)(pc + 0x14), TASK_Y_FRACTION);
     Sec(cpu, (uint16_t)(pc + 0x17));
     SbcImm(cpu, (uint16_t)(pc + 0x18), 0x2800);
     StaDp(cpu, (uint16_t)(pc + 0x1b), 0x4c);
-    LdaAbsY(cpu, (uint16_t)(pc + 0x1d), 0x599c);
+    LdaAbsY(cpu, (uint16_t)(pc + 0x1d), TASK_Y_CELL);
     SbcImm(cpu, (uint16_t)(pc + 0x20), 0);
     StaDp(cpu, (uint16_t)(pc + 0x23), 0x4e);
     GUEST_CALL(JsrBody(cpu, (uint16_t)(pc + 0x25), IsBeforeCorner));
@@ -95,14 +94,14 @@ static RecompReturn TerrainOcclusion(CpuState *cpu) {
     }
     LdaAbs(cpu, 0x98d5, BASE);
     Clc(cpu, 0x98d8);
-    AdcLong(cpu, 0x98d9, 0x87eee8);
+    AdcLong(cpu, 0x98d9, BOSS_HALF_WIDTH);
     StaDp(cpu, 0x98dd, 0x48);
     LdaAbs(cpu, 0x98df, BASE + 2);
     AdcImm(cpu, 0x98e2, 0);
     StaDp(cpu, 0x98e5, 0x4a);
     LdaAbs(cpu, 0x98e7, BASE + 4);
     Sec(cpu, 0x98ea);
-    SbcLong(cpu, 0x98eb, 0x87eee4);
+    SbcLong(cpu, 0x98eb, BOSS_DEPTH_FRONT);
     StaDp(cpu, 0x98ef, 0x4c);
     LdaAbs(cpu, 0x98f1, BASE + 6);
     SbcImm(cpu, 0x98f4, 0);
@@ -132,13 +131,13 @@ static RecompReturn TerrainOcclusion(CpuState *cpu) {
  * the partly filled byte of the high table. */
 static RecompReturn OamFinish(CpuState *cpu) {
     enum {
-        OAM_SHADOW = 0x0600, OAM_SHADOW_END = 0x0800,
+       OAM_SHADOW_END = 0x0800,
         DP_OAM_NEXT = 0x2c, DP_HIGH_POINTER = 0x2e, DP_HIGH_BITS = 0x31,
         DP_OAM_NEXT_INITIAL = 0x32,
         STORES = 0x8887, STORES_END = 0x8a07,
     };
     Php(cpu, 0x8866);
-    GUEST_CALL(JsrGuest(cpu, 0x8867, SPRITE_QUEUE_CONSUME));
+    GUEST_CALL(JsrGuest(cpu, 0x8867, AT(KdcSpriteQueueConsume)));
     Phd(cpu, 0x886a);
     Pea(cpu, 0x886b, 0);
     Pld(cpu, 0x886e);
@@ -185,12 +184,6 @@ static RecompReturn OamFinish(CpuState *cpu) {
 /* ---- Balls ---------------------------------------------------------------- */
 
 /* Per-ball words, indexed by the player's word offset in X. */
-enum {
-    BALL_BUCKET = 0x0b1e,
-    OVERLAY_SIDE = 0x6a98,           /* 0: before the ball, positive: after */
-    OVERLAY_X = 0x6a9c, OVERLAY_Y = 0x6aa0, OVERLAY_LAYOUT = 0x6aa4,
-};
-
 /* $81:A0A0. Submit the overlay once and mark it consumed. */
 static RecompReturn BallOverlaySubmit(CpuState *cpu) {
     LdaImm(cpu, 0xa0a0, 0xffff);
@@ -201,7 +194,7 @@ static RecompReturn BallOverlaySubmit(CpuState *cpu) {
     StaDp(cpu, 0xa0ae, DP_LAYOUT);
     LdyAbsX(cpu, 0xa0b0, OVERLAY_Y);
     LdaAbsX(cpu, 0xa0b3, BALL_BUCKET);
-    GUEST_CALL(JslGuest(cpu, 0xa0b6, SPRITE_ENQUEUE));
+    GUEST_CALL(JslGuest(cpu, 0xa0b6, AT(KdcSpriteQueueEnqueue)));
     return Rts(cpu, 0xa0ba);
 }
 
@@ -225,26 +218,26 @@ static RecompReturn BallOverlayAfter(CpuState *cpu) {
  * nearer the camera, by course Y - X. $D85A = $11 selects a fixed order. */
 static RecompReturn BallDrawOrder(CpuState *cpu) {
     enum { DP_FIRST = 0xb0, DP_FIRST_LOW = 0xb6, DP_SECOND_LOW = 0xb8 };
-    LdxAbs(cpu, 0xa0c7, 0x1807);
-    LdaAbsX(cpu, 0xa0ca, 0xd85a);
+    LdxAbs(cpu, 0xa0c7, WAITING_PLAYER);
+    LdaAbsX(cpu, 0xa0ca, PLAYER_EFFECT);
     CmpImm(cpu, 0xa0cd, 0x0011);
     if (!Bne(cpu, 0xa0d0)) {
-        LdaAbs(cpu, 0xa0d2, 0x1801);
+        LdaAbs(cpu, 0xa0d2, TURN);
         AslA(cpu, 0xa0d5);
         return Rts(cpu, 0xa0d6);
     }
-    LdaAbs(cpu, 0xa0d7, 0xd8b2);
+    LdaAbs(cpu, 0xa0d7, PLAYER_Y_FRACTION);
     Sec(cpu, 0xa0da);
-    SbcAbs(cpu, 0xa0db, 0xd8aa);
+    SbcAbs(cpu, 0xa0db, PLAYER_X_FRACTION);
     StaDp(cpu, 0xa0de, DP_FIRST_LOW);
-    LdaAbs(cpu, 0xa0e0, 0xd8b6);
-    SbcAbs(cpu, 0xa0e3, 0xd8ae);
+    LdaAbs(cpu, 0xa0e0, PLAYER_Y_CELL);
+    SbcAbs(cpu, 0xa0e3, PLAYER_X_CELL);
     Clc(cpu, 0xa0e6);
     AdcImm(cpu, 0xa0e7, 0x4000);
     StaDp(cpu, 0xa0ea, DP_FIRST);
-    LdaAbs(cpu, 0xa0ec, 0xd8b4);
+    LdaAbs(cpu, 0xa0ec, OTHER_PLAYER_Y_FRACTION);
     Sec(cpu, 0xa0ef);
-    SbcAbs(cpu, 0xa0f0, 0xd8ac);
+    SbcAbs(cpu, 0xa0f0, OTHER_PLAYER_X_FRACTION);
     StaDp(cpu, 0xa0f3, DP_SECOND_LOW);
     LdaAbs(cpu, 0xa0f5, 0xd8b8);
     SbcAbs(cpu, 0xa0f8, 0xd8b0);
@@ -260,12 +253,12 @@ static RecompReturn BallDrawOrder(CpuState *cpu) {
     if (!second_is_less) {
         LdaImm(cpu, 0xa10b, 1);
         StaAbs(cpu, 0xa10e, 0x6a92);
-        StzAbs(cpu, 0xa111, 0x6a90);
+        StzAbs(cpu, 0xa111, BALL_IN_FRONT);
         DecA(cpu, 0xa114);
         return Rts(cpu, 0xa115);
     }
     LdaImm(cpu, 0xa116, 1);
-    StaAbs(cpu, 0xa119, 0x6a90);
+    StaAbs(cpu, 0xa119, BALL_IN_FRONT);
     StzAbs(cpu, 0xa11c, 0x6a92);
     IncA(cpu, 0xa11f);
     return Rts(cpu, 0xa120);
@@ -273,19 +266,19 @@ static RecompReturn BallDrawOrder(CpuState *cpu) {
 
 /* With two balls close enough to interact, both must share a bucket. */
 static void ShareBallBucket(CpuState *cpu) {
-    LdaAbs(cpu, 0xa005, 0x17ff);
+    LdaAbs(cpu, 0xa005, TWO_PLAYER);
     if (Beq(cpu, 0xa008)) return;
-    LdaAbs(cpu, 0xa00a, 0xd96a);
+    LdaAbs(cpu, 0xa00a, PLAYER_OCCLUSION);
     DecA(cpu, 0xa00d);
     if (Beq(cpu, 0xa00e)) return;
-    LdaAbs(cpu, 0xa010, 0xd96c);
+    LdaAbs(cpu, 0xa010, OTHER_PLAYER_OCCLUSION);
     DecA(cpu, 0xa013);
     if (Beq(cpu, 0xa014)) return;
-    LdaAbs(cpu, 0xa016, 0xd956);
+    LdaAbs(cpu, 0xa016, PLAYER_SINKING);
     OraAbs(cpu, 0xa019, 0xd958);
     if (Bne(cpu, 0xa01c)) return;
-    LdaAbs(cpu, 0xa01e, 0x6a94);
-    CmpAbs(cpu, 0xa021, 0x6a96);
+    LdaAbs(cpu, 0xa01e, PLAYER_OCCLUDER_HITS);
+    CmpAbs(cpu, 0xa021, PLAYER_2_OCCLUDER_HITS);
     if (!Beq(cpu, 0xa024)) {
         DecA(cpu, 0xa026);
         if (!Beq(cpu, 0xa027)) {
@@ -313,7 +306,7 @@ static RecompReturn SubmitBallWithOverlay(CpuState *cpu, uint16_t pc) {
     GUEST_STEP(JsrBody(cpu, (uint16_t)(pc + 0x2), BallOverlayBefore));
     Plx(cpu, (uint16_t)(pc + 0x5));
     Phx(cpu, (uint16_t)(pc + 0x6));
-    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x7), COURSE_ACTOR_SUBMIT));
+    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x7), AT(KdcHleCourseActorSubmit)));
     Plx(cpu, (uint16_t)(pc + 0xb));
     return JsrBody(cpu, (uint16_t)(pc + 0xc), BallOverlayAfter);
 }
@@ -325,26 +318,26 @@ static RecompReturn BallsSubmit(CpuState *cpu) {
         { 0xd8aa, DP_COURSE_X }, { 0xd8ae, DP_COURSE_X_HIGH },
         { 0xd8b2, DP_COURSE_Y }, { 0xd8b6, DP_COURSE_Y_HIGH },
     };
-    LdaAbs(cpu, 0x9fc3, TERRAIN_BUCKETS_ENABLED);
+    LdaAbs(cpu, 0x9fc3, FINAL_BATTLE);
     if (!Beq(cpu, 0x9fc6)) {
         for (unsigned i = 0; i < 4; ++i) {
             uint16_t pc = (uint16_t)(0x9fc8 + 5 * i);
             LdaAbs(cpu, pc, kPosition[i].source);
             StaDp(cpu, (uint16_t)(pc + 3), kPosition[i].dest);
         }
-        GUEST_CALL(JslGuest(cpu, 0x9fdc, TERRAIN_OCCLUSION));
+        GUEST_CALL(JslGuest(cpu, 0x9fdc, AT(KdcHleTerrainOcclusion)));
         DecA(cpu, 0x9fe0);
         StaAbs(cpu, 0x9fe1, BALL_BUCKET);
-        StaAbs(cpu, 0x9fe4, 0xd962);
-        StaAbs(cpu, 0x9fe7, 0xda6c);
+        StaAbs(cpu, 0x9fe4, PLAYER_PRIORITY);
+        StaAbs(cpu, 0x9fe7, BALL_PRIORITY);
         LdaImm(cpu, 0x9fea, 8);
         StaAbs(cpu, 0x9fed, BALL_BUCKET + 4);
         StaAbs(cpu, 0x9ff0, 0xd99a);
-        StaAbs(cpu, 0x9ff3, 0xda70);
+        StaAbs(cpu, 0x9ff3, SHADOW_PRIORITY);
         LdxImm(cpu, 0x9ff6, 0);
-        GUEST_CALL(JslGuest(cpu, 0x9ff9, COURSE_ACTOR_SUBMIT));
+        GUEST_CALL(JslGuest(cpu, 0x9ff9, AT(KdcHleCourseActorSubmit)));
         LdxImm(cpu, 0x9ffd, 4);
-        GUEST_CALL(JslGuest(cpu, 0xa000, COURSE_ACTOR_SUBMIT));
+        GUEST_CALL(JslGuest(cpu, 0xa000, AT(KdcHleCourseActorSubmit)));
         return Rtl(cpu, 0xa004);
     }
 
@@ -362,20 +355,17 @@ static RecompReturn BallsSubmit(CpuState *cpu) {
     LdxDp(cpu, 0xa073, DP_ORDER);
     LdaLongX(cpu, 0xa075, 0x81a0c1);
     Tax(cpu, 0xa079);
-    GUEST_CALL(JslGuest(cpu, 0xa07a, COURSE_ACTOR_SUBMIT));
+    GUEST_CALL(JslGuest(cpu, 0xa07a, AT(KdcHleCourseActorSubmit)));
     LdxDp(cpu, 0xa07e, DP_ORDER);
     LdaLongX(cpu, 0xa080, 0x81a0c3);
     Tax(cpu, 0xa084);
-    GUEST_CALL(JslGuest(cpu, 0xa085, COURSE_ACTOR_SUBMIT));
+    GUEST_CALL(JslGuest(cpu, 0xa085, AT(KdcHleCourseActorSubmit)));
     return Rtl(cpu, 0xa089);
 }
 
 /* ---- Occluders -------------------------------------------------------------- */
 
 enum {
-    OCCLUDER_COUNT = 0xb6b8,
-    OCCLUDER_LIST = 0xb6ba,          /* offsets; negative terminates */
-    OCCLUDER_HIT_COUNT = 0xd7a0,
     DP_POINT_X = 0x48, DP_POINT_Y = 0x4a, DP_BUCKET = 0x4c,
     DP_OCCLUDER = 0x4e,
     DP_BOX_X = 0x50, DP_BOX_Y = 0x52, DP_BOX_WIDTH = 0x54, DP_BOX_HEIGHT = 0x56,
@@ -409,11 +399,11 @@ static RecompReturn OccluderTest(CpuState *cpu) {
     AdcImm(cpu, 0xe62c, 0x4000);
     StaDp(cpu, 0xe62f, 0xb0);
     LdxDp(cpu, 0xe631, DP_OCCLUDER);
-    LdaAbsX(cpu, 0xe633, 0x591c);
+    LdaAbsX(cpu, 0xe633, TASK_Y_FRACTION);
     Sec(cpu, 0xe636);
-    SbcAbsX(cpu, 0xe637, 0x581c);
-    LdaAbsX(cpu, 0xe63a, 0x599c);
-    SbcAbsX(cpu, 0xe63d, 0x589c);
+    SbcAbsX(cpu, 0xe637, TASK_X_FRACTION);
+    LdaAbsX(cpu, 0xe63a, TASK_Y_CELL);
+    SbcAbsX(cpu, 0xe63d, TASK_X_CELL);
     Clc(cpu, 0xe640);
     AdcImm(cpu, 0xe641, 0x4000);
     CmpDp(cpu, 0xe644, 0xb0);
@@ -448,15 +438,15 @@ static RecompReturn OccluderBucket(CpuState *cpu) {
             Phx(cpu, 0xe66e);
             LdyAbsX(cpu, 0xe66f, OCCLUDER_LIST);
             if (Bmi(cpu, 0xe672)) break;
-            LdaAbsY(cpu, 0xe674, 0xb4f8);
+            LdaAbsY(cpu, 0xe674, OBJECT_TASK);
             StaDp(cpu, 0xe677, DP_OCCLUDER);
-            LdaAbsY(cpu, 0xe679, 0xb638);
+            LdaAbsY(cpu, 0xe679, OBJECT_SCREEN_X);
             Sec(cpu, 0xe67c);
             SbcImm(cpu, 0xe67d, 0x18);
             StaDp(cpu, 0xe680, DP_BOX_X);
-            LdaAbsY(cpu, 0xe682, 0xb678);
+            LdaAbsY(cpu, 0xe682, OBJECT_SCREEN_Y);
             StaDp(cpu, 0xe685, DP_BOX_Y);
-            GUEST_CALL(JslBody(cpu, 0xe687, 0x82, OccluderTest));
+            GUEST_CALL(JslBody(cpu, 0xe687, OccluderTest));
             if (Bcs(cpu, 0xe68b)) {
                 IncAbs(cpu, 0xe692, OCCLUDER_HIT_COUNT);
                 Plx(cpu, 0xe695);
@@ -499,7 +489,7 @@ static RecompReturn StageTerrainBucketed(CpuState *cpu, uint16_t pc,
     Sec(cpu, (uint16_t)(pc + 0x11));
     SbcAbsX(cpu, (uint16_t)(pc + 0x12), o->y);
     Pha(cpu, (uint16_t)(pc + 0x15));
-    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x16), TERRAIN_OCCLUSION));
+    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x16), AT(KdcHleTerrainOcclusion)));
     Ply(cpu, (uint16_t)(pc + 0x1a));
     return RECOMP_RETURN_NORMAL;
 }
@@ -518,7 +508,7 @@ static RecompReturn StageOccluderBucketed(CpuState *cpu, uint16_t pc,
     Sec(cpu, (uint16_t)(pc + 0x13));
     SbcAbsX(cpu, (uint16_t)(pc + 0x14), o->y);
     Tay(cpu, (uint16_t)(pc + 0x17));
-    LdaAbs(cpu, (uint16_t)(pc + 0x18), SCREEN_FLIP_HEIGHT);
+    LdaAbs(cpu, (uint16_t)(pc + 0x18), COURSE_PIXEL_HEIGHT);
     Sec(cpu, (uint16_t)(pc + 0x1b));
     SbcAbsX(cpu, (uint16_t)(pc + 0x1c), o->y);
     StaDp(cpu, (uint16_t)(pc + 0x1f), DP_POINT_Y);
@@ -542,7 +532,7 @@ static void StageCoursePosition(CpuState *cpu, uint16_t pc,
 static RecompReturn Submit(CpuState *cpu, uint16_t pc) {
     ObserveSubmit(cpu, pc);
     if (!GuestNative16(cpu)) return GuestDecline(cpu, pc);
-    return JslGuest(cpu, pc, SPRITE_ENQUEUE);
+    return JslGuest(cpu, pc, AT(KdcSpriteQueueEnqueue));
 }
 
 /* Where a loop below starts: its top, or a submission it was interrupted at. */
@@ -556,7 +546,7 @@ enum {
 static RecompReturn CourseMarkersFrom(CpuState *cpu, uint16_t at) {
     static const uint16_t kPosition[4] = { 0x6b0c, 0x6b12, 0x6b18, 0x6b1e };
     static const ObjectArrays kObjects = { 0x6af4, 0x6afa, 0x6b00, 0x6b06 };
-    enum { DP_INDEX = 0x00, OBJECT_COUNT = 0x6aca };
+    enum {    DP_INDEX = 0x00, };
     if (at == LOOP_TOP) StzDp(cpu, 0xae36, DP_INDEX);
     do {
         if (at == LOOP_TOP) {
@@ -564,7 +554,7 @@ static RecompReturn CourseMarkersFrom(CpuState *cpu, uint16_t at) {
             AslA(cpu, 0xae3a);
             Tax(cpu, 0xae3b);
             StageCoursePosition(cpu, 0xae3c, kPosition);
-            LdaAbs(cpu, 0xae50, TERRAIN_BUCKETS_ENABLED);
+            LdaAbs(cpu, 0xae50, FINAL_BATTLE);
             if (!Beq(cpu, 0xae53)) {
                 GUEST_CALL(StageTerrainBucketed(cpu, 0xae55, &kObjects));
                 at = MARKER_TERRAIN;
@@ -590,8 +580,7 @@ static RecompReturn TrailFrom(CpuState *cpu, uint16_t at) {
     static const ObjectArrays kPoints = { 0x3dda, 0x39da, 0x3bda, 0x3fda };
     enum {
         DP_UNUSED = 0x00, DP_INDEX = 0x02,
-        POINT_COUNT = 0x6aee, PHASE_TIMER = 0x6af0, PHASE = 0x6af2,
-        EXTRA_LAYOUT = 0x45da, EXTRA_X = 0x41da, EXTRA_Y = 0x43da,
+       PHASE_TIMER = 0x6af0, PHASE = 0x6af2,
     };
     if (at == LOOP_TOP) {
         StzDp(cpu, 0xaeaf, DP_UNUSED);
@@ -611,7 +600,7 @@ static RecompReturn TrailFrom(CpuState *cpu, uint16_t at) {
             AslA(cpu, 0xaec6);
             Tax(cpu, 0xaec7);
             StageCoursePosition(cpu, 0xaec8, kPosition);
-            LdaAbs(cpu, 0xaedc, TERRAIN_BUCKETS_ENABLED);
+            LdaAbs(cpu, 0xaedc, FINAL_BATTLE);
             if (!Beq(cpu, 0xaedf)) {
                 GUEST_CALL(StageTerrainBucketed(cpu, 0xaee1, &kPoints));
                 at = TRAIL_TERRAIN;
@@ -638,7 +627,7 @@ static RecompReturn TrailFrom(CpuState *cpu, uint16_t at) {
                 SbcAbsX(cpu, 0xaf49, EXTRA_Y);
                 Tay(cpu, 0xaf4c);
                 LdaImm(cpu, 0xaf4d, 6);
-                LdxAbs(cpu, 0xaf50, TERRAIN_BUCKETS_ENABLED);
+                LdxAbs(cpu, 0xaf50, FINAL_BATTLE);
                 if (!Beq(cpu, 0xaf53)) LdaImm(cpu, 0xaf55, 8);
                 at = TRAIL_EXTRA;
             }
@@ -680,7 +669,7 @@ static RecompReturn OamUploadStart(CpuState *cpu) {
     GuestBoundary(cpu, 0x82ca);
     KdcObserveSprites(cpu, 0x8082ca);
     if (!GuestNative(cpu) || cpu->m_flag || !cpu->x_flag) return GuestDecline(cpu, 0x82ca);
-    StxAbs(cpu, 0x82ca, 0x420b);
+    StxAbs(cpu, 0x82ca, MDMAEN);
     return Rts(cpu, 0x82cd);
 }
 
@@ -689,16 +678,16 @@ static RecompReturn OamUploadStart(CpuState *cpu) {
 static RecompReturn OamUpload(CpuState *cpu) {
     Rep(cpu, 0x82a8, 0x20);
     Sep(cpu, 0x82aa, 0x10);
-    StzAbs(cpu, 0x82ac, 0x2102);
+    StzAbs(cpu, 0x82ac, OAMADDL);
     LdxImm(cpu, 0x82af, 0);
-    StxAbs(cpu, 0x82b1, 0x4300);
-    StxAbs(cpu, 0x82b4, 0x4304);
+    StxAbs(cpu, 0x82b1, DMAP0);
+    StxAbs(cpu, 0x82b4, A1B0);
     LdxImm(cpu, 0x82b7, 4);
-    StxAbs(cpu, 0x82b9, 0x4301);
+    StxAbs(cpu, 0x82b9, BBAD0);
     LdaImm(cpu, 0x82bc, 0x0600);
-    StaAbs(cpu, 0x82bf, 0x4302);
+    StaAbs(cpu, 0x82bf, A1T0L);
     LdaImm(cpu, 0x82c2, 0x0220);
-    StaAbs(cpu, 0x82c5, 0x4305);
+    StaAbs(cpu, 0x82c5, DAS0L);
     LdxImm(cpu, 0x82c8, 1);
     return OamUploadStart(cpu);
 }
@@ -735,7 +724,7 @@ RecompReturn KdcHleBallsSubmit(CpuState *cpu) {
 
 /* $80:8ED8, called at the start of the queue's consumer. */
 static RecompReturn BallsSubmitNear(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0x8ed8, 0x81, BallsSubmit));
+    GUEST_CALL(JslBody(cpu, 0x8ed8, BallsSubmit));
     return Rts(cpu, 0x8edc);
 }
 RecompReturn KdcHleBallsSubmitNear(CpuState *cpu) {

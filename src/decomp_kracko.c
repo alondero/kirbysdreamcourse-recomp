@@ -19,16 +19,9 @@
 
 enum {
     /* Memory and tables. */
-    BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, LAYOUT_BANK = 0x9e, TASK_WORD_B = 0x531c,
-    TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c, TASK_WORD_H = 0x551c,
-    TASK_WORD_I = 0x559c, TASK_WORD_E = 0x561c, TASK_WORD_F = 0x569c, TASK_WORD_J = 0x571c,
-    TASK_WORD_G = 0x579c, TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c, TASK_RETURN_PC = 0x641c,
-    TASK_RETURN_BANK = 0x649c, PLAYER_X_FRACTION = 0xd8aa, OTHER_PLAYER_X_FRACTION = 0xd8ac,
-    PLAYER_Y_FRACTION = 0xd8b2, OTHER_PLAYER_Y_FRACTION = 0xd8b4, SAVED_CELL = 0xd8c2,
-    OTHER_SAVED_CELL = 0xd8c4, PLAYER_SINKING = 0xd956, OTHER_PLAYER_SINKING = 0xd958,
-    KRACKO_SHAKE_PICTURES = 0x84e1f5, LIGHTNING_LAYOUTS_A = 0x84e7df,
-    LIGHTNING_TIMES_A = 0x84e7e1, LIGHTNING_LAYOUTS_B = 0x84e801, LIGHTNING_TIMES_B = 0x84e803,
-    KRACKO_SHADOW_LAYOUT = 0x89ccdb,
+   BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, LAYOUT_BANK = 0x9e, 
+   OTHER_SAVED_CELL = 0xd8c4, 
+   KRACKO_SHAKE_PICTURES = 0x84e1f5, 
 
     /* Values. */
     KRACKO_CALM = 0, KRACKO_WARNS = 1, KRACKO_STRIKES = 2, SHOT_FLIES = 2, SOUND_PERIOD = 0xc,
@@ -50,16 +43,16 @@ static RecompReturn LightningSound(CpuState *cpu);
  * place, and clear its state. */
 static RecompReturn KrackoSetup(CpuState *cpu) {
     /* Update and draw. */
-    SetTaskUpdate(cpu, 0xe166, 0x84e1b4);   /* KrackoUpdate */
-    SetTaskDraw(cpu, 0xe172, 0x84e217);   /* KrackoDraw */
+    SetTaskUpdate(cpu, 0xe166, AT(KrackoUpdate));
+    SetTaskDraw(cpu, 0xe172, AT(KrackoDraw));
     SetAbsY(cpu, 0xe17e, TASK_LAYOUTS, LAYOUTS_KRACKO);
     /* The middle of the cloud. */
-    LdaAbsY(cpu, 0xe184, TASK_X);
+    LdaAbsY(cpu, 0xe184, TASK_SCREEN_X);
     AddImm(cpu, 0xe187, 0x20);
-    StaAbsY(cpu, 0xe18b, TASK_X);
-    LdaAbsY(cpu, 0xe18e, TASK_Y);
+    StaAbsY(cpu, 0xe18b, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe18e, TASK_SCREEN_Y);
     SubImm(cpu, 0xe191, 1);
-    StaAbsY(cpu, 0xe195, TASK_Y);
+    StaAbsY(cpu, 0xe195, TASK_SCREEN_Y);
     SetAbsY(cpu, 0xe198, TASK_WORD_H, 1);
     /* Calm, not hit, nobody under it. */
     SetAbsY(cpu, 0xe19e, TASK_WORD_D, 0);
@@ -78,8 +71,7 @@ static RecompReturn KrackoUpdate(CpuState *cpu) {
     LdaAbsX(cpu, 0xe1b4, TASK_WORD_G);
     if (!Beq(cpu, 0xe1b7)) {
         LdyDp(cpu, 0xe1b9, DP_TASK);
-        JmpLong(cpu, 0xe1bb, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xe1bb, KdcHleTaskFree);
     }
     /* Hit by the ball. */
     LdaAbsX(cpu, 0xe1bf, TASK_WORD_F);
@@ -124,23 +116,22 @@ static RecompReturn KrackoDraw(CpuState *cpu) {
     StaDp(cpu, 0xe224, 0xe0);
     LdaDpLong(cpu, 0xe226, 0xde);
     StaDp(cpu, 0xe228, 0xc0);
-    LdxAbsY(cpu, 0xe22a, TASK_X);
-    LdaAbsY(cpu, 0xe22d, TASK_Y);
+    LdxAbsY(cpu, 0xe22a, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe22d, TASK_SCREEN_Y);
     Tay(cpu, 0xe230);
     LdaImm(cpu, 0xe231, 4);
-    GUEST_CALL(JslGuest(cpu, 0xe234, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+    GUEST_CALL(JslGuest(cpu, 0xe234, AT(KdcHleSpriteSubmitWorld)));
     LdyDp(cpu, 0xe238, DP_TASK);
     LdaAbsY(cpu, 0xe23a, TASK_WORD_H);
     if (!Bne(cpu, 0xe23d)) return Rtl(cpu, 0xe23f);
     /* Its shadow, below other sprites. */
     LdaLong(cpu, 0xe240, KRACKO_SHADOW_LAYOUT);
     StaDp(cpu, 0xe244, 0xc0);
-    LdxAbsY(cpu, 0xe246, TASK_X);
-    LdaAbsY(cpu, 0xe249, TASK_Y);
+    LdxAbsY(cpu, 0xe246, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe249, TASK_SCREEN_Y);
     Tay(cpu, 0xe24c);
     LdaImm(cpu, 0xe24d, 8);
-    JmpLong(cpu, 0xe250, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0xe250, KdcHleSpriteSubmitWorld);
 }
 
 /* $84:E254: Task $51, kind $AC: a Kracko that only floats. */
@@ -148,9 +139,8 @@ static RecompReturn KrackoCalmTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xe254, KrackoSetup));
     for (;;) {
-        SetTaskReturn(cpu, 0xe257, 0x84e267);
-        JmpLong(cpu, 0xe263, 0x84);
-        return KrackoRest192(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe257, KrackoCalmTask);
+        return JmlBody(cpu, 0xe263, KrackoRest192);
     case 0xe267:
         JmpAbs(cpu, 0xe267);
     }
@@ -164,40 +154,32 @@ static RecompReturn KrackoSlowTask(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xe26a, KrackoSetup));
     for (;;) {
         /* 128 frames. */
-        SetTaskReturn(cpu, 0xe26d, 0x84e27d);
-        JmpLong(cpu, 0xe279, 0x84);
-        return KrackoRest128(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe26d, KrackoSlowTask);
+        return JmlBody(cpu, 0xe279, KrackoRest128);
     case 0xe27d:
-        SetTaskReturn(cpu, 0xe27d, 0x84e28d);
-        JmpLong(cpu, 0xe289, 0x84);
-        return KrackoAttack(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe27d, KrackoSlowTask);
+        return JmlBody(cpu, 0xe289, KrackoAttack);
         /* 192 frames. */
     case 0xe28d:
-        SetTaskReturn(cpu, 0xe28d, 0x84e29d);
-        JmpLong(cpu, 0xe299, 0x84);
-        return KrackoRest192(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe28d, KrackoSlowTask);
+        return JmlBody(cpu, 0xe299, KrackoRest192);
     case 0xe29d:
-        SetTaskReturn(cpu, 0xe29d, 0x84e2ad);
-        JmpLong(cpu, 0xe2a9, 0x84);
-        return KrackoAttack(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe29d, KrackoSlowTask);
+        return JmlBody(cpu, 0xe2a9, KrackoAttack);
         /* 64 frames. */
     case 0xe2ad:
-        SetTaskReturn(cpu, 0xe2ad, 0x84e2bd);
-        JmpLong(cpu, 0xe2b9, 0x84);
-        return KrackoRest64(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe2ad, KrackoSlowTask);
+        return JmlBody(cpu, 0xe2b9, KrackoRest64);
     case 0xe2bd:
-        SetTaskReturn(cpu, 0xe2bd, 0x84e2cd);
-        JmpLong(cpu, 0xe2c9, 0x84);
-        return KrackoAttack(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe2bd, KrackoSlowTask);
+        return JmlBody(cpu, 0xe2c9, KrackoAttack);
         /* 64 frames. */
     case 0xe2cd:
-        SetTaskReturn(cpu, 0xe2cd, 0x84e2dd);
-        JmpLong(cpu, 0xe2d9, 0x84);
-        return KrackoRest64(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe2cd, KrackoSlowTask);
+        return JmlBody(cpu, 0xe2d9, KrackoRest64);
     case 0xe2dd:
-        SetTaskReturn(cpu, 0xe2dd, 0x84e2ed);
-        JmpLong(cpu, 0xe2e9, 0x84);
-        return KrackoAttack(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe2dd, KrackoSlowTask);
+        return JmlBody(cpu, 0xe2e9, KrackoAttack);
     case 0xe2ed:
         JmpAbs(cpu, 0xe2ed);
     }
@@ -211,40 +193,32 @@ static RecompReturn KrackoQuickTask(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xe2f0, KrackoSetup));
     for (;;) {
         /* 64 frames. */
-        SetTaskReturn(cpu, 0xe2f3, 0x84e303);
-        JmpLong(cpu, 0xe2ff, 0x84);
-        return KrackoRest64(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe2f3, KrackoQuickTask);
+        return JmlBody(cpu, 0xe2ff, KrackoRest64);
     case 0xe303:
-        SetTaskReturn(cpu, 0xe303, 0x84e313);
-        JmpLong(cpu, 0xe30f, 0x84);
-        return KrackoAttack(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe303, KrackoQuickTask);
+        return JmlBody(cpu, 0xe30f, KrackoAttack);
         /* 64 frames. */
     case 0xe313:
-        SetTaskReturn(cpu, 0xe313, 0x84e323);
-        JmpLong(cpu, 0xe31f, 0x84);
-        return KrackoRest64(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe313, KrackoQuickTask);
+        return JmlBody(cpu, 0xe31f, KrackoRest64);
     case 0xe323:
-        SetTaskReturn(cpu, 0xe323, 0x84e333);
-        JmpLong(cpu, 0xe32f, 0x84);
-        return KrackoAttack(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe323, KrackoQuickTask);
+        return JmlBody(cpu, 0xe32f, KrackoAttack);
         /* 128 frames. */
     case 0xe333:
-        SetTaskReturn(cpu, 0xe333, 0x84e343);
-        JmpLong(cpu, 0xe33f, 0x84);
-        return KrackoRest128(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe333, KrackoQuickTask);
+        return JmlBody(cpu, 0xe33f, KrackoRest128);
     case 0xe343:
-        SetTaskReturn(cpu, 0xe343, 0x84e353);
-        JmpLong(cpu, 0xe34f, 0x84);
-        return KrackoAttack(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe343, KrackoQuickTask);
+        return JmlBody(cpu, 0xe34f, KrackoAttack);
         /* 32 frames. */
     case 0xe353:
-        SetTaskReturn(cpu, 0xe353, 0x84e363);
-        JmpLong(cpu, 0xe35f, 0x84);
-        return KrackoRest32(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe353, KrackoQuickTask);
+        return JmlBody(cpu, 0xe35f, KrackoRest32);
     case 0xe363:
-        SetTaskReturn(cpu, 0xe363, 0x84e373);
-        JmpLong(cpu, 0xe36f, 0x84);
-        return KrackoAttack(cpu);
+        SetTaskReturnBehindJump(cpu, 0xe363, KrackoQuickTask);
+        return JmlBody(cpu, 0xe36f, KrackoAttack);
     case 0xe373:
         JmpAbs(cpu, 0xe373);
     }
@@ -330,7 +304,7 @@ static RecompReturn KrackoRest32(CpuState *cpu) {
     StaDp(cpu, 0xe4b1, 0xde);
     LdaAbsY(cpu, 0xe4b3, TASK_RETURN_BANK);
     StaDp(cpu, 0xe4b6, 0xe0);
-    return JmlAway(cpu, 0xe4b8, 0x1ede);
+    return JmlAway(cpu, 0xe4b8, TASK_ENTRY);
     }
 }
 
@@ -348,7 +322,7 @@ static RecompReturn KrackoAttack(CpuState *cpu) {
         if (!Beq(cpu, 0xe4c3)) {
             LdaAbs(cpu, 0xe4c5, PLAYER_Y_FRACTION);
             LdxAbs(cpu, 0xe4c8, PLAYER_X_FRACTION);
-            GUEST_CALL(JslGuest(cpu, 0xe4cb, 0x82edd8));   /* KdcHleObstacleQuarterBoxTest */
+            GUEST_CALL(JslGuest(cpu, 0xe4cb, AT(KdcHleObstacleQuarterBoxTest)));
             if (Bcs(cpu, 0xe4cf)) {
                 JmpAbs(cpu, 0xe515);
                 return KrackoRest192(cpu);
@@ -362,7 +336,7 @@ static RecompReturn KrackoAttack(CpuState *cpu) {
             if (!Beq(cpu, 0xe4df)) {
                 LdaAbs(cpu, 0xe4e1, OTHER_PLAYER_Y_FRACTION);
                 LdxAbs(cpu, 0xe4e4, OTHER_PLAYER_X_FRACTION);
-                GUEST_CALL(JslGuest(cpu, 0xe4e7, 0x82edd8));   /* KdcHleObstacleQuarterBoxTest */
+                GUEST_CALL(JslGuest(cpu, 0xe4e7, AT(KdcHleObstacleQuarterBoxTest)));
                 if (Bcs(cpu, 0xe4eb)) {
                     JmpAbs(cpu, 0xe515);
                     return KrackoRest192(cpu);
@@ -376,11 +350,11 @@ static RecompReturn KrackoAttack(CpuState *cpu) {
         if (Beq(cpu, 0xe4f9)) goto at_e539;
         /* Player 1 lies in this cell, under the cloud: call the attack off. */
         LdaAbsY(cpu, 0xe4fb, TASK_WORD_C);
-        CmpAbs(cpu, 0xe4fe, SAVED_CELL);
+        CmpAbs(cpu, 0xe4fe, PLAYER_CELL);
         if (Bne(cpu, 0xe501)) goto at_e518;
         LdaAbs(cpu, 0xe503, PLAYER_Y_FRACTION);
         LdxAbs(cpu, 0xe506, PLAYER_X_FRACTION);
-        GUEST_CALL(JslGuest(cpu, 0xe509, 0x82edd8));   /* KdcHleObstacleQuarterBoxTest */
+        GUEST_CALL(JslGuest(cpu, 0xe509, AT(KdcHleObstacleQuarterBoxTest)));
         if (Bcc(cpu, 0xe50d)) goto at_e518;
         SetAbsY(cpu, 0xe50f, TASK_WORD_I, 1);
     }
@@ -396,7 +370,7 @@ static RecompReturn KrackoAttack(CpuState *cpu) {
         if (Bne(cpu, 0xe523)) break;
         LdaAbs(cpu, 0xe525, OTHER_PLAYER_Y_FRACTION);
         LdxAbs(cpu, 0xe528, OTHER_PLAYER_X_FRACTION);
-        GUEST_CALL(JslGuest(cpu, 0xe52b, 0x82edd8));   /* KdcHleObstacleQuarterBoxTest */
+        GUEST_CALL(JslGuest(cpu, 0xe52b, AT(KdcHleObstacleQuarterBoxTest)));
         if (Bcc(cpu, 0xe52f)) break;
         SetAbsY(cpu, 0xe531, TASK_WORD_E, 1);
         Bra(cpu, 0xe537);
@@ -427,15 +401,15 @@ at_e539:
         /* The lightning is a task of its own, at the same place. */
         SetAbsY(cpu, 0xe5a5, TASK_ANIMATION, 3);
         SLEEP(0xe5ab, 1);
-        LdxAbsY(cpu, 0xe5b2, TASK_X);
-        LdaAbsY(cpu, 0xe5b5, TASK_Y);
+        LdxAbsY(cpu, 0xe5b2, TASK_SCREEN_X);
+        LdaAbsY(cpu, 0xe5b5, TASK_SCREEN_Y);
         Tay(cpu, 0xe5b8);
         GUEST_CALL(CreateTask(cpu, 0xe5b9, TASK_LIGHTNING));
         LdxDp(cpu, 0xe5c0, DP_TASK);
-        LdaAbsX(cpu, 0xe5c2, TASK_X);
-        StaAbsY(cpu, 0xe5c5, TASK_X);
-        LdaAbsX(cpu, 0xe5c8, TASK_Y);
-        StaAbsY(cpu, 0xe5cb, TASK_Y);
+        LdaAbsX(cpu, 0xe5c2, TASK_SCREEN_X);
+        StaAbsY(cpu, 0xe5c5, TASK_SCREEN_X);
+        LdaAbsX(cpu, 0xe5c8, TASK_SCREEN_Y);
+        StaAbsY(cpu, 0xe5cb, TASK_SCREEN_Y);
         Txa(cpu, 0xe5ce);
         StaAbsY(cpu, 0xe5cf, TASK_WORD_G);
         Txy(cpu, 0xe5d2);
@@ -472,7 +446,7 @@ at_e539:
     StaDp(cpu, 0xe65d, 0xde);
     LdaAbsY(cpu, 0xe65f, TASK_RETURN_BANK);
     StaDp(cpu, 0xe662, 0xe0);
-    return JmlAway(cpu, 0xe664, 0x1ede);
+    return JmlAway(cpu, 0xe664, TASK_ENTRY);
     }
 }
 
@@ -480,7 +454,7 @@ at_e539:
  * creates the seven sparks and draws the flashes. */
 static RecompReturn LightningTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xe667, 0x84e743);   /* LightningDraw */
+    SetTaskDraw(cpu, 0xe667, AT(LightningDraw));
     /* Both layout loops start with their first entry in the next frame. */
     SetAbsX(cpu, 0xe673, TASK_WORD_B, 0xffff);
     StaAbsX(cpu, 0xe679, TASK_WORD_H);
@@ -491,73 +465,72 @@ static RecompReturn LightningTask(CpuState *cpu) {
     StzAbsX(cpu, 0xe68b, TASK_WORD_E);
     /* One spark in each direction but straight down; each knows the Kracko. */
     LdyDp(cpu, 0xe68e, DP_TASK);
-    LdxAbsY(cpu, 0xe690, TASK_X);
-    LdaAbsY(cpu, 0xe693, TASK_Y);
+    LdxAbsY(cpu, 0xe690, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe693, TASK_SCREEN_Y);
     Tay(cpu, 0xe696);
     LdaImm(cpu, 0xe697, TASK_SPARK_UP);
-    GUEST_CALL(JslGuest(cpu, 0xe69a, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+    GUEST_CALL(JslGuest(cpu, 0xe69a, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0xe69e, DP_TASK);
     LdaAbsX(cpu, 0xe6a0, TASK_WORD_G);
     StaAbsY(cpu, 0xe6a3, TASK_WORD_G);
     LdyDp(cpu, 0xe6a6, DP_TASK);
-    LdxAbsY(cpu, 0xe6a8, TASK_X);
-    LdaAbsY(cpu, 0xe6ab, TASK_Y);
+    LdxAbsY(cpu, 0xe6a8, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe6ab, TASK_SCREEN_Y);
     Tay(cpu, 0xe6ae);
     LdaImm(cpu, 0xe6af, TASK_SPARK_UP_LEFT);
-    GUEST_CALL(JslGuest(cpu, 0xe6b2, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+    GUEST_CALL(JslGuest(cpu, 0xe6b2, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0xe6b6, DP_TASK);
     LdaAbsX(cpu, 0xe6b8, TASK_WORD_G);
     StaAbsY(cpu, 0xe6bb, TASK_WORD_G);
     LdyDp(cpu, 0xe6be, DP_TASK);
-    LdxAbsY(cpu, 0xe6c0, TASK_X);
-    LdaAbsY(cpu, 0xe6c3, TASK_Y);
+    LdxAbsY(cpu, 0xe6c0, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe6c3, TASK_SCREEN_Y);
     Tay(cpu, 0xe6c6);
     LdaImm(cpu, 0xe6c7, TASK_SPARK_UP_RIGHT);
-    GUEST_CALL(JslGuest(cpu, 0xe6ca, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+    GUEST_CALL(JslGuest(cpu, 0xe6ca, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0xe6ce, DP_TASK);
     LdaAbsX(cpu, 0xe6d0, TASK_WORD_G);
     StaAbsY(cpu, 0xe6d3, TASK_WORD_G);
     LdyDp(cpu, 0xe6d6, DP_TASK);
-    LdxAbsY(cpu, 0xe6d8, TASK_X);
-    LdaAbsY(cpu, 0xe6db, TASK_Y);
+    LdxAbsY(cpu, 0xe6d8, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe6db, TASK_SCREEN_Y);
     Tay(cpu, 0xe6de);
     LdaImm(cpu, 0xe6df, TASK_SPARK_LEFT);
-    GUEST_CALL(JslGuest(cpu, 0xe6e2, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+    GUEST_CALL(JslGuest(cpu, 0xe6e2, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0xe6e6, DP_TASK);
     LdaAbsX(cpu, 0xe6e8, TASK_WORD_G);
     StaAbsY(cpu, 0xe6eb, TASK_WORD_G);
     LdyDp(cpu, 0xe6ee, DP_TASK);
-    LdxAbsY(cpu, 0xe6f0, TASK_X);
-    LdaAbsY(cpu, 0xe6f3, TASK_Y);
+    LdxAbsY(cpu, 0xe6f0, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe6f3, TASK_SCREEN_Y);
     Tay(cpu, 0xe6f6);
     LdaImm(cpu, 0xe6f7, TASK_SPARK_RIGHT);
-    GUEST_CALL(JslGuest(cpu, 0xe6fa, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+    GUEST_CALL(JslGuest(cpu, 0xe6fa, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0xe6fe, DP_TASK);
     LdaAbsX(cpu, 0xe700, TASK_WORD_G);
     StaAbsY(cpu, 0xe703, TASK_WORD_G);
     LdyDp(cpu, 0xe706, DP_TASK);
-    LdxAbsY(cpu, 0xe708, TASK_X);
-    LdaAbsY(cpu, 0xe70b, TASK_Y);
+    LdxAbsY(cpu, 0xe708, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe70b, TASK_SCREEN_Y);
     Tay(cpu, 0xe70e);
     LdaImm(cpu, 0xe70f, TASK_SPARK_DOWN_LEFT);
-    GUEST_CALL(JslGuest(cpu, 0xe712, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+    GUEST_CALL(JslGuest(cpu, 0xe712, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0xe716, DP_TASK);
     LdaAbsX(cpu, 0xe718, TASK_WORD_G);
     StaAbsY(cpu, 0xe71b, TASK_WORD_G);
     LdyDp(cpu, 0xe71e, DP_TASK);
-    LdxAbsY(cpu, 0xe720, TASK_X);
-    LdaAbsY(cpu, 0xe723, TASK_Y);
+    LdxAbsY(cpu, 0xe720, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe723, TASK_SCREEN_Y);
     Tay(cpu, 0xe726);
     LdaImm(cpu, 0xe727, TASK_SPARK_DOWN_RIGHT);
-    GUEST_CALL(JslGuest(cpu, 0xe72a, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+    GUEST_CALL(JslGuest(cpu, 0xe72a, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0xe72e, DP_TASK);
     LdaAbsX(cpu, 0xe730, TASK_WORD_G);
     StaAbsY(cpu, 0xe733, TASK_WORD_G);
     /* 96 frames. */
     SLEEP(0xe736, 95);
     LdyDp(cpu, 0xe73d, DP_TASK);
-    JmpLong(cpu, 0xe73f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe73f, KdcHleTaskFree);
     }
 }
 
@@ -571,8 +544,7 @@ static RecompReturn LightningDraw(CpuState *cpu) {
     if (!Beq(cpu, 0xe74a)) {
         GUEST_CALL(PlaySound(cpu, 0xe74c, SOUND_DESTROYED));
         LdyDp(cpu, 0xe753, DP_TASK);
-        JmpLong(cpu, 0xe755, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xe755, KdcHleTaskFree);
     }
     GUEST_CALL(JsrBody(cpu, 0xe759, LightningSound));
     /* First loop: the flash itself. */
@@ -621,21 +593,20 @@ static RecompReturn LightningDraw(CpuState *cpu) {
     LdaAbsY(cpu, 0xe7b5, TASK_WORD_C);
     if (!Beq(cpu, 0xe7b8)) {
         StaDp(cpu, 0xe7ba, 0xc0);
-        LdxAbsY(cpu, 0xe7bc, TASK_X);
-        LdaAbsY(cpu, 0xe7bf, TASK_Y);
+        LdxAbsY(cpu, 0xe7bc, TASK_SCREEN_X);
+        LdaAbsY(cpu, 0xe7bf, TASK_SCREEN_Y);
         Tay(cpu, 0xe7c2);
         LdaImm(cpu, 0xe7c3, 4);
-        GUEST_CALL(JslGuest(cpu, 0xe7c6, 0x80e60b));   /* KdcHleSpriteSubmitWorld */
+        GUEST_CALL(JslGuest(cpu, 0xe7c6, AT(KdcHleSpriteSubmitWorld)));
     }
     LdyDp(cpu, 0xe7ca, DP_TASK);
     LdaAbsY(cpu, 0xe7cc, TASK_WORD_E);
     StaDp(cpu, 0xe7cf, 0xc0);
-    LdxAbsY(cpu, 0xe7d1, TASK_X);
-    LdaAbsY(cpu, 0xe7d4, TASK_Y);
+    LdxAbsY(cpu, 0xe7d1, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xe7d4, TASK_SCREEN_Y);
     Tay(cpu, 0xe7d7);
     LdaImm(cpu, 0xe7d8, 4);
-    JmpLong(cpu, 0xe7db, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0xe7db, KdcHleSpriteSubmitWorld);
 }
 
 /* $84:E813: Every 12 frames, play the lightning sound if the lightning is on the screen or
@@ -645,14 +616,14 @@ static RecompReturn LightningSound(CpuState *cpu) {
     if (!Bne(cpu, 0xe817)) {
         SetAbsX(cpu, 0xe819, TASK_CLONE_PARENT, SOUND_PERIOD);
         /* Only near the screen. */
-        LdaAbsX(cpu, 0xe81f, TASK_Y);
+        LdaAbsX(cpu, 0xe81f, TASK_SCREEN_Y);
         SubAbs(cpu, 0xe822, BG_SCROLL_Y);
         CmpImm(cpu, 0xe826, 0xfffc);
         if (!Bcs(cpu, 0xe829)) {
             CmpImm(cpu, 0xe82b, 0x113);
             if (Bcs(cpu, 0xe82e)) return Rts(cpu, 0xe848);
         }
-        LdaAbsX(cpu, 0xe830, TASK_X);
+        LdaAbsX(cpu, 0xe830, TASK_SCREEN_X);
         SubAbs(cpu, 0xe833, BG_SCROLL_X);
         CmpImm(cpu, 0xe837, 0xffe8);
         if (!Bcs(cpu, 0xe83a)) {
@@ -667,15 +638,15 @@ static RecompReturn LightningSound(CpuState *cpu) {
 /* $84:E849: Y = a spark. Remember its start in TASK_WORD_B and TASK_WORD_A, two pixels
  * higher than the Kracko's place, and set layouts and update. */
 static RecompReturn SparkSetup(CpuState *cpu) {
-    LdaAbsY(cpu, 0xe849, TASK_X);
+    LdaAbsY(cpu, 0xe849, TASK_SCREEN_X);
     StaAbsY(cpu, 0xe84c, TASK_WORD_B);
-    LdaAbsY(cpu, 0xe84f, TASK_Y);
+    LdaAbsY(cpu, 0xe84f, TASK_SCREEN_Y);
     SubImm(cpu, 0xe852, 2);
     StaAbsY(cpu, 0xe856, TASK_WORD_A);
-    StaAbsY(cpu, 0xe859, TASK_Y);
+    StaAbsY(cpu, 0xe859, TASK_SCREEN_Y);
     SetAbsY(cpu, 0xe85c, TASK_LAYOUTS, LAYOUTS_SPARK);
     SetAbsY(cpu, 0xe862, TASK_SPRITE_BUCKET, 4);
-    SetTaskUpdate(cpu, 0xe868, 0x84e875);   /* SparkUpdate */
+    SetTaskUpdate(cpu, 0xe868, AT(SparkUpdate));
     return Rts(cpu, 0xe874);
 }
 
@@ -686,8 +657,7 @@ static RecompReturn SparkUpdate(CpuState *cpu) {
     LdaAbsX(cpu, 0xe879, TASK_WORD_G);
     if (!Beq(cpu, 0xe87c)) {
         LdyDp(cpu, 0xe87e, DP_TASK);
-        JmpLong(cpu, 0xe880, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xe880, KdcHleTaskFree);
     }
     return Rtl(cpu, 0xe884);
 }
@@ -725,16 +695,15 @@ static RecompReturn SparkUp(CpuState *cpu) {
         SLEEP(0xe90a, 1);
         /* Back to the start. */
         LdaAbsY(cpu, 0xe911, TASK_WORD_B);
-        StaAbsY(cpu, 0xe914, TASK_X);
+        StaAbsY(cpu, 0xe914, TASK_SCREEN_X);
         LdaAbsY(cpu, 0xe917, TASK_WORD_A);
-        StaAbsY(cpu, 0xe91a, TASK_Y);
+        StaAbsY(cpu, 0xe91a, TASK_SCREEN_Y);
         DecTask(cpu, 0xe91d, TASK_LOOPS);
         if (Beq(cpu, 0xe921)) break;
         JmpAbs(cpu, 0xe923);
     }
     LdyDp(cpu, 0xe926, DP_TASK);
-    JmpLong(cpu, 0xe928, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe928, KdcHleTaskFree);
     }
 }
 
@@ -773,9 +742,9 @@ static RecompReturn SparkUpLeft(CpuState *cpu) {
         SetAbsY(cpu, 0xe9c4, TASK_ANIMATION, 1);
         SLEEP(0xe9ca, 1);
         LdaAbsY(cpu, 0xe9d1, TASK_WORD_B);
-        StaAbsY(cpu, 0xe9d4, TASK_X);
+        StaAbsY(cpu, 0xe9d4, TASK_SCREEN_X);
         LdaAbsY(cpu, 0xe9d7, TASK_WORD_A);
-        StaAbsY(cpu, 0xe9da, TASK_Y);
+        StaAbsY(cpu, 0xe9da, TASK_SCREEN_Y);
         DecTask(cpu, 0xe9dd, TASK_LOOPS);
         if (Beq(cpu, 0xe9e1)) break;
         JmpAbs(cpu, 0xe9e3);
@@ -801,8 +770,7 @@ static RecompReturn SparkUpLeft(CpuState *cpu) {
     SetAbsY(cpu, 0xea4e, TASK_ANIMATION, 0);
     SLEEP(0xea54, 1);
     LdyDp(cpu, 0xea5b, DP_TASK);
-    JmpLong(cpu, 0xea5d, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xea5d, KdcHleTaskFree);
     }
 }
 
@@ -842,16 +810,15 @@ static RecompReturn SparkUpRight(CpuState *cpu) {
         SetAbsY(cpu, 0xeaf9, TASK_ANIMATION, 1);
         SLEEP(0xeaff, 1);
         LdaAbsY(cpu, 0xeb06, TASK_WORD_B);
-        StaAbsY(cpu, 0xeb09, TASK_X);
+        StaAbsY(cpu, 0xeb09, TASK_SCREEN_X);
         LdaAbsY(cpu, 0xeb0c, TASK_WORD_A);
-        StaAbsY(cpu, 0xeb0f, TASK_Y);
+        StaAbsY(cpu, 0xeb0f, TASK_SCREEN_Y);
         DecTask(cpu, 0xeb12, TASK_LOOPS);
         if (Beq(cpu, 0xeb16)) break;
         JmpAbs(cpu, 0xeb18);
     }
     LdyDp(cpu, 0xeb1b, DP_TASK);
-    JmpLong(cpu, 0xeb1d, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xeb1d, KdcHleTaskFree);
     }
 }
 
@@ -891,9 +858,9 @@ static RecompReturn SparkLeft(CpuState *cpu) {
         SetAbsY(cpu, 0xebb9, TASK_ANIMATION, 1);
         SLEEP(0xebbf, 1);
         LdaAbsY(cpu, 0xebc6, TASK_WORD_B);
-        StaAbsY(cpu, 0xebc9, TASK_X);
+        StaAbsY(cpu, 0xebc9, TASK_SCREEN_X);
         LdaAbsY(cpu, 0xebcc, TASK_WORD_A);
-        StaAbsY(cpu, 0xebcf, TASK_Y);
+        StaAbsY(cpu, 0xebcf, TASK_SCREEN_Y);
         DecTask(cpu, 0xebd2, TASK_LOOPS);
         if (Beq(cpu, 0xebd6)) break;
         JmpAbs(cpu, 0xebd8);
@@ -916,8 +883,7 @@ static RecompReturn SparkLeft(CpuState *cpu) {
     SetAbsY(cpu, 0xec29, TASK_ANIMATION, 1);
     SLEEP(0xec2f, 1);
     LdyDp(cpu, 0xec36, DP_TASK);
-    JmpLong(cpu, 0xec38, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xec38, KdcHleTaskFree);
     }
 }
 
@@ -957,16 +923,15 @@ static RecompReturn SparkRight(CpuState *cpu) {
         SetAbsY(cpu, 0xecd4, TASK_ANIMATION, 1);
         SLEEP(0xecda, 1);
         LdaAbsY(cpu, 0xece1, TASK_WORD_B);
-        StaAbsY(cpu, 0xece4, TASK_X);
+        StaAbsY(cpu, 0xece4, TASK_SCREEN_X);
         LdaAbsY(cpu, 0xece7, TASK_WORD_A);
-        StaAbsY(cpu, 0xecea, TASK_Y);
+        StaAbsY(cpu, 0xecea, TASK_SCREEN_Y);
         DecTask(cpu, 0xeced, TASK_LOOPS);
         if (Beq(cpu, 0xecf1)) break;
         JmpAbs(cpu, 0xecf3);
     }
     LdyDp(cpu, 0xecf6, DP_TASK);
-    JmpLong(cpu, 0xecf8, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xecf8, KdcHleTaskFree);
     }
 }
 
@@ -1006,16 +971,15 @@ static RecompReturn SparkDownLeft(CpuState *cpu) {
         SetAbsY(cpu, 0xed94, TASK_ANIMATION, 1);
         SLEEP(0xed9a, 1);
         LdaAbsY(cpu, 0xeda1, TASK_WORD_B);
-        StaAbsY(cpu, 0xeda4, TASK_X);
+        StaAbsY(cpu, 0xeda4, TASK_SCREEN_X);
         LdaAbsY(cpu, 0xeda7, TASK_WORD_A);
-        StaAbsY(cpu, 0xedaa, TASK_Y);
+        StaAbsY(cpu, 0xedaa, TASK_SCREEN_Y);
         DecTask(cpu, 0xedad, TASK_LOOPS);
         if (Beq(cpu, 0xedb1)) break;
         JmpAbs(cpu, 0xedb3);
     }
     LdyDp(cpu, 0xedb6, DP_TASK);
-    JmpLong(cpu, 0xedb8, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xedb8, KdcHleTaskFree);
     }
 }
 
@@ -1055,9 +1019,9 @@ static RecompReturn SparkDownRight(CpuState *cpu) {
         SetAbsY(cpu, 0xee54, TASK_ANIMATION, 1);
         SLEEP(0xee5a, 1);
         LdaAbsY(cpu, 0xee61, TASK_WORD_B);
-        StaAbsY(cpu, 0xee64, TASK_X);
+        StaAbsY(cpu, 0xee64, TASK_SCREEN_X);
         LdaAbsY(cpu, 0xee67, TASK_WORD_A);
-        StaAbsY(cpu, 0xee6a, TASK_Y);
+        StaAbsY(cpu, 0xee6a, TASK_SCREEN_Y);
         DecTask(cpu, 0xee6d, TASK_LOOPS);
         if (Beq(cpu, 0xee71)) break;
         JmpAbs(cpu, 0xee73);
@@ -1074,8 +1038,7 @@ static RecompReturn SparkDownRight(CpuState *cpu) {
     SetAbsY(cpu, 0xeea8, TASK_ANIMATION, 0);
     SLEEP(0xeeae, 1);
     LdyDp(cpu, 0xeeb5, DP_TASK);
-    JmpLong(cpu, 0xeeb7, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xeeb7, KdcHleTaskFree);
     }
 }
 
@@ -1112,8 +1075,7 @@ static RecompReturn KrackoBurstTask(CpuState *cpu) {
         JmpAbs(cpu, 0xef1f);
     }
     LdyDp(cpu, 0xef22, DP_TASK);
-    JmpLong(cpu, 0xef24, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xef24, KdcHleTaskFree);
     }
 }
 

@@ -200,6 +200,7 @@ def _called_from(paths, routines, names):
     source = '\n'.join(_without_comments(path.read_text(encoding='utf-8')) for path in paths)
     words = set(re.findall(r'\b\w+\b', source))
     ends = set(re.findall(r'\breturn (\w+)\(cpu\);', source))
+    ends |= set(re.findall(r'\bJmlBody\(cpu, 0x\w+, (\w+)\)', source))
     public = {head for head in routines.code
               if head not in routines.maintained and names.routine(head) in words}
     return public, {name for name in routines.callable_units.values() if name in ends}

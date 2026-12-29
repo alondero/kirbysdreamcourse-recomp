@@ -9,21 +9,11 @@
 #include "decomp_sound.h"
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
 
 enum {
-    APU_COMMAND = 0x2140, APU_EFFECT = 0x2141,
-    APU_VOLUME = 0x2142, APU_DATA = 0x2142,
+   APU_VOLUME = 0x2142, 
 
-    EFFECT_TOGGLE = 0x1002,          /* 0 or $80 */
-    VOLUME = 0x1003,
-    CURRENT_SONG = 0x1004,
-    LAST_EFFECT = 0x1006,
-    CHANNEL_PRIORITY = 0x1008,       /* three channels, one word each */
-    CHANNEL_TIMER = 0x100e,          /* the NMI handler counts these down */
-    EFFECTS_MUTED = 0x1014,
-    FADE_TARGET = 0x1016,
-    FADE_STEP = 0x1017,              /* signed; zero: no fade */
-    RESET_ALLOWED = 0x16cd,          /* zero: ignore the soft-reset buttons */
 
     LAST_CHANNEL = 4,
     FIRST_SONG = 0x7e,               /* smaller numbers are driver controls */
@@ -168,7 +158,7 @@ static RecompReturn SoundBankLoad(CpuState *cpu) {
     }
     GUEST_CALL(JsrBody(cpu, 0xb67e, TransferEnd));
     StzAbs(cpu, 0xb681, CURRENT_SONG);
-    StzAbs(cpu, 0xb684, LAST_EFFECT);
+    StzAbs(cpu, 0xb684, LAST_SOUND);
     StzAbs(cpu, 0xb687, EFFECTS_MUTED);
     StzAbs(cpu, 0xb68a, CHANNEL_PRIORITY);
     StzAbs(cpu, 0xb68d, CHANNEL_PRIORITY + 2);
@@ -343,7 +333,7 @@ static RecompReturn EffectPlay(CpuState *cpu) {
             return Rtl(cpu, 0xb5a3);
         }
     }
-    StxAbs(cpu, 0xb587, LAST_EFFECT);
+    StxAbs(cpu, 0xb587, LAST_SOUND);
     Txa(cpu, 0xb58a);
     Sep(cpu, 0xb58b, 0x20);
     OraAbs(cpu, 0xb58d, EFFECT_TOGGLE);
@@ -361,7 +351,7 @@ static RecompReturn Silence(CpuState *cpu) {
     LdaImm(cpu, 0xb5d6, 0);
     StaLong(cpu, 0xb5d9, APU_COMMAND);
     StzAbs(cpu, 0xb5dd, CURRENT_SONG);
-    StzAbs(cpu, 0xb5e0, LAST_EFFECT);
+    StzAbs(cpu, 0xb5e0, LAST_SOUND);
     LdxImm(cpu, 0xb5e3, LAST_CHANNEL);
     do {
         StzAbsX(cpu, 0xb5e6, CHANNEL_PRIORITY);
@@ -408,11 +398,11 @@ static RecompReturn VolumeAdjust(CpuState *cpu) {
     return Rtl(cpu, 0xb61f);
 }
 /* $80:B620. The NMI handler calls this every frame. Step the volume towards
- * FADE_TARGET and end the fade on reaching or passing it. */
+ * VOLUME_FADE_TARGET and end the fade on reaching or passing it. */
 static RecompReturn VolumeFade(CpuState *cpu) {
     Sep(cpu, 0xb620, 0x20);
     Clc(cpu, 0xb622);
-    LdaAbs(cpu, 0xb623, FADE_STEP);
+    LdaAbs(cpu, 0xb623, VOLUME_FADE_STEP);
     if (Beq(cpu, 0xb626)) {
         Rep(cpu, 0xb64e, 0x20);
         return Rtl(cpu, 0xb650);
@@ -421,24 +411,24 @@ static RecompReturn VolumeFade(CpuState *cpu) {
         AdcAbs(cpu, 0xb62a, VOLUME);
         bool reached = Bcs(cpu, 0xb62d);
         if (!reached) {
-            CmpAbs(cpu, 0xb62f, FADE_TARGET);
+            CmpAbs(cpu, 0xb62f, VOLUME_FADE_TARGET);
             reached = !Bcc(cpu, 0xb632);
         }
         if (reached) {
-            LdaAbs(cpu, 0xb634, FADE_TARGET);
-            StzAbs(cpu, 0xb637, FADE_STEP);
+            LdaAbs(cpu, 0xb634, VOLUME_FADE_TARGET);
+            StzAbs(cpu, 0xb637, VOLUME_FADE_STEP);
         }
         Bra(cpu, 0xb63a);
     } else {
         AdcAbs(cpu, 0xb63c, VOLUME);
         bool reached = Bcc(cpu, 0xb63f);
         if (!reached) {
-            CmpAbs(cpu, 0xb641, FADE_TARGET);
+            CmpAbs(cpu, 0xb641, VOLUME_FADE_TARGET);
             reached = !Bcs(cpu, 0xb644);
         }
         if (reached) {
-            LdaAbs(cpu, 0xb646, FADE_TARGET);
-            StzAbs(cpu, 0xb649, FADE_STEP);
+            LdaAbs(cpu, 0xb646, VOLUME_FADE_TARGET);
+            StzAbs(cpu, 0xb649, VOLUME_FADE_STEP);
         }
         Bra(cpu, 0xb64c);
     }

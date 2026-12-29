@@ -14,8 +14,6 @@
 
 enum {
     /* Memory and tables. */
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c,
-    TEE_X = 0x6924, TEE_Y = 0x6926, SIGN_VARIANT = 0x6928, READY_SIGN_DONE = 0x692a,
     SPARK_HEIGHTS = 0x84b8a9, SPARK_SPEEDS = 0x84b8b9,
 
     /* Values. */
@@ -36,7 +34,7 @@ static RecompReturn ReadyFigure(CpuState *cpu) {
     /* The colors that change during the ride, and the star, which follows this task. */
     GUEST_CALL(CreateTask(cpu, 0xb6db, TASK_READY_COLORS));
     LdaImm(cpu, 0xb6e2, TASK_READY_STAR);
-    GUEST_CALL(JslGuest(cpu, 0xb6e5, 0x80e526));   /* KdcHleTaskCreateScreen */
+    GUEST_CALL(JslGuest(cpu, 0xb6e5, AT(KdcHleTaskCreateScreen)));
     LdaDp(cpu, 0xb6e9, DP_TASK);
     StaAbsY(cpu, 0xb6eb, TASK_WORD_B);
     /* The test for two players changes nothing; both ways lead to the next line. */
@@ -56,15 +54,15 @@ at_b6f6:
     SetAbsY(cpu, 0xb70f, TASK_VELOCITY_X_FRACTION, 0);
     SetAbsY(cpu, 0xb715, TASK_VELOCITY_X, 3);
     SetAbsY(cpu, 0xb71b, TASK_WORD_B, RIDE_GRAVITY);
-    SetTaskUpdate(cpu, 0xb721, 0x84b830);   /* ReadyFigureFall */
+    SetTaskUpdate(cpu, 0xb721, AT(ReadyFigureFall));
     /* Ten sparks, one every 4 frames. */
     SetAbsY(cpu, 0xb72d, TASK_LOOPS, 0xa);
     for (;;) {
-        LdxAbsY(cpu, 0xb733, TASK_X);
-        LdaAbsY(cpu, 0xb736, TASK_Y);
+        LdxAbsY(cpu, 0xb733, TASK_SCREEN_X);
+        LdaAbsY(cpu, 0xb736, TASK_SCREEN_Y);
         Tay(cpu, 0xb739);
         LdaImm(cpu, 0xb73a, TASK_READY_SPARK);
-        GUEST_CALL(JslGuest(cpu, 0xb73d, 0x80e526));   /* KdcHleTaskCreateScreen */
+        GUEST_CALL(JslGuest(cpu, 0xb73d, AT(KdcHleTaskCreateScreen)));
         SLEEP(0xb741, 3);
         DecTask(cpu, 0xb748, TASK_LOOPS);
         if (Beq(cpu, 0xb74c)) break;
@@ -77,10 +75,10 @@ at_b6f6:
     StaAbsY(cpu, 0xb75d, TASK_VELOCITY_Y_FRACTION);
     LdyImm(cpu, 0xb760, 0);
     LdaImm(cpu, 0xb763, GRAPHICS_ROLL_UP);
-    JSL_AWAY(0xb766, 0x80ce45);   /* GraphicsLoad */
+    JSL_AWAY(0xb766, AT(GraphicsLoad));
     LdyDp(cpu, 0xb76a, DP_TASK);
     LdaImm(cpu, 0xb76c, ROLL_UP_1);
-    LdxAbs(cpu, 0xb76f, PLAYER_WORD);
+    LdxAbs(cpu, 0xb76f, TURN_PLAYER);
     if (!Beq(cpu, 0xb772)) LdaImm(cpu, 0xb774, ROLL_UP_2);
     StaAbsY(cpu, 0xb777, TASK_LAYOUTS);
     SetAbsY(cpu, 0xb77a, TASK_ANIMATION, 6);
@@ -98,7 +96,7 @@ at_b6f6:
         IncA(cpu, 0xb7a9);
         StaAbsX(cpu, 0xb7aa, TASK_WORD_A);
         LdaImm(cpu, 0xb7ad, GRAPHICS_ROLL_UP);
-        JSL_AWAY(0xb7b0, 0x80ce45);   /* GraphicsLoad */
+        JSL_AWAY(0xb7b0, AT(GraphicsLoad));
         SLEEP(0xb7b4, 2);
         DecTask(cpu, 0xb7bb, TASK_LOOPS);
         if (Beq(cpu, 0xb7bf)) break;
@@ -111,31 +109,30 @@ at_b6f6:
     StaAbsY(cpu, 0xb7d4, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0xb7d7, TASK_VELOCITY_Y_FRACTION);
     SetAbsY(cpu, 0xb7da, TASK_CALLBACK_PC, 0);
-    DecAbsX(cpu, 0xb7e0, TASK_Y);
+    DecAbsX(cpu, 0xb7e0, TASK_SCREEN_Y);
     /* The sixth set of tiles with the landing sound, the seventh 10 frames later. */
     LdyImm(cpu, 0xb7e3, 6);
     LdaImm(cpu, 0xb7e6, GRAPHICS_ROLL_UP);
-    JSL_AWAY(0xb7e9, 0x80ce45);   /* GraphicsLoad */
+    JSL_AWAY(0xb7e9, AT(GraphicsLoad));
     GUEST_CALL(PlaySound(cpu, 0xb7ed, SOUND_LANDING));
     SLEEP(0xb7f4, 9);
     LdyImm(cpu, 0xb7fb, 7);
     LdaImm(cpu, 0xb7fe, GRAPHICS_ROLL_UP);
-    JSL_AWAY(0xb801, 0x80ce45);   /* GraphicsLoad */
+    JSL_AWAY(0xb801, AT(GraphicsLoad));
     LdyDp(cpu, 0xb805, DP_TASK);
     /* Two pixels down for the last picture. */
-    LdaAbsY(cpu, 0xb807, TASK_Y);
+    LdaAbsY(cpu, 0xb807, TASK_SCREEN_Y);
     IncA(cpu, 0xb80a);
     IncA(cpu, 0xb80b);
-    StaAbsY(cpu, 0xb80c, TASK_Y);
+    StaAbsY(cpu, 0xb80c, TASK_SCREEN_Y);
     SetAbsY(cpu, 0xb80f, TASK_ANIMATION, 0);
     SLEEP(0xb815, 28);
     /* The real ball takes over. */
-    GUEST_CALL(JslBody(cpu, 0xb81c, 0x80, BallPictureShow));
+    GUEST_CALL(JslBody(cpu, 0xb81c, BallPictureShow));
     IncAbs(cpu, 0xb820, READY_SIGN_DONE);
     SLEEP(0xb823, 0);
     LdyDp(cpu, 0xb82a, DP_TASK);
-    JmpLong(cpu, 0xb82c, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xb82c, KdcHleTaskFree);
     }
 }
 
@@ -167,14 +164,14 @@ static RecompReturn ReadySpark(CpuState *cpu) {
     SetAbsY(cpu, 0xb861, TASK_VELOCITY_X_FRACTION, 0);
     SetAbsY(cpu, 0xb867, TASK_VELOCITY_X, 0xfffd);
     /* One of eight heights and vertical speeds. */
-    GUEST_CALL(JslGuest(cpu, 0xb86d, 0x8087dd));   /* KdcHleRandom */
+    GUEST_CALL(JslGuest(cpu, 0xb86d, AT(KdcHleRandom)));
     AndImm(cpu, 0xb871, 7);
     AslA(cpu, 0xb874);
     Tax(cpu, 0xb875);
     LdyDp(cpu, 0xb876, DP_TASK);
     LdaLongX(cpu, 0xb878, SPARK_HEIGHTS);
-    AddAbsY(cpu, 0xb87c, TASK_Y);
-    StaAbsY(cpu, 0xb880, TASK_Y);
+    AddAbsY(cpu, 0xb87c, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0xb880, TASK_SCREEN_Y);
     LdaLongX(cpu, 0xb883, SPARK_SPEEDS);
     /* The speed has 8 binary places; split it into pixels and fraction. */
     Tax(cpu, 0xb887);
@@ -188,8 +185,7 @@ static RecompReturn ReadySpark(CpuState *cpu) {
     StaAbsY(cpu, 0xb899, TASK_VELOCITY_Y);
     SLEEP(0xb89c, 59);
     LdyDp(cpu, 0xb8a3, DP_TASK);
-    JmpLong(cpu, 0xb8a5, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xb8a5, KdcHleTaskFree);
     }
 }
 
@@ -211,7 +207,7 @@ at_b8d1:
     if (!Beq(cpu, 0xb8e2)) LdaImm(cpu, 0xb8e4, 1);
     StaAbsY(cpu, 0xb8e7, TASK_ANIMATION);
     /* Carry the figure for 40 frames. */
-    SetTaskUpdate(cpu, 0xb8ea, 0x84b9b8);   /* ReadyStarFollow */
+    SetTaskUpdate(cpu, 0xb8ea, AT(ReadyStarFollow));
     GUEST_CALL(PlaySound(cpu, 0xb8f6, SOUND_RIDE));
     SLEEP(0xb8fd, 39);
     /* Then stay behind and break up. */
@@ -250,18 +246,17 @@ at_b8d1:
     IncTask(cpu, 0xb9a7, TASK_ANIMATION);
     SLEEP(0xb9ab, 1);
     LdyDp(cpu, 0xb9b2, DP_TASK);
-    JmpLong(cpu, 0xb9b4, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xb9b4, KdcHleTaskFree);
     }
 }
 
 /* $84:B9B8: Update callback of ReadyStar, Y = task: take the place of the figure in word B. */
 static RecompReturn ReadyStarFollow(CpuState *cpu) {
     LdxAbsY(cpu, 0xb9b8, TASK_WORD_B);
-    LdaAbsX(cpu, 0xb9bb, TASK_X);
-    StaAbsY(cpu, 0xb9be, TASK_X);
-    LdaAbsX(cpu, 0xb9c1, TASK_Y);
-    StaAbsY(cpu, 0xb9c4, TASK_Y);
+    LdaAbsX(cpu, 0xb9bb, TASK_SCREEN_X);
+    StaAbsY(cpu, 0xb9be, TASK_SCREEN_X);
+    LdaAbsX(cpu, 0xb9c1, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0xb9c4, TASK_SCREEN_Y);
     return Rtl(cpu, 0xb9c7);
 }
 
@@ -271,7 +266,7 @@ static RecompReturn ReadyStarFollow(CpuState *cpu) {
 static RecompReturn ReadySign(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Neither in the final battle nor with the other sign. */
-    LdaAbs(cpu, 0xb9c8, TERRAIN_BUCKETS_ENABLED);
+    LdaAbs(cpu, 0xb9c8, FINAL_BATTLE);
     if (!Beq(cpu, 0xb9cb)) {
         JmpAbs(cpu, 0xb9cd);
     } else {
@@ -304,9 +299,9 @@ static RecompReturn ReadySign(CpuState *cpu) {
             SLEEP(0xba4d, 2);
             /* The marker on the tee starts while the sign goes away. */
             LdaImm(cpu, 0xba54, TASK_TEE_MARKER);
-            LdxAbs(cpu, 0xba57, TEE_X);
-            LdyAbs(cpu, 0xba5a, TEE_Y);
-            GUEST_CALL(JslGuest(cpu, 0xba5d, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+            LdxAbs(cpu, 0xba57, TEE_PICTURE_X);
+            LdyAbs(cpu, 0xba5a, TEE_PICTURE_Y);
+            GUEST_CALL(JslGuest(cpu, 0xba5d, AT(KdcHleTaskCreateWorld)));
             LdyDp(cpu, 0xba61, DP_TASK);
             IncTask(cpu, 0xba63, TASK_ANIMATION);
             SLEEP(0xba67, 2);
@@ -319,8 +314,7 @@ static RecompReturn ReadySign(CpuState *cpu) {
         }
     }
     LdyDp(cpu, 0xba8f, DP_TASK);
-    JmpLong(cpu, 0xba91, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xba91, KdcHleTaskFree);
     }
 }
 

@@ -16,15 +16,11 @@
 
 enum {
     /* Memory and tables. */
-    PAD_NOW = 0x4f, PAD_REPEATING = 0x57, PAD_BUTTONS = 0x5f, PAD_REPEAT_FIRST = 0x75,
+   PAD_NOW = 0x4f, PAD_REPEATING = 0x57, PAD_REPEAT_FIRST = 0x75,
     PAD_REPEAT_NEXT = 0x77, BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, BG2_SCROLL_X = 0x8a,
-    BG2_SCROLL_Y = 0x8c, TOTAL_SCORE = 0xd7e0, EXTRA_COURSES = 0xeab9, NEW_MEDAL = 0xec4b,
-    NEW_RECORD_PLACE = 0xec4d, WINDOW_MAP = 0xec6f, WINDOW_COLUMN = 0xec71, WINDOW_ROW = 0xec73,
-    WINDOW_RIGHT = 0xec75, WINDOW_BOTTOM = 0xec77, FILE_LINE = 0xec7b, WINDOW_DIGITS = 0xec7f,
-    RECORDS_PAGE = 0xec81, RECORDS_COURSE = 0xec89, RECORDS_SHOWN = 0xec8b, RECORDS_TOP = 0xec8d,
-    RECORDS_CURSOR = 0xec9d, SAVED_RECORD_ORDER = 0x701958, COURSE_RECORD_OFFSETS = 0x81c394,
-    RECORD_OFFSETS = 0x81c3b4, COURSE_ORDER_OFFSETS = 0x81c3f4, MEDAL_LIMITS = 0x81c735,
-    ROM_RECORDS = 0x81cab7, RECORD_LINE_ROWS = 0x81f871, MEDAL_PLACES = 0x81f91f,
+   BG2_SCROLL_Y = 0x8c, 
+   RECORDS_PAGE = 0xec81, RECORDS_COURSE = 0xec89, 
+   RECORD_LINE_ROWS = 0x81f871, MEDAL_PLACES = 0x81f91f,
 
     /* Values. */
     LAST_LINE = 4, MAPS_RECORDS = 5, RECORD_STROKES = 6, MAPS_RECORDS_CLEAR = 6, LAST_PAGE = 7,
@@ -91,24 +87,24 @@ static RecompReturn RecordPointer(CpuState *cpu) {
 static RecompReturn RecordScreen(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Leave the menu upwards and let the first page come in from the right. */
-    JSR_AWAY(0xf6b6, 0x81ef8b);   /* ScreenSlideUp */
+    JSR_AWAY(0xf6b6, AT(ScreenSlideUp));
     StzAbs(cpu, 0xf6b9, RECORDS_PAGE);
-    JSR_AWAY(0xf6bc, 0x81f7ec);   /* RecordPageShow */
-    JSR_AWAY(0xf6bf, 0x81efa3);   /* ScreenSlideRight */
+    JSR_AWAY(0xf6bc, AT(RecordPageShow));
+    JSR_AWAY(0xf6bf, AT(ScreenSlideRight));
     /* Up and down repeat after 16 frames, then every third. The arrows blink from now on. */
     SetAbs(cpu, 0xf6c2, PAD_REPEAT_FIRST, 0x10);
     SetAbs(cpu, 0xf6c8, PAD_REPEAT_NEXT, 3);
     IncAbs(cpu, 0xf6ce, RECORDS_SHOWN);
     for (;;) {
-        JSR_AWAY(0xf6d1, 0x81f76c);   /* RecordCursorUp */
+        JSR_AWAY(0xf6d1, AT(RecordCursorUp));
         if (!Bcs(cpu, 0xf6d4)) {
-            JSR_AWAY(0xf6d6, 0x81f798);   /* RecordCursorDown */
+            JSR_AWAY(0xf6d6, AT(RecordCursorDown));
             if (!Bcs(cpu, 0xf6d9)) {
                 /* A: the strokes of each hole. */
                 LdaAbs(cpu, 0xf6db, PAD_BUTTONS);
                 AndImm(cpu, 0xf6de, BUTTON_A);
                 if (!Beq(cpu, 0xf6e1)) {
-                    JSR_AWAY(0xf6e3, 0x81f92b);   /* RecordScoreCard */
+                    JSR_AWAY(0xf6e3, AT(RecordScoreCard));
                 }
                 /* B: clear both maps of pages while they are not seen, and go back to the
                  * menu. */
@@ -121,19 +117,19 @@ static RecompReturn RecordScreen(CpuState *cpu) {
                     AndImm(cpu, 0xf6f7, 1);
                     Tay(cpu, 0xf6fa);
                     LdaImm(cpu, 0xf6fb, MAPS_RECORDS_CLEAR);
-                    JSR_AWAY(0xf6fe, 0x81ee32);   /* ScreenMapsUpload */
-                    JSR_AWAY(0xf701, 0x81ef9b);   /* ScreenSlideLeft */
+                    JSR_AWAY(0xf6fe, AT(ScreenMapsUpload));
+                    JSR_AWAY(0xf701, AT(ScreenSlideLeft));
                     LdaAbs(cpu, 0xf704, RECORDS_PAGE);
                     IncA(cpu, 0xf707);
                     AndImm(cpu, 0xf708, 1);
                     Tay(cpu, 0xf70b);
                     LdaImm(cpu, 0xf70c, MAPS_RECORDS_CLEAR);
-                    JSR_AWAY(0xf70f, 0x81ee32);   /* ScreenMapsUpload */
+                    JSR_AWAY(0xf70f, AT(ScreenMapsUpload));
                     StzAbs(cpu, 0xf712, BG_SCROLL_X);
                     StzAbs(cpu, 0xf715, BG2_SCROLL_X);
-                    JSR_AWAY(0xf718, 0x81ef93);   /* ScreenSlideDown */
+                    JSR_AWAY(0xf718, AT(ScreenSlideDown));
                     JmpAbs(cpu, 0xf71b);
-                    return JumpAway(cpu, 0x81fc13);
+                    return JumpAway(cpu, AT(FileMenuRun));
                 }
                 /* Right: the next page slides in. */
                 LdaAbs(cpu, 0xf71e, PAD_NOW);
@@ -146,8 +142,8 @@ static RecompReturn RecordScreen(CpuState *cpu) {
                     IncA(cpu, 0xf730);
                     AndImm(cpu, 0xf731, LAST_PAGE);
                     StaAbs(cpu, 0xf734, RECORDS_PAGE);
-                    JSR_AWAY(0xf737, 0x81f7ec);   /* RecordPageShow */
-                    JSR_AWAY(0xf73a, 0x81efa3);   /* ScreenSlideRight */
+                    JSR_AWAY(0xf737, AT(RecordPageShow));
+                    JSR_AWAY(0xf73a, AT(ScreenSlideRight));
                     IncAbs(cpu, 0xf73d, RECORDS_SHOWN);
                     JmpAbs(cpu, 0xf740);
                     continue;
@@ -162,14 +158,14 @@ static RecompReturn RecordScreen(CpuState *cpu) {
                     DecA(cpu, 0xf752);
                     AndImm(cpu, 0xf753, LAST_PAGE);
                     StaAbs(cpu, 0xf756, RECORDS_PAGE);
-                    JSR_AWAY(0xf759, 0x81f7ec);   /* RecordPageShow */
-                    JSR_AWAY(0xf75c, 0x81ef9b);   /* ScreenSlideLeft */
+                    JSR_AWAY(0xf759, AT(RecordPageShow));
+                    JSR_AWAY(0xf75c, AT(ScreenSlideLeft));
                     IncAbs(cpu, 0xf75f, RECORDS_SHOWN);
                     JmpAbs(cpu, 0xf762);
                     continue;
                 }
                 /* Next frame. */
-                JSL_AWAY(0xf765, 0x808f5b);
+                JSL_AWAY(0xf765, AT(KdcFlowFrameStep));
                 JmpAbs(cpu, 0xf769);
             }
         }
@@ -204,7 +200,7 @@ at_f783:
         DecAbsX(cpu, 0xf78d, RECORDS_CURSOR);
     }
     /* Show it. */
-    JSR_AWAY(0xf790, 0x81f7ec);   /* RecordPageShow */
+    JSR_AWAY(0xf790, AT(RecordPageShow));
     GUEST_CALL(JsrBody(cpu, 0xf793, FileSoundCursor));
     Sec(cpu, 0xf796);
     return Rts(cpu, 0xf797);
@@ -253,7 +249,7 @@ static RecompReturn RecordCursorDown(CpuState *cpu) {
             Tax(cpu, 0xf7d2);
             IncAbsX(cpu, 0xf7d3, RECORDS_TOP);
         }
-        JSR_AWAY(0xf7d6, 0x81f7ec);   /* RecordPageShow */
+        JSR_AWAY(0xf7d6, AT(RecordPageShow));
         GUEST_CALL(JsrBody(cpu, 0xf7d9, FileSoundCursor));
         Sec(cpu, 0xf7dc);
         return Rts(cpu, 0xf7dd);
@@ -269,7 +265,7 @@ static RecompReturn RecordPageShowAfter(CpuState *cpu) {
     LdyImm(cpu, 0xf7e3, 2);
     LdaImm(cpu, 0xf7e6, MAPS_RECORDS);
     JmpAbs(cpu, 0xf7e9);
-    return JumpAway(cpu, 0x81ee32);
+    return JumpAway(cpu, AT(ScreenMapsUpload));
 }
 
 /* $81:F7EC: Draw the page and upload it to one of two maps, by whether its number is odd, so
@@ -281,7 +277,7 @@ static RecompReturn RecordPageShow(CpuState *cpu) {
     Tay(cpu, 0xf7f5);
     LdaImm(cpu, 0xf7f6, MAPS_RECORDS);
     JmpAbs(cpu, 0xf7f9);
-    return JumpAway(cpu, 0x81ee32);
+    return JumpAway(cpu, AT(ScreenMapsUpload));
 }
 
 /* $81:F7FC: Draw page RECORDS_PAGE: title of the course, five records, and light on the one
@@ -438,8 +434,8 @@ static RecompReturn RecordScoreCard(CpuState *cpu) {
     Pha(cpu, 0xf95c);
     /* Fade out and load the screen of the score card. The page number takes the place of the
      * hole. */
-    JSL_AWAY(0xf95d, 0x808fd8);   /* ScreenFadeOut */
-    GUEST_CALL(JslBody(cpu, 0xf961, 0x80, TasksReset));
+    JSL_AWAY(0xf95d, AT(ScreenFadeOut));
+    GUEST_CALL(JslBody(cpu, 0xf961, TasksReset));
     LdaAbs(cpu, 0xf965, RECORDS_PAGE);
     StaAbs(cpu, 0xf968, HOLE);
     AslA(cpu, 0xf96b);
@@ -454,46 +450,46 @@ static RecompReturn RecordScoreCard(CpuState *cpu) {
     Rep(cpu, 0xf983, 0x20);
     /* Colors, graphics and scenery of the card. */
     LdaImm(cpu, 0xf985, 3);
-    GUEST_CALL(JslBody(cpu, 0xf988, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xf988, DisplayLayoutLoad));
     SetAbs(cpu, 0xf98c, CARDS_LOADING, 0);
     LdaImm(cpu, 0xf992, 0);
-    JSL_AWAY(0xf995, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xf995, AT(PaletteLoad));
     LdaImm(cpu, 0xf999, 0x10);
-    JSL_AWAY(0xf99c, 0x80d2fe);   /* PaletteLoad */
-    StzAbs(cpu, 0xf9a0, ALTERNATE_COLORS);
+    JSL_AWAY(0xf99c, AT(PaletteLoad));
+    StzAbs(cpu, 0xf9a0, IS_NIGHT);
     LdaImm(cpu, 0xf9a3, 0x11);
-    JSL_AWAY(0xf9a6, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xf9a6, AT(PaletteLoad));
     LdaImm(cpu, 0xf9aa, 0x94);
     LdxImm(cpu, 0xf9ad, 0xa123);
-    JSL_AWAY(0xf9b0, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xf9b0, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xf9b4, 0xfa37));
-    GUEST_CALL(JslGuest(cpu, 0xf9bb, 0x80d6e2));   /* KdcHleSceneryLoadA */
+    GUEST_CALL(JslGuest(cpu, 0xf9bb, AT(KdcHleSceneryLoadA)));
     LdyImm(cpu, 0xf9bf, 0x6b90);
-    JSL_AWAY(0xf9c2, 0x809f18);   /* KdcHleCourseStreamDecode */
+    JSL_AWAY(0xf9c2, AT(KdcHleCourseStreamDecode));
     GUEST_CALL(QueueUpload(cpu, 0xf9c6, 0xfa40));
     /* Picture of the member, the strokes of eight holes and their total. */
     Pla(cpu, 0xf9cd);
-    JSL_AWAY(0xf9ce, 0x83ccb3);   /* ScoreCardMemberLoad */
+    JSL_AWAY(0xf9ce, AT(ScoreCardMemberLoad));
     LdaImm(cpu, 0xf9d2, 8);
-    GUEST_CALL(JslBody(cpu, 0xf9d5, 0x83, ScoreCardHolesDraw));
-    GUEST_CALL(JslBody(cpu, 0xf9d9, 0x80, SceneryTaskStart));
+    GUEST_CALL(JslBody(cpu, 0xf9d5, ScoreCardHolesDraw));
+    GUEST_CALL(JslBody(cpu, 0xf9d9, SceneryTaskStart));
     StzAbs(cpu, 0xf9dd, BG_SCROLL_Y);
     StzAbs(cpu, 0xf9e0, BG_SCROLL_X);
-    JSL_AWAY(0xf9e3, 0x808fc2);   /* ScreenFadeIn */
+    JSL_AWAY(0xf9e3, AT(ScreenFadeIn));
     for (;;) {
         /* Wait for A or B. */
         LdaAbs(cpu, 0xf9e7, PAD_BUTTONS);
         AndImm(cpu, 0xf9ea, BUTTONS_A_B);
         if (Bne(cpu, 0xf9ed)) break;
-        JSL_AWAY(0xf9ef, 0x808f5b);
+        JSL_AWAY(0xf9ef, AT(KdcFlowFrameStep));
         Bra(cpu, 0xf9f3);
     }
     /* Fade out and load the page of records again. */
     GUEST_CALL(JsrBody(cpu, 0xf9f5, FileSoundBack));
-    JSL_AWAY(0xf9f8, 0x808fd8);   /* ScreenFadeOut */
-    GUEST_CALL(JslBody(cpu, 0xf9fc, 0x80, TasksReset));
+    JSL_AWAY(0xf9f8, AT(ScreenFadeOut));
+    GUEST_CALL(JslBody(cpu, 0xf9fc, TasksReset));
     LdaImm(cpu, 0xfa00, 2);
-    GUEST_CALL(JslBody(cpu, 0xfa03, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xfa03, DisplayLayoutLoad));
     Pla(cpu, 0xfa07);
     StaAbs(cpu, 0xfa08, BG2_SCROLL_Y);
     StaAbs(cpu, 0xfa0b, BG_SCROLL_Y);
@@ -504,12 +500,12 @@ static RecompReturn RecordScoreCard(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xfa15, FileScreenLayers));
     GUEST_CALL(CreateTask(cpu, 0xfa18, TASK_FILE_SCREEN));
     LdaImm(cpu, 0xfa1f, 7);
-    JSL_AWAY(0xfa22, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xfa22, AT(PaletteLoad));
     LdaImm(cpu, 0xfa26, MAPS_CLEAR);
-    JSR_AWAY(0xfa29, 0x81ee32);   /* ScreenMapsUpload */
-    JSR_AWAY(0xfa2c, 0x81fb34);   /* FileMenuShow */
-    JSR_AWAY(0xfa2f, 0x81f7ec);   /* RecordPageShow */
-    JSL_AWAY(0xfa32, 0x808fc2);   /* ScreenFadeIn */
+    JSR_AWAY(0xfa29, AT(ScreenMapsUpload));
+    JSR_AWAY(0xfa2c, AT(FileMenuShow));
+    JSR_AWAY(0xfa2f, AT(RecordPageShow));
+    JSL_AWAY(0xfa32, AT(ScreenFadeIn));
     return Rts(cpu, 0xfa36);
     }
 }
@@ -524,36 +520,36 @@ static RecompReturn RecordScreenAfterCourse(CpuState *cpu) {
     if (!Bne(cpu, 0xfc4b)) return Rtl(cpu, 0xfc4d);
     /* Load the screen as FileScreenLoad does, with other music, and the scenery of a course
      * behind it. */
-    GUEST_CALL(JslBody(cpu, 0xfc4e, 0x80, SceneReset));
+    GUEST_CALL(JslBody(cpu, 0xfc4e, SceneReset));
     LdaImm(cpu, 0xfc52, 4);
-    GUEST_CALL(JslBody(cpu, 0xfc55, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xfc55, DisplayLayoutLoad));
     LdaImm(cpu, 0xfc59, 3);
-    JSL_AWAY(0xfc5c, 0x80cc81);   /* ReloadScenery */
+    JSL_AWAY(0xfc5c, AT(ReloadScenery));
     GUEST_CALL(JsrBody(cpu, 0xfc60, MemberPicturesUpload));
     GUEST_CALL(PlayMusic(cpu, 0xfc63, SONG_RECORDS));
     LdaImm(cpu, 0xfc6a, 0);
-    JSL_AWAY(0xfc6d, 0x80d618);   /* StatusGraphicsLoad */
+    JSL_AWAY(0xfc6d, AT(StatusGraphicsLoad));
     LdaImm(cpu, 0xfc71, 0x91);
     LdxImm(cpu, 0xfc74, 0x9a6f);
     LdyImm(cpu, 0xfc77, 0x3000);
-    JSL_AWAY(0xfc7a, 0x80ca9f);   /* GraphicsDecodeTo */
+    JSL_AWAY(0xfc7a, AT(GraphicsDecodeTo));
     LdaImm(cpu, 0xfc7e, 0x93);
     LdxImm(cpu, 0xfc81, 0xaef7);
     LdyImm(cpu, 0xfc84, 0x9800);
-    JSL_AWAY(0xfc87, 0x80ca9f);   /* GraphicsDecodeTo */
+    JSL_AWAY(0xfc87, AT(GraphicsDecodeTo));
     LdaImm(cpu, 0xfc8b, 0x93);
     LdxImm(cpu, 0xfc8e, 0xce8d);
     LdyImm(cpu, 0xfc91, 0xdadc);
-    JSL_AWAY(0xfc94, 0x809f18);   /* KdcHleCourseStreamDecode */
+    JSL_AWAY(0xfc94, AT(KdcHleCourseStreamDecode));
     LdaImm(cpu, 0xfc98, MAPS_CLEAR);
-    JSR_AWAY(0xfc9b, 0x81ee32);   /* ScreenMapsUpload */
+    JSR_AWAY(0xfc9b, AT(ScreenMapsUpload));
     LdaImm(cpu, 0xfc9e, 7);
-    JSL_AWAY(0xfca1, 0x80d2fe);   /* PaletteLoad */
-    SetAbs(cpu, 0xfca5, ALTERNATE_COLORS, 1);
+    JSL_AWAY(0xfca1, AT(PaletteLoad));
+    SetAbs(cpu, 0xfca5, IS_NIGHT, 1);
     LdaImm(cpu, 0xfcab, 0x11);
-    JSL_AWAY(0xfcae, 0x80d2fe);   /* PaletteLoad */
-    GUEST_CALL(JslGuest(cpu, 0xfcb2, 0x80d712));   /* KdcHleSceneryLoadB */
-    GUEST_CALL(JslBody(cpu, 0xfcb6, 0x80, SceneryTaskStart));
+    JSL_AWAY(0xfcae, AT(PaletteLoad));
+    GUEST_CALL(JslGuest(cpu, 0xfcb2, AT(KdcHleSceneryLoadB)));
+    GUEST_CALL(JslBody(cpu, 0xfcb6, SceneryTaskStart));
     GUEST_CALL(JsrBody(cpu, 0xfcba, FileScreenLayers));
     /* Every page starts at the top. */
     LdaImm(cpu, 0xfcbd, 0);
@@ -646,14 +642,14 @@ at_fd5c:
     StzAbs(cpu, 0xfd68, BG2_SCROLL_X);
     StzAbs(cpu, 0xfd6b, BG_SCROLL_Y);
     StzAbs(cpu, 0xfd6e, BG2_SCROLL_Y);
-    JSR_AWAY(0xfd71, 0x81f7e0);   /* RecordPageShowAfter */
-    JSL_AWAY(0xfd74, 0x808fc2);   /* ScreenFadeIn */
+    JSR_AWAY(0xfd71, AT(RecordPageShowAfter));
+    JSL_AWAY(0xfd74, AT(ScreenFadeIn));
     do {
-        JSL_AWAY(0xfd78, 0x808f5b);
+        JSL_AWAY(0xfd78, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0xfd7c, PAD_BUTTONS);
         AndImm(cpu, 0xfd7f, BUTTON_A);
     } while (Beq(cpu, 0xfd82));
-    JSL_AWAY(0xfd84, 0x808fd8);   /* ScreenFadeOut */
+    JSL_AWAY(0xfd84, AT(ScreenFadeOut));
     return Rtl(cpu, 0xfd88);
     }
 }

@@ -13,12 +13,6 @@
 
 enum {
     /* Memory and tables. */
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c,
-    TASK_WORD_H = 0x551c, TASK_WORD_I = 0x559c, TASK_WORD_E = 0x561c, TASK_WORD_F = 0x569c,
-    TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c, CUP_FLAG_TASK = 0x693c,
-    STAR_COLORS_SWAPPED = 0x6978, STARS_CHANGED_HANDS = 0x697c, FOE_OBJECTS = 0x69de,
-    PLAYER_STARS = 0x6a10, OTHER_PLAYER_STARS = 0x6a12, GOAL_STARS = 0x6a14,
-    OTHER_GOAL_STARS = 0x6a16, SKY_CHANGE_STEP = 0x6a30, OBJECT_TASK = 0xb4f8,
     SKY_SWITCH_UPLOADS = 0x84f2f2, SKY_FLASH_COLORS = 0x84f64c, COMPANION_TIMES = 0x84f70f,
     COMPANION_UPLOADS = 0x84f737, COMPANION_UPLOADS_SKY = 0x84f73f,
     COMPANION_COLOR_ROWS = 0x84f7b1, SKY_STAR_OFFSETS = 0x84f8b8, SKY_STAR_SPEEDS = 0x84f8c8,
@@ -63,8 +57,8 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     LdxImm(cpu, 0xf0d6, 0xf8);
     LdyImm(cpu, 0xf0d9, 0x90);
     LdaImm(cpu, 0xf0dc, TASK_SKY_EFFECT);
-    GUEST_CALL(JslGuest(cpu, 0xf0df, 0x80e526));   /* KdcHleTaskCreateScreen */
-    LdaAbs(cpu, 0xf0e3, ALTERNATE_COLORS);
+    GUEST_CALL(JslGuest(cpu, 0xf0df, AT(KdcHleTaskCreateScreen)));
+    LdaAbs(cpu, 0xf0e3, IS_NIGHT);
     StaAbsY(cpu, 0xf0e6, TASK_WORD_B);
     LdaDp(cpu, 0xf0e9, DP_TASK);
     StaAbsY(cpu, 0xf0eb, TASK_WORD_A);
@@ -81,7 +75,7 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     SetAbsY(cpu, 0xf10f, TASK_VELOCITY_Y, 0xfffb);
     SetAbsY(cpu, 0xf115, TASK_WORD_A, 0);
     StaAbsY(cpu, 0xf11b, TASK_WORD_C);
-    SetTaskUpdate(cpu, 0xf11e, 0x84f5ee);   /* SkySwitchFlight */
+    SetTaskUpdate(cpu, 0xf11e, AT(SkySwitchFlight));
     SetAbsY(cpu, 0xf12a, TASK_ANIMATION, 0);
     SLEEP(0xf130, 11);
     IncTask(cpu, 0xf137, TASK_ANIMATION);
@@ -122,17 +116,17 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     LdxAbsY(cpu, 0xf1b7, TASK_WORD_D);
     SetAbsX(cpu, 0xf1ba, TASK_WORD_D, 2);
     /* The day palette, with a sound; another one if stars have changed hands. */
-    JSL_AWAY(0xf1c0, 0x82a3a5);   /* SkyPaletteLoad */
+    JSL_AWAY(0xf1c0, AT(SkyPaletteLoad));
     LdaImm(cpu, 0xf1c4, SOUND_SKY);
     LdxAbs(cpu, 0xf1c7, TWO_PLAYER);
     if (!Beq(cpu, 0xf1ca)) {
         LdxAbs(cpu, 0xf1cc, STARS_CHANGED_HANDS);
         if (!Beq(cpu, 0xf1cf)) LdaImm(cpu, 0xf1d1, SOUND_SKY_STARS);
     }
-    GUEST_CALL(JslGuest(cpu, 0xf1d4, 0x80b542));   /* KdcHleSoundEffectPlay */
+    GUEST_CALL(JslGuest(cpu, 0xf1d4, AT(KdcHleSoundEffectPlay)));
     LdyDp(cpu, 0xf1d8, DP_TASK);
     /* Flash. */
-    SetTaskUpdate(cpu, 0xf1da, 0x84f60a);   /* SkySwitchFlash */
+    SetTaskUpdate(cpu, 0xf1da, AT(SkySwitchFlash));
     IncTask(cpu, 0xf1e6, TASK_ANIMATION);
     SLEEP(0xf1ea, 2);
     /* Ten rounds of two pictures. */
@@ -163,7 +157,7 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     SetAbsY(cpu, 0xf254, TASK_WORD_C, 1);
     GUEST_CALL(PlaySound(cpu, 0xf25a, SOUND_FLIGHT));
     LdyDp(cpu, 0xf261, DP_TASK);
-    SetTaskUpdate(cpu, 0xf263, 0x84f5ee);   /* SkySwitchFlight */
+    SetTaskUpdate(cpu, 0xf263, AT(SkySwitchFlight));
     SetAbsY(cpu, 0xf26f, TASK_VELOCITY_X_FRACTION, 0x8000);
     SetAbsY(cpu, 0xf275, TASK_VELOCITY_X, 0xfffd);
     /* Pictures of the way out. */
@@ -191,15 +185,14 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     /* The course may go on. */
     StzAbs(cpu, 0xf2dc, SKY_CHANGE_STEP);
     LdyDp(cpu, 0xf2df, DP_TASK);
-    JmpLong(cpu, 0xf2e1, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf2e1, KdcHleTaskFree);
     }
 }
 
 /* $84:F2E5: A = 1 to 4. Upload one of the sets of tiles of the figure. */
 static RecompReturn SkySwitchArtUpload(CpuState *cpu) {
     LdaWordTable(cpu, 0xf2e5, SKY_SWITCH_UPLOADS);
-    GUEST_CALL(JslGuest(cpu, 0xf2eb, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xf2eb, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xf2ef, DP_TASK);
     return Rts(cpu, 0xf2f1);
 }
@@ -217,7 +210,7 @@ static RecompReturn SkySwitchNight(CpuState *cpu) {
     SetAbsY(cpu, 0xf344, TASK_VELOCITY_Y, 0xfffb);
     SetAbsY(cpu, 0xf34a, TASK_WORD_A, 0);
     StaAbsY(cpu, 0xf350, TASK_WORD_C);
-    SetTaskUpdate(cpu, 0xf353, 0x84f5ee);   /* SkySwitchFlight */
+    SetTaskUpdate(cpu, 0xf353, AT(SkySwitchFlight));
     /* Four rounds of four pictures. */
     SetAbsY(cpu, 0xf35f, TASK_LOOPS, 3);
     for (;;) {
@@ -255,7 +248,7 @@ static RecompReturn SkySwitchNight(CpuState *cpu) {
         LdxAbs(cpu, 0xf3db, STARS_CHANGED_HANDS);
         if (!Beq(cpu, 0xf3de)) LdaImm(cpu, 0xf3e0, SOUND_SKY_STARS);
     }
-    GUEST_CALL(JslGuest(cpu, 0xf3e3, 0x80b542));   /* KdcHleSoundEffectPlay */
+    GUEST_CALL(JslGuest(cpu, 0xf3e3, AT(KdcHleSoundEffectPlay)));
     LdyDp(cpu, 0xf3e7, DP_TASK);
     /* The gesture. */
     SetAbsY(cpu, 0xf3e9, TASK_ANIMATION, 0x11);
@@ -267,18 +260,18 @@ static RecompReturn SkySwitchNight(CpuState *cpu) {
     IncTask(cpu, 0xf40c, TASK_ANIMATION);
     SLEEP(0xf410, 2);
     /* The burst and the night palette. */
-    LdaAbsY(cpu, 0xf417, TASK_X);
+    LdaAbsY(cpu, 0xf417, TASK_SCREEN_X);
     Tax(cpu, 0xf41a);
-    LdaAbsY(cpu, 0xf41b, TASK_Y);
+    LdaAbsY(cpu, 0xf41b, TASK_SCREEN_Y);
     Tay(cpu, 0xf41e);
     LdaImm(cpu, 0xf41f, TASK_SKY_EFFECT);
-    GUEST_CALL(JslGuest(cpu, 0xf422, 0x80e526));   /* KdcHleTaskCreateScreen */
-    LdaAbs(cpu, 0xf426, ALTERNATE_COLORS);
+    GUEST_CALL(JslGuest(cpu, 0xf422, AT(KdcHleTaskCreateScreen)));
+    LdaAbs(cpu, 0xf426, IS_NIGHT);
     StaAbsY(cpu, 0xf429, TASK_WORD_B);
-    JSL_AWAY(0xf42c, 0x82a3a5);   /* SkyPaletteLoad */
+    JSL_AWAY(0xf42c, AT(SkyPaletteLoad));
     LdyDp(cpu, 0xf430, DP_TASK);
     /* Flash. */
-    SetTaskUpdate(cpu, 0xf432, 0x84f60a);   /* SkySwitchFlash */
+    SetTaskUpdate(cpu, 0xf432, AT(SkySwitchFlash));
     IncTask(cpu, 0xf43e, TASK_ANIMATION);
     SLEEP(0xf442, 2);
     IncTask(cpu, 0xf449, TASK_ANIMATION);
@@ -330,7 +323,7 @@ static RecompReturn SkySwitchNight(CpuState *cpu) {
     SetAbsY(cpu, 0xf520, TASK_WORD_C, 1);
     GUEST_CALL(PlaySound(cpu, 0xf526, SOUND_FLIGHT));
     LdyDp(cpu, 0xf52d, DP_TASK);
-    SetTaskUpdate(cpu, 0xf52f, 0x84f5ee);   /* SkySwitchFlight */
+    SetTaskUpdate(cpu, 0xf52f, AT(SkySwitchFlight));
     SetAbsY(cpu, 0xf53b, TASK_VELOCITY_X_FRACTION, 0x8000);
     SetAbsY(cpu, 0xf541, TASK_VELOCITY_X, 0xfffd);
     /* Four rounds of four pictures. */
@@ -361,8 +354,7 @@ static RecompReturn SkySwitchNight(CpuState *cpu) {
     /* The course may go on. */
     StzAbs(cpu, 0xf5b3, SKY_CHANGE_STEP);
     LdyDp(cpu, 0xf5b6, DP_TASK);
-    JmpLong(cpu, 0xf5b8, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf5b8, KdcHleTaskFree);
     }
 }
 
@@ -377,12 +369,12 @@ static RecompReturn SkySwitchTrail(CpuState *cpu) {
     }
     SetAbsY(cpu, 0xf5c9, TASK_WORD_A, 0);
     /* A star at this place. */
-    LdaAbsY(cpu, 0xf5cf, TASK_X);
+    LdaAbsY(cpu, 0xf5cf, TASK_SCREEN_X);
     Tax(cpu, 0xf5d2);
-    LdaAbsY(cpu, 0xf5d3, TASK_Y);
+    LdaAbsY(cpu, 0xf5d3, TASK_SCREEN_Y);
     Tay(cpu, 0xf5d6);
     LdaImm(cpu, 0xf5d7, TASK_SKY_EFFECT);
-    GUEST_CALL(JslGuest(cpu, 0xf5da, 0x80e526));   /* KdcHleTaskCreateScreen */
+    GUEST_CALL(JslGuest(cpu, 0xf5da, AT(KdcHleTaskCreateScreen)));
     SetAbsY(cpu, 0xf5de, TASK_WORD_B, EFFECT_STAR);
     LdxDp(cpu, 0xf5e4, DP_TASK);
     LdaAbsX(cpu, 0xf5e6, TASK_WORD_C);
@@ -435,7 +427,7 @@ static RecompReturn SkySwitchFlash(CpuState *cpu) {
     Tax(cpu, 0xf640);
     Pla(cpu, 0xf641);
     LdyImm(cpu, 0xf642, COLOR_FLASH);
-    GUEST_CALL(JslGuest(cpu, 0xf645, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xf645, AT(KdcHlePaletteCopy)));
     LdyDp(cpu, 0xf649, DP_TASK);
     return Rtl(cpu, 0xf64b);
 }
@@ -461,15 +453,14 @@ static RecompReturn SkyCompanion(CpuState *cpu) {
     SetAbsY(cpu, 0xf679, TASK_WORD_D, 0);
     for (unsigned i = 0; i < 4; ++i)
         StaAbsY(cpu, (uint16_t)(0xf67f + 3 * i), (uint16_t)(TASK_WORD_H + 128 * i));
-    SetTaskUpdate(cpu, 0xf68b, 0x84f6af);   /* SkyCompanionUpdate */
+    SetTaskUpdate(cpu, 0xf68b, AT(SkyCompanionUpdate));
     do {
         SLEEP(0xf697, 0);
         LdaAbsY(cpu, 0xf69e, TASK_WORD_D);
     } while (Bpl(cpu, 0xf6a1));
     SetAbsY(cpu, 0xf6a3, TASK_CALLBACK_PC, 0);
     LdyDp(cpu, 0xf6a9, DP_TASK);
-    JmpLong(cpu, 0xf6ab, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf6ab, KdcHleTaskFree);
     }
 }
 
@@ -478,10 +469,10 @@ static RecompReturn SkyCompanionUpdate(CpuState *cpu) {
     /* To the figure. */
     LdaAbsY(cpu, 0xf6af, TASK_WORD_A);
     Tax(cpu, 0xf6b2);
-    LdaAbsX(cpu, 0xf6b3, TASK_X);
-    StaAbsY(cpu, 0xf6b6, TASK_X);
-    LdaAbsX(cpu, 0xf6b9, TASK_Y);
-    StaAbsY(cpu, 0xf6bc, TASK_Y);
+    LdaAbsX(cpu, 0xf6b3, TASK_SCREEN_X);
+    StaAbsY(cpu, 0xf6b6, TASK_SCREEN_X);
+    LdaAbsX(cpu, 0xf6b9, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0xf6bc, TASK_SCREEN_Y);
     GUEST_CALL(JsrBody(cpu, 0xf6bf, SkyCompanionAnimate));
     GUEST_CALL(JsrBody(cpu, 0xf6c2, SkyCompanionColors));
     return Rtl(cpu, 0xf6c5);
@@ -531,7 +522,7 @@ static RecompReturn SkyCompanionUpload(CpuState *cpu) {
         StaDp(cpu, 0xf72c, 0x20);
     }
     LdaDp(cpu, 0xf72e, 0x20);
-    GUEST_CALL(JslGuest(cpu, 0xf730, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xf730, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xf734, DP_TASK);
     return Rts(cpu, 0xf736);
 }
@@ -564,7 +555,7 @@ static RecompReturn SkyCompanionColors(CpuState *cpu) {
     Plx(cpu, 0xf7a3);
     LdaImm(cpu, 0xf7a4, 8);
     LdyImm(cpu, 0xf7a7, COLOR_COMPANION);
-    GUEST_CALL(JslGuest(cpu, 0xf7aa, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xf7aa, AT(KdcHlePaletteCopy)));
     LdyDp(cpu, 0xf7ae, DP_TASK);
     return Rts(cpu, 0xf7b0);
 }
@@ -584,8 +575,7 @@ static RecompReturn SkySwitchBurst(CpuState *cpu) {
         JmpAbs(cpu, 0xf7e2);
     }
     LdyDp(cpu, 0xf7e5, DP_TASK);
-    JmpLong(cpu, 0xf7e7, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf7e7, KdcHleTaskFree);
     }
 }
 
@@ -620,22 +610,21 @@ static RecompReturn SkySwitchStar(CpuState *cpu) {
     IncTask(cpu, 0xf860, TASK_ANIMATION);
     SLEEP(0xf864, 3);
     LdyDp(cpu, 0xf86b, DP_TASK);
-    JmpLong(cpu, 0xf86d, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf86d, KdcHleTaskFree);
     }
 }
 
 /* $84:F871: Y = the star. Start it a random distance off and give it a random slow speed,
  * down, or up if TASK_WORD_A is set. */
 static RecompReturn SkySwitchStarDrift(CpuState *cpu) {
-    GUEST_CALL(JslGuest(cpu, 0xf871, 0x8087dd));   /* KdcHleRandom */
+    GUEST_CALL(JslGuest(cpu, 0xf871, AT(KdcHleRandom)));
     AndImm(cpu, 0xf875, 7);
     AslA(cpu, 0xf878);
     Tax(cpu, 0xf879);
     LdyDp(cpu, 0xf87a, DP_TASK);
-    LdaAbsY(cpu, 0xf87c, TASK_Y);
+    LdaAbsY(cpu, 0xf87c, TASK_SCREEN_Y);
     AddLongX(cpu, 0xf87f, SKY_STAR_OFFSETS);
-    StaAbsY(cpu, 0xf884, TASK_Y);
+    StaAbsY(cpu, 0xf884, TASK_SCREEN_Y);
     /* Up on the way out. */
     LdaAbsY(cpu, 0xf887, TASK_WORD_A);
     if (!Beq(cpu, 0xf88a)) {
@@ -671,7 +660,7 @@ static RecompReturn StarsSwapTask(CpuState *cpu) {
     StzAbsX(cpu, 0xf8db, TASK_WORD_B);
     IncA(cpu, 0xf8de);
     StaAbsX(cpu, 0xf8df, TASK_WORD_A);
-    SetTaskUpdate(cpu, 0xf8e2, 0x84f916);   /* StarsSwapUploads */
+    SetTaskUpdate(cpu, 0xf8e2, AT(StarsSwapUploads));
     SetAbsY(cpu, 0xf8ee, TASK_LOOPS, 0x10);
     for (;;) {
         /* Show the stars in the other player's colors and back. */
@@ -685,8 +674,7 @@ static RecompReturn StarsSwapTask(CpuState *cpu) {
     }
     GUEST_CALL(JsrBody(cpu, 0xf90d, StarsSwapOwners));
     LdyDp(cpu, 0xf910, DP_TASK);
-    JmpLong(cpu, 0xf912, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf912, KdcHleTaskFree);
     }
 }
 
@@ -702,7 +690,7 @@ static RecompReturn StarsSwapUploads(CpuState *cpu) {
         StaAbsY(cpu, 0xf92a, TASK_WORD_B);
         Txa(cpu, 0xf92d);
         LdaWordTable(cpu, 0xf92e, STARS_SWAP_UPLOADS);
-        GUEST_CALL(JslGuest(cpu, 0xf934, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xf934, AT(KdcHleUploadListQueue)));
     }
     return Rtl(cpu, 0xf938);
 }
@@ -757,8 +745,8 @@ static RecompReturn StarsSwapOwners(CpuState *cpu) {
         }
     }
     /* Show the new counts. */
-    GUEST_CALL(JslBody(cpu, 0xf995, 0x83, BuildTwoPlayerStarColumns));
-    GUEST_CALL(JslBody(cpu, 0xf999, 0x83, UploadTwoPlayerStarColumns));
+    GUEST_CALL(JslBody(cpu, 0xf995, BuildTwoPlayerStarColumns));
+    GUEST_CALL(JslBody(cpu, 0xf999, UploadTwoPlayerStarColumns));
     return Rts(cpu, 0xf99d);
 }
 

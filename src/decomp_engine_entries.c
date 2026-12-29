@@ -13,8 +13,7 @@
 
 enum {
     /* Memory and tables. */
-    LAG = 0x4b, FRAME_FLAG = 0x4d, BRIGHTNESS = 0x7e, OBSEL_SHADOW = 0x82, BGMODE_SHADOW = 0x83,
-    FADE_BUSY = 0xab,
+   LAG = 0x4b, FRAME_FLAG = 0x4d, OBSEL_SHADOW = 0x82, BGMODE_SHADOW = 0x83,
 
     /* Values. */
     FORCED_BLANK = 0x80,
@@ -159,7 +158,7 @@ static RecompReturn ShiftRightSigned(CpuState *cpu) {
 static RecompReturn SoundEffectsStop(CpuState *cpu) {
     Sep(cpu, 0xb5ca, 0x20);
     LdaImm(cpu, 0xb5cc, 0);
-    StaLong(cpu, 0xb5ce, 0x002141);
+    StaLong(cpu, 0xb5ce, APU_EFFECT);
     Rep(cpu, 0xb5d2, 0x20);
     Bra(cpu, 0xb5d4);
     return JumpAway(cpu, 0x80b5e3);
@@ -168,20 +167,20 @@ static RecompReturn SoundEffectsStop(CpuState *cpu) {
 /* $80:BBAA: For callers in other banks: work out the first column of tiles that the camera
  * shows. */
 static RecompReturn CameraColumnLong(CpuState *cpu) {
-    GUEST_CALL(JsrGuest(cpu, 0xbbaa, 0x80bbae));   /* KdcHleTilemapCameraColumn */
+    GUEST_CALL(JsrGuest(cpu, 0xbbaa, AT(KdcHleTilemapCameraColumn)));
     return Rtl(cpu, 0xbbad);
 }
 
 /* $80:BBBF: For callers in other banks: work out the first row of tiles that the camera
  * shows. */
 static RecompReturn CameraRowLong(CpuState *cpu) {
-    GUEST_CALL(JsrGuest(cpu, 0xbbbf, 0x80bbc3));   /* KdcHleTilemapCameraRow */
+    GUEST_CALL(JsrGuest(cpu, 0xbbbf, AT(KdcHleTilemapCameraRow)));
     return Rtl(cpu, 0xbbc2);
 }
 
 /* $80:BBD4: For callers in other banks: assemble one row of the course's tilemap. */
 static RecompReturn TilemapRowDrawLong(CpuState *cpu) {
-    GUEST_CALL(JsrGuest(cpu, 0xbbd4, 0x80bbd8));   /* KdcHleTilemapDrawRow */
+    GUEST_CALL(JsrGuest(cpu, 0xbbd4, AT(KdcHleTilemapDrawRow)));
     return Rtl(cpu, 0xbbd7);
 }
 

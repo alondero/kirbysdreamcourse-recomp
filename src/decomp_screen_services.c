@@ -16,7 +16,7 @@
 
 enum {
     /* Memory and tables. */
-    DISPLAY_SHADOW = 0x7d, BRIGHTNESS = 0x7e, FADE_REQUEST = 0x7f, OBSEL_SHADOW = 0x82,
+   DISPLAY_SHADOW = 0x7d, FADE_REQUEST = 0x7f, OBSEL_SHADOW = 0x82,
     BGMODE_SHADOW = 0x83, BG12NBA_SHADOW = 0x84, BG34NBA_SHADOW = 0x85, BG_SCROLL_X = 0x86,
     BG_SCROLL_Y = 0x88, BG2_SCROLL_X = 0x8a, BG2_SCROLL_Y = 0x8c, BG3_SCROLL_X = 0x8e,
     BG3_SCROLL_Y = 0x90, BG4_SCROLL_X = 0x92, BG4_SCROLL_Y = 0x94, LAYER_1_TILES = 0x0820,
@@ -216,7 +216,7 @@ static RecompReturn Layer4Setup(CpuState *cpu) {
  * no sprites. */
 RecompReturn SpritesClear(CpuState *cpu) {
     Rep(cpu, 0x8860, 0x20);
-    GUEST_CALL(JslGuest(cpu, 0x8862, 0x808823));   /* KdcSpriteQueueReset */
+    GUEST_CALL(JslGuest(cpu, 0x8862, AT(KdcSpriteQueueReset)));
     return KdcHleOamFinish(cpu);
 }
 
@@ -267,13 +267,13 @@ static RecompReturn RandomOrderMake(CpuState *cpu) {
             IncDp(cpu, 0x8f03, 0x42);
             do {
                 /* A random cell below the count. */
-                GUEST_CALL(JslGuest(cpu, 0x8f05, 0x8087dd));   /* KdcHleRandom */
+                GUEST_CALL(JslGuest(cpu, 0x8f05, AT(KdcHleRandom)));
                 StaLong(cpu, 0x8f09, WRMPYB);
                 Nop(cpu, 0x8f0d);
                 Nop(cpu, 0x8f0e);
                 Nop(cpu, 0x8f0f);
                 LdaLong(cpu, 0x8f10, 0x004217);
-                JSR_AWAY(0x8f14, 0x808f2f);   /* RandomOrderPlace */
+                JSR_AWAY(0x8f14, AT(RandomOrderPlace));
                 IncDp(cpu, 0x8f17, 0x40);
                 LdaDp(cpu, 0x8f19, 0x40);
                 CmpDp(cpu, 0x8f1b, 0x42);
@@ -281,8 +281,8 @@ static RecompReturn RandomOrderMake(CpuState *cpu) {
             Bra(cpu, 0x8f1f);
         } else {
             do {
-                GUEST_CALL(JslGuest(cpu, 0x8f21, 0x8087dd));   /* KdcHleRandom */
-                JSR_AWAY(0x8f25, 0x808f2f);   /* RandomOrderPlace */
+                GUEST_CALL(JslGuest(cpu, 0x8f21, AT(KdcHleRandom)));
+                JSR_AWAY(0x8f25, AT(RandomOrderPlace));
                 IncDp(cpu, 0x8f28, 0x40);
             } while (Bne(cpu, 0x8f2a));
         }
@@ -323,9 +323,9 @@ static RecompReturn SpriteFrameStep(CpuState *cpu) {
     GUEST_RESUMABLE {
     Php(cpu, 0x8f4a);
     Rep(cpu, 0x8f4b, 0x30);
-    GUEST_CALL(JslGuest(cpu, 0x8f4d, 0x808866));   /* KdcHleOamFinish */
-    JSL_AWAY(0x8f51, 0x80845f);   /* KdcHleFrameWaitLong */
-    GUEST_CALL(JslGuest(cpu, 0x8f55, 0x808823));   /* KdcSpriteQueueReset */
+    GUEST_CALL(JslGuest(cpu, 0x8f4d, AT(KdcHleOamFinish)));
+    JSL_AWAY(0x8f51, AT(KdcHleFrameWaitLong));
+    GUEST_CALL(JslGuest(cpu, 0x8f55, AT(KdcSpriteQueueReset)));
     Plp(cpu, 0x8f59);
     return Rtl(cpu, 0x8f5a);
     }
@@ -336,12 +336,12 @@ static RecompReturn SpriteFrameStep(CpuState *cpu) {
  * the flags of the frame. */
 static RecompReturn MenuFrameStepBody(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslGuest(cpu, 0x8f5e, 0x80e0c0));   /* KdcHleTaskRunFrame */
-    GUEST_CALL(JslGuest(cpu, 0x8f62, 0x87808e));   /* KdcHleScriptRun */
-    GUEST_CALL(JslGuest(cpu, 0x8f66, 0x808866));   /* KdcHleOamFinish */
-    JSL_AWAY(0x8f6a, 0x80845f);   /* KdcHleFrameWaitLong */
-    GUEST_CALL(JslGuest(cpu, 0x8f6e, 0x808823));   /* KdcSpriteQueueReset */
-    GUEST_CALL(JslBody(cpu, 0x8f72, 0x80, FrameFlagsClear));
+    GUEST_CALL(JslGuest(cpu, 0x8f5e, AT(KdcHleTaskRunFrame)));
+    GUEST_CALL(JslGuest(cpu, 0x8f62, AT(KdcHleScriptRun)));
+    GUEST_CALL(JslGuest(cpu, 0x8f66, AT(KdcHleOamFinish)));
+    JSL_AWAY(0x8f6a, AT(KdcHleFrameWaitLong));
+    GUEST_CALL(JslGuest(cpu, 0x8f6e, AT(KdcSpriteQueueReset)));
+    GUEST_CALL(JslBody(cpu, 0x8f72, FrameFlagsClear));
     Plp(cpu, 0x8f76);
     return Rtl(cpu, 0x8f77);
     }
@@ -354,19 +354,19 @@ static RecompReturn WaitForFrame(CpuState *cpu) {
     GUEST_RESUMABLE {
     Php(cpu, 0x8f78);
     Rep(cpu, 0x8f79, 0x30);
-    GUEST_CALL(JslGuest(cpu, 0x8f7b, 0x80bf4d));   /* KdcHleCameraCommit */
-    GUEST_CALL(JslGuest(cpu, 0x8f7f, 0x80bef2));   /* KdcHleTilemapScroll */
-    GUEST_CALL(JslGuest(cpu, 0x8f83, 0x80e0c0));   /* KdcHleTaskRunFrame */
-    GUEST_CALL(JslGuest(cpu, 0x8f87, 0x87808e));   /* KdcHleScriptRun */
-    JSL_AWAY(0x8f8b, 0x8094c7);   /* ActorsRun */
-    GUEST_CALL(JslGuest(cpu, 0x8f8f, 0x808866));   /* KdcHleOamFinish */
-    JSL_AWAY(0x8f93, 0x80845f);   /* KdcHleFrameWaitLong */
+    GUEST_CALL(JslGuest(cpu, 0x8f7b, AT(KdcHleCameraCommit)));
+    GUEST_CALL(JslGuest(cpu, 0x8f7f, AT(KdcHleTilemapScroll)));
+    GUEST_CALL(JslGuest(cpu, 0x8f83, AT(KdcHleTaskRunFrame)));
+    GUEST_CALL(JslGuest(cpu, 0x8f87, AT(KdcHleScriptRun)));
+    JSL_AWAY(0x8f8b, AT(ActorsRun));
+    GUEST_CALL(JslGuest(cpu, 0x8f8f, AT(KdcHleOamFinish)));
+    JSL_AWAY(0x8f93, AT(KdcHleFrameWaitLong));
     LdaAbs(cpu, 0x8f97, LESSON);
     if (!Beq(cpu, 0x8f9a)) {
-        JSL_AWAY(0x8f9c, 0x82f7ee);   /* LessonText */
+        JSL_AWAY(0x8f9c, AT(LessonText));
     }
-    GUEST_CALL(JslGuest(cpu, 0x8fa0, 0x808823));   /* KdcSpriteQueueReset */
-    GUEST_CALL(JslBody(cpu, 0x8fa4, 0x80, FrameFlagsClear));
+    GUEST_CALL(JslGuest(cpu, 0x8fa0, AT(KdcSpriteQueueReset)));
+    GUEST_CALL(JslBody(cpu, 0x8fa4, FrameFlagsClear));
     Plp(cpu, 0x8fa8);
     return Rtl(cpu, 0x8fa9);
     }
@@ -378,7 +378,7 @@ static RecompReturn MenuWaitFrames(CpuState *cpu) {
     Rep(cpu, 0x8faa, 0x30);
     do {
         Pha(cpu, 0x8fac);
-        JSL_AWAY(0x8fad, 0x808f5b);
+        JSL_AWAY(0x8fad, AT(KdcFlowFrameStep));
         Pla(cpu, 0x8fb1);
         DecA(cpu, 0x8fb2);
     } while (Bne(cpu, 0x8fb3));
@@ -392,7 +392,7 @@ static RecompReturn WaitFrames(CpuState *cpu) {
     Rep(cpu, 0x8fb6, 0x30);
     do {
         Pha(cpu, 0x8fb8);
-        JSL_AWAY(0x8fb9, 0x808f78);   /* WaitForFrame */
+        JSL_AWAY(0x8fb9, AT(WaitForFrame));
         Pla(cpu, 0x8fbd);
         DecA(cpu, 0x8fbe);
     } while (Bne(cpu, 0x8fbf));
@@ -412,7 +412,7 @@ static RecompReturn ScreenFadeIn(CpuState *cpu) {
 static RecompReturn ScreenFadeInWait(CpuState *cpu) {
     GUEST_RESUMABLE {
     do {
-        JSL_AWAY(0x8fc8, 0x808f5b);
+        JSL_AWAY(0x8fc8, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0x8fcc, BRIGHTNESS);
         AndImm(cpu, 0x8fcf, 0xff);
         CmpImm(cpu, 0x8fd2, FULL_BRIGHTNESS);
@@ -432,7 +432,7 @@ static RecompReturn ScreenFadeOut(CpuState *cpu) {
 static RecompReturn ScreenFadeOutWait(CpuState *cpu) {
     GUEST_RESUMABLE {
     do {
-        JSL_AWAY(0x8fde, 0x808f5b);
+        JSL_AWAY(0x8fde, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0x8fe2, DISPLAY_SHADOW);
     } while (Bpl(cpu, 0x8fe5));
     return Rtl(cpu, 0x8fe7);
@@ -445,7 +445,7 @@ static RecompReturn CourseFadeIn(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbs(cpu, 0x8fe8, FADE_REQUEST, 0x101);
     do {
-        JSL_AWAY(0x8fee, 0x808f78);   /* WaitForFrame */
+        JSL_AWAY(0x8fee, AT(WaitForFrame));
         LdaAbs(cpu, 0x8ff2, BRIGHTNESS);
         AndImm(cpu, 0x8ff5, 0xff);
         CmpImm(cpu, 0x8ff8, 0xf);
@@ -460,7 +460,7 @@ static RecompReturn CourseFadeOut(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbs(cpu, 0x8ffe, FADE_REQUEST, FADE_OUT);
     do {
-        JSL_AWAY(0x9004, 0x808f78);   /* WaitForFrame */
+        JSL_AWAY(0x9004, AT(WaitForFrame));
         LdaAbs(cpu, 0x9008, DISPLAY_SHADOW);
     } while (Bpl(cpu, 0x900b));
     return Rtl(cpu, 0x900d);
@@ -528,28 +528,28 @@ RecompReturn DisplayLayoutApply(CpuState *cpu) {
     LdyAbsX(cpu, 0x905c, 0x02);
     LdaAbsX(cpu, 0x905f, 0x04);
     Tax(cpu, 0x9062);
-    GUEST_CALL(JslBody(cpu, 0x9063, 0x80, Layer1Setup));
+    GUEST_CALL(JslBody(cpu, 0x9063, Layer1Setup));
     Plx(cpu, 0x9067);
     /* Background 2. */
     Phx(cpu, 0x9068);
     LdyAbsX(cpu, 0x9069, 0x06);
     LdaAbsX(cpu, 0x906c, 0x08);
     Tax(cpu, 0x906f);
-    GUEST_CALL(JslBody(cpu, 0x9070, 0x80, Layer2Setup));
+    GUEST_CALL(JslBody(cpu, 0x9070, Layer2Setup));
     Plx(cpu, 0x9074);
     /* Background 3. */
     Phx(cpu, 0x9075);
     LdyAbsX(cpu, 0x9076, 0x0a);
     LdaAbsX(cpu, 0x9079, 0x0c);
     Tax(cpu, 0x907c);
-    GUEST_CALL(JslBody(cpu, 0x907d, 0x80, Layer3Setup));
+    GUEST_CALL(JslBody(cpu, 0x907d, Layer3Setup));
     Plx(cpu, 0x9081);
     /* Background 4. */
     Phx(cpu, 0x9082);
     LdyAbsX(cpu, 0x9083, 0x0e);
     LdaAbsX(cpu, 0x9086, 0x10);
     Tax(cpu, 0x9089);
-    GUEST_CALL(JslBody(cpu, 0x908a, 0x80, Layer4Setup));
+    GUEST_CALL(JslBody(cpu, 0x908a, Layer4Setup));
     Plx(cpu, 0x908e);
     Plb(cpu, 0x908f);
     return Rtl(cpu, 0x9090);
@@ -592,7 +592,7 @@ RecompReturn CopyCoursePalette(CpuState *cpu) {
         Plb(cpu, 0x9111);
         Plb(cpu, 0x9112);
         LdaDp(cpu, 0x9113, 0xb6);
-        GUEST_CALL(JslGuest(cpu, 0x9115, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0x9115, AT(KdcHlePaletteCopy)));
         Plb(cpu, 0x9119);
         LdyDp(cpu, 0x911a, 0xba);
         Bra(cpu, 0x911c);

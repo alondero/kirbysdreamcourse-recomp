@@ -14,22 +14,11 @@
 #include "decomp_script_vm.h"
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
 
 enum {
     CHANNEL_BYTES = 0x10,            /* eight channels, one word each */
-    CH_ACTOR = 0x6830,               /* actor offset; negative: channel free */
-    CH_VARIABLE = 0x6840,            /* address of the bound state variable */
-    CH_STATE = 0x6850,               /* value the running script belongs to */
-    CH_SCRIPTS = 0x6860,             /* table of scripts, one per state */
-    CH_CURSOR = 0x6870,
-    CH_DELAY = 0x6880,               /* passes until the script continues */
-    CH_CALLBACK = 0x6890,            /* called every pass; zero: none */
-    CH_RETURN = 0x68a0,              /* one level of script subroutine */
-    CH_LOOP_COUNT = 0x68b0,
-    CH_LOOP_START = 0x68c0,
 
-    ACTOR_POSE = 0x0b7e,
-    JUMP_TARGET = 0x1ee0,
     STATE_NONE = 0xffff,
     SCRIPT_BANK = 0x0087,
 };
@@ -41,10 +30,6 @@ enum {                               /* direct page */
     DP_STEP_UPLOAD = 0xda, DP_STEP_POSE = 0xdc, DP_STEP_DELAY = 0xde,
     DP_OPERAND = 0xe2, DP_DESTINATION = 0xe4,
 };
-#define UPLOAD_LIST_QUEUE 0x808696u
-#define PALETTE_COPY 0x8090c8u
-#define SOUND_EFFECT_PLAY 0x80b542u
-#define MUSIC_PLAY 0x80b4acu
 
 /* Where the machine continues. Each value is also a resume point. */
 typedef enum Stage {
@@ -175,7 +160,7 @@ static RecompReturn ReadDelay(CpuState *cpu, uint16_t pc, Stage *stage) {
 }
 static RecompReturn ReadUpload(CpuState *cpu, uint16_t pc) {      /* 10 bytes */
     ReadWord(cpu, pc);
-    return JslGuest(cpu, (uint16_t)(pc + 6), UPLOAD_LIST_QUEUE);
+    return JslGuest(cpu, (uint16_t)(pc + 6), AT(KdcHleUploadListQueue));
 }
 static void ReadPose(CpuState *cpu, uint16_t pc) {                /* 15 bytes */
     LdxDp(cpu, pc, DP_CHANNEL);
@@ -191,7 +176,7 @@ static RecompReturn ReadPalette(CpuState *cpu, uint16_t pc) {     /* 29 bytes */
     Tay(cpu, (uint16_t)(pc + 15));
     ReadByte(cpu, (uint16_t)(pc + 16));
     LdxDp(cpu, (uint16_t)(pc + 23), DP_OPERAND);
-    return JslGuest(cpu, (uint16_t)(pc + 25), PALETTE_COPY);
+    return JslGuest(cpu, (uint16_t)(pc + 25), AT(KdcHlePaletteCopy));
 }
 /* The selected four-byte record {source, first color, byte count}; A = index. */
 static RecompReturn CopySelectedPalette(CpuState *cpu, uint16_t pc) { /* 28 bytes */
@@ -209,7 +194,7 @@ static RecompReturn CopySelectedPalette(CpuState *cpu, uint16_t pc) { /* 28 byte
     LdaDpLongY(cpu, (uint16_t)(pc + 15), DP_CURSOR);
     AndImm(cpu, (uint16_t)(pc + 17), 0x00ff);
     Ply(cpu, (uint16_t)(pc + 20));
-    return JslGuest(cpu, (uint16_t)(pc + 21), PALETTE_COPY);
+    return JslGuest(cpu, (uint16_t)(pc + 21), AT(KdcHlePaletteCopy));
 }
 static void SkipPaletteTable(CpuState *cpu, uint16_t pc) {        /* 9 bytes */
     LdaDp(cpu, pc, DP_OPERAND);
@@ -291,7 +276,7 @@ static RecompReturn OpPoseDelay(CpuState *cpu, Stage *stage) {
 static RecompReturn OpStagedStep(CpuState *cpu, Stage *stage) {
     LdaDp(cpu, 0x8232, DP_STEP_UPLOAD);
     CmpImm(cpu, 0x8234, 0xffff);
-    if (!Beq(cpu, 0x8237)) GUEST_CALL(JslGuest(cpu, 0x8239, UPLOAD_LIST_QUEUE));
+    if (!Beq(cpu, 0x8237)) GUEST_CALL(JslGuest(cpu, 0x8239, AT(KdcHleUploadListQueue)));
     LdxDp(cpu, 0x823d, DP_CHANNEL);
     LdaDp(cpu, 0x823f, DP_STEP_POSE);
     CmpImm(cpu, 0x8241, 0x00ff);
@@ -363,7 +348,7 @@ static RecompReturn OpUploadSelected(CpuState *cpu, Stage *stage) {
     AslA(cpu, 0x835e);
     Tay(cpu, 0x835f);
     LdaDpLongY(cpu, 0x8360, DP_CURSOR);
-    GUEST_CALL(JslGuest(cpu, 0x8362, UPLOAD_LIST_QUEUE));
+    GUEST_CALL(JslGuest(cpu, 0x8362, AT(KdcHleUploadListQueue)));
     LdaDp(cpu, 0x8366, DP_OPERAND);
     AslA(cpu, 0x8368);
     SkipTable(cpu, 0x8369);
@@ -382,7 +367,7 @@ static RecompReturn OpUploadSelectedDelay(CpuState *cpu, Stage *stage) {
     Tay(cpu, 0x8396);
     Phx(cpu, 0x8397);
     LdaDpLongY(cpu, 0x8398, DP_CURSOR);
-    GUEST_CALL(JslGuest(cpu, 0x839a, UPLOAD_LIST_QUEUE));
+    GUEST_CALL(JslGuest(cpu, 0x839a, AT(KdcHleUploadListQueue)));
     Plx(cpu, 0x839e);
     LdaDp(cpu, 0x839f, DP_OPERAND);
     AslA(cpu, 0x83a1);
@@ -555,12 +540,12 @@ static RecompReturn OpDelaySelected(CpuState *cpu, Stage *stage) {
 }
 static RecompReturn OpSoundEffect(CpuState *cpu, Stage *stage) {
     ReadByte(cpu, 0x856b);
-    GUEST_CALL(JslGuest(cpu, 0x8572, SOUND_EFFECT_PLAY));
+    GUEST_CALL(JslGuest(cpu, 0x8572, AT(KdcHleSoundEffectPlay)));
     return NextOpcode(cpu, 0x8576, stage);
 }
 static RecompReturn OpMusic(CpuState *cpu, Stage *stage) {
     ReadByte(cpu, 0x8579);
-    GUEST_CALL(JslGuest(cpu, 0x8580, MUSIC_PLAY));
+    GUEST_CALL(JslGuest(cpu, 0x8580, AT(KdcHleMusicPlay)));
     return NextOpcode(cpu, 0x8584, stage);
 }
 /* Hold until the state changes. The delay runs out after 65,535 passes, which

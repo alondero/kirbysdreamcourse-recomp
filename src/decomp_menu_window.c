@@ -14,7 +14,7 @@
 enum {
     /* Memory and tables. */
     WINDOW_UPLOAD = 0x1811, WINDOW_UPLOAD_SIZE = 0x1812, WINDOW_SOURCE_BANK = 0x1816,
-    WINDOW_UPLOAD_END = 0x1819, SCREEN_TILES = 0xdadc, TEXT_PALETTES = 0x83b4ac,
+   WINDOW_UPLOAD_END = 0x1819, TEXT_PALETTES = 0x83b4ac,
     WINDOW_ORNAMENT = 0x93f556,
 
     /* Direct page. */
@@ -74,7 +74,7 @@ static RecompReturn MenuWindow(CpuState *cpu) {
     StaAbs(cpu, 0xb39f, WINDOW_PLACE);
     SetAbs(cpu, 0xb3a2, WINDOW_UPLOAD_END, 0xff);
     /* Draw the text, then queue the upload. */
-    JSL_AWAY(0xb3a8, 0x83b406);   /* WindowTextStart */
+    JSL_AWAY(0xb3a8, AT(WindowTextStart));
     GUEST_CALL(QueueUpload(cpu, 0xb3ac, 0x1811));
     return Rtl(cpu, 0xb3b3);
     }
@@ -114,7 +114,7 @@ static RecompReturn MenuWindowPrint(CpuState *cpu) {
     SetDp(cpu, 0xb3f2, RIGHT_COLUMN, 0x1a);
     SetDp(cpu, 0xb3f7, TILES, 0xdadc);
     SetDp(cpu, 0xb3fc, TILES_BANK, 0x7e);
-    JSL_AWAY(0xb401, 0x83b406);   /* WindowTextStart */
+    JSL_AWAY(0xb401, AT(WindowTextStart));
     return Rtl(cpu, 0xb405);
     }
 }
@@ -172,7 +172,7 @@ static RecompReturn WindowTextDraw(CpuState *cpu) {
         CmpDp(cpu, 0xb448, RIGHT_COLUMN);
         if (!Bcc(cpu, 0xb44a)) break;
     }
-    return JumpAway(cpu, 0x83b44c);
+    return JumpAway(cpu, AT(WindowTextNewLine));
 at_b457:
     /* Codes $F0-$FF: keep the tile offset and jump through the table. */
     StxDp(cpu, 0xb457, 0xb6);
@@ -194,7 +194,7 @@ static RecompReturn WindowTextNewLine(CpuState *cpu) {
     StaDp(cpu, 0xb450, COLUMN);
     GUEST_CALL(JsrBody(cpu, 0xb452, WindowTileOffset));
     Bra(cpu, 0xb455);
-    return JumpAway(cpu, 0x83b412);
+    return JumpAway(cpu, AT(WindowTextDraw));
 }
 
 /* $83:B48A: Y = control code $F6-$FD. Take the tile attributes for the next characters from

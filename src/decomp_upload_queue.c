@@ -11,6 +11,13 @@
 #include "decomp_upload_queue.h"
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
+
+/* Bodies that this unit calls directly, for JslBody and JmlBody. */
+enum {
+    AT_UploadQueue = AT(KdcHleUploadQueue),
+    AT_HdmaChannelStageLong = AT(KdcHleHdmaChannelStageLong),
+};
 
 enum {
     HDMA_STAGE = 0x0018,             /* control|register, table, bank, $43x0, bit */
@@ -24,9 +31,7 @@ enum {
     NMI_WAIT_DONE = 0x004d,
     DISPLAY_SHADOW = 0x007d,         /* word; bit 15 is forced blank */
     PALETTE_DIRTY = 0x00a0,          /* bit 0: colors 0-127, bit 1: 128-255 */
-    REQUEST_RING = 0x0200,
     PALETTE_SHADOW = 0x0400,
-    WINDOW_HDMA = 0x0836,
 
     REQUEST_SIZE = 8,
     REQUEST_RING_MASK = 0x01ff,
@@ -130,7 +135,7 @@ static RecompReturn UploadListQueue(CpuState *cpu) {
         Iny(cpu, 0x86cd);
         Iny(cpu, 0x86ce);
         LdaImm(cpu, 0x86cf, REQUEST);
-        GUEST_CALL(JslBody(cpu, 0x86d2, 0x80, UploadQueue));
+        GUEST_CALL(JslBody(cpu, 0x86d2, UploadQueue));
     }
     Plb(cpu, 0x86e2);
     Pld(cpu, 0x86e3);
@@ -227,7 +232,7 @@ static RecompReturn StageWindowHdma(CpuState *cpu, uint16_t pc, uint16_t control
     StaAbs(cpu, (uint16_t)(pc + 0x9), WINDOW_HDMA);
     LdaImm(cpu, (uint16_t)(pc + 0xc), 4);
     LdxImm(cpu, (uint16_t)(pc + 0xf), WINDOW_HDMA);
-    GUEST_CALL(JslBody(cpu, (uint16_t)(pc + 0x12), 0x80, HdmaChannelStageLong));
+    GUEST_CALL(JslBody(cpu, (uint16_t)(pc + 0x12), HdmaChannelStageLong));
     Plp(cpu, (uint16_t)(pc + 0x16));
     return Rtl(cpu, (uint16_t)(pc + 0x17));
 }

@@ -17,11 +17,8 @@
 
 enum {
     /* Memory and tables. */
-    BALL_SPRITE_X = 0x091e, BALL_SPRITE_Y = 0x093e, TASK_WORD_B = 0x531c, TASK_WORD_H = 0x551c,
-    TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c, BOOSTER_STARS_LEFT = 0x6996,
-    BOOSTER_EFFECT_PLAYER = 0x6998, BOOST_TIMER = 0x699a, WARP_READY = 0x699c,
-    PLAYER_VELOCITY_X = 0xd87a, PLAYER_VELOCITY_Y = 0xd87e, PLAYER_LAYER = 0xd95e,
-    HEADING_HALF_STEP = 0xd9de, FLOOR_KIND = 0xda0a,
+   BOOSTER_STARS_LEFT = 0x6996,
+   BOOSTER_EFFECT_PLAYER = 0x6998, 
 
     /* Values. */
     FLOOR_FIRST_BOOSTER = 0x18, FLOOR_AFTER_BOOSTERS = 0x1c, TASK_BOOSTER_STAR = 0x3e,
@@ -44,9 +41,9 @@ static RecompReturn WarpVanishTask(CpuState *cpu) {
     LdaAbsX(cpu, 0xce1d, BALL_BUCKET);
     StaAbsY(cpu, 0xce20, TASK_SPRITE_BUCKET);
     LdaAbsX(cpu, 0xce23, BALL_SPRITE_X);
-    StaAbsY(cpu, 0xce26, TASK_X);
+    StaAbsY(cpu, 0xce26, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xce29, BALL_SPRITE_Y);
-    StaAbsY(cpu, 0xce2c, TASK_Y);
+    StaAbsY(cpu, 0xce2c, TASK_SCREEN_Y);
     SetAbsY(cpu, 0xce2f, TASK_ANIMATION, 0xffff);
     SLEEP(0xce35, 1);
     /* The ball itself lights up for two frames, in the picture for its layer. */
@@ -79,8 +76,7 @@ static RecompReturn WarpVanishTask(CpuState *cpu) {
     /* Now the ball may move to the other warp. */
     IncAbs(cpu, 0xceab, WARP_READY);
     LdyDp(cpu, 0xceae, DP_TASK);
-    JmpLong(cpu, 0xceb0, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xceb0, KdcHleTaskFree);
     }
 }
 
@@ -91,9 +87,9 @@ static RecompReturn WarpAppearTask(CpuState *cpu) {
     /* At the ball, in its sprite bucket. */
     LdxAbsY(cpu, 0xceb4, TASK_WORD_H);
     LdaAbsX(cpu, 0xceb7, BALL_SPRITE_X);
-    StaAbsY(cpu, 0xceba, TASK_X);
+    StaAbsY(cpu, 0xceba, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xcebd, BALL_SPRITE_Y);
-    StaAbsY(cpu, 0xcec0, TASK_Y);
+    StaAbsY(cpu, 0xcec0, TASK_SCREEN_Y);
     LdaAbsX(cpu, 0xcec3, BALL_BUCKET);
     StaAbsY(cpu, 0xcec6, TASK_SPRITE_BUCKET);
     /* The same pictures: the first three are the slow ones. */
@@ -121,8 +117,7 @@ static RecompReturn WarpAppearTask(CpuState *cpu) {
     /* The ball may be shown. */
     StzAbs(cpu, 0xcf24, WARP_READY);
     LdyDp(cpu, 0xcf27, DP_TASK);
-    JmpLong(cpu, 0xcf29, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcf29, KdcHleTaskFree);
     }
 }
 
@@ -135,14 +130,13 @@ static RecompReturn BoosterEffectTask(CpuState *cpu) {
         SetAbs(cpu, 0xcf2d, BOOST_TIMER, 0xffff);
         LdaAbsY(cpu, 0xcf33, TASK_WORD_H);
         StaAbs(cpu, 0xcf36, BOOSTER_EFFECT_PLAYER);
-        JSR_AWAY(0xcf39, 0x85cf4e);   /* BoosterStarsThrow */
+        JSR_AWAY(0xcf39, AT(BoosterStarsThrow));
         SLEEP(0xcf3c, 7);
         /* Nobody cleared it: the ball has left the booster. */
         LdaAbs(cpu, 0xcf43, BOOST_TIMER);
     } while (Beq(cpu, 0xcf46));
     LdyDp(cpu, 0xcf48, DP_TASK);
-    JmpLong(cpu, 0xcf4a, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcf4a, KdcHleTaskFree);
     }
 }
 
@@ -208,14 +202,14 @@ static RecompReturn BoosterStarsCreate(CpuState *cpu) {
     do {
         /* One star at the ball. */
         LdaImm(cpu, 0xcf97, TASK_BOOSTER_STAR);
-        GUEST_CALL(JslGuest(cpu, 0xcf9a, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+        GUEST_CALL(JslGuest(cpu, 0xcf9a, AT(KdcHleTaskCreateWorld)));
         LdaAbs(cpu, 0xcf9e, HEADING_HALF_STEP);
         StaAbsY(cpu, 0xcfa1, TASK_CLONE_NUMBER);
         LdxAbs(cpu, 0xcfa4, BOOSTER_EFFECT_PLAYER);
         LdaAbsX(cpu, 0xcfa7, BALL_SPRITE_X);
-        StaAbsY(cpu, 0xcfaa, TASK_X);
+        StaAbsY(cpu, 0xcfaa, TASK_SCREEN_X);
         LdaAbsX(cpu, 0xcfad, BALL_SPRITE_Y);
-        StaAbsY(cpu, 0xcfb0, TASK_Y);
+        StaAbsY(cpu, 0xcfb0, TASK_SCREEN_Y);
         /* In front of the ball or behind it, by the way it rolls. */
         LdaAbsX(cpu, 0xcfb3, BALL_BUCKET);
         LdxAbs(cpu, 0xcfb6, HEADING_HALF_STEP);
@@ -227,7 +221,7 @@ static RecompReturn BoosterStarsCreate(CpuState *cpu) {
         IncA(cpu, 0xcfc3);
     at_cfc4:
         StaAbsY(cpu, 0xcfc4, TASK_SPRITE_BUCKET);
-        SetTaskDraw(cpu, 0xcfc7, 0x80e96c);   /* TaskMotionDrawWorld */
+        SetTaskDraw(cpu, 0xcfc7, AT(TaskMotionDrawWorld));
         /* The star's number in the group picks its script. */
         LdaAbs(cpu, 0xcfd3, BOOSTER_STARS_LEFT);
         StaAbsY(cpu, 0xcfd6, TASK_WORD_B);
@@ -240,7 +234,7 @@ static RecompReturn BoosterStarsCreate(CpuState *cpu) {
 /* $85:CFE1: Task $3E, $531C = number of the star (0-3), clone number = heading step of the
  * ball (0-15). Jumps to the four stars of that heading. */
 static RecompReturn BoosterStarTask(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xcfe1, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xcfe1, TaskMotionClear));
     LdaAbsY(cpu, 0xcfe5, TASK_CLONE_NUMBER);
     CmpImm(cpu, 0xcfe8, 0x10);
     while (Bcs(cpu, 0xcfeb)) {}
@@ -275,8 +269,7 @@ static RecompReturn BoosterStarStep0First(CpuState *cpu) {
     SHOW_FRAME(0xd05e, 4, 1);
     SHOW_FRAME(0xd063, 4, 1);
     LdyDp(cpu, 0xd068, DP_TASK);
-    JmpLong(cpu, 0xd06a, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd06a, KdcHleTaskFree);
     }
 }
 
@@ -296,8 +289,7 @@ static RecompReturn BoosterStarStep0Second(CpuState *cpu) {
     SHOW_FRAME(0xd0a5, 4, 2);
     SHOW_FRAME(0xd0aa, 4, 2);
     LdyDp(cpu, 0xd0af, DP_TASK);
-    JmpLong(cpu, 0xd0b1, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd0b1, KdcHleTaskFree);
     }
 }
 
@@ -313,8 +305,7 @@ static RecompReturn BoosterStarStep0Third(CpuState *cpu) {
     SHOW_FRAME(0xd0db, 3, 1);
     SHOW_FRAME(0xd0e0, 4, 1);
     LdyDp(cpu, 0xd0e5, DP_TASK);
-    JmpLong(cpu, 0xd0e7, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd0e7, KdcHleTaskFree);
     }
 }
 
@@ -331,8 +322,7 @@ static RecompReturn BoosterStarStep0Fourth(CpuState *cpu) {
     SHOW_FRAME(0xd111, 4, 1);
     SHOW_FRAME(0xd116, 4, 1);
     LdyDp(cpu, 0xd11b, DP_TASK);
-    JmpLong(cpu, 0xd11d, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd11d, KdcHleTaskFree);
     }
 }
 
@@ -362,8 +352,7 @@ static RecompReturn BoosterStarStep1First(CpuState *cpu) {
     SHOW_FRAME(0xd16d, 4, 2);
     SHOW_FRAME(0xd172, 4, 0);
     LdyDp(cpu, 0xd177, DP_TASK);
-    JmpLong(cpu, 0xd179, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd179, KdcHleTaskFree);
     }
 }
 
@@ -383,8 +372,7 @@ static RecompReturn BoosterStarStep1Second(CpuState *cpu) {
     SHOW_FRAME(0xd1b4, 2, 2);
     SHOW_FRAME(0xd1b9, 4, 1);
     LdyDp(cpu, 0xd1be, DP_TASK);
-    JmpLong(cpu, 0xd1c0, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd1c0, KdcHleTaskFree);
     }
 }
 
@@ -403,8 +391,7 @@ static RecompReturn BoosterStarStep1Third(CpuState *cpu) {
     SHOW_FRAME(0xd1f6, 0, 2);
     SHOW_FRAME(0xd1fb, 4, 2);
     LdyDp(cpu, 0xd200, DP_TASK);
-    JmpLong(cpu, 0xd202, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd202, KdcHleTaskFree);
     }
 }
 
@@ -420,8 +407,7 @@ static RecompReturn BoosterStarStep1Fourth(CpuState *cpu) {
     SHOW_FRAME(0xd22c, 3, 2);
     SHOW_FRAME(0xd231, 4, 2);
     LdyDp(cpu, 0xd236, DP_TASK);
-    JmpLong(cpu, 0xd238, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd238, KdcHleTaskFree);
     }
 }
 
@@ -450,8 +436,7 @@ static RecompReturn BoosterStarStep2First(CpuState *cpu) {
     SHOW_FRAME(0xd283, 0, 2);
     SHOW_FRAME(0xd288, 4, 2);
     LdyDp(cpu, 0xd28d, DP_TASK);
-    JmpLong(cpu, 0xd28f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd28f, KdcHleTaskFree);
     }
 }
 
@@ -470,8 +455,7 @@ static RecompReturn BoosterStarStep2Second(CpuState *cpu) {
     SHOW_FRAME(0xd2c5, 0, 1);
     SHOW_FRAME(0xd2ca, 4, 2);
     LdyDp(cpu, 0xd2cf, DP_TASK);
-    JmpLong(cpu, 0xd2d1, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd2d1, KdcHleTaskFree);
     }
 }
 
@@ -490,8 +474,7 @@ static RecompReturn BoosterStarStep2Third(CpuState *cpu) {
     SHOW_FRAME(0xd307, 4, 1);
     SHOW_FRAME(0xd30c, 4, 1);
     LdyDp(cpu, 0xd311, DP_TASK);
-    JmpLong(cpu, 0xd313, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd313, KdcHleTaskFree);
     }
 }
 
@@ -508,8 +491,7 @@ static RecompReturn BoosterStarStep2Fourth(CpuState *cpu) {
     SHOW_FRAME(0xd33d, 0, 1);
     SHOW_FRAME(0xd342, 4, 1);
     LdyDp(cpu, 0xd347, DP_TASK);
-    JmpLong(cpu, 0xd349, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd349, KdcHleTaskFree);
     }
 }
 
@@ -538,8 +520,7 @@ static RecompReturn BoosterStarStep3First(CpuState *cpu) {
     SHOW_FRAME(0xd394, 3, 2);
     SHOW_FRAME(0xd399, 4, 2);
     LdyDp(cpu, 0xd39e, DP_TASK);
-    JmpLong(cpu, 0xd3a0, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd3a0, KdcHleTaskFree);
     }
 }
 
@@ -558,8 +539,7 @@ static RecompReturn BoosterStarStep3Second(CpuState *cpu) {
     SHOW_FRAME(0xd3d6, 4, 2);
     SHOW_FRAME(0xd3db, 4, 2);
     LdyDp(cpu, 0xd3e0, DP_TASK);
-    JmpLong(cpu, 0xd3e2, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd3e2, KdcHleTaskFree);
     }
 }
 
@@ -576,8 +556,7 @@ static RecompReturn BoosterStarStep3Third(CpuState *cpu) {
     SHOW_FRAME(0xd40c, 3, 1);
     SHOW_FRAME(0xd411, 4, 1);
     LdyDp(cpu, 0xd416, DP_TASK);
-    JmpLong(cpu, 0xd418, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd418, KdcHleTaskFree);
     }
 }
 
@@ -594,8 +573,7 @@ static RecompReturn BoosterStarStep3Fourth(CpuState *cpu) {
     SHOW_FRAME(0xd442, 4, 2);
     SHOW_FRAME(0xd447, 4, 2);
     LdyDp(cpu, 0xd44c, DP_TASK);
-    JmpLong(cpu, 0xd44e, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd44e, KdcHleTaskFree);
     }
 }
 
@@ -625,8 +603,7 @@ static RecompReturn BoosterStarStep4First(CpuState *cpu) {
     SHOW_FRAME(0xd49e, 3, 2);
     SHOW_FRAME(0xd4a3, 4, 2);
     LdyDp(cpu, 0xd4a8, DP_TASK);
-    JmpLong(cpu, 0xd4aa, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd4aa, KdcHleTaskFree);
     }
 }
 
@@ -645,8 +622,7 @@ static RecompReturn BoosterStarStep4Second(CpuState *cpu) {
     SHOW_FRAME(0xd4e0, 3, 2);
     SHOW_FRAME(0xd4e5, 4, 2);
     LdyDp(cpu, 0xd4ea, DP_TASK);
-    JmpLong(cpu, 0xd4ec, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd4ec, KdcHleTaskFree);
     }
 }
 
@@ -663,8 +639,7 @@ static RecompReturn BoosterStarStep4Third(CpuState *cpu) {
     SHOW_FRAME(0xd516, 3, 1);
     SHOW_FRAME(0xd51b, 4, 1);
     LdyDp(cpu, 0xd520, DP_TASK);
-    JmpLong(cpu, 0xd522, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd522, KdcHleTaskFree);
     }
 }
 
@@ -682,8 +657,7 @@ static RecompReturn BoosterStarStep4Fourth(CpuState *cpu) {
     SHOW_FRAME(0xd551, 4, 1);
     SHOW_FRAME(0xd556, 4, 1);
     LdyDp(cpu, 0xd55b, DP_TASK);
-    JmpLong(cpu, 0xd55d, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd55d, KdcHleTaskFree);
     }
 }
 
@@ -713,8 +687,7 @@ static RecompReturn BoosterStarStep5First(CpuState *cpu) {
     SHOW_FRAME(0xd5ad, 4, 1);
     SHOW_FRAME(0xd5b2, 4, 1);
     LdyDp(cpu, 0xd5b7, DP_TASK);
-    JmpLong(cpu, 0xd5b9, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd5b9, KdcHleTaskFree);
     }
 }
 
@@ -732,8 +705,7 @@ static RecompReturn BoosterStarStep5Second(CpuState *cpu) {
     SHOW_FRAME(0xd5ea, 3, 3);
     SHOW_FRAME(0xd5ef, 4, 3);
     LdyDp(cpu, 0xd5f4, DP_TASK);
-    JmpLong(cpu, 0xd5f6, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd5f6, KdcHleTaskFree);
     }
 }
 
@@ -750,8 +722,7 @@ static RecompReturn BoosterStarStep5Third(CpuState *cpu) {
     SHOW_FRAME(0xd620, 3, 1);
     SHOW_FRAME(0xd625, 4, 1);
     LdyDp(cpu, 0xd62a, DP_TASK);
-    JmpLong(cpu, 0xd62c, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd62c, KdcHleTaskFree);
     }
 }
 
@@ -769,8 +740,7 @@ static RecompReturn BoosterStarStep5Fourth(CpuState *cpu) {
     SHOW_FRAME(0xd65b, 3, 1);
     SHOW_FRAME(0xd660, 4, 1);
     LdyDp(cpu, 0xd665, DP_TASK);
-    JmpLong(cpu, 0xd667, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd667, KdcHleTaskFree);
     }
 }
 
@@ -799,8 +769,7 @@ static RecompReturn BoosterStarStep6First(CpuState *cpu) {
     SHOW_FRAME(0xd6b2, 0, 2);
     SHOW_FRAME(0xd6b7, 4, 2);
     LdyDp(cpu, 0xd6bc, DP_TASK);
-    JmpLong(cpu, 0xd6be, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd6be, KdcHleTaskFree);
     }
 }
 
@@ -819,8 +788,7 @@ static RecompReturn BoosterStarStep6Second(CpuState *cpu) {
     SHOW_FRAME(0xd6f4, 4, 2);
     SHOW_FRAME(0xd6f9, 4, 2);
     LdyDp(cpu, 0xd6fe, DP_TASK);
-    JmpLong(cpu, 0xd700, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd700, KdcHleTaskFree);
     }
 }
 
@@ -836,8 +804,7 @@ static RecompReturn BoosterStarStep6Third(CpuState *cpu) {
     SHOW_FRAME(0xd725, 3, 1);
     SHOW_FRAME(0xd72a, 4, 1);
     LdyDp(cpu, 0xd72f, DP_TASK);
-    JmpLong(cpu, 0xd731, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd731, KdcHleTaskFree);
     }
 }
 
@@ -854,8 +821,7 @@ static RecompReturn BoosterStarStep6Fourth(CpuState *cpu) {
     SHOW_FRAME(0xd75b, 4, 1);
     SHOW_FRAME(0xd760, 4, 1);
     LdyDp(cpu, 0xd765, DP_TASK);
-    JmpLong(cpu, 0xd767, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd767, KdcHleTaskFree);
     }
 }
 
@@ -884,8 +850,7 @@ static RecompReturn BoosterStarStep7First(CpuState *cpu) {
     SHOW_FRAME(0xd7b2, 3, 2);
     SHOW_FRAME(0xd7b7, 4, 2);
     LdyDp(cpu, 0xd7bc, DP_TASK);
-    JmpLong(cpu, 0xd7be, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd7be, KdcHleTaskFree);
     }
 }
 
@@ -904,8 +869,7 @@ static RecompReturn BoosterStarStep7Second(CpuState *cpu) {
     SHOW_FRAME(0xd7f4, 4, 2);
     SHOW_FRAME(0xd7f9, 4, 2);
     LdyDp(cpu, 0xd7fe, DP_TASK);
-    JmpLong(cpu, 0xd800, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd800, KdcHleTaskFree);
     }
 }
 
@@ -922,8 +886,7 @@ static RecompReturn BoosterStarStep7Third(CpuState *cpu) {
     SHOW_FRAME(0xd82a, 3, 1);
     SHOW_FRAME(0xd82f, 4, 1);
     LdyDp(cpu, 0xd834, DP_TASK);
-    JmpLong(cpu, 0xd836, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd836, KdcHleTaskFree);
     }
 }
 
@@ -939,8 +902,7 @@ static RecompReturn BoosterStarStep7Fourth(CpuState *cpu) {
     SHOW_FRAME(0xd85b, 2, 2);
     SHOW_FRAME(0xd860, 4, 2);
     LdyDp(cpu, 0xd865, DP_TASK);
-    JmpLong(cpu, 0xd867, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd867, KdcHleTaskFree);
     }
 }
 
@@ -968,8 +930,7 @@ static RecompReturn BoosterStarStep8First(CpuState *cpu) {
     SHOW_FRAME(0xd8b2, 3, 2);
     SHOW_FRAME(0xd8b7, 4, 1);
     LdyDp(cpu, 0xd8bc, DP_TASK);
-    JmpLong(cpu, 0xd8be, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd8be, KdcHleTaskFree);
     }
 }
 
@@ -989,8 +950,7 @@ static RecompReturn BoosterStarStep8Second(CpuState *cpu) {
     SHOW_FRAME(0xd8f9, 3, 1);
     SHOW_FRAME(0xd8fe, 4, 1);
     LdyDp(cpu, 0xd903, DP_TASK);
-    JmpLong(cpu, 0xd905, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd905, KdcHleTaskFree);
     }
 }
 
@@ -1007,8 +967,7 @@ static RecompReturn BoosterStarStep8Third(CpuState *cpu) {
     SHOW_FRAME(0xd92f, 3, 2);
     SHOW_FRAME(0xd934, 4, 2);
     LdyDp(cpu, 0xd939, DP_TASK);
-    JmpLong(cpu, 0xd93b, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd93b, KdcHleTaskFree);
     }
 }
 
@@ -1025,8 +984,7 @@ static RecompReturn BoosterStarStep8Fourth(CpuState *cpu) {
     SHOW_FRAME(0xd96a, 4, 1);
     SHOW_FRAME(0xd96f, 4, 1);
     LdyDp(cpu, 0xd974, DP_TASK);
-    JmpLong(cpu, 0xd976, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd976, KdcHleTaskFree);
     }
 }
 
@@ -1055,8 +1013,7 @@ static RecompReturn BoosterStarStep9First(CpuState *cpu) {
     SHOW_FRAME(0xd9c1, 3, 2);
     SHOW_FRAME(0xd9c6, 4, 2);
     LdyDp(cpu, 0xd9cb, DP_TASK);
-    JmpLong(cpu, 0xd9cd, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd9cd, KdcHleTaskFree);
     }
 }
 
@@ -1075,8 +1032,7 @@ static RecompReturn BoosterStarStep9Second(CpuState *cpu) {
     SHOW_FRAME(0xda03, 3, 2);
     SHOW_FRAME(0xda08, 4, 2);
     LdyDp(cpu, 0xda0d, DP_TASK);
-    JmpLong(cpu, 0xda0f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xda0f, KdcHleTaskFree);
     }
 }
 
@@ -1093,8 +1049,7 @@ static RecompReturn BoosterStarStep9Third(CpuState *cpu) {
     SHOW_FRAME(0xda39, 3, 1);
     SHOW_FRAME(0xda3e, 4, 1);
     LdyDp(cpu, 0xda43, DP_TASK);
-    JmpLong(cpu, 0xda45, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xda45, KdcHleTaskFree);
     }
 }
 
@@ -1111,8 +1066,7 @@ static RecompReturn BoosterStarStep9Fourth(CpuState *cpu) {
     SHOW_FRAME(0xda6f, 3, 2);
     SHOW_FRAME(0xda74, 4, 1);
     LdyDp(cpu, 0xda79, DP_TASK);
-    JmpLong(cpu, 0xda7b, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xda7b, KdcHleTaskFree);
     }
 }
 
@@ -1141,8 +1095,7 @@ static RecompReturn BoosterStarStep10First(CpuState *cpu) {
     SHOW_FRAME(0xdac6, 3, 2);
     SHOW_FRAME(0xdacb, 4, 2);
     LdyDp(cpu, 0xdad0, DP_TASK);
-    JmpLong(cpu, 0xdad2, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdad2, KdcHleTaskFree);
     }
 }
 
@@ -1161,8 +1114,7 @@ static RecompReturn BoosterStarStep10Second(CpuState *cpu) {
     SHOW_FRAME(0xdb08, 0, 2);
     SHOW_FRAME(0xdb0d, 3, 2);
     LdyDp(cpu, 0xdb12, DP_TASK);
-    JmpLong(cpu, 0xdb14, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdb14, KdcHleTaskFree);
     }
 }
 
@@ -1179,8 +1131,7 @@ static RecompReturn BoosterStarStep10Third(CpuState *cpu) {
     SHOW_FRAME(0xdb3e, 3, 1);
     SHOW_FRAME(0xdb43, 4, 1);
     LdyDp(cpu, 0xdb48, DP_TASK);
-    JmpLong(cpu, 0xdb4a, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdb4a, KdcHleTaskFree);
     }
 }
 
@@ -1197,8 +1148,7 @@ static RecompReturn BoosterStarStep10Fourth(CpuState *cpu) {
     SHOW_FRAME(0xdb74, 3, 2);
     SHOW_FRAME(0xdb79, 4, 2);
     LdyDp(cpu, 0xdb7e, DP_TASK);
-    JmpLong(cpu, 0xdb80, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdb80, KdcHleTaskFree);
     }
 }
 
@@ -1227,8 +1177,7 @@ static RecompReturn BoosterStarStep11First(CpuState *cpu) {
     SHOW_FRAME(0xdbcb, 3, 2);
     SHOW_FRAME(0xdbd0, 4, 2);
     LdyDp(cpu, 0xdbd5, DP_TASK);
-    JmpLong(cpu, 0xdbd7, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdbd7, KdcHleTaskFree);
     }
 }
 
@@ -1247,8 +1196,7 @@ static RecompReturn BoosterStarStep11Second(CpuState *cpu) {
     SHOW_FRAME(0xdc0d, 4, 1);
     SHOW_FRAME(0xdc12, 4, 1);
     LdyDp(cpu, 0xdc17, DP_TASK);
-    JmpLong(cpu, 0xdc19, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdc19, KdcHleTaskFree);
     }
 }
 
@@ -1265,8 +1213,7 @@ static RecompReturn BoosterStarStep11Third(CpuState *cpu) {
     SHOW_FRAME(0xdc43, 4, 2);
     SHOW_FRAME(0xdc48, 4, 1);
     LdyDp(cpu, 0xdc4d, DP_TASK);
-    JmpLong(cpu, 0xdc4f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdc4f, KdcHleTaskFree);
     }
 }
 
@@ -1282,8 +1229,7 @@ static RecompReturn BoosterStarStep11Fourth(CpuState *cpu) {
     SHOW_FRAME(0xdc74, 2, 2);
     SHOW_FRAME(0xdc79, 4, 2);
     LdyDp(cpu, 0xdc7e, DP_TASK);
-    JmpLong(cpu, 0xdc80, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdc80, KdcHleTaskFree);
     }
 }
 
@@ -1312,8 +1258,7 @@ static RecompReturn BoosterStarStep12First(CpuState *cpu) {
     SHOW_FRAME(0xdccb, 3, 1);
     SHOW_FRAME(0xdcd0, 4, 1);
     LdyDp(cpu, 0xdcd5, DP_TASK);
-    JmpLong(cpu, 0xdcd7, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdcd7, KdcHleTaskFree);
     }
 }
 
@@ -1332,8 +1277,7 @@ static RecompReturn BoosterStarStep12Second(CpuState *cpu) {
     SHOW_FRAME(0xdd0d, 4, 1);
     SHOW_FRAME(0xdd12, 4, 1);
     LdyDp(cpu, 0xdd17, DP_TASK);
-    JmpLong(cpu, 0xdd19, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdd19, KdcHleTaskFree);
     }
 }
 
@@ -1350,8 +1294,7 @@ static RecompReturn BoosterStarStep12Third(CpuState *cpu) {
     SHOW_FRAME(0xdd43, 3, 2);
     SHOW_FRAME(0xdd48, 4, 2);
     LdyDp(cpu, 0xdd4d, DP_TASK);
-    JmpLong(cpu, 0xdd4f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdd4f, KdcHleTaskFree);
     }
 }
 
@@ -1368,8 +1311,7 @@ static RecompReturn BoosterStarStep12Fourth(CpuState *cpu) {
     SHOW_FRAME(0xdd79, 4, 2);
     SHOW_FRAME(0xdd7e, 4, 2);
     LdyDp(cpu, 0xdd83, DP_TASK);
-    JmpLong(cpu, 0xdd85, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdd85, KdcHleTaskFree);
     }
 }
 
@@ -1398,8 +1340,7 @@ static RecompReturn BoosterStarStep13First(CpuState *cpu) {
     SHOW_FRAME(0xddd0, 3, 2);
     SHOW_FRAME(0xddd5, 4, 2);
     LdyDp(cpu, 0xddda, DP_TASK);
-    JmpLong(cpu, 0xdddc, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdddc, KdcHleTaskFree);
     }
 }
 
@@ -1418,8 +1359,7 @@ static RecompReturn BoosterStarStep13Second(CpuState *cpu) {
     SHOW_FRAME(0xde12, 3, 1);
     SHOW_FRAME(0xde17, 4, 1);
     LdyDp(cpu, 0xde1c, DP_TASK);
-    JmpLong(cpu, 0xde1e, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xde1e, KdcHleTaskFree);
     }
 }
 
@@ -1436,8 +1376,7 @@ static RecompReturn BoosterStarStep13Third(CpuState *cpu) {
     SHOW_FRAME(0xde48, 4, 2);
     SHOW_FRAME(0xde4d, 4, 1);
     LdyDp(cpu, 0xde52, DP_TASK);
-    JmpLong(cpu, 0xde54, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xde54, KdcHleTaskFree);
     }
 }
 
@@ -1454,8 +1393,7 @@ static RecompReturn BoosterStarStep13Fourth(CpuState *cpu) {
     SHOW_FRAME(0xde7e, 3, 1);
     SHOW_FRAME(0xde83, 4, 1);
     LdyDp(cpu, 0xde88, DP_TASK);
-    JmpLong(cpu, 0xde8a, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xde8a, KdcHleTaskFree);
     }
 }
 
@@ -1484,8 +1422,7 @@ static RecompReturn BoosterStarStep14First(CpuState *cpu) {
     SHOW_FRAME(0xded5, 3, 2);
     SHOW_FRAME(0xdeda, 4, 2);
     LdyDp(cpu, 0xdedf, DP_TASK);
-    JmpLong(cpu, 0xdee1, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdee1, KdcHleTaskFree);
     }
 }
 
@@ -1504,8 +1441,7 @@ static RecompReturn BoosterStarStep14Second(CpuState *cpu) {
     SHOW_FRAME(0xdf17, 3, 2);
     SHOW_FRAME(0xdf1c, 4, 2);
     LdyDp(cpu, 0xdf21, DP_TASK);
-    JmpLong(cpu, 0xdf23, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdf23, KdcHleTaskFree);
     }
 }
 
@@ -1522,8 +1458,7 @@ static RecompReturn BoosterStarStep14Third(CpuState *cpu) {
     SHOW_FRAME(0xdf4d, 3, 1);
     SHOW_FRAME(0xdf52, 4, 1);
     LdyDp(cpu, 0xdf57, DP_TASK);
-    JmpLong(cpu, 0xdf59, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdf59, KdcHleTaskFree);
     }
 }
 
@@ -1540,8 +1475,7 @@ static RecompReturn BoosterStarStep14Fourth(CpuState *cpu) {
     SHOW_FRAME(0xdf83, 4, 2);
     SHOW_FRAME(0xdf88, 4, 2);
     LdyDp(cpu, 0xdf8d, DP_TASK);
-    JmpLong(cpu, 0xdf8f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdf8f, KdcHleTaskFree);
     }
 }
 
@@ -1570,8 +1504,7 @@ static RecompReturn BoosterStarStep15First(CpuState *cpu) {
     SHOW_FRAME(0xdfda, 3, 2);
     SHOW_FRAME(0xdfdf, 4, 2);
     LdyDp(cpu, 0xdfe4, DP_TASK);
-    JmpLong(cpu, 0xdfe6, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdfe6, KdcHleTaskFree);
     }
 }
 
@@ -1589,8 +1522,7 @@ static RecompReturn BoosterStarStep15Second(CpuState *cpu) {
     SHOW_FRAME(0xe017, 2, 2);
     SHOW_FRAME(0xe01c, 4, 1);
     LdyDp(cpu, 0xe021, DP_TASK);
-    JmpLong(cpu, 0xe023, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe023, KdcHleTaskFree);
     }
 }
 
@@ -1606,8 +1538,7 @@ static RecompReturn BoosterStarStep15Third(CpuState *cpu) {
     SHOW_FRAME(0xe048, 1, 3);
     SHOW_FRAME(0xe04d, 2, 3);
     LdyDp(cpu, 0xe052, DP_TASK);
-    JmpLong(cpu, 0xe054, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe054, KdcHleTaskFree);
     }
 }
 
@@ -1624,8 +1555,7 @@ static RecompReturn BoosterStarStep15Fourth(CpuState *cpu) {
     SHOW_FRAME(0xe07e, 4, 1);
     SHOW_FRAME(0xe083, 4, 1);
     LdyDp(cpu, 0xe088, DP_TASK);
-    JmpLong(cpu, 0xe08a, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe08a, KdcHleTaskFree);
     }
 }
 

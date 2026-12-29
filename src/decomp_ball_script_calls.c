@@ -13,15 +13,11 @@
 
 enum {
     /* Memory and tables. */
-    SCREEN_X_PLAYER_1 = 0x08de, SCREEN_X_PLAYER_2 = 0x08e0, SCREEN_Y_PLAYER_1 = 0x08fe,
-    SCREEN_Y_PLAYER_2 = 0x0900, BALL_SPRITE_X = 0x091e, BALL_SPRITE_X_TWO = 0x0920,
-    BALL_SPRITE_Y = 0x093e, BALL_SPRITE_Y_TWO = 0x0940, BALL_BUCKET_TWO = 0x0b20,
-    TASK_WORD_B = 0x531c, WATER_FROZEN = 0x69da, PLAYER_MIRROR = 0xd75a, PLAYER_2_MIRROR = 0xd75c,
-    PLAYER_IMAGE = 0xd75e, PLAYER_REACTION = 0xd780, PLAYER_2_REACTION = 0xd782,
-    FLAT_FACING = 0xd790, FLAT_FACING_PLAYER_2 = 0xd792, PLAYER_2_FACING = 0xd7c6,
-    PLAYER_POSE = 0xd7d4, PLAYER_2_POSE = 0xd7d6, PLAYER_STOPPED = 0xd842,
-    PLAYER_2_STOPPED = 0xd844, PLAYER_IN_WATER = 0xd872, PLAYER_2_IN_WATER = 0xd874,
-    PLAYER_LAYER = 0xd95e, PLAYER_2_LAYER = 0xd960, BUBBLE_PLACES = 0x879c71,
+   SCREEN_X_PLAYER_2 = 0x08e0, 
+   SCREEN_Y_PLAYER_2 = 0x0900, 
+   PLAYER_2_MIRROR = 0xd75c,
+   FLAT_FACING_PLAYER_2 = 0xd792, PLAYER_2_FACING = 0xd7c6,
+   PLAYER_2_LAYER = 0xd960, BUBBLE_PLACES = 0x879c71,
     BUBBLE_DELAYS = 0x879c77, FLAT_LAYOUTS_FIRST = 0x879ea5, FLAT_LAYOUTS_SECOND = 0x879eb5,
     FLAT_PICTURES_FIRST = 0x879ec5, FLAT_PICTURES_SECOND = 0x879ed5, MIRROR_PAIRS = 0x87a71e,
     DIRECTION_LAYOUTS = 0x87ab4e, DIRECTION_PICTURES = 0x87ab5e,
@@ -52,7 +48,7 @@ static RecompReturn BallScriptWatchOther(CpuState *cpu) {
     CmpImm(cpu, 0x9b95, 0x100);
     if (Bcs(cpu, 0x9b98)) return BallScriptFaceOtherDone(cpu);
     /* Has it left its cell? */
-    LdaAbs(cpu, 0x9b9a, SAVED_X);
+    LdaAbs(cpu, 0x9b9a, PLAYER_X_CELL);
     CmpAbs(cpu, 0x9b9d, 0xd8ea);
     if (Bne(cpu, 0x9ba0)) return BallScriptFaceOther(cpu);
     LdaAbs(cpu, 0x9ba2, 0xd8b8);
@@ -71,7 +67,7 @@ static RecompReturn BallScriptFaceOther(CpuState *cpu) {
         if (Bne(cpu, 0x9bb2)) return BallScriptFaceOtherDone(cpu);
         StzAbs(cpu, 0x9bb4, PLAYER_REACTION);
     }
-    GUEST_CALL(JslBody(cpu, 0x9bb7, 0x81, WaitingBallFaceOther));
+    GUEST_CALL(JslBody(cpu, 0x9bb7, WaitingBallFaceOther));
     return BallScriptFaceOtherDone(cpu);
 }
 
@@ -91,7 +87,7 @@ static RecompReturn BallScriptBubbles(CpuState *cpu) {
         do {
             Pha(cpu, 0x9c3f);
             LdaImm(cpu, 0x9c40, TASK_SINGLE_BUBBLE);
-            GUEST_CALL(JslGuest(cpu, 0x9c43, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+            GUEST_CALL(JslGuest(cpu, 0x9c43, AT(KdcHleTaskCreateWorld)));
             /* In the same drawing order as the ball. */
             LdaAbs(cpu, 0x9c47, BALL_BUCKET);
             StaAbsY(cpu, 0x9c4a, TASK_SPRITE_BUCKET);
@@ -103,9 +99,9 @@ static RecompReturn BallScriptBubbles(CpuState *cpu) {
             LdaLongX(cpu, 0x9c59, BUBBLE_PLACES);
             Tyx(cpu, 0x9c5d);
             AddAbs(cpu, 0x9c5e, BALL_SPRITE_X);
-            StaAbsY(cpu, 0x9c62, TASK_X);
+            StaAbsY(cpu, 0x9c62, TASK_SCREEN_X);
             LdaAbs(cpu, 0x9c65, BALL_SPRITE_Y);
-            StaAbsY(cpu, 0x9c68, TASK_Y);
+            StaAbsY(cpu, 0x9c68, TASK_SCREEN_Y);
             LdaDp(cpu, 0x9c6b, 0xb6);
             DecA(cpu, 0x9c6d);
         } while (Bpl(cpu, 0x9c6e));
@@ -131,7 +127,7 @@ static RecompReturn BallScriptFlatFirst(CpuState *cpu) {
     StaAbs(cpu, 0x9e81, ACTOR_POSE);
     /* The picture that goes with the layout. */
     LdaLongX(cpu, 0x9e84, FLAT_PICTURES_FIRST);
-    GUEST_CALL(JslGuest(cpu, 0x9e88, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0x9e88, AT(KdcHleUploadListQueue)));
     return Rts(cpu, 0x9e8c);
 }
 
@@ -143,7 +139,7 @@ static RecompReturn BallScriptFlatSecond(CpuState *cpu) {
     StaAbs(cpu, 0x9e99, ACTOR_POSE);
     /* The picture that goes with the layout. */
     LdaLongX(cpu, 0x9e9c, FLAT_PICTURES_SECOND);
-    GUEST_CALL(JslGuest(cpu, 0x9ea0, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0x9ea0, AT(KdcHleUploadListQueue)));
     return Rts(cpu, 0x9ea4);
 }
 
@@ -176,7 +172,7 @@ RecompReturn BallDirectionShow(CpuState *cpu) {
     /* The picture. */
     LdaAbsY(cpu, 0xab40, PLAYER_IMAGE);
     LdaWordTable(cpu, 0xab43, DIRECTION_PICTURES);
-    GUEST_CALL(JslGuest(cpu, 0xab49, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xab49, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xab4d);
 at_c99e:
     Txy(cpu, 0xc99e);
@@ -188,7 +184,7 @@ at_c99e:
     /* The picture. */
     LdaAbsY(cpu, 0xc9ad, PLAYER_IMAGE);
     LdaWordTable(cpu, 0xc9b0, DIRECTION_PICTURES_PLAYER_2);
-    GUEST_CALL(JslGuest(cpu, 0xc9b6, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xc9b6, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xc9ba);
 }
 
@@ -207,7 +203,7 @@ static RecompReturn BallScriptWatchOtherPlayer2(CpuState *cpu) {
     LdaAbs(cpu, 0xba4c, 0xd8b0);
     CmpAbs(cpu, 0xba4f, 0xd8ec);
     if (Bne(cpu, 0xba52)) return BallScriptFaceOtherPlayer2(cpu);
-    LdaAbs(cpu, 0xba54, SAVED_Y);
+    LdaAbs(cpu, 0xba54, PLAYER_Y_CELL);
     CmpAbs(cpu, 0xba57, 0xd8f2);
     if (Beq(cpu, 0xba5a)) return BallScriptFaceOtherDonePlayer2(cpu);
     return BallScriptFaceOtherPlayer2(cpu);
@@ -222,7 +218,7 @@ static RecompReturn BallScriptFaceOtherPlayer2(CpuState *cpu) {
         if (Bne(cpu, 0xba64)) return BallScriptFaceOtherDonePlayer2(cpu);
         StzAbs(cpu, 0xba66, PLAYER_2_REACTION);
     }
-    GUEST_CALL(JslBody(cpu, 0xba69, 0x81, WaitingBallFaceOther));
+    GUEST_CALL(JslBody(cpu, 0xba69, WaitingBallFaceOther));
     return BallScriptFaceOtherDonePlayer2(cpu);
 }
 
@@ -241,7 +237,7 @@ static RecompReturn BallScriptBubblesPlayer2(CpuState *cpu) {
         do {
             Pha(cpu, 0xbaec);
             LdaImm(cpu, 0xbaed, TASK_SINGLE_BUBBLE);
-            GUEST_CALL(JslGuest(cpu, 0xbaf0, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+            GUEST_CALL(JslGuest(cpu, 0xbaf0, AT(KdcHleTaskCreateWorld)));
             LdaAbs(cpu, 0xbaf4, BALL_BUCKET_TWO);
             StaAbsY(cpu, 0xbaf7, TASK_SPRITE_BUCKET);
             Pla(cpu, 0xbafa);
@@ -252,9 +248,9 @@ static RecompReturn BallScriptBubblesPlayer2(CpuState *cpu) {
             LdaLongX(cpu, 0xbb06, BUBBLE_PLACES);
             Tyx(cpu, 0xbb0a);
             AddAbs(cpu, 0xbb0b, BALL_SPRITE_X_TWO);
-            StaAbsY(cpu, 0xbb0f, TASK_X);
+            StaAbsY(cpu, 0xbb0f, TASK_SCREEN_X);
             LdaAbs(cpu, 0xbb12, BALL_SPRITE_Y_TWO);
-            StaAbsY(cpu, 0xbb15, TASK_Y);
+            StaAbsY(cpu, 0xbb15, TASK_SCREEN_Y);
             LdaDp(cpu, 0xbb18, 0xb6);
             DecA(cpu, 0xbb1a);
         } while (Bpl(cpu, 0xbb1b));
@@ -277,7 +273,7 @@ static RecompReturn BallScriptFlatFirstPlayer2(CpuState *cpu) {
     StaAbs(cpu, 0xbd1f, PLAYER_2_LAYER);
     StaAbs(cpu, 0xbd22, 0x0b80);
     LdaLongX(cpu, 0xbd25, FLAT_PICTURES_FIRST_PLAYER_2);
-    GUEST_CALL(JslGuest(cpu, 0xbd29, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xbd29, AT(KdcHleUploadListQueue)));
     return Rts(cpu, 0xbd2d);
 }
 
@@ -288,7 +284,7 @@ static RecompReturn BallScriptFlatSecondPlayer2(CpuState *cpu) {
     StaAbs(cpu, 0xbd37, PLAYER_2_LAYER);
     StaAbs(cpu, 0xbd3a, 0x0b80);
     LdaLongX(cpu, 0xbd3d, FLAT_PICTURES_SECOND_PLAYER_2);
-    GUEST_CALL(JslGuest(cpu, 0xbd41, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xbd41, AT(KdcHleUploadListQueue)));
     return Rts(cpu, 0xbd45);
 }
 
@@ -303,7 +299,7 @@ static RecompReturn BallScriptMirrorPairPlayer2(CpuState *cpu) {
 
 /* $87:D8A8: Free the task in SCENERY_TASK. */
 static RecompReturn BallScriptSceneryStop(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xd8a8, 0x80, SceneryTaskStop));
+    GUEST_CALL(JslBody(cpu, 0xd8a8, SceneryTaskStop));
     return Rts(cpu, 0xd8ac);
 }
 
@@ -318,13 +314,13 @@ static RecompReturn BallScriptGraphicsDecode(CpuState *cpu) {
     LdaImm(cpu, 0xd8bf, 0x7e93);
     LdxImm(cpu, 0xd8c2, 0xb664);
     LdyImm(cpu, 0xd8c5, 0x39da);
-    GUEST_CALL(JslBody(cpu, 0xd8c8, 0x80, PacedUploadStart));
+    GUEST_CALL(JslBody(cpu, 0xd8c8, PacedUploadStart));
     /* The second stream, $C0 bytes a frame, without an upload. */
     SetAbs(cpu, 0xd8cc, 0xb1, 0xc0);
     LdaImm(cpu, 0xd8d2, 0x7f8e);
     LdxImm(cpu, 0xd8d5, 0x8000);
     LdyImm(cpu, 0xd8d8, 0);
-    GUEST_CALL(JslBody(cpu, 0xd8db, 0x80, PacedDecodeStartAt));
+    GUEST_CALL(JslBody(cpu, 0xd8db, PacedDecodeStartAt));
     return Rts(cpu, 0xd8df);
 }
 

@@ -12,7 +12,7 @@
 
 enum {
     /* Memory and tables. */
-    ROM_CHECK = 0x3798, SAVE_MEMORY = 0x700000, CHECKED_CODE = 0x818000,
+   CHECKED_CODE = 0x818000,
     CHECKED_CODE_SUM = 0x878039,
 
     /* Values. */
@@ -48,7 +48,7 @@ RecompReturn AwardCodeCheck(CpuState *cpu) {
     /* The meaning of the two values is not known; probably they stop the frame interrupt's
      * work. */
     SetAbs(cpu, 0x8027, 0x24, 0x1234);
-    StaAbs(cpu, 0x802d, 0x0200);
+    StaAbs(cpu, 0x802d, VRAM_REQUESTS);
     StzAbs(cpu, 0x8030, 0x9e);
     StzAbs(cpu, 0x8033, 0x4b);
     return Halt(cpu, 0x8036);

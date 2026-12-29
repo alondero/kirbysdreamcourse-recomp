@@ -16,12 +16,8 @@
 
 enum {
     /* Memory and tables. */
-    PAD_HELD = 0x67, PAD_PRESSED = 0x6b, FADE_REQUEST = 0x7f, DEMO_MODE = 0xc2,
-    MATCH_LEAD_WORD = 0xd7fc, SCREEN_TIMER = 0xea82, TITLE_MENU_OPEN = 0xea84,
+   PAD_HELD = 0x67, PAD_PRESSED = 0x6b, FADE_REQUEST = 0x7f, 
     MENU_CURSOR_TASK = 0xea8c, ENTRY_Y = 0xea97, ENTRY_RESULT = 0xeaa0,
-    TWO_PLAYER_EXTRA_UNLOCKED = 0xeaa9, ONE_PLAYER_EXTRA_UNLOCKED = 0xeaab,
-    MAP_SELECT_UNLOCKED = 0xeaad, SOUND_TEST_UNLOCKED = 0xeaaf, DANCE_SELECT_UNLOCKED = 0xeab1,
-    MAP_SELECT_EXTRA_UNLOCKED = 0xeab3, EXTRA_COURSES = 0xeab9, DANCE_CHOSEN = 0xecb9,
     SOUND_TEST_LIMITS = 0x83baaf,
 
     /* Values. */
@@ -49,24 +45,24 @@ static RecompReturn StartupScreen(CpuState *cpu) {
     LdaAbs(cpu, 0xb4bc, 0x06);
     if (!Bne(cpu, 0xb4bf)) {
         /* No screen: load sound banks 0 and 1 and return. */
-        GUEST_CALL(JslGuest(cpu, 0xb4c1, 0x80b5d6));   /* KdcHleSoundSilence */
-        GUEST_CALL(JslGuest(cpu, 0xb4c5, 0x80b5f1));   /* KdcHleVolumeFull */
+        GUEST_CALL(JslGuest(cpu, 0xb4c1, AT(KdcHleSoundSilence)));
+        GUEST_CALL(JslGuest(cpu, 0xb4c5, AT(KdcHleVolumeFull)));
         LdaImm(cpu, 0xb4c9, 0);
-        GUEST_CALL(JslGuest(cpu, 0xb4cc, 0x80b651));   /* KdcHleSoundBankLoad */
+        GUEST_CALL(JslGuest(cpu, 0xb4cc, AT(KdcHleSoundBankLoad)));
         LdaImm(cpu, 0xb4d0, 1);
-        GUEST_CALL(JslGuest(cpu, 0xb4d3, 0x80b651));   /* KdcHleSoundBankLoad */
+        GUEST_CALL(JslGuest(cpu, 0xb4d3, AT(KdcHleSoundBankLoad)));
         return Rtl(cpu, 0xb4d7);
     }
     /* Load the picture and its palette, then fade in. */
-    GUEST_CALL(JslBody(cpu, 0xb4d8, 0x80, SceneReset));
+    GUEST_CALL(JslBody(cpu, 0xb4d8, SceneReset));
     LdaImm(cpu, 0xb4dc, 0x10);
-    GUEST_CALL(JslBody(cpu, 0xb4df, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xb4df, DisplayLayoutLoad));
     LdaImm(cpu, 0xb4e3, 0x93);
     LdxImm(cpu, 0xb4e6, 0x9c00);
-    JSL_AWAY(0xb4e9, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xb4e9, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xb4ed, 0xb53e));
     LdaImm(cpu, 0xb4f4, 0x1e);
-    JSL_AWAY(0xb4f7, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xb4f7, AT(PaletteLoad));
     LdaImm(cpu, 0xb4fb, 0x102);
     StaLong(cpu, 0xb4fe, TM);
     LdaImm(cpu, 0xb502, 0x2202);
@@ -74,20 +70,19 @@ static RecompReturn StartupScreen(CpuState *cpu) {
     SetAbs(cpu, 0xb509, FADE_REQUEST, FADE_IN);
     /* The sound banks load while the picture is on the screen. */
     LdaImm(cpu, 0xb50f, 0);
-    GUEST_CALL(JslGuest(cpu, 0xb512, 0x80b651));   /* KdcHleSoundBankLoad */
+    GUEST_CALL(JslGuest(cpu, 0xb512, AT(KdcHleSoundBankLoad)));
     LdaImm(cpu, 0xb516, 1);
-    GUEST_CALL(JslGuest(cpu, 0xb519, 0x80b651));   /* KdcHleSoundBankLoad */
-    GUEST_CALL(JslBody(cpu, 0xb51d, 0x80, WarmBootMarkWrite));
+    GUEST_CALL(JslGuest(cpu, 0xb519, AT(KdcHleSoundBankLoad)));
+    GUEST_CALL(JslBody(cpu, 0xb51d, WarmBootMarkWrite));
     /* The task counts SCREEN_TIMER up when it is done. */
     GUEST_CALL(CreateTask(cpu, 0xb521, TASK_STARTUP_PALETTE));
     StzAbs(cpu, 0xb528, SCREEN_TIMER);
     do {
-        JSL_AWAY(0xb52b, 0x808f5b);
+        JSL_AWAY(0xb52b, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0xb52f, SCREEN_TIMER);
     } while (Beq(cpu, 0xb532));
     SetAbs(cpu, 0xb534, FADE_REQUEST, FADE_OUT);
-    JmpLong(cpu, 0xb53a, 0x80);
-    return JumpAway(cpu, 0x808fde);
+    return JmlTo(cpu, 0xb53a, AT(ScreenFadeOutWait));
     }
 }
 
@@ -97,11 +92,11 @@ static RecompReturn StartupScreen(CpuState *cpu) {
  * demo. */
 static RecompReturn TitleScreen(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslBody(cpu, 0xb557, 0x80, SceneReset));
+    GUEST_CALL(JslBody(cpu, 0xb557, SceneReset));
     LdaImm(cpu, 0xb55b, 1);
-    GUEST_CALL(JslBody(cpu, 0xb55e, 0x80, DisplayLayoutLoad));
-    GUEST_CALL(JslGuest(cpu, 0xb562, 0x80b5d6));   /* KdcHleSoundSilence */
-    GUEST_CALL(JslGuest(cpu, 0xb566, 0x80b5f1));   /* KdcHleVolumeFull */
+    GUEST_CALL(JslBody(cpu, 0xb55e, DisplayLayoutLoad));
+    GUEST_CALL(JslGuest(cpu, 0xb562, AT(KdcHleSoundSilence)));
+    GUEST_CALL(JslGuest(cpu, 0xb566, AT(KdcHleVolumeFull)));
     /* The demo starts after 1200 frames. */
     SetAbs(cpu, 0xb56a, SCREEN_TIMER, TITLE_FRAMES);
     /* Forget what the last game or menu left behind. */
@@ -109,25 +104,25 @@ static RecompReturn TitleScreen(CpuState *cpu) {
     StzAbs(cpu, 0xb573, 0xece7);
     StzAbs(cpu, 0xb576, TITLE_MENU_OPEN);
     StzAbs(cpu, 0xb579, LESSON);
-    StzAbs(cpu, 0xb57c, 0x69a0);
+    StzAbs(cpu, 0xb57c, STATUS_HELD_BACK);
     StzAbs(cpu, 0xb57f, EXTRA_COURSES);
     StzAbs(cpu, 0xb582, MATCH_LEAD);
     StzAbs(cpu, 0xb585, MATCH_LEAD_WORD);
     StzAbs(cpu, 0xb588, DANCE_CHOSEN);
     StzAbs(cpu, 0xb58b, TURN);
-    StzAbs(cpu, 0xb58e, PLAYER_WORD);
+    StzAbs(cpu, 0xb58e, TURN_PLAYER);
     /* The graphics of the title, in two parts, and its tilemaps. */
     LdaImm(cpu, 0xb591, 0x92);
     LdxImm(cpu, 0xb594, 0xc1f2);
-    JSL_AWAY(0xb597, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xb597, AT(GraphicsDecode));
     LdaImm(cpu, 0xb59b, 0x8b);
     LdxImm(cpu, 0xb59e, 0x8000);
     LdyImm(cpu, 0xb5a1, 0xc00);
-    JSL_AWAY(0xb5a4, 0x80ca9f);   /* GraphicsDecodeTo */
+    JSL_AWAY(0xb5a4, AT(GraphicsDecodeTo));
     GUEST_CALL(QueueUpload(cpu, 0xb5a8, 0xb6ba));
     LdaImm(cpu, 0xb5af, 0x92);
     LdxImm(cpu, 0xb5b2, 0x8550);
-    JSL_AWAY(0xb5b5, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xb5b5, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xb5b9, 0xb6d3));
     /* The palettes: 512 bytes to the copy of the palette memory. */
     LdaImm(cpu, 0xb5c0, 0x200);
@@ -137,7 +132,7 @@ static RecompReturn TitleScreen(CpuState *cpu) {
     Mvn(cpu, 0xb5ca, 0x94, 0x00);
     Plb(cpu, 0xb5cd);
     SetAbs(cpu, 0xb5ce, 0xa0, 3);
-    GUEST_CALL(JslGuest(cpu, 0xb5d4, 0x818000));   /* KdcHleAimRomCheck */
+    GUEST_CALL(JslGuest(cpu, 0xb5d4, AT(KdcHleAimRomCheck)));
     /* Backgrounds 1-3 on the main screen, sprites on the subscreen, color math between them. */
     LdaImm(cpu, 0xb5d8, 0x1007);
     StaLong(cpu, 0xb5db, TM);
@@ -154,11 +149,11 @@ static RecompReturn TitleScreen(CpuState *cpu) {
     SetAbs(cpu, 0xb602, 0x083a, 0x83);
     /* HDMA for the windows and channel 5. */
     LdaImm(cpu, 0xb608, 0xbec0);
-    GUEST_CALL(JslGuest(cpu, 0xb60b, 0x8090a9));   /* KdcHleHdmaStageWindows */
-    GUEST_CALL(JslGuest(cpu, 0xb60f, 0x8083fc));   /* KdcHleHdmaChannelCommitLong */
+    GUEST_CALL(JslGuest(cpu, 0xb60b, AT(KdcHleHdmaStageWindows)));
+    GUEST_CALL(JslGuest(cpu, 0xb60f, AT(KdcHleHdmaChannelCommitLong)));
     LdaImm(cpu, 0xb613, 5);
     LdxImm(cpu, 0xb616, 0xb6f6);
-    GUEST_CALL(JslGuest(cpu, 0xb619, 0x808799));   /* KdcHleHdmaChannelStageLong */
+    GUEST_CALL(JslGuest(cpu, 0xb619, AT(KdcHleHdmaChannelStageLong)));
     /* Fade in, start the music and create the title's sprites. */
     SetAbs(cpu, 0xb61d, FADE_REQUEST, FADE_IN);
     GUEST_CALL(PlayMusic(cpu, 0xb623, MUSIC_TITLE));
@@ -167,22 +162,22 @@ static RecompReturn TitleScreen(CpuState *cpu) {
         Pha(cpu, 0xb62d);
         GUEST_CALL(CreateTask(cpu, 0xb62e, TASK_TITLE_SPARKLE));
         Pla(cpu, 0xb635);
-        StaAbsY(cpu, 0xb636, 0x531c);
+        StaAbsY(cpu, 0xb636, TASK_WORD_B);
         DecA(cpu, 0xb639);
     } while (Bpl(cpu, 0xb63a));
     GUEST_CALL(CreateTask(cpu, 0xb63c, TASK_TITLE_PALETTE));
-    JSL_AWAY(0xb643, 0x808fc2);   /* ScreenFadeIn */
-    return JumpAway(cpu, 0x83b647);
+    JSL_AWAY(0xb643, AT(ScreenFadeIn));
+    return JumpAway(cpu, AT(KdcFlowTitleFrame));
     }
 }
 
 /* $83:B661: Fade out, stop the music and return from TitleScreen. DEMO_MODE is set by then. */
 static RecompReturn TitleScreenLeaveForDemo(CpuState *cpu) {
     GUEST_RESUMABLE {
-    JSL_AWAY(0xb661, 0x808fd8);   /* ScreenFadeOut */
+    JSL_AWAY(0xb661, AT(ScreenFadeOut));
     GUEST_CALL(PlayMusic(cpu, 0xb665, 0x0));
-    JSL_AWAY(0xb66c, 0x808f5b);
-    GUEST_CALL(JslGuest(cpu, 0xb670, 0x80b5f1));   /* KdcHleVolumeFull */
+    JSL_AWAY(0xb66c, AT(KdcFlowFrameStep));
+    GUEST_CALL(JslGuest(cpu, 0xb670, AT(KdcHleVolumeFull)));
     return Rtl(cpu, 0xb674);
     }
 }
@@ -207,7 +202,7 @@ static RecompReturn TitleMenuOpen(CpuState *cpu) {
     LdaImm(cpu, 0xb6a1, 0x17);
     StaLong(cpu, 0xb6a3, TM);
     Rep(cpu, 0xb6a7, 0x20);
-    GUEST_CALL(JslGuest(cpu, 0xb6a9, 0x8090c1));   /* KdcHleHdmaDisableChannel4 */
+    GUEST_CALL(JslGuest(cpu, 0xb6a9, AT(KdcHleHdmaDisableChannel4)));
     /* The sprites of the title see this and go away. */
     IncAbs(cpu, 0xb6ad, TITLE_MENU_OPEN);
     GUEST_CALL(PlaySound(cpu, 0xb6b0, SOUND_CURSOR));
@@ -215,12 +210,12 @@ static RecompReturn TitleMenuOpen(CpuState *cpu) {
     /* HDMA for the window of the menu, then the cursor. */
     SetAbs(cpu, 0xb702, 0x083a, 0x83);
     LdaImm(cpu, 0xb708, 0xbdce);
-    GUEST_CALL(JslGuest(cpu, 0xb70b, 0x809091));   /* KdcHleHdmaStageWindow1 */
+    GUEST_CALL(JslGuest(cpu, 0xb70b, AT(KdcHleHdmaStageWindow1)));
     LdaImm(cpu, 0xb70f, TASK_MENU_CURSOR);
-    GUEST_CALL(JslGuest(cpu, 0xb712, 0x80e526));   /* KdcHleTaskCreateScreen */
+    GUEST_CALL(JslGuest(cpu, 0xb712, AT(KdcHleTaskCreateScreen)));
     StyAbs(cpu, 0xb716, MENU_CURSOR_TASK);
     StzAbs(cpu, 0xb719, MENU_CURSOR_SAVED);
-    GUEST_CALL(JslBody(cpu, 0xb71c, 0x81, RebuildUnlocks));
+    GUEST_CALL(JslBody(cpu, 0xb71c, RebuildUnlocks));
     return RebuildMenuWithoutUnlocks(cpu);
 }
 
@@ -244,11 +239,11 @@ static RecompReturn RebuildMenuWithoutUnlocks(CpuState *cpu) {
     } else {
         LdaImm(cpu, 0xb73f, 0xb7a7);
     }
-    JSR_AWAY(0xb742, 0x83bb44);   /* RunMenu */
+    JSR_AWAY(0xb742, AT(RunMenu));
     Pha(cpu, 0xb745);
     GUEST_CALL(PlaySound(cpu, 0xb746, SOUND_CHOOSE));
     Pla(cpu, 0xb74d);
-    return JumpAway(cpu, 0x83b74e);
+    return JumpAway(cpu, AT(KdcFlowRootMenuResult));
     }
 }
 
@@ -260,14 +255,13 @@ static RecompReturn TitleMenuLeaveForGame(CpuState *cpu) {
     LdaImm(cpu, 0xb777, 0x14);
     do {
         Pha(cpu, 0xb77a);
-        JSL_AWAY(0xb77b, 0x808f5b);
+        JSL_AWAY(0xb77b, AT(KdcFlowFrameStep));
         Pla(cpu, 0xb77f);
         DecA(cpu, 0xb780);
     } while (Bne(cpu, 0xb781));
-    JSL_AWAY(0xb783, 0x808fd8);   /* ScreenFadeOut */
+    JSL_AWAY(0xb783, AT(ScreenFadeOut));
     StzAbs(cpu, 0xb787, SINGLE_HOLE);
-    JmpLong(cpu, 0xb78a, 0x80);
-    return KdcHleHdmaDisableChannel4(cpu);
+    return JmlBody(cpu, 0xb78a, KdcHleHdmaDisableChannel4);
     }
 }
 
@@ -280,7 +274,7 @@ static RecompReturn OnePlayerMenu(CpuState *cpu) {
     LdaAbs(cpu, 0xb7de, ONE_PLAYER_EXTRA_UNLOCKED);
     if (!Beq(cpu, 0xb7e1)) LdxImm(cpu, 0xb7e3, 0xb80a);
     Txa(cpu, 0xb7e6);
-    JSR_AWAY(0xb7e7, 0x83bb44);   /* RunMenu */
+    JSR_AWAY(0xb7e7, AT(RunMenu));
     Tax(cpu, 0xb7ea);
     if (!Bmi(cpu, 0xb7eb)) {
         if (!Beq(cpu, 0xb7ed)) IncAbs(cpu, 0xb7ef, EXTRA_COURSES);
@@ -302,8 +296,8 @@ static RecompReturn TwoPlayerMenu(CpuState *cpu) {
     LdaAbs(cpu, 0xb82a, TWO_PLAYER_EXTRA_UNLOCKED);
     if (!Beq(cpu, 0xb82d)) LdxImm(cpu, 0xb82f, 0xb859);
     Txa(cpu, 0xb832);
-    JSR_AWAY(0xb833, 0x83bb44);   /* RunMenu */
-    return JumpAway(cpu, 0x83b836);
+    JSR_AWAY(0xb833, AT(RunMenu));
+    return JumpAway(cpu, AT(KdcFlowTwoPlayerMenuResult));
     }
 }
 
@@ -323,7 +317,7 @@ static RecompReturn DanceSelectMenu(CpuState *cpu) {
         LdaImm(cpu, 0xb879, 0xb8e2);
         /* First the number of players. */
         LdyImm(cpu, 0xb87c, 0x83);
-        JSR_AWAY(0xb87f, 0x83bb44);   /* RunMenu */
+        JSR_AWAY(0xb87f, AT(RunMenu));
         StzAbs(cpu, 0xb882, MENU_CURSOR);
         Tax(cpu, 0xb885);
         if (!Bmi(cpu, 0xb886)) {
@@ -339,7 +333,7 @@ static RecompReturn DanceSelectMenu(CpuState *cpu) {
         /* One player: the dances of the eight courses. */
         LdaImm(cpu, 0xb898, 0xb8f8);
         LdyImm(cpu, 0xb89b, 0x83);
-        JSR_AWAY(0xb89e, 0x83bb44);   /* RunMenu */
+        JSR_AWAY(0xb89e, AT(RunMenu));
         Tax(cpu, 0xb8a1);
         if (!Bmi(cpu, 0xb8a2)) {
             StzAbs(cpu, 0xb8a4, MATCH_LEAD);
@@ -350,7 +344,7 @@ static RecompReturn DanceSelectMenu(CpuState *cpu) {
             /* Two players: four courses and the draw. */
             LdaImm(cpu, 0xb8ac, 0xb934);
             LdyImm(cpu, 0xb8af, 0x83);
-            JSR_AWAY(0xb8b2, 0x83bb44);   /* RunMenu */
+            JSR_AWAY(0xb8b2, AT(RunMenu));
             Tax(cpu, 0xb8b5);
             if (!Bmi(cpu, 0xb8b6)) {
                 LdxImm(cpu, 0xb8b8, 1);
@@ -381,7 +375,7 @@ static RecompReturn MapSelectMenu(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0xb95b, 0xb98d);
     LdyImm(cpu, 0xb95e, 0x83);
-    JSR_AWAY(0xb961, 0x83bb44);   /* RunMenu */
+    JSR_AWAY(0xb961, AT(RunMenu));
     Tax(cpu, 0xb964);
     if (!Bmi(cpu, 0xb965)) {
         StaAbs(cpu, 0xb967, EXTRA_COURSES);
@@ -389,11 +383,10 @@ static RecompReturn MapSelectMenu(CpuState *cpu) {
         StzAbs(cpu, 0xb96d, HOLE);
         GUEST_CALL(PlaySound(cpu, 0xb970, SOUND_START));
         LdaImm(cpu, 0xb977, 0x1e);
-        JSL_AWAY(0xb97a, 0x808faa);   /* MenuWaitFrames */
-        JSL_AWAY(0xb97e, 0x808fd8);   /* ScreenFadeOut */
-        GUEST_CALL(JslGuest(cpu, 0xb982, 0x8090c1));   /* KdcHleHdmaDisableChannel4 */
-        JmpLong(cpu, 0xb986, 0x82);
-        return JumpAway(cpu, 0x82f903);
+        JSL_AWAY(0xb97a, AT(MenuWaitFrames));
+        JSL_AWAY(0xb97e, AT(ScreenFadeOut));
+        GUEST_CALL(JslGuest(cpu, 0xb982, AT(KdcHleHdmaDisableChannel4)));
+        return JmlTo(cpu, 0xb986, AT(MapSelect));
     }
     JmpAbs(cpu, 0xb98a);
     return RebuildMenuWithoutUnlocks(cpu);
@@ -404,10 +397,10 @@ static RecompReturn MapSelectMenu(CpuState *cpu) {
  * while L or R is held), A or START plays it, B returns to the root menu. */
 static RecompReturn SoundTestMenu(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslBody(cpu, 0xb9a5, 0x83, MenuTilemapClear));
+    GUEST_CALL(JslBody(cpu, 0xb9a5, MenuTilemapClear));
     LdaImm(cpu, 0xb9a9, 0xbab3);
     LdyImm(cpu, 0xb9ac, 0x83);
-    JSR_AWAY(0xb9af, 0x83bb4a);   /* MenuBuild */
+    JSR_AWAY(0xb9af, AT(MenuBuild));
     /* $B0 = effect, $B2 = song, $B4 = frames until LEFT or RIGHT repeats. */
     StzDp(cpu, 0xb9b2, 0xb0);
     StzDp(cpu, 0xb9b4, 0xb2);
@@ -417,7 +410,7 @@ static RecompReturn SoundTestMenu(CpuState *cpu) {
         GUEST_CALL(JsrBody(cpu, 0xb9c2, MenuCursorPlace));
         for (;;) {
         at_b9c5:
-            JSL_AWAY(0xb9c5, 0x808f5b);
+            JSL_AWAY(0xb9c5, AT(KdcFlowFrameStep));
             /* LEFT and RIGHT repeat every 12 frames, or every 4 with L or R. */
             LdaAbs(cpu, 0xb9c9, PAD_HELD);
             AndImm(cpu, 0xb9cc, BUTTONS_LEFT_RIGHT);
@@ -454,13 +447,13 @@ static RecompReturn SoundTestMenu(CpuState *cpu) {
                     if (!Bne(cpu, 0xba0f)) {
                         GUEST_CALL(PlayMusic(cpu, 0xba11, MUSIC_NONE));
                         LdaDp(cpu, 0xba18, 0xb0);
-                        GUEST_CALL(JslGuest(cpu, 0xba1a, 0x80b542));   /* KdcHleSoundEffectPlay */
+                        GUEST_CALL(JslGuest(cpu, 0xba1a, AT(KdcHleSoundEffectPlay)));
                         Bra(cpu, 0xba1e);
                         continue;
                     }
                     LdaDp(cpu, 0xba20, 0xb2);
                     AddImm(cpu, 0xba22, FIRST_SONG);
-                    GUEST_CALL(JslGuest(cpu, 0xba26, 0x80b4ac));   /* KdcHleMusicPlay */
+                    GUEST_CALL(JslGuest(cpu, 0xba26, AT(KdcHleMusicPlay)));
                     Bra(cpu, 0xba2a);
                     continue;
                 }
@@ -508,7 +501,7 @@ at_ba51:
         if (!Bcs(cpu, 0xba6e)) {
             StaDpX(cpu, 0xba70, 0xb0);
             /* Convert to digits and write the three digits into the entry's row. */
-            GUEST_CALL(JslBody(cpu, 0xba72, 0x83, NumberToDigits));
+            GUEST_CALL(JslBody(cpu, 0xba72, NumberToDigits));
             LdaImm(cpu, 0xba76, 0xc);
             LdyAbs(cpu, 0xba79, MENU_CURSOR);
             if (!Beq(cpu, 0xba7c)) LdaImm(cpu, 0xba7e, 0xe);
@@ -615,12 +608,12 @@ RecompReturn MenuTextDraw(CpuState *cpu) {
  * MENU_CAN_CANCEL is set. */
 static RecompReturn RunMenu(CpuState *cpu) {
     GUEST_RESUMABLE {
-    JSR_AWAY(0xbb44, 0x83bb4a);   /* MenuBuild */
+    JSR_AWAY(0xbb44, AT(MenuBuild));
     JmpAbs(cpu, 0xbb47);
     for (;;) {
         GUEST_CALL(JsrBody(cpu, 0xbbec, MenuCursorPlace));
         for (;;) {
-            JSL_AWAY(0xbbef, 0x808f5b);
+            JSL_AWAY(0xbbef, AT(KdcFlowFrameStep));
             /* Wait for a button. */
             LdaAbs(cpu, 0xbbf3, PAD_PRESSED);
             AndImm(cpu, 0xbbf6, BUTTONS_ANY);
@@ -678,7 +671,7 @@ static RecompReturn RunMenu(CpuState *cpu) {
 static RecompReturn MenuBuild(CpuState *cpu) {
     StaDp(cpu, 0xbb4a, 0x46);
     StyDp(cpu, 0xbb4c, 0x48);
-    GUEST_CALL(JslBody(cpu, 0xbb4e, 0x83, MenuTilemapClear));
+    GUEST_CALL(JslBody(cpu, 0xbb4e, MenuTilemapClear));
     StzDp(cpu, 0xbb52, 0x4a);
     return MenuBuildStep(cpu);
 }
@@ -692,7 +685,7 @@ static RecompReturn MenuBuildStep(CpuState *cpu) {
     CmpImm(cpu, 0xbb5b, MENU_END);
     if (!Bne(cpu, 0xbb5e)) {
         JmpAbs(cpu, 0xbb60);
-        return JumpAway(cpu, 0x83bbd8);
+        return JumpAway(cpu, AT(KdcFlowMenuLaidOut));
     }
     CmpImm(cpu, 0xbb63, 3);
     while (Bcs(cpu, 0xbb66)) {}
@@ -763,7 +756,7 @@ static RecompReturn MenuBuildText(CpuState *cpu) {
     AndImm(cpu, 0xbbcc, 0xff);
     Tay(cpu, 0xbbcf);
     Txa(cpu, 0xbbd0);
-    GUEST_CALL(JslBody(cpu, 0xbbd1, 0x83, MenuTextDraw));
+    GUEST_CALL(JslBody(cpu, 0xbbd1, MenuTextDraw));
     JmpAbs(cpu, 0xbbd5);
     return MenuBuildStep(cpu);
 }
@@ -779,7 +772,7 @@ static RecompReturn MenuCursorPlace(CpuState *cpu) {
     StaLong(cpu, 0xbc60, WRMPYA);
     LdaImm(cpu, 0xbc64, 2);
     AddLong(cpu, 0xbc67, RDMPYL);
-    StaAbsY(cpu, 0xbc6c, TASK_Y);
+    StaAbsY(cpu, 0xbc6c, TASK_SCREEN_Y);
     /* x = column * 8 - 10. */
     LdaAbsX(cpu, 0xbc6f, ENTRY_X);
     AndImm(cpu, 0xbc72, 0xff);
@@ -787,7 +780,7 @@ static RecompReturn MenuCursorPlace(CpuState *cpu) {
     StaLong(cpu, 0xbc78, WRMPYA);
     LdaImm(cpu, 0xbc7c, 0xfff6);
     AddLong(cpu, 0xbc7f, RDMPYL);
-    StaAbsY(cpu, 0xbc84, TASK_X);
+    StaAbsY(cpu, 0xbc84, TASK_SCREEN_X);
     return Rts(cpu, 0xbc87);
 }
 

@@ -16,12 +16,7 @@
 
 enum {
     /* Memory and tables. */
-    BALL_SPRITE_X = 0x091e, BALL_SPRITE_Y = 0x093e, BALL_BUCKET_TWO = 0x0b20,
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c,
-    TASK_LAYOUTS = 0x5e1c, TASK_LOOPS_A = 0x639c, TASK_RETURN_PC = 0x641c,
-    TASK_RETURN_BANK = 0x649c, WATER_FROZEN = 0x69da, LIFE_SCENE_DONE = 0xd798,
-    PLAYER_ENERGY = 0xd7f0, PLAYER_STOPPED = 0xd842, PLAYER_IN_WATER = 0xd872,
-    PLAYER_AIRBORNE = 0xd8a6, LAST_BREATH_MOTIONS = 0x85e26b, BUBBLE_MOUTH_X = 0x85e845,
+   LAST_BREATH_MOTIONS = 0x85e26b, BUBBLE_MOUTH_X = 0x85e845,
     BUBBLE_FACINGS = 0x85e855, BUBBLE_MOUTH_BUCKETS = 0x85e865, BUBBLE_PAUSE_KINDS = 0x85e875,
     BUBBLE_PAUSES = 0x85e87d, BUBBLE_SHIFT_X = 0x85ea2f, BUBBLE_SHIFT_Y = 0x85ea31,
 
@@ -37,7 +32,7 @@ static RecompReturn BubbleRise(CpuState *cpu);
 /* $85:E08E: Task $BE, placed on the course; $531C = entry in the table of motions. Jumps by
  * the clone number: 0 is Kirby himself, 1-8 are the stars. */
 static RecompReturn LastBreathTask(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xe08e, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xe08e, TaskMotionClear));
     SetAbsY(cpu, 0xe092, TASK_SPRITE_BUCKET, 1);
     LdaAbsY(cpu, 0xe098, TASK_CLONE_NUMBER);
     CmpImm(cpu, 0xe09b, 9);
@@ -61,7 +56,7 @@ static RecompReturn LastBreathKirby(CpuState *cpu) {
     TASK_CLONE(0xe0cb, 6);
     TASK_CLONE(0xe0cf, 7);
     TASK_CLONE(0xe0d3, 8);
-    SetTaskDraw(cpu, 0xe0d7, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xe0d7, AT(TaskMotionDrawWorld));
     /* Shoot up; the pictures come from three uploads and their mirrored layouts. */
     LdyDp(cpu, 0xe0e3, DP_TASK);
     GUEST_CALL(JsrBody(cpu, 0xe0e5, LastBreathMotionSet));
@@ -121,8 +116,7 @@ static RecompReturn LastBreathKirby(CpuState *cpu) {
     /* Whoever waits for the lost life goes on. */
     IncAbs(cpu, 0xe1ef, LIFE_SCENE_DONE);
     LdyDp(cpu, 0xe1f2, DP_TASK);
-    JmpLong(cpu, 0xe1f4, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe1f4, KdcHleTaskFree);
     }
 }
 
@@ -154,7 +148,7 @@ static RecompReturn LastBreathMotionSet(CpuState *cpu) {
  * two seconds. */
 static RecompReturn LastBreathStarDown(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xe2ab, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xe2ab, AT(TaskMotionDrawWorld));
     /* Off at full speed, braked by the pull. */
     TASK_DRIFT(0xe2b7, 0, 0x900);
     TASK_PULLED(0xe2be, 0x40, 0xc0);
@@ -186,15 +180,14 @@ static RecompReturn LastBreathStarDown(CpuState *cpu) {
         JmpAbs(cpu, 0xe33a);
     }
     LdyDp(cpu, 0xe33d, DP_TASK);
-    JmpLong(cpu, 0xe33f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe33f, KdcHleTaskFree);
     }
 }
 
 /* $85:E343: Clone 2: the same down and to the right. */
 static RecompReturn LastBreathStarDownRight(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xe343, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xe343, AT(TaskMotionDrawWorld));
     /* Off at full speed, braked by the pull. */
     TASK_DRIFT(0xe34f, 0x600, 0x600);
     TASK_PULLED(0xe356, 0x60, 0xc0);
@@ -226,15 +219,14 @@ static RecompReturn LastBreathStarDownRight(CpuState *cpu) {
         JmpAbs(cpu, 0xe3d2);
     }
     LdyDp(cpu, 0xe3d5, DP_TASK);
-    JmpLong(cpu, 0xe3d7, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe3d7, KdcHleTaskFree);
     }
 }
 
 /* $85:E3DB: Clone 3: the same to the right. */
 static RecompReturn LastBreathStarRight(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xe3db, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xe3db, AT(TaskMotionDrawWorld));
     /* Off at full speed, braked by the pull. */
     TASK_DRIFT(0xe3e7, 0x7c0, 0);
     TASK_PULLED(0xe3ee, 0x80, 0xc0);
@@ -266,15 +258,14 @@ static RecompReturn LastBreathStarRight(CpuState *cpu) {
         JmpAbs(cpu, 0xe46a);
     }
     LdyDp(cpu, 0xe46d, DP_TASK);
-    JmpLong(cpu, 0xe46f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe46f, KdcHleTaskFree);
     }
 }
 
 /* $85:E473: Clone 4: the same up and to the right. */
 static RecompReturn LastBreathStarUpRight(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xe473, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xe473, AT(TaskMotionDrawWorld));
     /* Off at full speed, braked by the pull. */
     TASK_DRIFT(0xe47f, 0x600, -0x600);
     TASK_PULLED(0xe486, 0xa0, 0xc0);
@@ -306,15 +297,14 @@ static RecompReturn LastBreathStarUpRight(CpuState *cpu) {
         JmpAbs(cpu, 0xe502);
     }
     LdyDp(cpu, 0xe505, DP_TASK);
-    JmpLong(cpu, 0xe507, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe507, KdcHleTaskFree);
     }
 }
 
 /* $85:E50B: Clone 5: the same upward. */
 static RecompReturn LastBreathStarUp(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xe50b, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xe50b, AT(TaskMotionDrawWorld));
     /* Off at full speed, braked by the pull. */
     TASK_DRIFT(0xe517, 0, -0x900);
     TASK_PULLED(0xe51e, 0xc0, 0xc0);
@@ -346,15 +336,14 @@ static RecompReturn LastBreathStarUp(CpuState *cpu) {
         JmpAbs(cpu, 0xe59a);
     }
     LdyDp(cpu, 0xe59d, DP_TASK);
-    JmpLong(cpu, 0xe59f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe59f, KdcHleTaskFree);
     }
 }
 
 /* $85:E5A3: Clone 6: the same up and to the left. */
 static RecompReturn LastBreathStarUpLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xe5a3, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xe5a3, AT(TaskMotionDrawWorld));
     /* Off at full speed, braked by the pull. */
     TASK_DRIFT(0xe5af, -0x600, -0x600);
     TASK_PULLED(0xe5b6, 0xe0, 0xc0);
@@ -386,15 +375,14 @@ static RecompReturn LastBreathStarUpLeft(CpuState *cpu) {
         JmpAbs(cpu, 0xe632);
     }
     LdyDp(cpu, 0xe635, DP_TASK);
-    JmpLong(cpu, 0xe637, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe637, KdcHleTaskFree);
     }
 }
 
 /* $85:E63B: Clone 7: the same to the left. */
 static RecompReturn LastBreathStarLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xe63b, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xe63b, AT(TaskMotionDrawWorld));
     /* Off at full speed, braked by the pull. */
     TASK_DRIFT(0xe647, -0x7c0, 0);
     TASK_PULLED(0xe64e, 0, 0xc0);
@@ -426,15 +414,14 @@ static RecompReturn LastBreathStarLeft(CpuState *cpu) {
         JmpAbs(cpu, 0xe6ca);
     }
     LdyDp(cpu, 0xe6cd, DP_TASK);
-    JmpLong(cpu, 0xe6cf, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe6cf, KdcHleTaskFree);
     }
 }
 
 /* $85:E6D3: Clone 8: the same down and to the left. */
 static RecompReturn LastBreathStarDownLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xe6d3, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xe6d3, AT(TaskMotionDrawWorld));
     /* Off at full speed, braked by the pull. */
     TASK_DRIFT(0xe6df, -0x600, 0x600);
     TASK_PULLED(0xe6e6, 0x20, 0xc0);
@@ -466,8 +453,7 @@ static RecompReturn LastBreathStarDownLeft(CpuState *cpu) {
         JmpAbs(cpu, 0xe762);
     }
     LdyDp(cpu, 0xe765, DP_TASK);
-    JmpLong(cpu, 0xe767, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe767, KdcHleTaskFree);
     }
 }
 
@@ -480,8 +466,8 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Wait before the first bubble. */
     LdaAbsY(cpu, 0xe76b, TASK_WORD_A);
-    JSL_AWAY(0xe76e, 0x80e445);   /* TaskSleep */
-    SetTaskUpdate(cpu, 0xe772, 0x85e836);   /* BallBubblesWaterCheck */
+    JSL_AWAY(0xe76e, AT(TaskSleep));
+    SetTaskUpdate(cpu, 0xe772, AT(BallBubblesWaterCheck));
     SetAbsY(cpu, 0xe77e, TASK_LAYOUTS, LAYOUTS_BUBBLE);
     SetAbsY(cpu, 0xe784, TASK_WORD_C, 0);
     StaAbsY(cpu, 0xe78a, TASK_WORD_D);
@@ -534,12 +520,11 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
             continue;
         }
         LdyDp(cpu, 0xe7fa, DP_TASK);
-        JmpLong(cpu, 0xe7fc, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xe7fc, KdcHleTaskFree);
     at_e800:
         /* A random pause. Every other one takes six bytes on, which is past the table: the
          * first bytes of task $44 are read as the pause. */
-        GUEST_CALL(JslGuest(cpu, 0xe800, 0x8087dd));   /* KdcHleRandom */
+        GUEST_CALL(JslGuest(cpu, 0xe800, AT(KdcHleRandom)));
         AndImm(cpu, 0xe804, 7);
         Tax(cpu, 0xe807);
         LdyDp(cpu, 0xe808, DP_TASK);
@@ -555,14 +540,14 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
         Tax(cpu, 0xe827);
         LdaLongX(cpu, 0xe828, BUBBLE_PAUSES);
         AndImm(cpu, 0xe82c, 0xff);
-        JSL_AWAY(0xe82f, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0xe82f, AT(TaskSleep));
         JmpAbs(cpu, 0xe833);
     }
     /* Put the bubble at the ball, with the offset and a random shift. */
     StaDp(cpu, 0xe8fc, 0x00);
     StxDp(cpu, 0xe8fe, 0x02);
     StyDp(cpu, 0xe900, 0x04);
-    GUEST_CALL(JslGuest(cpu, 0xe902, 0x8087dd));   /* KdcHleRandom */
+    GUEST_CALL(JslGuest(cpu, 0xe902, AT(KdcHleRandom)));
     LdyDp(cpu, 0xe906, DP_TASK);
     AndImm(cpu, 0xe908, 7);
     AslA(cpu, 0xe90b);
@@ -572,11 +557,11 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
     LdxAbsY(cpu, 0xe918, TASK_WORD_B);
     AddAbsX(cpu, 0xe91b, BALL_SPRITE_X);
     AdcDp(cpu, 0xe91f, 0x02);
-    StaAbsY(cpu, 0xe921, TASK_X);
+    StaAbsY(cpu, 0xe921, TASK_SCREEN_X);
     LdaDp(cpu, 0xe924, 0xb6);
     AddAbsX(cpu, 0xe926, BALL_SPRITE_Y);
     AdcDp(cpu, 0xe92a, 0x04);
-    StaAbsY(cpu, 0xe92c, TASK_Y);
+    StaAbsY(cpu, 0xe92c, TASK_SCREEN_Y);
     /* In the bucket that was asked for. */
     LdaDp(cpu, 0xe92f, 0x00);
     StaAbsY(cpu, 0xe931, TASK_SPRITE_BUCKET);
@@ -598,21 +583,21 @@ static RecompReturn BallBubblesWaterCheck(CpuState *cpu) {
 static RecompReturn ClashBubbleTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaAbsY(cpu, 0xe883, TASK_WORD_B);
-    JSL_AWAY(0xe886, 0x80e445);   /* TaskSleep */
+    JSL_AWAY(0xe886, AT(TaskSleep));
     SetAbsY(cpu, 0xe88a, TASK_LAYOUTS, LAYOUTS_BUBBLE);
     /* A random shift of a few pixels. */
-    GUEST_CALL(JslGuest(cpu, 0xe890, 0x8087dd));   /* KdcHleRandom */
+    GUEST_CALL(JslGuest(cpu, 0xe890, AT(KdcHleRandom)));
     AndImm(cpu, 0xe894, 7);
     AslA(cpu, 0xe897);
     LdaWordTable(cpu, 0xe898, BUBBLE_SHIFT_Y);
     Pha(cpu, 0xe89e);
     LdaLongX(cpu, 0xe89f, BUBBLE_SHIFT_X);
     LdxDp(cpu, 0xe8a3, DP_TASK);
-    AddAbsX(cpu, 0xe8a5, TASK_X);
-    StaAbsX(cpu, 0xe8a9, TASK_X);
+    AddAbsX(cpu, 0xe8a5, TASK_SCREEN_X);
+    StaAbsX(cpu, 0xe8a9, TASK_SCREEN_X);
     Pla(cpu, 0xe8ac);
-    AddAbsX(cpu, 0xe8ad, TASK_Y);
-    StaAbsX(cpu, 0xe8b1, TASK_Y);
+    AddAbsX(cpu, 0xe8ad, TASK_SCREEN_Y);
+    StaAbsX(cpu, 0xe8b1, TASK_SCREEN_Y);
     /* In front of both balls. */
     LdaAbs(cpu, 0xe8b4, BALL_BUCKET);
     CmpAbs(cpu, 0xe8b7, BALL_BUCKET_TWO);
@@ -620,13 +605,11 @@ static RecompReturn ClashBubbleTask(CpuState *cpu) {
     StaAbsX(cpu, 0xe8bf, TASK_SPRITE_BUCKET);
     Txy(cpu, 0xe8c2);
     /* One bubble, then end. */
-    SetTaskReturn(cpu, 0xe8c3, 0x85e8d3);
-    JmpLong(cpu, 0xe8cf, 0x85);
-    return BubbleRise(cpu);
+    SetTaskReturnBehindJump(cpu, 0xe8c3, ClashBubbleTask);
+    return JmlBody(cpu, 0xe8cf, BubbleRise);
 case 0xe8d3:
     LdyDp(cpu, 0xe8d3, DP_TASK);
-    JmpLong(cpu, 0xe8d5, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe8d5, KdcHleTaskFree);
     }
 }
 
@@ -634,16 +617,14 @@ case 0xe8d3:
 static RecompReturn SingleBubbleTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaAbsY(cpu, 0xe8d9, TASK_WORD_B);
-    JSL_AWAY(0xe8dc, 0x80e445);   /* TaskSleep */
+    JSL_AWAY(0xe8dc, AT(TaskSleep));
     SetAbsY(cpu, 0xe8e0, TASK_LAYOUTS, LAYOUTS_BUBBLE);
     /* One bubble, then end. */
-    SetTaskReturn(cpu, 0xe8e6, 0x85e8f6);
-    JmpLong(cpu, 0xe8f2, 0x85);
-    return BubbleRise(cpu);
+    SetTaskReturnBehindJump(cpu, 0xe8e6, SingleBubbleTask);
+    return JmlBody(cpu, 0xe8f2, BubbleRise);
 case 0xe8f6:
     LdyDp(cpu, 0xe8f6, DP_TASK);
-    JmpLong(cpu, 0xe8f8, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xe8f8, KdcHleTaskFree);
     }
 }
 
@@ -700,7 +681,7 @@ static RecompReturn BubbleRise(CpuState *cpu) {
     StaDp(cpu, 0xea25, 0xde);
     LdaAbsY(cpu, 0xea27, TASK_RETURN_BANK);
     StaDp(cpu, 0xea2a, 0xe0);
-    return JmlAway(cpu, 0xea2c, 0x1ede);
+    return JmlAway(cpu, 0xea2c, TASK_ENTRY);
     }
 }
 

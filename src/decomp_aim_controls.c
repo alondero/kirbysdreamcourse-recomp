@@ -13,63 +13,35 @@
 #include "decomp_aim_controls.h"
 
 #include "decomp_ball_state.h"
+#include "decomp_scene_memory.h"
+
+/* Bodies that this unit calls directly, for JslBody and JmlBody. */
+enum {
+    AT_StatusClear = AT(KdcHleAimStatusClear),
+    AT_StatusHide = AT(KdcHleAimStatusHide),
+    AT_WindowErase = AT(KdcHleAimWindowErase),
+    AT_MenuUpload = AT(KdcHleAimMenuUpload),
+    AT_StartSave = AT(KdcHleAimStartSave),
+    AT_FaceAim = AT(KdcHleAimFaceAim),
+    AT_SpinWindow = AT(KdcHleAimSpinWindow),
+    AT_LookMove = AT(KdcHleAimLookMove),
+    AT_StatusShow = AT(KdcHleAimStatusShow),
+    AT_ArrowsDraw = AT(KdcHleAimArrowsDraw),
+    AT_RomCheck = AT(KdcHleAimRomCheck),
+};
 
 enum {
     DISPLAY_SHADOW = 0x007d, FADE_SPEED = 0x007f, TEMP = 0x00b0, DEMO = 0x00c2,
-    FADE_TARGET = 0x1016, TURN = 0x1801, WINDOW_SOURCE = 0x1814, WINDOW_PLACE = 0x1817,
-    SPRITE_PRIORITY = 0x2880, SPRITES_HELD = 0x2882, TASK_SIGNAL = 0x531c,
-    HUD_EVENTS_ON = 0x691a, LOOKING = 0x6aae, LOOK_TOP = 0x6ab2, LOOK_BOTTOM = 0x6ab4,
-    LOOK_LEFT = 0x6ab6, LOOK_RIGHT = 0x6ab8, ARROWS = 0x6aba, ARROW_TIMER = 0x6abc,
-    SHOT_STARTED = 0x6ac0, STATUS_DELAY = 0x6ac2, MENU_CHOICE = 0x6ac4,
-    TURN_REPEAT = 0x6ade, CARDS_LOADING = 0x6b36, SPIN_DELAY = 0x6b38, POWER = 0x6b3a,
-    POWER_STEP = 0x6b3e, METER_X = 0x6b40, METER_Y = 0x6b42, SHOT_CAMERA_X = 0x6b44,
-    SHOT_CAMERA_Y = 0x6b46, SHOT_TASK = 0x6b48, SPIN_TASK = 0x6b4a, SOLO_TASK = 0x6b4c,
-    METER_TASK = 0x6b4e, SPIN_REPEAT = 0x6b5c, CURL_PERIOD = 0x6b5e, CURL_STEP = 0x6b60,
-    CURL_TIMER = 0x6b62, COURSE_PIXEL_WIDTH = 0x8b98, PLAYER_FACING = 0xd7c4,
-    PLAYER_FACING_FINE = 0xd7cc, MATCH_LEAD = 0xd7fa, MATCH_WINS = 0xd7fe,
-    BALL_COURSE_X = 0xd972, BALL_COURSE_Y = 0xd97a, WINDOW_TILES = 0xe75c,
-    STATUS_SHOWN = 0xea7c, MENU_OPEN = 0xea7e, SPIN_OPEN = 0xea80,
-    SHOT_POWER_LEVEL = 0xecf9, SINGLE_HOLE = 0xed9b,
 };
 /* Screen registers: which layers show, and where the tiles of two layers are. */
-#define SCREEN_LAYERS 0x00212cu
-#define LAYER_TILES 0x00210bu
 
 /* Recovered in decomp_aim_preview.c; called in bank $81. */
-#define PREVIEW_REFRESH 0x81a956u
-#define PREVIEW_IDLE 0x81a98fu
-#define BALL_TO_START 0x81bb18u
-#define SPIN_FROM_CHOICE 0x81c1d5u
 
-#define LONG_JUMP 0x80843eu
-#define UPLOAD_LIST 0x808696u
-#define RANDOM 0x8087ddu
-#define SPRITE_ENQUEUE_FRONT 0x808b02u
-#define PALETTE_COPY_LONG 0x809091u
-#define PALETTE_CLEAR 0x8090c1u
-#define SOUND_EFFECT_PLAY 0x80b542u
-#define SCROLL_WINDOW 0x80b600u
-#define TILEMAP_DRAW_ALL 0x80bb8bu
-#define COURSE_MUSIC 0x80c967u
-#define TASK_CREATE 0x80dfbau
-#define TASK_REMOVE 0x80e060u
-#define TASK_SUSPEND_ALL 0x80e46bu
-#define TASK_RESUME_ONE 0x80e487u
-#define TASK_RESUME_ALL 0x80e49au
-#define TASK_CREATE_WORLD 0x80e4f2u
-#define TASK_CREATE_SCREEN 0x80e526u
-#define TASK_FIND 0x80e654u
-#define TASK_FREE_TYPE 0x80e667u
-#define PREVIEW_PATH 0x81a9b8u
-#define LAUNCH_VELOCITY 0x81ba0bu
-#define CAMERA_EASE 0x81ba8au
-#define VIEW_ANGLE_UPDATE 0x81bb4au
 
 #define CHECKED_CODE 0x808117u
 #define LOOK_SPEED_X 0x80dd07u
 #define LOOK_SPEED_Y 0x80dd09u
 #define CHECKED_SUM 0x81801au
-#define FACINGS 0x818e98u
 #define SNAP_ANGLES 0x81b729u
 #define MENU_CURSORS 0x81be74u
 #define SHOT_CAMERA_DX 0x81c0f0u
@@ -142,7 +114,7 @@ static RecompReturn JumpOut(CpuState *cpu, uint16_t pc, uint32_t target) {
 
 /* $83:AEEB. Show the status bar. */
 static RecompReturn StatusShow(CpuState *cpu) {
-    LdaAbs(cpu, 0xaeeb, 0x69a0);
+    LdaAbs(cpu, 0xaeeb, STATUS_HELD_BACK);
     if (!Beq(cpu, 0xaeee)) {
         return Rtl(cpu, 0xaef0);
     }
@@ -150,8 +122,8 @@ static RecompReturn StatusShow(CpuState *cpu) {
     StaAbs(cpu, 0xaef4, STATUS_SHOWN);
     StaAbs(cpu, 0xaef7, HUD_EVENTS_ON);
     LdaImm(cpu, 0xaefa, 0xb096);
-    GUEST_CALL(JslGuest(cpu, 0xaefd, UPLOAD_LIST));
-    LdaAbs(cpu, 0xaf01, TWO_PLAYERS);
+    GUEST_CALL(JslGuest(cpu, 0xaefd, AT(KdcHleUploadListQueue)));
+    LdaAbs(cpu, 0xaf01, TWO_PLAYER);
     if (!Bne(cpu, 0xaf04)) {
         LdyImm(cpu, 0xaf06, 0x0083);
         LdaImm(cpu, 0xaf09, 0xaf1b);
@@ -161,7 +133,7 @@ static RecompReturn StatusShow(CpuState *cpu) {
         LdaImm(cpu, 0xaf11, 0xaf28);
     }
     StyAbs(cpu, 0xaf14, 0x083a);
-    return JumpOut(cpu, 0xaf17, PALETTE_COPY_LONG);
+    return JumpOut(cpu, 0xaf17, AT(KdcHleHdmaStageWindow1));
 }
 
 /* $83:AF82 */
@@ -170,8 +142,8 @@ static RecompReturn StatusHide(CpuState *cpu) {
     StaAbs(cpu, 0xaf85, HUD_EVENTS_ON);
     StzAbs(cpu, 0xaf88, STATUS_SHOWN);
     LdaImm(cpu, 0xaf8b, 0xb0a8);
-    GUEST_CALL(JslGuest(cpu, 0xaf8e, UPLOAD_LIST));
-    return JumpOut(cpu, 0xaf92, PALETTE_CLEAR);
+    GUEST_CALL(JslGuest(cpu, 0xaf8e, AT(KdcHleUploadListQueue)));
+    return JumpOut(cpu, 0xaf92, AT(KdcHleHdmaDisableChannel4));
 }
 
 /* $83:AF96 */
@@ -179,13 +151,13 @@ static RecompReturn StatusClear(CpuState *cpu) {
     StzAbs(cpu, 0xaf96, STATUS_SHOWN);
     StzAbs(cpu, 0xaf99, HUD_EVENTS_ON);
     LdaImm(cpu, 0xaf9c, 0xb08d);
-    GUEST_CALL(JslGuest(cpu, 0xaf9f, UPLOAD_LIST));
-    return JumpOut(cpu, 0xafa3, PALETTE_CLEAR);
+    GUEST_CALL(JslGuest(cpu, 0xaf9f, AT(KdcHleUploadListQueue)));
+    return JumpOut(cpu, 0xafa3, AT(KdcHleHdmaDisableChannel4));
 }
 
 /* $83:AFA7 */
 static RecompReturn MenuOpen(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xafa7, 0x83, StatusClear));
+    GUEST_CALL(JslBody(cpu, 0xafa7, StatusClear));
     IncAbs(cpu, 0xafab, MENU_OPEN);
     StzAbs(cpu, 0xafae, STATUS_SHOWN);
     StzAbs(cpu, 0xafb1, HUD_EVENTS_ON);
@@ -199,7 +171,7 @@ static RecompReturn MenuOpenText(CpuState *cpu) {
     LdxAbs(cpu, 0xafbe, SINGLE_HOLE);
     if (!Bne(cpu, 0xafc1)) {
         LdaImm(cpu, 0xafc3, 0xafe4);
-        LdxAbs(cpu, 0xafc6, TWO_PLAYERS);
+        LdxAbs(cpu, 0xafc6, TWO_PLAYER);
         if (!Beq(cpu, 0xafc9)) {
             LdaImm(cpu, 0xafcb, 0xb01b);
         }
@@ -218,7 +190,7 @@ static RecompReturn MenuOpened(CpuState *cpu) {
 /* $83:AFDC */
 static RecompReturn MenuUpload(CpuState *cpu) {
     LdaImm(cpu, 0xafdc, 0x1811);
-    GUEST_CALL(JslGuest(cpu, 0xafdf, UPLOAD_LIST));
+    GUEST_CALL(JslGuest(cpu, 0xafdf, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xafe3);
 }
 
@@ -239,11 +211,11 @@ static RecompReturn SpinWindow(CpuState *cpu) {
         LdyImm(cpu, 0xb236, 0x00bf);
         StyAbs(cpu, 0xb239, METER_Y);
         LdaImm(cpu, 0xb23c, 0x0010);
-        GUEST_CALL(JslGuest(cpu, 0xb23f, TASK_CREATE_SCREEN));
+        GUEST_CALL(JslGuest(cpu, 0xb23f, AT(KdcHleTaskCreateScreen)));
         StyAbs(cpu, 0xb243, SPIN_TASK);
         LdaAbs(cpu, 0xb246, STATUS_SHOWN);
         if (!Beq(cpu, 0xb249)) {
-            GUEST_CALL(JslBody(cpu, 0xb24b, 0x83, StatusHide));
+            GUEST_CALL(JslBody(cpu, 0xb24b, StatusHide));
         }
     }
     LdaImm(cpu, 0xb24f, 0x005a);
@@ -361,7 +333,7 @@ static RecompReturn WindowErase(CpuState *cpu) {
     AdcImm(cpu, 0xb32f, 0xdadc);
     StaAbs(cpu, 0xb332, WINDOW_SOURCE);
     LdaImm(cpu, 0xb335, 0x1811);
-    GUEST_CALL(JslGuest(cpu, 0xb338, UPLOAD_LIST));
+    GUEST_CALL(JslGuest(cpu, 0xb338, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xb33c);
 }
 
@@ -680,41 +652,41 @@ static RecompReturn ArrowsDraw(CpuState *cpu) {
     } else {
         LdaImm(cpu, 0xb943, 0);
         StaAbs(cpu, 0xb946, SPRITE_PRIORITY);
-        LdaAbs(cpu, 0xb949, CAMERA_CENTER_Y);
+        LdaAbs(cpu, 0xb949, CAMERA_Y);
         Sec(cpu, 0xb94c);
         SbcAbs(cpu, 0xb94d, LOOK_TOP);
         if (!Bpl(cpu, 0xb950)) {
             LdaImm(cpu, 0xb952, 0x8f07);
             LdxImm(cpu, 0xb955, 0x0080);
             LdyImm(cpu, 0xb958, 8);
-            GUEST_CALL(JslGuest(cpu, 0xb95b, SPRITE_ENQUEUE_FRONT));
+            GUEST_CALL(JslGuest(cpu, 0xb95b, AT(KdcSpriteQueueEnqueueStaged)));
         }
-        LdaAbs(cpu, 0xb95f, CAMERA_CENTER_X);
+        LdaAbs(cpu, 0xb95f, CAMERA_X);
         Sec(cpu, 0xb962);
         SbcAbs(cpu, 0xb963, LOOK_RIGHT);
         if (!Bpl(cpu, 0xb966)) {
             LdaImm(cpu, 0xb968, 0x8f11);
             LdxImm(cpu, 0xb96b, 0x00e8);
             LdyImm(cpu, 0xb96e, 0x0050);
-            GUEST_CALL(JslGuest(cpu, 0xb971, SPRITE_ENQUEUE_FRONT));
+            GUEST_CALL(JslGuest(cpu, 0xb971, AT(KdcSpriteQueueEnqueueStaged)));
         }
-        LdaAbs(cpu, 0xb975, CAMERA_CENTER_Y);
+        LdaAbs(cpu, 0xb975, CAMERA_Y);
         Sec(cpu, 0xb978);
         SbcAbs(cpu, 0xb979, LOOK_BOTTOM);
         if (!Bmi(cpu, 0xb97c)) {
             LdaImm(cpu, 0xb97e, 0x8ee9);
             LdxImm(cpu, 0xb981, 0x0080);
             LdyImm(cpu, 0xb984, 0x00a0);
-            GUEST_CALL(JslGuest(cpu, 0xb987, SPRITE_ENQUEUE_FRONT));
+            GUEST_CALL(JslGuest(cpu, 0xb987, AT(KdcSpriteQueueEnqueueStaged)));
         }
-        LdaAbs(cpu, 0xb98b, CAMERA_CENTER_X);
+        LdaAbs(cpu, 0xb98b, CAMERA_X);
         Sec(cpu, 0xb98e);
         SbcAbs(cpu, 0xb98f, LOOK_LEFT);
         if (!Bmi(cpu, 0xb992)) {
             LdaImm(cpu, 0xb994, 0x8ef3);
             LdxImm(cpu, 0xb997, 0x0018);
             LdyImm(cpu, 0xb99a, 0x0050);
-            GUEST_CALL(JslGuest(cpu, 0xb99d, SPRITE_ENQUEUE_FRONT));
+            GUEST_CALL(JslGuest(cpu, 0xb99d, AT(KdcSpriteQueueEnqueueStaged)));
         }
     }
     return Rtl(cpu, 0xb9a1);
@@ -727,7 +699,7 @@ static RecompReturn LookMove(CpuState *cpu) {
     Tya(cpu, 0xb9a6);
     AndImm(cpu, 0xb9a7, 0x0100);
     if (!Beq(cpu, 0xb9aa)) {
-        LdaAbs(cpu, 0xb9ac, CAMERA_CENTER_X);
+        LdaAbs(cpu, 0xb9ac, CAMERA_X);
         Tax(cpu, 0xb9af);
         Sec(cpu, 0xb9b0);
         SbcAbs(cpu, 0xb9b1, LOOK_RIGHT);
@@ -735,13 +707,13 @@ static RecompReturn LookMove(CpuState *cpu) {
             Txa(cpu, 0xb9b6);
             Clc(cpu, 0xb9b7);
             AdcLong(cpu, 0xb9b8, LOOK_SPEED_X);
-            StaAbs(cpu, 0xb9bc, CAMERA_CENTER_X);
+            StaAbs(cpu, 0xb9bc, CAMERA_X);
         }
     }
     Tya(cpu, 0xb9bf);
     AndImm(cpu, 0xb9c0, 0x0200);
     if (!Beq(cpu, 0xb9c3)) {
-        LdaAbs(cpu, 0xb9c5, CAMERA_CENTER_X);
+        LdaAbs(cpu, 0xb9c5, CAMERA_X);
         Tax(cpu, 0xb9c8);
         Sec(cpu, 0xb9c9);
         SbcAbs(cpu, 0xb9ca, LOOK_LEFT);
@@ -749,13 +721,13 @@ static RecompReturn LookMove(CpuState *cpu) {
             Txa(cpu, 0xb9cf);
             Sec(cpu, 0xb9d0);
             SbcLong(cpu, 0xb9d1, LOOK_SPEED_X);
-            StaAbs(cpu, 0xb9d5, CAMERA_CENTER_X);
+            StaAbs(cpu, 0xb9d5, CAMERA_X);
         }
     }
     Tya(cpu, 0xb9d8);
     AndImm(cpu, 0xb9d9, 0x0800);
     if (!Beq(cpu, 0xb9dc)) {
-        LdaAbs(cpu, 0xb9de, CAMERA_CENTER_Y);
+        LdaAbs(cpu, 0xb9de, CAMERA_Y);
         Tax(cpu, 0xb9e1);
         Sec(cpu, 0xb9e2);
         SbcAbs(cpu, 0xb9e3, LOOK_TOP);
@@ -763,13 +735,13 @@ static RecompReturn LookMove(CpuState *cpu) {
             Txa(cpu, 0xb9e8);
             Clc(cpu, 0xb9e9);
             AdcLong(cpu, 0xb9ea, LOOK_SPEED_Y);
-            StaAbs(cpu, 0xb9ee, CAMERA_CENTER_Y);
+            StaAbs(cpu, 0xb9ee, CAMERA_Y);
         }
     }
     Tya(cpu, 0xb9f1);
     AndImm(cpu, 0xb9f2, 0x0400);
     if (!Beq(cpu, 0xb9f5)) {
-        LdaAbs(cpu, 0xb9f7, CAMERA_CENTER_Y);
+        LdaAbs(cpu, 0xb9f7, CAMERA_Y);
         Tax(cpu, 0xb9fa);
         Sec(cpu, 0xb9fb);
         SbcAbs(cpu, 0xb9fc, LOOK_BOTTOM);
@@ -777,7 +749,7 @@ static RecompReturn LookMove(CpuState *cpu) {
             Txa(cpu, 0xba01);
             Sec(cpu, 0xba02);
             SbcLong(cpu, 0xba03, LOOK_SPEED_Y);
-            StaAbs(cpu, 0xba07, CAMERA_CENTER_Y);
+            StaAbs(cpu, 0xba07, CAMERA_Y);
         }
     }
     return Rtl(cpu, 0xba0a);
@@ -803,7 +775,7 @@ static RecompReturn StartSave(CpuState *cpu) {
 /* $81:BCA0. Kirby faces the way of the shot. */
 static RecompReturn FaceAim(CpuState *cpu) {
     LdxAbs(cpu, 0xbca0, VIEW_ANGLE);
-    LdaLongX(cpu, 0xbca3, FACINGS);
+    LdaLongX(cpu, 0xbca3, HEADING_SIXTEENTHS);
     AndImm(cpu, 0xbca7, 0x00ff);
     LdxAbs(cpu, 0xbcaa, TURN_PLAYER);
     LsrA(cpu, 0xbcad);
@@ -816,7 +788,7 @@ static RecompReturn FaceAim(CpuState *cpu) {
 /* ---- The score cards ----------------------------------------------------------------- */
 
 /* $81:BCB6. Select shows the score cards until it is pressed again. */
-static RecompReturn ScoreCards(CpuState *cpu) {
+static RecompReturn ScoreCardsLook(CpuState *cpu) {
     LdaAbs(cpu, 0xbcb6, SINGLE_HOLE);
     if (!Bne(cpu, 0xbcb9)) {
         LdaAbs(cpu, 0xbcbb, PAD_PRESSED);
@@ -835,7 +807,7 @@ static RecompReturn CardsEnter(CpuState *cpu) {
 
 /* $81:BCCA */
 static RecompReturn CardsFadeOut(CpuState *cpu) {
-    GUEST_CALL(JsrGuest(cpu, 0xbcca, PREVIEW_IDLE));
+    GUEST_CALL(JsrGuest(cpu, 0xbcca, AT(KdcHleAimIdle)));
     return GuestResumeOriginal(cpu, 0xbccd);
 }
 
@@ -844,13 +816,13 @@ static RecompReturn CardsFadedOut(CpuState *cpu) {
     LdaAbs(cpu, 0xbcd1, DISPLAY_SHADOW);
     if (Bpl(cpu, 0xbcd4)) return CardsFadeOut(cpu);
     IncAbs(cpu, 0xbcd6, CARDS_LOADING);
-    GUEST_CALL(JslGuest(cpu, 0xbcd9, TASK_SUSPEND_ALL));
+    GUEST_CALL(JslGuest(cpu, 0xbcd9, AT(KdcHleTaskSuspendAll)));
     LdaImm(cpu, 0xbcdd, DISPLAY_SHADOW + 1);
-    GUEST_CALL(JslGuest(cpu, 0xbce0, TASK_FIND));
-    GUEST_CALL(JslGuest(cpu, 0xbce4, TASK_RESUME_ONE));
+    GUEST_CALL(JslGuest(cpu, 0xbce0, AT(KdcHleTaskFind)));
+    GUEST_CALL(JslGuest(cpu, 0xbce4, AT(KdcHleTaskResumeOne)));
     LdaImm(cpu, 0xbce8, 0xffff);
     StaAbs(cpu, 0xbceb, SPRITES_HELD);
-    GUEST_CALL(JslBody(cpu, 0xbcee, 0x83, StatusClear));
+    GUEST_CALL(JslBody(cpu, 0xbcee, StatusClear));
     return GuestResumeOriginal(cpu, 0xbcf2);  /* score cards */
 }
 
@@ -858,9 +830,9 @@ static RecompReturn CardsFadedOut(CpuState *cpu) {
 static RecompReturn CardsLayers(CpuState *cpu) {
     Sep(cpu, 0xbcf6, 0x20);
     LdaImm(cpu, 0xbcf8, 0x15);
-    StaLong(cpu, 0xbcfa, SCREEN_LAYERS);
+    StaLong(cpu, 0xbcfa, TM);
     LdaImm(cpu, 0xbcfe, 0);
-    StaLong(cpu, 0xbd00, LAYER_TILES);
+    StaLong(cpu, 0xbd00, BG12NBA);
     Rep(cpu, 0xbd04, 0x20);
     return GuestResumeOriginal(cpu, 0xbd06);  /* a frame */
 }
@@ -877,7 +849,7 @@ static RecompReturn CardsShow(CpuState *cpu) {
 static RecompReturn CardsSlideIn(CpuState *cpu) {
     Pha(cpu, 0xbd13);
     LdaImm(cpu, 0xbd14, 0xfff8);
-    GUEST_CALL(JslGuest(cpu, 0xbd17, SCROLL_WINDOW));
+    GUEST_CALL(JslGuest(cpu, 0xbd17, AT(KdcHleVolumeAdjust)));
     return GuestResumeOriginal(cpu, 0xbd1b);  /* a frame */
 }
 
@@ -904,7 +876,7 @@ static RecompReturn CardsHeld(CpuState *cpu) {
 static RecompReturn CardsSlideOut(CpuState *cpu) {
     Pha(cpu, 0xbd38);
     LdaImm(cpu, 0xbd39, 8);
-    GUEST_CALL(JslGuest(cpu, 0xbd3c, SCROLL_WINDOW));
+    GUEST_CALL(JslGuest(cpu, 0xbd3c, AT(KdcHleVolumeAdjust)));
     return GuestResumeOriginal(cpu, 0xbd40);  /* a frame */
 }
 
@@ -915,7 +887,7 @@ static RecompReturn CardsSlidOut(CpuState *cpu) {
     if (Bne(cpu, 0xbd46)) return CardsSlideOut(cpu);
     Sep(cpu, 0xbd48, 0x20);
     LdaImm(cpu, 0xbd4a, 0x17);
-    StaLong(cpu, 0xbd4c, SCREEN_LAYERS);
+    StaLong(cpu, 0xbd4c, TM);
     Rep(cpu, 0xbd50, 0x20);
     StzAbs(cpu, 0xbd52, SPRITES_HELD);
     LdaImm(cpu, 0xbd55, 1);
@@ -931,12 +903,12 @@ static RecompReturn CardsScenery(CpuState *cpu) {
 /* $81:BD63. Back to the course: tasks, tiles and brightness. */
 static RecompReturn CardsRestore(CpuState *cpu) {
     LdaImm(cpu, 0xbd63, 0x008c);
-    GUEST_CALL(JslGuest(cpu, 0xbd66, TASK_FREE_TYPE));
-    GUEST_CALL(JslGuest(cpu, 0xbd6a, TILEMAP_DRAW_ALL));
-    GUEST_CALL(JslGuest(cpu, 0xbd6e, TASK_RESUME_ALL));
+    GUEST_CALL(JslGuest(cpu, 0xbd66, AT(KdcHleTaskFreeType)));
+    GUEST_CALL(JslGuest(cpu, 0xbd6a, AT(KdcHleTilemapDrawAll)));
+    GUEST_CALL(JslGuest(cpu, 0xbd6e, AT(KdcHleTaskResumeAll)));
     LdaImm(cpu, 0xbd72, 0x0101);
     StaAbs(cpu, 0xbd75, FADE_SPEED);
-    GUEST_CALL(JslGuest(cpu, 0xbd78, COURSE_MUSIC));
+    GUEST_CALL(JslGuest(cpu, 0xbd78, AT(KdcHleCourseMusic)));
     LdaImm(cpu, 0xbd7c, 0x005a);
     StaAbs(cpu, 0xbd7f, STATUS_DELAY);
     LdaImm(cpu, 0xbd82, 1);
@@ -950,7 +922,7 @@ static RecompReturn CardsRestore(CpuState *cpu) {
 
 /* $81:BD97 */
 static RecompReturn CardsFadeIn(CpuState *cpu) {
-    GUEST_CALL(JsrGuest(cpu, 0xbd97, PREVIEW_IDLE));
+    GUEST_CALL(JsrGuest(cpu, 0xbd97, AT(KdcHleAimIdle)));
     return GuestResumeOriginal(cpu, 0xbd9a);
 }
 
@@ -988,7 +960,7 @@ static RecompReturn MenuClose(CpuState *cpu) {
 
 /* $81:BDCB */
 static RecompReturn MenuClosed(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xbdcb, 0x83, WindowErase));
+    GUEST_CALL(JslBody(cpu, 0xbdcb, WindowErase));
     return Rts(cpu, 0xbdcf);
 }
 
@@ -1026,7 +998,7 @@ static RecompReturn MenuChoose(CpuState *cpu) {
     }
     LdaAbs(cpu, 0xbdfc, SINGLE_HOLE);
     if (!Bne(cpu, 0xbdff)) {
-        LdaAbs(cpu, 0xbe01, TWO_PLAYERS);
+        LdaAbs(cpu, 0xbe01, TWO_PLAYER);
         if (!Bne(cpu, 0xbe04)) {
             LdyAbs(cpu, 0xbe06, MENU_CHOICE);
             if (Beq(cpu, 0xbe09)) return MenuClose(cpu);
@@ -1068,7 +1040,7 @@ static RecompReturn MenuChoose(CpuState *cpu) {
 /* $81:BE14. Leave the hole through one of the saved jump records of the mode loop. */
 static RecompReturn MenuLeave(CpuState *cpu) {
     Tax(cpu, 0xbe14);
-    return JumpOut(cpu, 0xbe15, LONG_JUMP);
+    return JumpOut(cpu, 0xbe15, AT(KdcHleContextRestore));
 }
 
 /* $81:BE4F */
@@ -1081,7 +1053,7 @@ static RecompReturn MenuMove(CpuState *cpu) {
     StaAbs(cpu, 0xbe5a, MENU_CHOICE);
     LdyImm(cpu, 0xbe5d, 0x3c40);
     GUEST_CALL(JsrBody(cpu, 0xbe60, MenuCursor));
-    GUEST_CALL(JslBody(cpu, 0xbe63, 0x83, MenuUpload));
+    GUEST_CALL(JslBody(cpu, 0xbe63, MenuUpload));
     return Rts(cpu, 0xbe67);
 }
 
@@ -1101,7 +1073,7 @@ static RecompReturn MenuCursor(CpuState *cpu) {
 /* $81:A619. A turn begins: aim from where the ball lies. */
 static RecompReturn TurnBegin(CpuState *cpu) {
     StzAbs(cpu, 0xa619, SHOT_STARTED);
-    GUEST_CALL(JslBody(cpu, 0xa61c, 0x81, StartSave));
+    GUEST_CALL(JslBody(cpu, 0xa61c, StartSave));
     StzAbs(cpu, 0xa620, LOOKING);
     StzAbs(cpu, 0xa623, ARROWS);
     StzAbs(cpu, 0xa626, SPIN_OPEN);
@@ -1124,13 +1096,13 @@ static RecompReturn TurnBeginPath(CpuState *cpu) {
     LdaImm(cpu, 0xa64a, 0x005a);
     StaAbs(cpu, 0xa64d, STATUS_DELAY);
     StzAbs(cpu, 0xa650, PREVIEW_STALE);
-    GUEST_CALL(JslGuest(cpu, 0xa653, LAUNCH_VELOCITY));
-    GUEST_CALL(JslGuest(cpu, 0xa657, PREVIEW_PATH));
+    GUEST_CALL(JslGuest(cpu, 0xa653, AT(KdcHleAimLaunch)));
+    GUEST_CALL(JslGuest(cpu, 0xa657, AT(KdcHleAimPath)));
     LdaImm(cpu, 0xa65b, 5);
     StaAbs(cpu, 0xa65e, TRAIL_TIMER);
     StzAbs(cpu, 0xa661, TRAIL_PHASE);
-    GUEST_CALL(JslGuest(cpu, 0xa664, VIEW_ANGLE_UPDATE));
-    GUEST_CALL(JslBody(cpu, 0xa668, 0x81, FaceAim));
+    GUEST_CALL(JslGuest(cpu, 0xa664, AT(KdcHleAimViewAngle)));
+    GUEST_CALL(JslBody(cpu, 0xa668, FaceAim));
     LdaImm(cpu, 0xa66c, 0x0010);
     StaAbs(cpu, 0xa66f, EXTEND_DELAY);
     LdaAbs(cpu, 0xa672, PAD_HELD);
@@ -1143,7 +1115,7 @@ static RecompReturn TurnBeginPath(CpuState *cpu) {
 
 /* $81:A680. One frame of aiming: the menu, spin, looking round, or turning the shot. */
 static RecompReturn AimFrame(CpuState *cpu) {
-    GUEST_CALL(JsrBody(cpu, 0xa680, ScoreCards));
+    GUEST_CALL(JsrBody(cpu, 0xa680, ScoreCardsLook));
     return AimFrameMenu(cpu);
 }
 
@@ -1183,7 +1155,7 @@ static RecompReturn AimFrameMenu(CpuState *cpu) {
                 }
             }
         }
-        GUEST_CALL(JslBody(cpu, 0xa6c8, 0x83, SpinWindow));
+        GUEST_CALL(JslBody(cpu, 0xa6c8, SpinWindow));
         LdaAbs(cpu, 0xa6cc, LOOKING);
         if (!Bne(cpu, 0xa6cf)) {
             StzAbs(cpu, 0xa6d1, ARROWS);
@@ -1194,7 +1166,7 @@ static RecompReturn AimFrameMenu(CpuState *cpu) {
         return AimFrameStatus(cpu);
     }
     LdyAbs(cpu, 0xa6da, SPIN_TASK);
-    GUEST_CALL(JslGuest(cpu, 0xa6dd, TASK_REMOVE));
+    GUEST_CALL(JslGuest(cpu, 0xa6dd, AT(KdcHleTaskFree)));
     IncAbs(cpu, 0xa6e1, HUD_EVENTS_ON);
     StzAbs(cpu, 0xa6e4, SPIN_OPEN);
     return AimFrameLook(cpu);
@@ -1220,7 +1192,7 @@ static RecompReturn AimFrameLook(CpuState *cpu) {
             LdaAbs(cpu, 0xa6fd, PAD_HELD);
             AndImm(cpu, 0xa700, 0x0f00);
             if (!Beq(cpu, 0xa703)) {
-                GUEST_CALL(JslBody(cpu, 0xa705, 0x81, LookMove));
+                GUEST_CALL(JslBody(cpu, 0xa705, LookMove));
             }
             JmpAbs(cpu, 0xa709);
             return AimFrameStatus(cpu);
@@ -1235,7 +1207,7 @@ static RecompReturn AimFrameLook(CpuState *cpu) {
             }
             LdaAbs(cpu, 0xa71f, STATUS_SHOWN);
             if (Beq(cpu, 0xa722)) return AimFrameLooked(cpu);
-            GUEST_CALL(JslBody(cpu, 0xa724, 0x83, StatusHide));
+            GUEST_CALL(JslBody(cpu, 0xa724, StatusHide));
             Bra(cpu, 0xa728);
             return AimFrameLooked(cpu);
         }
@@ -1245,7 +1217,7 @@ static RecompReturn AimFrameLook(CpuState *cpu) {
         }
         LdaAbs(cpu, 0xa732, STATUS_SHOWN);
         if (Bne(cpu, 0xa735)) return AimFrameLooked(cpu);
-        GUEST_CALL(JslBody(cpu, 0xa737, 0x83, StatusShow));
+        GUEST_CALL(JslBody(cpu, 0xa737, StatusShow));
         return AimFrameLooked(cpu);
     }
     LdaAbs(cpu, 0xa73e, STATUS_SHOWN);
@@ -1254,7 +1226,7 @@ static RecompReturn AimFrameLook(CpuState *cpu) {
         if (!Beq(cpu, 0xa746)) {
             LdaAbs(cpu, 0xa748, LOOKING);
             if (!Beq(cpu, 0xa74b)) {
-                GUEST_CALL(JslBody(cpu, 0xa74d, 0x83, StatusHide));
+                GUEST_CALL(JslBody(cpu, 0xa74d, StatusHide));
             }
         }
     }
@@ -1262,7 +1234,7 @@ static RecompReturn AimFrameLook(CpuState *cpu) {
     if (!Beq(cpu, 0xa754)) {
         LdaAbs(cpu, 0xa756, FIRST_MARKER_SCREEN_X);
         LdxAbs(cpu, 0xa759, FIRST_MARKER_SCREEN_Y);
-        GUEST_CALL(JslGuest(cpu, 0xa75c, CAMERA_EASE));
+        GUEST_CALL(JslGuest(cpu, 0xa75c, AT(KdcHleCameraEase)));
         LdaAbs(cpu, 0xa760, CAMERA_ARRIVED);
         if (!Beq(cpu, 0xa763)) {
             StzAbs(cpu, 0xa765, ARROWS);
@@ -1275,7 +1247,7 @@ static RecompReturn AimFrameLook(CpuState *cpu) {
     LdaAbs(cpu, 0xa771, PAD_PRESSED);
     AndImm(cpu, 0xa774, 0x1000);
     if (!Beq(cpu, 0xa777)) {
-        GUEST_CALL(JslBody(cpu, 0xa779, 0x83, MenuOpen));
+        GUEST_CALL(JslBody(cpu, 0xa779, MenuOpen));
         return AimFrameMenuOpened(cpu);
     }
     LdaAbs(cpu, 0xa780, PAD_PRESSED);
@@ -1283,21 +1255,21 @@ static RecompReturn AimFrameLook(CpuState *cpu) {
     if (!Beq(cpu, 0xa786)) {
         LdaAbs(cpu, 0xa788, STATUS_SHOWN);
         if (!Beq(cpu, 0xa78b)) {
-            GUEST_CALL(JslBody(cpu, 0xa78d, 0x83, StatusHide));
+            GUEST_CALL(JslBody(cpu, 0xa78d, StatusHide));
         }
         LdaImm(cpu, 0xa791, 0x0034);
-        GUEST_CALL(JslGuest(cpu, 0xa794, SOUND_EFFECT_PLAY));
+        GUEST_CALL(JslGuest(cpu, 0xa794, AT(KdcHleSoundEffectPlay)));
         LdxAbs(cpu, 0xa798, TURN_PLAYER);
         LdaImm(cpu, 0xa79b, 4);
         StaAbsX(cpu, 0xa79e, PLAYER_POSE);
-        GUEST_CALL(JsrGuest(cpu, 0xa7a1, BALL_TO_START));
+        GUEST_CALL(JsrGuest(cpu, 0xa7a1, AT(KdcHleAimBallToStart)));
         return Rtl(cpu, 0xa7a4);
     }
     GUEST_CALL(JsrBody(cpu, 0xa7a5, TurnShot));
     LdaAbs(cpu, 0xa7a8, PREVIEW_STALE);
     if (Beq(cpu, 0xa7ab)) return AimFrameCamera(cpu);
-    GUEST_CALL(JslGuest(cpu, 0xa7ad, VIEW_ANGLE_UPDATE));
-    GUEST_CALL(JslBody(cpu, 0xa7b1, 0x81, FaceAim));
+    GUEST_CALL(JslGuest(cpu, 0xa7ad, AT(KdcHleAimViewAngle)));
+    GUEST_CALL(JslBody(cpu, 0xa7b1, FaceAim));
     return AimFrameCamera(cpu);
 }
 
@@ -1317,7 +1289,7 @@ static RecompReturn AimFrameMenuOpened(CpuState *cpu) {
 static RecompReturn AimFrameCamera(CpuState *cpu) {
     LdaAbs(cpu, 0xa7b5, FIRST_MARKER_SCREEN_X);
     LdxAbs(cpu, 0xa7b8, FIRST_MARKER_SCREEN_Y);
-    GUEST_CALL(JslGuest(cpu, 0xa7bb, CAMERA_EASE));
+    GUEST_CALL(JslGuest(cpu, 0xa7bb, AT(KdcHleCameraEase)));
     return AimFrameStatus(cpu);
 }
 
@@ -1330,7 +1302,7 @@ static RecompReturn AimFrameStatus(CpuState *cpu) {
         if (Beq(cpu, 0xa7ca)) return AimFrameEnd(cpu);
         DecAbs(cpu, 0xa7cc, STATUS_DELAY);
         if (Bne(cpu, 0xa7cf)) return AimFrameEnd(cpu);
-        GUEST_CALL(JslBody(cpu, 0xa7d1, 0x83, StatusShow));
+        GUEST_CALL(JslBody(cpu, 0xa7d1, StatusShow));
         Bra(cpu, 0xa7d5);
         return AimFrameEnd(cpu);
     }
@@ -1338,7 +1310,7 @@ static RecompReturn AimFrameStatus(CpuState *cpu) {
     StaAbs(cpu, 0xa7da, STATUS_DELAY);
     LdaAbs(cpu, 0xa7dd, STATUS_SHOWN);
     if (Beq(cpu, 0xa7e0)) return AimFrameEnd(cpu);
-    GUEST_CALL(JslBody(cpu, 0xa7e2, 0x83, StatusHide));
+    GUEST_CALL(JslBody(cpu, 0xa7e2, StatusHide));
     return AimFrameEnd(cpu);
 }
 
@@ -1354,8 +1326,8 @@ static RecompReturn AimFrameEnd(CpuState *cpu) {
     LdaImm(cpu, 0xa7f9, 4);
     Bra(cpu, 0xa7fc);
     StaAbsX(cpu, 0xa804, PLAYER_POSE);
-    GUEST_CALL(JsrGuest(cpu, 0xa807, PREVIEW_REFRESH));
-    GUEST_CALL(JslBody(cpu, 0xa80a, 0x81, ArrowsDraw));
+    GUEST_CALL(JsrGuest(cpu, 0xa807, AT(KdcHleAimRefresh)));
+    GUEST_CALL(JslBody(cpu, 0xa80a, ArrowsDraw));
     return GuestResumeOriginal(cpu, 0xa80e);
 }
 
@@ -1364,8 +1336,8 @@ static RecompReturn AimFramePoseTurning(CpuState *cpu) {
     LdxAbs(cpu, 0xa7fe, TURN_PLAYER);
     LdaImm(cpu, 0xa801, 5);
     StaAbsX(cpu, 0xa804, PLAYER_POSE);
-    GUEST_CALL(JsrGuest(cpu, 0xa807, PREVIEW_REFRESH));
-    GUEST_CALL(JslBody(cpu, 0xa80a, 0x81, ArrowsDraw));
+    GUEST_CALL(JsrGuest(cpu, 0xa807, AT(KdcHleAimRefresh)));
+    GUEST_CALL(JslBody(cpu, 0xa80a, ArrowsDraw));
     return GuestResumeOriginal(cpu, 0xa80e);
 }
 
@@ -1380,7 +1352,7 @@ static RecompReturn AimFrameNext(CpuState *cpu) {
 /* $81:A815. The same for the final battle, which runs its own loop and has no menu. */
 static RecompReturn BossTurn(CpuState *cpu) {
     StzAbs(cpu, 0xa815, SHOT_STARTED);
-    GUEST_CALL(JslBody(cpu, 0xa818, 0x81, StartSave));
+    GUEST_CALL(JslBody(cpu, 0xa818, StartSave));
     StzAbs(cpu, 0xa81c, LOOKING);
     StzAbs(cpu, 0xa81f, STATUS_SHOWN);
     StzAbs(cpu, 0xa822, SPIN_OPEN);
@@ -1396,13 +1368,13 @@ static RecompReturn BossTurn(CpuState *cpu) {
         StaAbs(cpu, 0xa83f, PREVIEW_KIND);
     }
     StzAbs(cpu, 0xa842, PREVIEW_STALE);
-    GUEST_CALL(JslGuest(cpu, 0xa845, LAUNCH_VELOCITY));
-    GUEST_CALL(JslGuest(cpu, 0xa849, PREVIEW_PATH));
+    GUEST_CALL(JslGuest(cpu, 0xa845, AT(KdcHleAimLaunch)));
+    GUEST_CALL(JslGuest(cpu, 0xa849, AT(KdcHleAimPath)));
     LdaImm(cpu, 0xa84d, 5);
     StaAbs(cpu, 0xa850, TRAIL_TIMER);
     StzAbs(cpu, 0xa853, TRAIL_PHASE);
-    GUEST_CALL(JslGuest(cpu, 0xa856, VIEW_ANGLE_UPDATE));
-    GUEST_CALL(JslBody(cpu, 0xa85a, 0x81, FaceAim));
+    GUEST_CALL(JslGuest(cpu, 0xa856, AT(KdcHleAimViewAngle)));
+    GUEST_CALL(JslBody(cpu, 0xa85a, FaceAim));
     LdaImm(cpu, 0xa85e, 4);
     StaAbsX(cpu, 0xa861, PLAYER_POSE);
     LdaImm(cpu, 0xa864, 0x0010);
@@ -1416,7 +1388,7 @@ static RecompReturn BossTurn(CpuState *cpu) {
 
 /* $81:A875 */
 static RecompReturn BossFrame(CpuState *cpu) {
-    GUEST_CALL(JslGuest(cpu, 0xa875, RANDOM));
+    GUEST_CALL(JslGuest(cpu, 0xa875, AT(KdcHleRandom)));
     LdaAbs(cpu, 0xa879, SPIN_DELAY);
     if (!Beq(cpu, 0xa87c)) {
         DecAbs(cpu, 0xa87e, SPIN_DELAY);
@@ -1440,7 +1412,7 @@ static RecompReturn BossFrame(CpuState *cpu) {
                 IncAbs(cpu, 0xa8a5, LOOKING);
             }
         }
-        GUEST_CALL(JslBody(cpu, 0xa8a8, 0x83, SpinWindow));
+        GUEST_CALL(JslBody(cpu, 0xa8a8, SpinWindow));
         LdaAbs(cpu, 0xa8ac, LOOKING);
         if (!Bne(cpu, 0xa8af)) {
             JmpAbs(cpu, 0xa8b1);
@@ -1450,7 +1422,7 @@ static RecompReturn BossFrame(CpuState *cpu) {
         return BossFrameEnd(cpu);
     }
     LdyAbs(cpu, 0xa8b7, SPIN_TASK);
-    GUEST_CALL(JslGuest(cpu, 0xa8ba, TASK_REMOVE));
+    GUEST_CALL(JslGuest(cpu, 0xa8ba, AT(KdcHleTaskFree)));
     StzAbs(cpu, 0xa8be, SPIN_OPEN);
     return BossFrameLook(cpu);
 }
@@ -1461,7 +1433,7 @@ static RecompReturn BossFrameLook(CpuState *cpu) {
     if (!Beq(cpu, 0xa8c4)) {
         LdaAbs(cpu, 0xa8c6, FIRST_MARKER_SCREEN_X);
         LdxAbs(cpu, 0xa8c9, FIRST_MARKER_SCREEN_Y);
-        GUEST_CALL(JslGuest(cpu, 0xa8cc, CAMERA_EASE));
+        GUEST_CALL(JslGuest(cpu, 0xa8cc, AT(KdcHleCameraEase)));
         LdaAbs(cpu, 0xa8d0, CAMERA_ARRIVED);
         if (!Beq(cpu, 0xa8d3)) {
             StzAbs(cpu, 0xa8d5, LOOKING);
@@ -1473,19 +1445,19 @@ static RecompReturn BossFrameLook(CpuState *cpu) {
     AndImm(cpu, 0xa8de, 0x0080);
     if (!Beq(cpu, 0xa8e1)) {
         LdaImm(cpu, 0xa8e3, 0x0034);
-        GUEST_CALL(JslGuest(cpu, 0xa8e6, SOUND_EFFECT_PLAY));
+        GUEST_CALL(JslGuest(cpu, 0xa8e6, AT(KdcHleSoundEffectPlay)));
         LdxAbs(cpu, 0xa8ea, TURN_PLAYER);
         LdaImm(cpu, 0xa8ed, 4);
         StaAbsX(cpu, 0xa8f0, PLAYER_POSE);
-        GUEST_CALL(JsrGuest(cpu, 0xa8f3, BALL_TO_START));
+        GUEST_CALL(JsrGuest(cpu, 0xa8f3, AT(KdcHleAimBallToStart)));
         Clc(cpu, 0xa8f6);
         return Rtl(cpu, 0xa8f7);
     }
     GUEST_CALL(JsrBody(cpu, 0xa8f8, TurnShot));
     LdaAbs(cpu, 0xa8fb, PREVIEW_STALE);
     if (Beq(cpu, 0xa8fe)) return BossFrameCamera(cpu);
-    GUEST_CALL(JslGuest(cpu, 0xa900, VIEW_ANGLE_UPDATE));
-    GUEST_CALL(JslBody(cpu, 0xa904, 0x81, FaceAim));
+    GUEST_CALL(JslGuest(cpu, 0xa900, AT(KdcHleAimViewAngle)));
+    GUEST_CALL(JslBody(cpu, 0xa904, FaceAim));
     return BossFrameCamera(cpu);
 }
 
@@ -1493,7 +1465,7 @@ static RecompReturn BossFrameLook(CpuState *cpu) {
 static RecompReturn BossFrameCamera(CpuState *cpu) {
     LdaAbs(cpu, 0xa908, FIRST_MARKER_SCREEN_X);
     LdxAbs(cpu, 0xa90b, FIRST_MARKER_SCREEN_Y);
-    GUEST_CALL(JslGuest(cpu, 0xa90e, CAMERA_EASE));
+    GUEST_CALL(JslGuest(cpu, 0xa90e, AT(KdcHleCameraEase)));
     return BossFrameEnd(cpu);
 }
 
@@ -1509,7 +1481,7 @@ static RecompReturn BossFrameEnd(CpuState *cpu) {
     LdaImm(cpu, 0xa925, 4);
     Bra(cpu, 0xa928);
     StaAbsX(cpu, 0xa930, PLAYER_POSE);
-    GUEST_CALL(JsrGuest(cpu, 0xa933, PREVIEW_REFRESH));
+    GUEST_CALL(JsrGuest(cpu, 0xa933, AT(KdcHleAimRefresh)));
     return GuestResumeOriginal(cpu, 0xa936);
 }
 
@@ -1518,15 +1490,15 @@ static RecompReturn BossFramePoseTurning(CpuState *cpu) {
     LdxAbs(cpu, 0xa92a, TURN_PLAYER);
     LdaImm(cpu, 0xa92d, 5);
     StaAbsX(cpu, 0xa930, PLAYER_POSE);
-    GUEST_CALL(JsrGuest(cpu, 0xa933, PREVIEW_REFRESH));
+    GUEST_CALL(JsrGuest(cpu, 0xa933, AT(KdcHleAimRefresh)));
     return GuestResumeOriginal(cpu, 0xa936);
 }
 
 /* $81:A93A */
 static RecompReturn BossFrameNext(CpuState *cpu) {
-    LdaAbs(cpu, 0xa93a, 0xed55);
-    OraAbs(cpu, 0xa93d, 0xed57);
-    OraAbs(cpu, 0xa940, 0xed0b);
+    LdaAbs(cpu, 0xa93a, MINION_HIT_BALL);
+    OraAbs(cpu, 0xa93d, MINION_HIT_BALL_SECOND);
+    OraAbs(cpu, 0xa940, BOSS_WON);
     if (!Bne(cpu, 0xa943)) {
         JmpAbs(cpu, 0xa945);
         return BossFrame(cpu);
@@ -1534,7 +1506,7 @@ static RecompReturn BossFrameNext(CpuState *cpu) {
     LdaAbs(cpu, 0xa948, SPIN_OPEN);
     if (!Beq(cpu, 0xa94b)) {
         LdyAbs(cpu, 0xa94d, SPIN_TASK);
-        GUEST_CALL(JslGuest(cpu, 0xa950, TASK_REMOVE));
+        GUEST_CALL(JslGuest(cpu, 0xa950, AT(KdcHleTaskFree)));
     }
     Sec(cpu, 0xa954);
     return Rtl(cpu, 0xa955);
@@ -1562,7 +1534,7 @@ static RecompReturn RomCheck(CpuState *cpu) {
 /* $81:BE7A. Create the task that runs the meters. */
 static RecompReturn ShotStart(CpuState *cpu) {
     LdaImm(cpu, 0xbe7a, 0x000d);
-    GUEST_CALL(JslGuest(cpu, 0xbe7d, TASK_CREATE));
+    GUEST_CALL(JslGuest(cpu, 0xbe7d, AT(KdcHleTaskCreate)));
     StyAbs(cpu, 0xbe81, SHOT_TASK);
     LdaImm(cpu, 0xbe84, 0xffff);
     StaAbs(cpu, 0xbe87, SPIN_TASK);
@@ -1593,11 +1565,11 @@ static RecompReturn ShotTask(CpuState *cpu) {
     }
     AslA(cpu, 0xbeb2);
     Tax(cpu, 0xbeb3);
-    LdaAbs(cpu, 0xbeb4, CAMERA_X);
+    LdaAbs(cpu, 0xbeb4, BALL_PICTURE_X);
     Clc(cpu, 0xbeb7);
     AdcLongX(cpu, 0xbeb8, SHOT_CAMERA_DX);
     StaAbs(cpu, 0xbebc, SHOT_CAMERA_X);
-    LdaAbs(cpu, 0xbebf, CAMERA_Y);
+    LdaAbs(cpu, 0xbebf, BALL_PICTURE_Y);
     Clc(cpu, 0xbec2);
     AdcLongX(cpu, 0xbec3, SHOT_CAMERA_DY);
     StaAbs(cpu, 0xbec7, SHOT_CAMERA_Y);
@@ -1607,7 +1579,7 @@ static RecompReturn ShotTask(CpuState *cpu) {
 
 /* $81:BED1 */
 static RecompReturn ShotTaskCheck(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xbed1, 0x81, RomCheck));
+    GUEST_CALL(JslBody(cpu, 0xbed1, RomCheck));
     return ShotTaskCamera(cpu);
 }
 
@@ -1615,7 +1587,7 @@ static RecompReturn ShotTaskCheck(CpuState *cpu) {
 static RecompReturn ShotTaskCamera(CpuState *cpu) {
     LdaAbs(cpu, 0xbed5, SHOT_CAMERA_X);
     LdxAbs(cpu, 0xbed8, SHOT_CAMERA_Y);
-    GUEST_CALL(JslGuest(cpu, 0xbedb, CAMERA_EASE));
+    GUEST_CALL(JslGuest(cpu, 0xbedb, AT(KdcHleCameraEase)));
     LdaImm(cpu, 0xbedf, 0);
     return GuestResumeOriginal(cpu, 0xbee2);  /* sleep */
 }
@@ -1628,23 +1600,23 @@ static RecompReturn ShotTaskArrived(CpuState *cpu) {
     LdaImm(cpu, 0xbeee, 6);
     StaAbsX(cpu, 0xbef1, PLAYER_POSE);
     LdaImm(cpu, 0xbef4, 0x001a);
-    GUEST_CALL(JslGuest(cpu, 0xbef7, TASK_CREATE_WORLD));
+    GUEST_CALL(JslGuest(cpu, 0xbef7, AT(KdcHleTaskCreateWorld)));
     StyAbs(cpu, 0xbefb, METER_TASK);
     Tyx(cpu, 0xbefe);
     StzAbsX(cpu, 0xbeff, TASK_SIGNAL);
     LdaAbs(cpu, 0xbf02, DEMO);
     if (!Bne(cpu, 0xbf05)) {
-        LdaAbs(cpu, 0xbf07, TWO_PLAYERS);
+        LdaAbs(cpu, 0xbf07, TWO_PLAYER);
         if (!Bne(cpu, 0xbf0a)) {
             LdaAbs(cpu, 0xbf0c, FINAL_BATTLE);
             if (!Bne(cpu, 0xbf0f)) {
                 LdaImm(cpu, 0xbf11, 0x0012);
-                GUEST_CALL(JslGuest(cpu, 0xbf14, TASK_CREATE));
-                LdaAbs(cpu, 0xbf18, 0x08de);
+                GUEST_CALL(JslGuest(cpu, 0xbf14, AT(KdcHleTaskCreate)));
+                LdaAbs(cpu, 0xbf18, ACTOR_SCREEN_X);
                 StaAbsY(cpu, 0xbf1b, TASK_SCREEN_X);
-                LdaAbs(cpu, 0xbf1e, 0x08fe);
+                LdaAbs(cpu, 0xbf1e, ACTOR_SCREEN_Y);
                 StaAbsY(cpu, 0xbf21, TASK_SCREEN_Y);
-                LdaAbs(cpu, 0xbf24, 0xd9b2);
+                LdaAbs(cpu, 0xbf24, SHOT_NUMBER);
                 StaAbsY(cpu, 0xbf27, TASK_SIGNAL);
                 StyAbs(cpu, 0xbf2a, SOLO_TASK);
             }
@@ -1657,7 +1629,7 @@ static RecompReturn ShotTaskArrived(CpuState *cpu) {
 /* $81:BF34 */
 static RecompReturn ShotTaskDim(CpuState *cpu) {
     LdaImm(cpu, 0xbf34, 0x0680);
-    StaAbs(cpu, 0xbf37, FADE_TARGET);
+    StaAbs(cpu, 0xbf37, VOLUME_FADE_TARGET);
     LdaImm(cpu, 0xbf3a, 4);
     return GuestResumeOriginal(cpu, 0xbf3d);  /* scene change */
 }
@@ -1678,14 +1650,14 @@ static RecompReturn ShotTaskSpin(CpuState *cpu) {
     LdaImm(cpu, 0xbf62, 0xffff);
     StaAbs(cpu, 0xbf65, CURL_STEP);
     LdxAbs(cpu, 0xbf68, TURN_PLAYER);
-    LdaAbsX(cpu, 0xbf6b, BALL_COURSE_X);
+    LdaAbsX(cpu, 0xbf6b, PLAYER_VIEW_X);
     Sec(cpu, 0xbf6e);
     SbcAbs(cpu, 0xbf6f, SCREEN_LEFT);
     StaAbs(cpu, 0xbf72, METER_X);
     Pha(cpu, 0xbf75);
     LdaAbs(cpu, 0xbf76, COURSE_PIXEL_HEIGHT);
     Sec(cpu, 0xbf79);
-    SbcAbsX(cpu, 0xbf7a, BALL_COURSE_Y);
+    SbcAbsX(cpu, 0xbf7a, PLAYER_VIEW_Y);
     Sec(cpu, 0xbf7d);
     SbcAbs(cpu, 0xbf7e, SCREEN_TOP);
     Clc(cpu, 0xbf81);
@@ -1694,7 +1666,7 @@ static RecompReturn ShotTaskSpin(CpuState *cpu) {
     Tay(cpu, 0xbf88);
     Plx(cpu, 0xbf89);
     LdaImm(cpu, 0xbf8a, 0x0010);
-    GUEST_CALL(JslGuest(cpu, 0xbf8d, TASK_CREATE_SCREEN));
+    GUEST_CALL(JslGuest(cpu, 0xbf8d, AT(KdcHleTaskCreateScreen)));
     StyAbs(cpu, 0xbf91, SPIN_TASK);
     LdaAbs(cpu, 0xbf94, FINAL_BATTLE);
     if (Bne(cpu, 0xbf97)) return GuestResumeOriginal(cpu, 0xbfa9);
@@ -1744,7 +1716,7 @@ static RecompReturn SpinButtons(CpuState *cpu) {
     LdaImm(cpu, 0xc08c, 7);
     StaAbsX(cpu, 0xc08f, PLAYER_POSE);
     LdaImm(cpu, 0xc092, 0x001a);
-    GUEST_CALL(JslGuest(cpu, 0xc095, TASK_CREATE_WORLD));
+    GUEST_CALL(JslGuest(cpu, 0xc095, AT(KdcHleTaskCreateWorld)));
     StyAbs(cpu, 0xc099, METER_TASK);
     LdaImm(cpu, 0xc09c, 1);
     StaAbsY(cpu, 0xc09f, TASK_SIGNAL);
@@ -1760,9 +1732,9 @@ static RecompReturn PowerBegin(CpuState *cpu) {
     if (!Beq(cpu, 0xbfeb)) {
         LdaImm(cpu, 0xbfed, 0x0058);
     }
-    GUEST_CALL(JslGuest(cpu, 0xbff0, SOUND_EFFECT_PLAY));
+    GUEST_CALL(JslGuest(cpu, 0xbff0, AT(KdcHleSoundEffectPlay)));
     LdaImm(cpu, 0xbff4, 0x0018);
-    GUEST_CALL(JslGuest(cpu, 0xbff7, TASK_CREATE));
+    GUEST_CALL(JslGuest(cpu, 0xbff7, AT(KdcHleTaskCreate)));
     StyAbs(cpu, 0xbffb, METER_TASK);
     return PowerNext(cpu);
 }
@@ -1802,7 +1774,7 @@ static RecompReturn PowerFrame(CpuState *cpu) {
 /* $81:C035 */
 static RecompReturn PowerStop(CpuState *cpu) {
     LdaImm(cpu, 0xc035, 0);
-    GUEST_CALL(JslGuest(cpu, 0xc038, SOUND_EFFECT_PLAY));
+    GUEST_CALL(JslGuest(cpu, 0xc038, AT(KdcHleSoundEffectPlay)));
     LdaImm(cpu, 0xc03c, 0);
     return GuestResumeOriginal(cpu, 0xc03f);  /* sleep */
 }
@@ -1810,14 +1782,14 @@ static RecompReturn PowerStop(CpuState *cpu) {
 /* $81:C043 */
 static RecompReturn PowerStopped(CpuState *cpu) {
     LdaImm(cpu, 0xc043, 0);
-    GUEST_CALL(JslGuest(cpu, 0xc046, SOUND_EFFECT_PLAY));
+    GUEST_CALL(JslGuest(cpu, 0xc046, AT(KdcHleSoundEffectPlay)));
     LdyDp(cpu, 0xc04a, 0xd2);
     return GuestResumeOriginal(cpu, 0xc04c);
 }
 
 /* $81:C050 */
 static RecompReturn ShotSpin(CpuState *cpu) {
-    GUEST_CALL(JsrGuest(cpu, 0xc050, SPIN_FROM_CHOICE));
+    GUEST_CALL(JsrGuest(cpu, 0xc050, AT(KdcHleAimSpin)));
     LdyDp(cpu, 0xc053, 0xd2);
     LdaAbs(cpu, 0xc055, FINAL_BATTLE);
     if (!Beq(cpu, 0xc058)) {
@@ -1872,9 +1844,9 @@ static RecompReturn ShotCancelled(CpuState *cpu) {
 /* $81:C0B4 */
 static RecompReturn ShotTaskEnd(CpuState *cpu) {
     LdaImm(cpu, 0xc0b4, 0xfaff);
-    StaAbs(cpu, 0xc0b7, FADE_TARGET);
+    StaAbs(cpu, 0xc0b7, VOLUME_FADE_TARGET);
     LdyAbs(cpu, 0xc0ba, SPIN_TASK);
-    GUEST_CALL(JslGuest(cpu, 0xc0bd, TASK_REMOVE));
+    GUEST_CALL(JslGuest(cpu, 0xc0bd, AT(KdcHleTaskFree)));
     LdaImm(cpu, 0xc0c1, 0xffff);
     StaAbs(cpu, 0xc0c4, SPIN_TASK);
     LdxAbs(cpu, 0xc0c7, TURN_PLAYER);
@@ -1885,7 +1857,7 @@ static RecompReturn ShotTaskEnd(CpuState *cpu) {
     LdxAbs(cpu, 0xc0d6, WAITING_PLAYER);
     StzAbsX(cpu, 0xc0d9, PLAYER_SPIN_A);
     StzAbsX(cpu, 0xc0dc, PLAYER_SPIN_B);
-    GUEST_CALL(JslGuest(cpu, 0xc0df, LAUNCH_VELOCITY));
+    GUEST_CALL(JslGuest(cpu, 0xc0df, AT(KdcHleAimLaunch)));
     LdaImm(cpu, 0xc0e3, 1);
     return GuestResumeOriginal(cpu, 0xc0e6);  /* sleep */
 }
@@ -1893,26 +1865,26 @@ static RecompReturn ShotTaskEnd(CpuState *cpu) {
 /* $81:C0EA */
 static RecompReturn ShotTaskLeave(CpuState *cpu) {
     LdyDp(cpu, 0xc0ea, 0xd2);
-    return JumpOut(cpu, 0xc0ec, TASK_REMOVE);
+    return JumpOut(cpu, 0xc0ec, AT(KdcHleTaskFree));
 }
 
 /* $81:C100 */
 static RecompReturn ShotTasksRemove(CpuState *cpu) {
     LdyAbs(cpu, 0xc100, SPIN_TASK);
     if (!Bmi(cpu, 0xc103)) {
-        GUEST_CALL(JslGuest(cpu, 0xc105, TASK_REMOVE));
+        GUEST_CALL(JslGuest(cpu, 0xc105, AT(KdcHleTaskFree)));
         LdaImm(cpu, 0xc109, 0xffff);
         StaAbs(cpu, 0xc10c, SPIN_TASK);
     }
     LdyAbs(cpu, 0xc10f, SOLO_TASK);
     if (!Bmi(cpu, 0xc112)) {
-        GUEST_CALL(JslGuest(cpu, 0xc114, TASK_REMOVE));
+        GUEST_CALL(JslGuest(cpu, 0xc114, AT(KdcHleTaskFree)));
         LdaImm(cpu, 0xc118, 0xffff);
         StaAbs(cpu, 0xc11b, SOLO_TASK);
     }
     LdyAbs(cpu, 0xc11e, METER_TASK);
     if (!Bmi(cpu, 0xc121)) {
-        GUEST_CALL(JslGuest(cpu, 0xc123, TASK_REMOVE));
+        GUEST_CALL(JslGuest(cpu, 0xc123, AT(KdcHleTaskFree)));
         LdaImm(cpu, 0xc127, 0xffff);
         StaAbs(cpu, 0xc12a, METER_TASK);
     }
@@ -1955,7 +1927,7 @@ static RecompReturn SpinMove(CpuState *cpu) {
 /* $81:C169 */
 static RecompReturn SpinMoved(CpuState *cpu) {
     LdaImm(cpu, 0xc169, 0x0046);
-    GUEST_CALL(JslGuest(cpu, 0xc16c, SOUND_EFFECT_PLAY));
+    GUEST_CALL(JslGuest(cpu, 0xc16c, AT(KdcHleSoundEffectPlay)));
     return SpinSwing(cpu);
 }
 
@@ -1990,7 +1962,7 @@ static RecompReturn SpinSwing(CpuState *cpu) {
             } else {
                 LdaImm(cpu, 0xc1a4, 0x003d);
             }
-            GUEST_CALL(JslGuest(cpu, 0xc1a7, SOUND_EFFECT_PLAY));
+            GUEST_CALL(JslGuest(cpu, 0xc1a7, AT(KdcHleSoundEffectPlay)));
             Pla(cpu, 0xc1ab);
             AslAbs(cpu, 0xc1ac, CURL_TIMER);
             return SpinSwingEnds(cpu);
@@ -2044,7 +2016,7 @@ static RecompReturn SpinRepeat(CpuState *cpu) {
     X(0x81a812, 3, AimFrameNext) \
     X(0x81a815, 3, BossTurn) \
     X(0x81a93a, 3, BossFrameNext) \
-    X(0x81bcb6, 2, ScoreCards) \
+    X(0x81bcb6, 2, ScoreCardsLook) \
     X(0x81bcd1, 2, CardsFadedOut) \
     X(0x81bcf6, 2, CardsLayers) \
     X(0x81bd0a, 2, CardsShow) \

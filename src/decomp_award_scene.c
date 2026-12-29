@@ -14,17 +14,8 @@
 enum {
     /* Memory and tables. */
     BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, BG2_SCROLL_X = 0x8a, BG2_SCROLL_Y = 0x8c,
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c,
-    TASK_WORD_H = 0x551c, TASK_WORD_I = 0x559c, TASK_WORD_E = 0x561c, TASK_WORD_F = 0x569c,
-    TASK_WORD_J = 0x571c, TASK_LAYOUTS = 0x5e1c, CUP_SCENE_KIND = 0x691e,
-    AWARD_DANCE_STATE = 0x698a, AWARD_COURSE = 0x698c, TOTAL_SCORE = 0xd7e0,
-    TOTAL_SCORE_PLAYER_2 = 0xd7e2, MATCH_LEAD_WORD = 0xd7fc, SAVE_MEMBER = 0xeab7,
-    MEDAL_KIND = 0xec3b, NEW_MEDAL = 0xec4b, BEST_TOTAL = 0xecb1, AWARD_SCORES_SHOWN = 0xecb7,
-    DANCE_CHOSEN = 0xecb9, CUP_SCENE_STEP = 0xecc9, AWARD_STARS_BURST = 0xeccb,
-    SAVED_RECORD_MEMBER = 0x700358, SAVED_RECORD_TOTAL = 0x700359, SAVED_RECORD_BEST = 0x701958,
-    RECORD_COURSE_LONG = 0x81c394, RECORD_MEMBER_OFFSETS = 0x81c3b4,
-    RECORD_RANK_OFFSETS = 0x81c3f4, GAME_RECORDS = 0x81cab7, GAME_RECORD_MEMBER = 0x81cad7,
-    GAME_RECORD_TOTAL = 0x81cad8, MEMBER_PICTURES = 0x81cfc0, MENU_TOTALS = 0x83bf51,
+   RECORD_MEMBER_OFFSETS = 0x81c3b4,
+   MENU_TOTALS = 0x83bf51,
     MENU_TOTALS_PLAYER_2 = 0x83bf54, AWARD_LEAD_UPLOADS = 0x83c1ca, BANNER_SHAKE_X = 0x83c32b,
     BANNER_SHAKE_Y = 0x83c333, BANNER_SHAKE_TIMES = 0x83c33b, WORD_TILE_PLACES = 0x83c60d,
     RESULT_WORDS = 0x83c631, RESULT_WORDS_PLAYER_2 = 0x83c634, DIGIT_TILES = 0x94ec9a,
@@ -83,10 +74,10 @@ static RecompReturn AwardSceneFromMenu(CpuState *cpu) {
 static RecompReturn AwardScene(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* All four layers and the sprites on the main screen, without color math. */
-    GUEST_CALL(JslGuest(cpu, 0xbf57, 0x80b5d6));   /* KdcHleSoundSilence */
-    GUEST_CALL(JslBody(cpu, 0xbf5b, 0x80, SceneReset));
+    GUEST_CALL(JslGuest(cpu, 0xbf57, AT(KdcHleSoundSilence)));
+    GUEST_CALL(JslBody(cpu, 0xbf5b, SceneReset));
     LdaImm(cpu, 0xbf5f, AWARD_LAYOUT);
-    GUEST_CALL(JslBody(cpu, 0xbf62, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xbf62, DisplayLayoutLoad));
     Sep(cpu, 0xbf66, 0x20);
     LdaImm(cpu, 0xbf68, 0);
     StaLong(cpu, 0xbf6a, CGADSUB);
@@ -97,18 +88,18 @@ static RecompReturn AwardScene(CpuState *cpu) {
     Rep(cpu, 0xbf7c, 0x20);
     /* Palette, scenery and graphics of the stage. */
     LdaImm(cpu, 0xbf7e, 0xd);
-    JSL_AWAY(0xbf81, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xbf81, AT(PaletteLoad));
     LdaImm(cpu, 0xbf85, 6);
-    JSL_AWAY(0xbf88, 0x80cc81);   /* ReloadScenery */
+    JSL_AWAY(0xbf88, AT(ReloadScenery));
     LdaImm(cpu, 0xbf8c, 0);
-    JSL_AWAY(0xbf8f, 0x80ce45);   /* GraphicsLoad */
+    JSL_AWAY(0xbf8f, AT(GraphicsLoad));
     LdaImm(cpu, 0xbf93, 0x92);
     LdxImm(cpu, 0xbf96, 0xf7c1);
-    JSL_AWAY(0xbf99, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xbf99, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xbf9d, 0xc20c));
     LdaImm(cpu, 0xbfa4, 0x91);
     LdxImm(cpu, 0xbfa7, 0xb388);
-    JSL_AWAY(0xbfaa, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xbfaa, AT(GraphicsDecode));
     /* One player: the pictures of the record's member and of the current one. */
     LdaAbs(cpu, 0xbfae, TWO_PLAYER);
     if (!Bne(cpu, 0xbfb1)) {
@@ -119,26 +110,26 @@ static RecompReturn AwardScene(CpuState *cpu) {
     LdaImm(cpu, 0xbfbd, 0x94);
     LdxImm(cpu, 0xbfc0, 0xd66b);
     LdyImm(cpu, 0xbfc3, 0x39da);
-    JSL_AWAY(0xbfc6, 0x809f18);   /* KdcHleCourseStreamDecode */
+    JSL_AWAY(0xbfc6, AT(KdcHleCourseStreamDecode));
     GUEST_CALL(QueueUpload(cpu, 0xbfca, 0xc18b));
     LdaImm(cpu, 0xbfd1, 0xc194);
     LdxAbs(cpu, 0xbfd4, TWO_PLAYER);
     if (!Beq(cpu, 0xbfd7)) LdaImm(cpu, 0xbfd9, 0xc19d);
-    GUEST_CALL(JslGuest(cpu, 0xbfdc, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xbfdc, AT(KdcHleUploadListQueue)));
     /* The graphics of the banner, and the uploads for the leader. */
     LdaImm(cpu, 0xbfe0, 0x90);
     LdxImm(cpu, 0xbfe3, 0xccca);
-    JSL_AWAY(0xbfe6, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xbfe6, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xbfea, 0xc1b9));
     SetAbs(cpu, 0xbff1, BG2_SCROLL_X, 0x100);
     StaAbs(cpu, 0xbff7, BG2_SCROLL_Y);
     LdxAbs(cpu, 0xbffa, MATCH_LEAD_WORD);
     LdaLongX(cpu, 0xbffd, AWARD_LEAD_UPLOADS);
-    GUEST_CALL(JslGuest(cpu, 0xc001, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xc001, AT(KdcHleUploadListQueue)));
     /* The last tiles. Both layers start one screen away. */
     LdaImm(cpu, 0xc005, 0x94);
     LdxImm(cpu, 0xc008, 0xd805);
-    JSL_AWAY(0xc00b, 0x80ca9c);   /* GraphicsDecode */
+    JSL_AWAY(0xc00b, AT(GraphicsDecode));
     GUEST_CALL(QueueUpload(cpu, 0xc00f, 0xc1a6));
     StzAbs(cpu, 0xc016, BG_SCROLL_X);
     SetAbs(cpu, 0xc019, BG_SCROLL_Y, 0x100);
@@ -173,13 +164,13 @@ static RecompReturn AwardScene(CpuState *cpu) {
         SetAbsY(cpu, 0xc097, TASK_WORD_B, 1);
     }
     GUEST_CALL(CreateTask(cpu, 0xc09d, TASK_AWARD_BANNER));
-    JSL_AWAY(0xc0a4, 0x808fc2);   /* ScreenFadeIn */
+    JSL_AWAY(0xc0a4, AT(ScreenFadeIn));
     do {
         /* The last step of the dance makes the state negative. */
-        JSL_AWAY(0xc0a8, 0x808f5b);
+        JSL_AWAY(0xc0a8, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0xc0ac, AWARD_DANCE_STATE);
     } while (Bpl(cpu, 0xc0af));
-    JSL_AWAY(0xc0b1, 0x808fd8);   /* ScreenFadeOut */
+    JSL_AWAY(0xc0b1, AT(ScreenFadeOut));
     return Rtl(cpu, 0xc0b5);
     }
 }
@@ -206,7 +197,7 @@ static RecompReturn AwardRecordLoad(CpuState *cpu) {
         if (!Bcc(cpu, 0xc0de)) {
             /* A record of the game itself, from the ROM. */
             LdxAbs(cpu, 0xc0e0, COURSE_WORD);
-            LdaLongX(cpu, 0xc0e3, GAME_RECORDS);
+            LdaLongX(cpu, 0xc0e3, ROM_RECORDS);
             SubImm(cpu, 0xc0e7, 0xcad7);
             Tax(cpu, 0xc0eb);
             LdaLongX(cpu, 0xc0ec, GAME_RECORD_TOTAL);
@@ -218,7 +209,7 @@ static RecompReturn AwardRecordLoad(CpuState *cpu) {
         } else {
             /* A record in the save memory: course offset plus the member's offset. */
             LdxAbs(cpu, 0xc0fe, COURSE_WORD);
-            LdaLongX(cpu, 0xc101, RECORD_COURSE_LONG);
+            LdaLongX(cpu, 0xc101, COURSE_RECORD_OFFSETS);
             StaDp(cpu, 0xc105, 0xb0);
             LdaDp(cpu, 0xc107, 0xb6);
             LdaWordTable(cpu, 0xc109, RECORD_MEMBER_OFFSETS);
@@ -232,32 +223,32 @@ static RecompReturn AwardRecordLoad(CpuState *cpu) {
     }
     /* Decode the picture of the record's member and copy it to $7F:0100. */
     Pha(cpu, 0xc121);
-    GUEST_CALL(JslBody(cpu, 0xc122, 0x81, MemberPicturePointers));
+    GUEST_CALL(JslBody(cpu, 0xc122, MemberPicturePointers));
     LdaImm(cpu, 0xc126, 2);
     LdxImm(cpu, 0xc129, 1);
     LdyImm(cpu, 0xc12c, 2);
-    GUEST_CALL(JslBody(cpu, 0xc12f, 0x81, PictureExpand));
+    GUEST_CALL(JslBody(cpu, 0xc12f, PictureExpand));
     Pla(cpu, 0xc133);
     LdaWordTable(cpu, 0xc134, MEMBER_PICTURES);
     StaDp(cpu, 0xc13a, 0x20);
     SetDp(cpu, 0xc13c, 0x22, 0x7e);
     SetDp(cpu, 0xc141, 0x24, 0x100);
     SetDp(cpu, 0xc146, 0x26, 0x7f);
-    GUEST_CALL(JslBody(cpu, 0xc14b, 0x81, PictureToFourColors));
+    GUEST_CALL(JslBody(cpu, 0xc14b, PictureToFourColors));
     /* The same for the current member, to $7F:0200. */
     LdaAbs(cpu, 0xc14f, SAVE_MEMBER);
-    GUEST_CALL(JslBody(cpu, 0xc152, 0x81, MemberPicturePointers));
+    GUEST_CALL(JslBody(cpu, 0xc152, MemberPicturePointers));
     LdaImm(cpu, 0xc156, 2);
     LdxImm(cpu, 0xc159, 1);
     LdyImm(cpu, 0xc15c, 2);
-    GUEST_CALL(JslBody(cpu, 0xc15f, 0x81, PictureExpand));
+    GUEST_CALL(JslBody(cpu, 0xc15f, PictureExpand));
     LdaAbs(cpu, 0xc163, SAVE_MEMBER);
     LdaWordTable(cpu, 0xc166, MEMBER_PICTURES);
     StaDp(cpu, 0xc16c, 0x20);
     SetDp(cpu, 0xc16e, 0x22, 0x7e);
     SetDp(cpu, 0xc173, 0x24, 0x200);
     SetDp(cpu, 0xc178, 0x26, 0x7f);
-    GUEST_CALL(JslBody(cpu, 0xc17d, 0x81, PictureToFourColors));
+    GUEST_CALL(JslBody(cpu, 0xc17d, PictureToFourColors));
     return Rts(cpu, 0xc181);
 }
 
@@ -271,7 +262,7 @@ static RecompReturn AwardBannerTask(CpuState *cpu) {
     StzAbsX(cpu, 0xc22b, TASK_WORD_C);
     SetAbsX(cpu, 0xc22e, TASK_WORD_D, 0x100);
     StaAbs(cpu, 0xc234, BG_SCROLL_Y);
-    SetTaskUpdate(cpu, 0xc237, 0x83c2bb);   /* AwardBannerSprites */
+    SetTaskUpdate(cpu, 0xc237, AT(AwardBannerSprites));
     SetAbsY(cpu, 0xc243, TASK_WORD_B, 0x37b);
     SetAbsY(cpu, 0xc249, TASK_WORD_A, BANNER_FRAMES);
     do {
@@ -301,10 +292,10 @@ static RecompReturn AwardBannerTask(CpuState *cpu) {
     SetAbs(cpu, 0xc28b, BG_SCROLL_Y, 0);
     SetAbsX(cpu, 0xc291, TASK_WORD_I, 0xffff);
     StaAbsX(cpu, 0xc297, TASK_WORD_E);
-    SetTaskDraw(cpu, 0xc29a, 0x83c2f0);   /* AwardBannerShake */
+    SetTaskDraw(cpu, 0xc29a, AT(AwardBannerShake));
     LdyDp(cpu, 0xc2a6, DP_TASK);
     SetAbsY(cpu, 0xc2a8, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xc2ae, 0x83c2a6);
+    SetTaskResumeHere(cpu, 0xc2ae, AwardBannerTask);
     return Rtl(cpu, 0xc2ba);
     }
 }
@@ -318,7 +309,7 @@ static RecompReturn AwardBannerSprites(CpuState *cpu) {
     SubAbs(cpu, 0xc2c8, BG_SCROLL_Y);
     Tay(cpu, 0xc2cc);
     LdaImm(cpu, 0xc2cd, 9);
-    GUEST_CALL(JslGuest(cpu, 0xc2d0, 0x808b09));   /* KdcSpriteQueueEnqueue */
+    GUEST_CALL(JslGuest(cpu, 0xc2d0, AT(KdcSpriteQueueEnqueue)));
     LdyDp(cpu, 0xc2d4, DP_TASK);
     SetDp(cpu, 0xc2d6, 0xc2, 0xc8);
     SetDp(cpu, 0xc2db, 0xc0, 0xcd84);
@@ -326,7 +317,7 @@ static RecompReturn AwardBannerSprites(CpuState *cpu) {
     SubAbs(cpu, 0xc2e3, BG_SCROLL_Y);
     Tay(cpu, 0xc2e7);
     LdaImm(cpu, 0xc2e8, 9);
-    GUEST_CALL(JslGuest(cpu, 0xc2eb, 0x808b09));   /* KdcSpriteQueueEnqueue */
+    GUEST_CALL(JslGuest(cpu, 0xc2eb, AT(KdcSpriteQueueEnqueue)));
     return Rtl(cpu, 0xc2ef);
 }
 
@@ -360,10 +351,10 @@ static RecompReturn AwardColorsTask(CpuState *cpu) {
     SetAbsY(cpu, 0xc343, TASK_WORD_B, 0xffff);
     for (unsigned i = 0; i < 9; ++i)
         StaAbsY(cpu, (uint16_t)(0xc349 + 3 * i), (uint16_t)(TASK_WORD_A + 128 * i));
-    SetTaskUpdate(cpu, 0xc364, 0x83c385);   /* AwardColorsCycle */
+    SetTaskUpdate(cpu, 0xc364, AT(AwardColorsCycle));
     LdyDp(cpu, 0xc370, DP_TASK);
     SetAbsY(cpu, 0xc372, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xc378, 0x83c370);
+    SetTaskResumeHere(cpu, 0xc378, AwardColorsTask);
     return Rtl(cpu, 0xc384);
 }
 
@@ -437,10 +428,10 @@ static RecompReturn AwardColorsCycle(CpuState *cpu) {
     if (!Bne(cpu, 0xc414)) {
         DecAbsX(cpu, 0xc416, TASK_WORD_J);
         if (!Bpl(cpu, 0xc419)) {
-            LdaAbsY(cpu, 0xc41b, 0x579c);
+            LdaAbsY(cpu, 0xc41b, TASK_WORD_G);
             IncA(cpu, 0xc41e);
             do {
-                StaAbsY(cpu, 0xc41f, 0x579c);
+                StaAbsY(cpu, 0xc41f, TASK_WORD_G);
                 LdaWordTable(cpu, 0xc422, 0x83c4f8);
             } while (Beq(cpu, 0xc428));
             StaAbsY(cpu, 0xc42a, TASK_WORD_J);
@@ -454,10 +445,10 @@ static RecompReturn AwardColorsCycle(CpuState *cpu) {
     /* Cycle 5 for two players. */
     DecAbsX(cpu, 0xc43a, TASK_WORD_J);
     if (!Bpl(cpu, 0xc43d)) {
-        LdaAbsY(cpu, 0xc43f, 0x579c);
+        LdaAbsY(cpu, 0xc43f, TASK_WORD_G);
         IncA(cpu, 0xc442);
         do {
-            StaAbsY(cpu, 0xc443, 0x579c);
+            StaAbsY(cpu, 0xc443, TASK_WORD_G);
             LdaWordTable(cpu, 0xc446, 0x83c52c);
         } while (Beq(cpu, 0xc44c));
         StaAbsY(cpu, 0xc44e, TASK_WORD_J);
@@ -478,7 +469,7 @@ static RecompReturn AwardColorsCopy(CpuState *cpu) {
     Tay(cpu, 0xc464);
     LdaDp(cpu, 0xc465, 0xb6);
     AndImm(cpu, 0xc467, 0xff);
-    GUEST_CALL(JslGuest(cpu, 0xc46a, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xc46a, AT(KdcHlePaletteCopy)));
     LdyDp(cpu, 0xc46e, DP_TASK);
     Tyx(cpu, 0xc470);
     return Rts(cpu, 0xc471);
@@ -489,8 +480,8 @@ static RecompReturn AwardColorsCopy(CpuState *cpu) {
 static RecompReturn AwardNumberDraw(CpuState *cpu) {
     StxDp(cpu, 0xc54a, 0xb6);
     Phy(cpu, 0xc54c);
-    GUEST_CALL(JslBody(cpu, 0xc54d, 0x83, NumberToDigits));
-    GUEST_CALL(JslBody(cpu, 0xc551, 0x83, NumberBlankZeros));
+    GUEST_CALL(JslBody(cpu, 0xc54d, NumberToDigits));
+    GUEST_CALL(JslBody(cpu, 0xc551, NumberBlankZeros));
     Ply(cpu, 0xc555);
     /* Ones, tens, hundreds. */
     LdaDp(cpu, 0xc556, 0x44);
@@ -650,10 +641,9 @@ static RecompReturn AwardScoresTask(CpuState *cpu) {
     LdaImm(cpu, 0xc6d4, 0xc194);
     LdxAbs(cpu, 0xc6d7, TWO_PLAYER);
     if (!Beq(cpu, 0xc6da)) LdaImm(cpu, 0xc6dc, 0xc19d);
-    GUEST_CALL(JslGuest(cpu, 0xc6df, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xc6df, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xc6e3, DP_TASK);
-    JmpLong(cpu, 0xc6e5, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc6e5, KdcHleTaskFree);
     }
 }
 
@@ -661,8 +651,8 @@ static RecompReturn AwardScoresTask(CpuState *cpu) {
  * flash task for each digit that is not blank, 16 pixels apart. */
 static RecompReturn AwardNumberFlash(CpuState *cpu) {
     StxDp(cpu, 0xc6e9, 0xb6);
-    GUEST_CALL(JslBody(cpu, 0xc6eb, 0x83, NumberToDigits));
-    GUEST_CALL(JslBody(cpu, 0xc6ef, 0x83, NumberBlankZeros));
+    GUEST_CALL(JslBody(cpu, 0xc6eb, NumberToDigits));
+    GUEST_CALL(JslBody(cpu, 0xc6ef, NumberBlankZeros));
     /* From the last digit to the left. */
     LdxImm(cpu, 0xc6f3, 4);
     do {
@@ -674,7 +664,7 @@ static RecompReturn AwardNumberFlash(CpuState *cpu) {
             LdxDp(cpu, 0xc701, 0xbc);
             LdyDp(cpu, 0xc703, 0xbe);
             LdaImm(cpu, 0xc705, TASK_AWARD_DIGIT_FLASH);
-            GUEST_CALL(JslGuest(cpu, 0xc708, 0x80e526));   /* KdcHleTaskCreateScreen */
+            GUEST_CALL(JslGuest(cpu, 0xc708, AT(KdcHleTaskCreateScreen)));
         }
         LdaDp(cpu, 0xc70c, 0xbc);
         SubImm(cpu, 0xc70e, 0x10);
@@ -696,8 +686,7 @@ static RecompReturn AwardDigitFlashTask(CpuState *cpu) {
     IncTask(cpu, 0xc734, TASK_ANIMATION);
     SLEEP(0xc738, 1);
     LdyDp(cpu, 0xc73f, DP_TASK);
-    JmpLong(cpu, 0xc741, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc741, KdcHleTaskFree);
     }
 }
 

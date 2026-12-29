@@ -16,12 +16,7 @@
 
 enum {
     /* Memory and tables. */
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_D = 0x549c, STATUS_HELD_BACK = 0x69a0,
-    PLAYER_STARS = 0x6a10, OTHER_PLAYER_STARS = 0x6a12, GOAL_STARS = 0x6a14,
-    OTHER_GOAL_STARS = 0x6a16, TOTAL_SCORE = 0xd7e0, TOTAL_SCORE_PLAYER_2 = 0xd7e2,
-    HOLE_STARS = 0xd7e4, HOLE_STARS_PLAYER_2 = 0xd7e6, STAR_LEAD = 0xd7e8,
-    STAR_LEAD_SIZE = 0xd7ea, PLAYER_ENERGY = 0xd7f0, PLAYER_2_ENERGY = 0xd7f2, LIVES = 0xd7f4,
-    SHOT_NUMBER = 0xd9b2, STATUS_BAR_TILES = 0xe2dc, STAR_COLUMNS = 0xe9dc,
+   STATUS_BAR_TILES = 0xe2dc, STAR_COLUMNS = 0xe9dc,
     ENERGY_BARS = 0x83ad00, STAR_COLUMN_PLACES = 0x83ae29,
 
     /* Values. */
@@ -49,9 +44,9 @@ static RecompReturn StatusBarOpen(CpuState *cpu) {
         LdxImm(cpu, 0xaa13, 0xed7e);
     }
     LdyImm(cpu, 0xaa16, 0xe2dc);
-    JSL_AWAY(0xaa19, 0x809f18);   /* KdcHleCourseStreamDecode */
+    JSL_AWAY(0xaa19, AT(KdcHleCourseStreamDecode));
     LdaImm(cpu, 0xaa1d, 9);
-    JSL_AWAY(0xaa20, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xaa20, AT(PaletteLoad));
     /* Fill empty tiles with the scenery behind them, in both versions of the bar, and keep a
      * copy of it. */
     LdxImm(cpu, 0xaa24, 0);
@@ -68,9 +63,9 @@ static RecompReturn StatusBarOpen(CpuState *cpu) {
         CpxImm(cpu, 0xaa42, 0x180);
     } while (Bne(cpu, 0xaa45));
     /* Take what lies under the star columns before any star is drawn. */
-    GUEST_CALL(JslBody(cpu, 0xaa47, 0x83, StarColumnsClear));
+    GUEST_CALL(JslBody(cpu, 0xaa47, StarColumnsClear));
     GUEST_CALL(CreateTask(cpu, 0xaa4b, TASK_STATUS_BAR));
-    JSL_AWAY(0xaa52, 0x83ae80);   /* StatusBarText */
+    JSL_AWAY(0xaa52, AT(StatusBarText));
     return Rtl(cpu, 0xaa56);
     }
 }
@@ -297,41 +292,39 @@ static RecompReturn StatusBarNumbers(CpuState *cpu) {
     if (!Bne(cpu, 0xad0d)) {
         /* One player: the lives, */
         LdaAbs(cpu, 0xad0f, LIVES);
-        GUEST_CALL(JslBody(cpu, 0xad12, 0x83, NumberToDigits));
+        GUEST_CALL(JslBody(cpu, 0xad12, NumberToDigits));
         LdaImm(cpu, 0xad16, 2);
         LdxImm(cpu, 0xad19, STYLE_LIVES);
         LdyImm(cpu, 0xad1c, 0xe410);
-        JSL_AWAY(0xad1f, 0x83aab9);   /* NumberDraw */
+        JSL_AWAY(0xad1f, AT(NumberDraw));
         /* the number of the shot, */
         LdaAbs(cpu, 0xad23, SHOT_NUMBER);
-        GUEST_CALL(JslBody(cpu, 0xad26, 0x83, NumberToDigits));
+        GUEST_CALL(JslBody(cpu, 0xad26, NumberToDigits));
         LdaImm(cpu, 0xad2a, 2);
         LdxImm(cpu, 0xad2d, STYLE_SHOTS);
         LdyImm(cpu, 0xad30, 0xe3c0);
-        JSL_AWAY(0xad33, 0x83aab9);   /* NumberDraw */
+        JSL_AWAY(0xad33, AT(NumberDraw));
         /* and the hole, a single digit. */
         LdaAbs(cpu, 0xad37, HOLE);
         StaDp(cpu, 0xad3a, 0x44);
         LdaImm(cpu, 0xad3c, 1);
         LdxImm(cpu, 0xad3f, STYLE_HOLE);
         LdyImm(cpu, 0xad42, 0xe3b8);
-        JmpLong(cpu, 0xad45, 0x83);
-        return NumberDraw(cpu);
+        return JmlBody(cpu, 0xad45, NumberDraw);
     }
     /* Two players: the stars of the match so far. */
     LdaAbs(cpu, 0xad49, TOTAL_SCORE);
-    GUEST_CALL(JslBody(cpu, 0xad4c, 0x83, NumberToDigits));
+    GUEST_CALL(JslBody(cpu, 0xad4c, NumberToDigits));
     LdaImm(cpu, 0xad50, 2);
     LdxImm(cpu, 0xad53, STYLE_STARS);
     LdyImm(cpu, 0xad56, 0xe334);
-    JSL_AWAY(0xad59, 0x83aab9);   /* NumberDraw */
+    JSL_AWAY(0xad59, AT(NumberDraw));
     LdaAbs(cpu, 0xad5d, TOTAL_SCORE_PLAYER_2);
-    GUEST_CALL(JslBody(cpu, 0xad60, 0x83, NumberToDigits));
+    GUEST_CALL(JslBody(cpu, 0xad60, NumberToDigits));
     LdaImm(cpu, 0xad64, 2);
     LdxImm(cpu, 0xad67, STYLE_STARS_PLAYER_2);
     LdyImm(cpu, 0xad6a, 0xe344);
-    JmpLong(cpu, 0xad6d, 0x83);
-    return NumberDraw(cpu);
+    return JmlBody(cpu, 0xad6d, NumberDraw);
     }
 }
 
@@ -341,7 +334,7 @@ static RecompReturn StatusBarNumbers(CpuState *cpu) {
 RecompReturn BuildTwoPlayerStarColumns(CpuState *cpu) {
     LdaAbs(cpu, 0xad71, TWO_PLAYER);
     if (!Bne(cpu, 0xad74)) return Rtl(cpu, 0xad76);
-    GUEST_CALL(JslBody(cpu, 0xad77, 0x83, StarColumnsClear));
+    GUEST_CALL(JslBody(cpu, 0xad77, StarColumnsClear));
     /* Player 1, at the left edge. */
     SetDp(cpu, 0xad7b, 0xbe, 0x91);
     SetDp(cpu, 0xad80, 0xbc, 0xffe0);
@@ -465,8 +458,8 @@ static RecompReturn StarColumnsClear(CpuState *cpu) {
  * the columns. */
 static RecompReturn StatusBarText(CpuState *cpu) {
     GUEST_RESUMABLE {
-    JSL_AWAY(0xae80, 0x83ad0a);   /* StatusBarNumbers */
-    GUEST_CALL(JslBody(cpu, 0xae84, 0x83, StarColumnsClear));
+    JSL_AWAY(0xae80, AT(StatusBarNumbers));
+    GUEST_CALL(JslBody(cpu, 0xae84, StarColumnsClear));
     return StatusBarEnergy(cpu);
     }
 }
@@ -577,7 +570,7 @@ RecompReturn UploadTwoPlayerStarColumns(CpuState *cpu) {
 static RecompReturn StarColumnsClearShown(CpuState *cpu) {
     LdaAbs(cpu, 0xaec2, TWO_PLAYER);
     if (!Beq(cpu, 0xaec5)) {
-        GUEST_CALL(JslBody(cpu, 0xaec7, 0x83, StarColumnsClear));
+        GUEST_CALL(JslBody(cpu, 0xaec7, StarColumnsClear));
         GUEST_CALL(QueueUpload(cpu, 0xaecb, 0xaea0));
         GUEST_CALL(QueueUpload(cpu, 0xaed2, 0xaeb1));
     }
@@ -606,8 +599,7 @@ RecompReturn StatusBarShowForEvent(CpuState *cpu) {
     GUEST_CALL(QueueUpload(cpu, 0xaf58, 0xb09f));
     SetAbs(cpu, 0xaf5f, 0x083a, 0x83);
     LdaImm(cpu, 0xaf65, 0xaf6c);
-    JmpLong(cpu, 0xaf68, 0x80);
-    return KdcHleHdmaStageWindow1(cpu);
+    return JmlBody(cpu, 0xaf68, KdcHleHdmaStageWindow1);
 }
 
 /* $83:B0B1: After a two-player hole: add the stars from the last foe to those collected,
@@ -649,7 +641,7 @@ static RecompReturn StarsCountUp(CpuState *cpu) {
     StaAbs(cpu, 0xb0e1, STAR_LEAD_SIZE);
     /* A short rest, then one star from each player who still has some. */
     LdaImm(cpu, 0xb0e4, 0x14);
-    JSL_AWAY(0xb0e7, 0x808fb6);   /* WaitFrames */
+    JSL_AWAY(0xb0e7, AT(WaitFrames));
     do {
         LdaAbs(cpu, 0xb0eb, PLAYER_STARS);
         DecA(cpu, 0xb0ee);
@@ -664,13 +656,13 @@ static RecompReturn StarsCountUp(CpuState *cpu) {
             IncAbs(cpu, 0xb100, TOTAL_SCORE_PLAYER_2);
         }
         /* Draw both the totals and the columns again. */
-        JSL_AWAY(0xb103, 0x83ae80);   /* StatusBarText */
-        GUEST_CALL(JslGuest(cpu, 0xb107, 0x83aeeb));   /* KdcHleAimStatusShow */
-        GUEST_CALL(JslBody(cpu, 0xb10b, 0x83, BuildTwoPlayerStarColumns));
-        GUEST_CALL(JslBody(cpu, 0xb10f, 0x83, UploadTwoPlayerStarColumns));
+        JSL_AWAY(0xb103, AT(StatusBarText));
+        GUEST_CALL(JslGuest(cpu, 0xb107, AT(KdcHleAimStatusShow)));
+        GUEST_CALL(JslBody(cpu, 0xb10b, BuildTwoPlayerStarColumns));
+        GUEST_CALL(JslBody(cpu, 0xb10f, UploadTwoPlayerStarColumns));
         GUEST_CALL(PlaySound(cpu, 0xb113, SOUND_STAR_COUNTED));
         LdaImm(cpu, 0xb11a, 0x14);
-        JSL_AWAY(0xb11d, 0x808fb6);   /* WaitFrames */
+        JSL_AWAY(0xb11d, AT(WaitFrames));
         LdaAbs(cpu, 0xb121, PLAYER_STARS);
         OraAbs(cpu, 0xb124, OTHER_PLAYER_STARS);
     } while (Bne(cpu, 0xb127));
@@ -693,7 +685,7 @@ static RecompReturn PortraitReactionsRun(CpuState *cpu) {
         do {
             /* The task clears word A when it has finished. */
             Phy(cpu, 0xb13b);
-            JSR_AWAY(0xb13c, 0x83b180);   /* PortraitReactionsFrame */
+            JSR_AWAY(0xb13c, AT(PortraitReactionsFrame));
             Ply(cpu, 0xb13f);
             LdaAbsY(cpu, 0xb140, TASK_WORD_A);
         } while (Bne(cpu, 0xb143));
@@ -711,7 +703,7 @@ static RecompReturn PortraitReactionsRun(CpuState *cpu) {
     for (;;) {
         Phx(cpu, 0xb168);
         Phy(cpu, 0xb169);
-        JSR_AWAY(0xb16a, 0x83b180);   /* PortraitReactionsFrame */
+        JSR_AWAY(0xb16a, AT(PortraitReactionsFrame));
         Ply(cpu, 0xb16d);
         /* Wait for both. */
         LdxAbsY(cpu, 0xb16e, TASK_WORD_D);
@@ -734,11 +726,11 @@ static RecompReturn PortraitReactionsFrame(CpuState *cpu) {
     Phx(cpu, 0xb180);
     Txa(cpu, 0xb181);
     if (!Beq(cpu, 0xb182)) {
-        JSL_AWAY(0xb184, 0x808f5b);
+        JSL_AWAY(0xb184, AT(KdcFlowFrameStep));
         Plx(cpu, 0xb188);
         return Rts(cpu, 0xb189);
     }
-    JSL_AWAY(0xb18a, 0x808f78);   /* WaitForFrame */
+    JSL_AWAY(0xb18a, AT(WaitForFrame));
     Plx(cpu, 0xb18e);
     return Rts(cpu, 0xb18f);
     }

@@ -22,6 +22,7 @@
 
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
+#include "decomp_routines.h"
 #ifdef KDC_OFFSCREEN
 #include "offscreen_guest.h"         /* the same names, without clocks */
 #else
@@ -622,6 +623,9 @@ static inline void JmpLong(CpuState *cpu, uint16_t pc, uint8_t bank) {
     GUEST_OP(0x5c, (void)0);
     cpu->PB = bank;
 }
+/* JMP long to the C of a recovered routine: `return JmlBody(cpu, pc, TaskSleep);` */
+#define JmlBody(cpu, pc, body) \
+    (JmpLong(cpu, pc, (uint8_t)((uint32_t)AT_##body >> 16)), body(cpu))
 
 /* JMP (table,X): returns the 16-bit target read from the program bank. */
 static inline uint16_t JmpTableX(CpuState *cpu, uint16_t pc, uint16_t table) {
@@ -686,9 +690,11 @@ static inline void PushLongFrame(CpuState *cpu, uint16_t pc, uint8_t bank) {
     GUEST_OP(0x22, PushByte(cpu, cpu->PB); PushWord(cpu, (uint16_t)(pc + 3)));
     cpu->PB = bank;
 }
-/* JSL to a recovered routine in the same unit. */
-static inline RecompReturn JslBody(CpuState *cpu, uint16_t pc, uint8_t bank,
-                                   GuestBody body) {
+/* JSL straight to the C of a recovered routine. The routine has to be in
+ * decomp_routines.h, which knows its bank. */
+#define JslBody(cpu, pc, body) JslBodyAt(cpu, pc, (uint8_t)((uint32_t)AT_##body >> 16), body)
+static inline RecompReturn JslBodyAt(CpuState *cpu, uint16_t pc, uint8_t bank,
+                                     GuestBody body) {
     uint8_t caller_bank = cpu->PB;
     PushLongFrame(cpu, pc, bank);
     RecompReturn result = GUEST_SKIP_CALL(cpu, pc, 3) ? RECOMP_RETURN_NORMAL : body(cpu);
