@@ -130,6 +130,14 @@ def promote_reset_symbols(symbols: str) -> str:
     return symbols[:match.start()] + block + symbols[match.end():]
 
 
+def address_symbols(symbols: str) -> str:
+    """The table with functions named by address: the generator defines a function for each name,
+    and the C in src/ has those names already."""
+    return re.sub(r'^name = "(?!I_)\w+"\naddr = "([0-9a-f]{4})"\nbank = 0x([0-9a-f]{2})$',
+                  lambda row: f'name = "KdcFn_{row[2].upper()}{row[1].upper()}"\naddr = "{row[1]}"\nbank = 0x{row[2]}',
+                  symbols, flags=re.MULTILINE)
+
+
 def _real_cmake_binary(path: Path) -> Path:
     if path.parent.name.lower() == "scripts":
         real = path.parent.parent / "Lib" / "site-packages" / "cmake" / "data" / "bin" / "cmake.exe"
@@ -214,7 +222,7 @@ def generate(args, project, framework, config):
     for bank_cfg in (ROOT / "recomp").glob("bank*.cfg"):
         shutil.copy2(bank_cfg, config)
     symbols = args.symbols.read_text(encoding="utf-8-sig")
-    symbols = promote_reset_symbols(symbols)
+    symbols = address_symbols(promote_reset_symbols(symbols))
     (config / "symbols.toml").write_text(symbols, encoding="utf-8")
     env = dict(os.environ, SNESRECOMP_EMIT_SIMPLE_BUS_TIMING="1", SNESRECOMP_EMIT_AOT_DENY_GATE="1")
     env["SNESRECOMP_EMIT_AOT_TRACE"] = "1" if args.trace_aot else ""

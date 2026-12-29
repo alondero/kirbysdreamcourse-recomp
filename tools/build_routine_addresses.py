@@ -18,7 +18,8 @@ HEADER = ROOT / 'src/decomp_routines.h'
 NOTE = '''/* Written by tools/build_routine_addresses.py; do not edit.
  *
  * The original address of every recovered routine, under the name of its C function. Code
- * that needs one, to call the routine or to hand it to a task, says AT(TaskSleep). */
+ * that needs one, to call the routine or to hand it to a task, says AT(TaskSleep). A macro that
+ * takes a routine writes AT_##routine itself: offscreen_names.h renames plain names. */
 '''
 
 

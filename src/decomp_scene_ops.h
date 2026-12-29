@@ -148,19 +148,20 @@ static inline void SceneSetPointerX(CpuState *cpu, uint16_t pc, uint32_t target,
 #define SetTaskResumeX(cpu, pc, target) SceneSetPointerX(cpu, pc, target, TASK_RESUME_PC, TASK_RESUME_BANK)
 
 /* The code of a part of `Routine` other than its start. */
-#define WITHIN(Routine, place) (((uint32_t)AT(Routine) & 0xff0000u) | (uint16_t)(place))
+#define WITHIN(Routine, place) SAME_BANK(AT_##Routine, place)
+#define SAME_BANK(address, place) (((uint32_t)(address) & 0xff0000u) | (uint16_t)(place))
 /* The task goes on, when the pictures it plays are over, behind the jump to the player that
  * follows this pair of stores: the next lines of `Routine`, with that jump's address plus 4. */
 #define SetTaskReturnBehindJump(cpu, pc, Routine) \
-    SetTaskReturn(cpu, pc, WITHIN(Routine, (pc) + 16))
+    SetTaskReturn(cpu, pc, SAME_BANK(AT_##Routine, (pc) + 16))
 #define SetTaskReturnBehindJumpX(cpu, pc, Routine) \
-    SetTaskReturnX(cpu, pc, WITHIN(Routine, (pc) + 16))
+    SetTaskReturnX(cpu, pc, SAME_BANK(AT_##Routine, (pc) + 16))
 /* The task has no more to do of its own: whenever it wakes it goes back to the sleep in
  * front of these stores. Its picture, movement and callback go on. */
 #define SetTaskResumeHere(cpu, pc, Routine) \
-    SetTaskResume(cpu, pc, WITHIN(Routine, (pc) - 8))
+    SetTaskResume(cpu, pc, SAME_BANK(AT_##Routine, (pc) - 8))
 #define SetTaskResumeHereX(cpu, pc, Routine) \
-    SetTaskResumeX(cpu, pc, WITHIN(Routine, (pc) - 8))
+    SetTaskResumeX(cpu, pc, SAME_BANK(AT_##Routine, (pc) - 8))
 
 /* Let the other tasks run and continue after `frames` frames (0: the next one). */
 #define SLEEP(pc, frames) \
