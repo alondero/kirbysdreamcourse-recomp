@@ -7,12 +7,12 @@ The dance steps are in bank `$83`, from `$83:DFFE`.
 
 1. The scene makes one star (task `$8E`) per player. Kirby's face shows in its window. It stands for ten
    frames and rises at 1.75 pixels a frame.
-2. Above line `$20` a star bursts: `AWARD_STARS_BURST` goes up by one, player 1's star makes the shower of 15
+2. Above line `$20` a star bursts: `STAR_GONE` goes up by one, player 1's star makes the shower of 15
    sparks (task `$8A`, then `$8B` for each), and every star makes its player's Kirby (task `$94` or `$95`).
 3. Kirby falls to the stage in a roll. How far he drifts depends on `MATCH_LEAD`: the winner to the middle,
    both players of a tie to places beside it, the loser only a short way from the edge. When the winner
    lands, task `$92` writes the scores on the screen.
-4. One player with a new medal (`NEW_MEDAL` bit 0): the medal (task `$97`) spins down and bursts, glints
+4. One player with a new medal (`COURSE_NEWS` bit 0): the medal (task `$97`) spins down and bursts, glints
    appear on the medal of the stage, and Kirby jumps for joy.
 5. The winner splits into three dancers, after a tie each Kirby into two. A new dancer whirls as a star with
    two others (task `$96`), four more stars burst, and he stands in his place.

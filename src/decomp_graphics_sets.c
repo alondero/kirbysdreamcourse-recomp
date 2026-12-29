@@ -23,9 +23,57 @@ enum {
     READY_FIGURE_LISTS_PLAYER_2 = 0x80d10c, PLAYER_FIGURE_LISTS = 0x80d252,
     SOLO_CARD_STREAMS = 0x80d663, SOLO_CARD_BANKS = 0x80d66b,
 
+    /* The routine of each set, by its number. */
+    BACKDROP_ROUTINES = 0xcc03, SCENERY_ROUTINES = 0xcc8b, SECOND_SCENERY_ROUTINES = 0xcd65,
+    WINDOW_ROUTINES = 0xcd93, SPRITE_ROUTINES = 0xce4f, CARD_ROUTINES = 0xd622,
+    SWITCH_ROUTINES = 0xd7bf,
+
     /* Values. */
     FLOOR_WITH_WATER = 2, SWITCHES_END = 3, BACKDROPS_END = 4, CARDS_END = 4, WINDOWS_END = 6,
     SCENERIES_END = 8, SPRITE_SETS_END = 0x1c, SCENE_BUFFER = 0x39da, LAYER_BUFFER = 0xdadc,
+};
+
+/* The compressed streams, by the picture they hold. */
+enum {
+    CUP_LIGHT_STREAM = 0x929f3a, CUP_LIGHT_OTHER_SHAPE_STREAM = 0x92b840,
+    CUP_SCENE_STREAM = 0x93ba06, HOLE_IN_ONE_STREAM = 0x93b2b0, SKY_TO_DAY_STREAM = 0x93db81,
+    SKY_TO_DAY_STREAM_2 = 0x91d124, SKY_TO_NIGHT_STREAM = 0x93ab37, CARRIER_DAY_STREAM = 0x91fd84,
+    CARRIER_NIGHT_STREAM = 0x93edb1, COURSE_TILES_STREAM_2 = 0x8bdab1,
+    COURSE_TILES_STREAM = 0x909e9e, FILE_LETTERING_STREAM = 0x8c8000, FILE_SCREEN_STREAM = 0x8af2f9,
+    COURSE_MAP_STREAM = 0x8acec0, AWARD_STAGE_STREAM = 0x919404, MAP_CLOUDS_STREAM = 0x8ebf86,
+    STATUS_BAR_VERSUS_STREAM = 0x929505, STATUS_BAR_STREAM = 0x93a3b1, FONT_STREAM = 0x90fbbc,
+    FONT_CLEAR_STREAM = 0x92c1f2, PATTERN_STREAM = 0x91bf95, COURSE_SPRITES_STREAM = 0x8dca0a,
+    PENCIL_STREAM = 0x93fe96, FILE_DIGITS_STREAM = 0x92f368, READY_SIGN_STREAM = 0x93e7d5,
+    MAP_SPRITES_STREAM = 0x8edd91, DEMO_SIGN_STREAM = 0x94cfa1, BATTLE_SPRITES_STREAM = 0x8dec8c,
+    POWER_GLOW_STREAM = 0x93e1b6, SHOT_PANEL_STREAM = 0x90de0e, CARD_FILE_STREAM = 0x92fc08,
+    VERSUS_CARD_STREAM = 0x94d99a, UNUSED_CARD_STREAM = 0x90d59c, UNUSED_CARD_STREAM_2 = 0x938800,
+    LESSON_FRAME_STREAM = 0x94f222,
+};
+#define STREAM_PLACE(stream) ((uint16_t)(stream))
+#define STREAM_BANK(stream) ((uint16_t)((uint32_t)(stream) >> 16))
+/* As the paced decoder takes them: the bank of the output above that of the stream. */
+#define DECODE_BANKS(output, stream) ((uint16_t)((output) << 8 | STREAM_BANK(stream)))
+
+/* The upload lists, all in bank $80. */
+enum {
+    COURSE_TILES_LIST = 0xccb7, COURSE_TILES_AGAIN_LIST = 0xccd6, WATER_LIST = 0xccef,
+    NO_WATER_LIST = 0xccf8, FILE_LETTERING_LIST = 0xcd10, FILE_SCREEN_LIST = 0xcd26,
+    COURSE_MAP_LIST = 0xcd3c, AWARD_STAGE_LIST = 0xcd52, MAP_CLOUDS_LIST = 0xcd78,
+    STATUS_BAR_VERSUS_LIST = 0xcdd1, STATUS_BAR_LIST = 0xcdc8, PORTRAIT_LIST = 0xcdda,
+    FONT_LIST = 0xcdf0, STATUS_BAR_SELECTION_LIST = 0xce06, FONT_CLEAR_LIST = 0xce26,
+    FILE_PATTERN_LIST = 0xce3c, COURSE_SPRITES_LIST = 0xce96, SHOT_SPRITES_LIST = 0xcea7,
+    EFFECT_SPRITES_LIST = 0xceb8, WINNER_LIST = 0xced1, WINNER_PLAYER_2_LIST = 0xceda,
+    POWER_BAR_LIST = 0xceeb, CUP_LEAVE_LIST = 0xcf4f, CUP_LIGHT_LIST = 0xcf70,
+    CUP_LIGHT_OTHER_SHAPE_LIST = 0xcf81, CUP_SCENE_LIST = 0xcfaa, PENCIL_LIST = 0xcfcd,
+    FILE_DIGITS_LIST = 0xcfd6, CARD_KIRBYS_LIST = 0xd043, CARD_DIGITS_LIST = 0xd064,
+    HOLE_IN_ONE_LIST = 0xd08d, SKY_TO_DAY_LIST = 0xd0a6, SKY_TO_NIGHT_LIST = 0xd0b7,
+    MAP_SPRITES_FEW_LIST = 0xd0cd, CARRIER_LIST = 0xd0de, KIRBY_APPEARS_LIST = 0xd224,
+    KRACKO_LIST = 0xd235, DEMO_SIGN_LIST = 0xd28a, BATTLE_SPRITES_LIST = 0xd2b7,
+    MAP_SPRITES_LIST = 0xd2eb, CARD_FILE_LIST = 0xd639, SCORE_CARD_LIST = 0xd673,
+    UNUSED_CARD_LIST = 0xd696, UNUSED_CARD_LIST_2 = 0xd69f, LESSON_PATTERN_LIST = 0xd7a3,
+    SCENERY_MAP_LIST = 0xd7ac, SKY_SWITCHES_DAY_LIST = 0xd7d5, SKY_SWITCHES_NIGHT_LIST = 0xd7de,
+    SPINNER_SWITCHES_OFF_LIST = 0xd7f7, SPINNER_SWITCHES_ON_LIST = 0xd800,
+    WATER_SWITCHES_LIST = 0xd822, WATER_SWITCHES_OFF_LIST = 0xd819,
 };
 
 static RecompReturn WindowsClear(CpuState *cpu);
@@ -153,33 +201,33 @@ static RecompReturn BackdropDecodeStart(CpuState *cpu) {
     while (Bcs(cpu, 0xcbfc)) {}
     AslA(cpu, 0xcbfe);
     Tax(cpu, 0xcbff);
-    return JmpTableAway(cpu, 0xcc00, 0xcc03);
+    return JmpTableAway(cpu, 0xcc00, BACKDROP_ROUTINES);
 }
 
 /* $80:CC0B: Set 0: the light of the cup scene for the shape of the cup, then its other
  * pictures. */
 static RecompReturn BackdropCupScene(CpuState *cpu) {
     /* The light of a normal cup, or that of the other shape. */
-    LdxImm(cpu, 0xcc0b, 0x9f3a);
-    LdaImm(cpu, 0xcc0e, 0x7f92);
+    LdxImm(cpu, 0xcc0b, STREAM_PLACE(CUP_LIGHT_STREAM));
+    LdaImm(cpu, 0xcc0e, DECODE_BANKS(0x7f, CUP_LIGHT_STREAM));
     LdyAbs(cpu, 0xcc11, CUP_SHAPE);
     if (!Beq(cpu, 0xcc14)) {
-        LdxImm(cpu, 0xcc16, 0xb840);
-        LdaImm(cpu, 0xcc19, 0x7f92);
+        LdxImm(cpu, 0xcc16, STREAM_PLACE(CUP_LIGHT_OTHER_SHAPE_STREAM));
+        LdaImm(cpu, 0xcc19, DECODE_BANKS(0x7f, CUP_LIGHT_OTHER_SHAPE_STREAM));
     }
     LdyImm(cpu, 0xcc1c, 0);
     /* The first task works at the usual pace, the second at the same number of bytes. */
     GUEST_CALL(JslBody(cpu, 0xcc1f, PacedDecodeStart));
-    LdxImm(cpu, 0xcc23, 0xba06);
-    LdaImm(cpu, 0xcc26, 0x7e93);
+    LdxImm(cpu, 0xcc23, STREAM_PLACE(CUP_SCENE_STREAM));
+    LdaImm(cpu, 0xcc26, DECODE_BANKS(0x7e, CUP_SCENE_STREAM));
     LdyImm(cpu, 0xcc29, SCENE_BUFFER);
     return JmlBody(cpu, 0xcc2c, PacedDecodeStartAt);
 }
 
 /* $80:CC30: Set 1: the letters and fireworks of the hole in one. */
 static RecompReturn BackdropHoleInOne(CpuState *cpu) {
-    LdaImm(cpu, 0xcc30, 0x7e93);
-    LdxImm(cpu, 0xcc33, 0xb2b0);
+    LdaImm(cpu, 0xcc30, DECODE_BANKS(0x7e, HOLE_IN_ONE_STREAM));
+    LdxImm(cpu, 0xcc33, STREAM_PLACE(HOLE_IN_ONE_STREAM));
     LdyImm(cpu, 0xcc36, SCENE_BUFFER);
     return JmlBody(cpu, 0xcc39, PacedDecodeStart);
 }
@@ -190,30 +238,30 @@ static RecompReturn BackdropSkyChange(CpuState *cpu) {
     /* By day: what comes first, and a second stream for the larger buffer. */
     LdaAbs(cpu, 0xcc3d, IS_NIGHT);
     if (!Bne(cpu, 0xcc40)) {
-        LdaImm(cpu, 0xcc42, 0x7e93);
-        LdxImm(cpu, 0xcc45, 0xdb81);
+        LdaImm(cpu, 0xcc42, DECODE_BANKS(0x7e, SKY_TO_DAY_STREAM));
+        LdxImm(cpu, 0xcc45, STREAM_PLACE(SKY_TO_DAY_STREAM));
         LdyImm(cpu, 0xcc48, SCENE_BUFFER);
         GUEST_CALL(JslBody(cpu, 0xcc4b, PacedDecodeStart));
-        LdaImm(cpu, 0xcc4f, 0x7f91);
-        LdxImm(cpu, 0xcc52, 0xd124);
+        LdaImm(cpu, 0xcc4f, DECODE_BANKS(0x7f, SKY_TO_DAY_STREAM_2));
+        LdxImm(cpu, 0xcc52, STREAM_PLACE(SKY_TO_DAY_STREAM_2));
         LdyImm(cpu, 0xcc55, 0);
         return JmlBody(cpu, 0xcc58, PacedDecodeStartAt);
     }
     /* By night: one stream. */
-    LdaImm(cpu, 0xcc5c, 0x7e93);
-    LdxImm(cpu, 0xcc5f, 0xab37);
+    LdaImm(cpu, 0xcc5c, DECODE_BANKS(0x7e, SKY_TO_NIGHT_STREAM));
+    LdxImm(cpu, 0xcc5f, STREAM_PLACE(SKY_TO_NIGHT_STREAM));
     LdyImm(cpu, 0xcc62, SCENE_BUFFER);
     return JmlBody(cpu, 0xcc65, PacedDecodeStart);
 }
 
 /* $80:CC69: Set 3: the carrier that brings a fallen ball back, by day or by night. */
 static RecompReturn BackdropBallReturn(CpuState *cpu) {
-    LdaImm(cpu, 0xcc69, 0x7e91);
-    LdxImm(cpu, 0xcc6c, 0xfd84);
+    LdaImm(cpu, 0xcc69, DECODE_BANKS(0x7e, CARRIER_DAY_STREAM));
+    LdxImm(cpu, 0xcc6c, STREAM_PLACE(CARRIER_DAY_STREAM));
     LdyAbs(cpu, 0xcc6f, IS_NIGHT);
     if (!Beq(cpu, 0xcc72)) {
-        LdaImm(cpu, 0xcc74, 0x7e93);
-        LdxImm(cpu, 0xcc77, 0xedb1);
+        LdaImm(cpu, 0xcc74, DECODE_BANKS(0x7e, CARRIER_NIGHT_STREAM));
+        LdxImm(cpu, 0xcc77, STREAM_PLACE(CARRIER_NIGHT_STREAM));
     }
     LdyImm(cpu, 0xcc7a, SCENE_BUFFER);
     return JmlBody(cpu, 0xcc7d, PacedDecodeStart);
@@ -227,7 +275,7 @@ static RecompReturn ReloadScenery(CpuState *cpu) {
     while (Bcs(cpu, 0xcc84)) {}
     AslA(cpu, 0xcc86);
     Tax(cpu, 0xcc87);
-    return JmpTableAway(cpu, 0xcc88, 0xcc8b);
+    return JmpTableAway(cpu, 0xcc88, SCENERY_ROUTINES);
 }
 
 /* $80:CC9B: Entry 7: hang the game. */
@@ -240,13 +288,13 @@ static RecompReturn SceneryCourse(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The first stream goes to $7F:2000, right behind where the second one goes, so that one
      * list uploads both. */
-    LdaImm(cpu, 0xcc9d, 0x8b);
-    LdxImm(cpu, 0xcca0, 0xdab1);
+    LdaImm(cpu, 0xcc9d, STREAM_BANK(COURSE_TILES_STREAM_2));
+    LdxImm(cpu, 0xcca0, STREAM_PLACE(COURSE_TILES_STREAM_2));
     LdyImm(cpu, 0xcca3, 0x2000);
     JSL_AWAY(0xcca6, AT(GraphicsDecodeTo));
-    LdaImm(cpu, 0xccaa, 0x90);
-    LdxImm(cpu, 0xccad, 0x9e9e);
-    LdyImm(cpu, 0xccb0, 0xccb7);
+    LdaImm(cpu, 0xccaa, STREAM_BANK(COURSE_TILES_STREAM));
+    LdxImm(cpu, 0xccad, STREAM_PLACE(COURSE_TILES_STREAM));
+    LdyImm(cpu, 0xccb0, COURSE_TILES_LIST);
     return JmlBody(cpu, 0xccb3, GraphicsDecodeAndUpload);
     }
 }
@@ -255,9 +303,9 @@ static RecompReturn SceneryCourse(CpuState *cpu) {
  * its tiles. On a course whose moving floor is kind 2, the water tiles as well. */
 static RecompReturn SceneryAfterCards(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaImm(cpu, 0xccc0, 0x90);
-    LdxImm(cpu, 0xccc3, 0x9e9e);
-    LdyImm(cpu, 0xccc6, 0xccd6);
+    LdaImm(cpu, 0xccc0, STREAM_BANK(COURSE_TILES_STREAM));
+    LdxImm(cpu, 0xccc3, STREAM_PLACE(COURSE_TILES_STREAM));
+    LdyImm(cpu, 0xccc6, COURSE_TILES_AGAIN_LIST);
     JSL_AWAY(0xccc9, AT(GraphicsDecodeAndUpload));
     /* Water shares this place. */
     LdaAbs(cpu, 0xcccd, MOVING_FLOOR);
@@ -269,42 +317,42 @@ static RecompReturn SceneryAfterCards(CpuState *cpu) {
 
 /* $80:CCDF: Set 2: the tiles of the water surface, or empty ones when WATER_OFF is set. */
 static RecompReturn SceneryWater(CpuState *cpu) {
-    LdaImm(cpu, 0xccdf, 0xccef);
+    LdaImm(cpu, 0xccdf, WATER_LIST);
     LdxAbs(cpu, 0xcce2, WATER_OFF);
-    if (!Beq(cpu, 0xcce5)) LdaImm(cpu, 0xcce7, 0xccf8);
+    if (!Beq(cpu, 0xcce5)) LdaImm(cpu, 0xcce7, NO_WATER_LIST);
     GUEST_CALL(JslGuest(cpu, 0xccea, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xccee);
 }
 
 /* $80:CD03: Set 3: the lettering of the file and record screens. */
 static RecompReturn SceneryFileCards(CpuState *cpu) {
-    LdaImm(cpu, 0xcd03, 0x8c);
-    LdxImm(cpu, 0xcd06, 0x8000);
-    LdyImm(cpu, 0xcd09, 0xcd10);
+    LdaImm(cpu, 0xcd03, STREAM_BANK(FILE_LETTERING_STREAM));
+    LdxImm(cpu, 0xcd06, STREAM_PLACE(FILE_LETTERING_STREAM));
+    LdyImm(cpu, 0xcd09, FILE_LETTERING_LIST);
     return JmlBody(cpu, 0xcd0c, GraphicsDecodeAndUpload);
 }
 
 /* $80:CD19: Set 4: the frames and pictures of the file screen. */
 static RecompReturn SceneryFileScreen(CpuState *cpu) {
-    LdaImm(cpu, 0xcd19, 0x8a);
-    LdxImm(cpu, 0xcd1c, 0xf2f9);
-    LdyImm(cpu, 0xcd1f, 0xcd26);
+    LdaImm(cpu, 0xcd19, STREAM_BANK(FILE_SCREEN_STREAM));
+    LdxImm(cpu, 0xcd1c, STREAM_PLACE(FILE_SCREEN_STREAM));
+    LdyImm(cpu, 0xcd1f, FILE_SCREEN_LIST);
     return JmlBody(cpu, 0xcd22, GraphicsDecodeAndUpload);
 }
 
 /* $80:CD2F: Set 5: the tiles of the course map. */
 static RecompReturn SceneryCourseMap(CpuState *cpu) {
-    LdaImm(cpu, 0xcd2f, 0x8a);
-    LdxImm(cpu, 0xcd32, 0xcec0);
-    LdyImm(cpu, 0xcd35, 0xcd3c);
+    LdaImm(cpu, 0xcd2f, STREAM_BANK(COURSE_MAP_STREAM));
+    LdxImm(cpu, 0xcd32, STREAM_PLACE(COURSE_MAP_STREAM));
+    LdyImm(cpu, 0xcd35, COURSE_MAP_LIST);
     return JmlBody(cpu, 0xcd38, GraphicsDecodeAndUpload);
 }
 
 /* $80:CD45: Set 6: the stage of the ceremony. */
 static RecompReturn SceneryAwardStage(CpuState *cpu) {
-    LdaImm(cpu, 0xcd45, 0x91);
-    LdxImm(cpu, 0xcd48, 0x9404);
-    LdyImm(cpu, 0xcd4b, 0xcd52);
+    LdaImm(cpu, 0xcd45, STREAM_BANK(AWARD_STAGE_STREAM));
+    LdxImm(cpu, 0xcd48, STREAM_PLACE(AWARD_STAGE_STREAM));
+    LdyImm(cpu, 0xcd4b, AWARD_STAGE_LIST);
     return JmlBody(cpu, 0xcd4e, GraphicsDecodeAndUpload);
 }
 
@@ -315,7 +363,7 @@ static RecompReturn ScenerySecondLoad(CpuState *cpu) {
     while (Bcs(cpu, 0xcd5e)) {}
     AslA(cpu, 0xcd60);
     Tax(cpu, 0xcd61);
-    return JmpTableAway(cpu, 0xcd62, 0xcd65);
+    return JmpTableAway(cpu, 0xcd62, SECOND_SCENERY_ROUTINES);
 }
 
 /* $80:CD69: Entry 1: hang the game. */
@@ -325,9 +373,9 @@ static RecompReturn ScenerySecondHalt(CpuState *cpu) {
 
 /* $80:CD6B: Set 0: the clouds of the course map, in two places. */
 static RecompReturn SceneryMapClouds(CpuState *cpu) {
-    LdaImm(cpu, 0xcd6b, 0x8e);
-    LdxImm(cpu, 0xcd6e, 0xbf86);
-    LdyImm(cpu, 0xcd71, 0xcd78);
+    LdaImm(cpu, 0xcd6b, STREAM_BANK(MAP_CLOUDS_STREAM));
+    LdxImm(cpu, 0xcd6e, STREAM_PLACE(MAP_CLOUDS_STREAM));
+    LdyImm(cpu, 0xcd71, MAP_CLOUDS_LIST);
     return JmlBody(cpu, 0xcd74, GraphicsDecodeAndUpload);
 }
 
@@ -339,7 +387,7 @@ static RecompReturn WindowGraphicsLoad(CpuState *cpu) {
     while (Bcs(cpu, 0xcd8c)) {}
     AslA(cpu, 0xcd8e);
     Tax(cpu, 0xcd8f);
-    return JmpTableAway(cpu, 0xcd90, 0xcd93);
+    return JmpTableAway(cpu, 0xcd90, WINDOW_ROUTINES);
 }
 
 /* $80:CD9F: Entry 5: hang the game. */
@@ -354,51 +402,51 @@ static RecompReturn WindowStatusBar(CpuState *cpu) {
     /* Two players. */
     LdyAbs(cpu, 0xcda1, TWO_PLAYER);
     if (!Beq(cpu, 0xcda4)) {
-        LdaImm(cpu, 0xcda6, 0x92);
-        LdxImm(cpu, 0xcda9, 0x9505);
-        LdyImm(cpu, 0xcdac, 0xcdd1);
+        LdaImm(cpu, 0xcda6, STREAM_BANK(STATUS_BAR_VERSUS_STREAM));
+        LdxImm(cpu, 0xcda9, STREAM_PLACE(STATUS_BAR_VERSUS_STREAM));
+        LdyImm(cpu, 0xcdac, STATUS_BAR_VERSUS_LIST);
         return JmlBody(cpu, 0xcdaf, GraphicsDecodeAndUpload);
     }
     /* One player: the tiles, then the portrait. */
-    LdaImm(cpu, 0xcdb3, 0x93);
-    LdxImm(cpu, 0xcdb6, 0xa3b1);
-    LdyImm(cpu, 0xcdb9, 0xcdc8);
+    LdaImm(cpu, 0xcdb3, STREAM_BANK(STATUS_BAR_STREAM));
+    LdxImm(cpu, 0xcdb6, STREAM_PLACE(STATUS_BAR_STREAM));
+    LdyImm(cpu, 0xcdb9, STATUS_BAR_LIST);
     JSL_AWAY(0xcdbc, AT(GraphicsDecodeAndUpload));
-    GUEST_CALL(QueueUpload(cpu, 0xcdc0, 0xcdda));
+    GUEST_CALL(QueueUpload(cpu, 0xcdc0, PORTRAIT_LIST));
     return Rtl(cpu, 0xcdc7);
     }
 }
 
 /* $80:CDE3: Set 1: the font on a filled background. */
 static RecompReturn WindowFont(CpuState *cpu) {
-    LdaImm(cpu, 0xcde3, 0x90);
-    LdxImm(cpu, 0xcde6, 0xfbbc);
-    LdyImm(cpu, 0xcde9, 0xcdf0);
+    LdaImm(cpu, 0xcde3, STREAM_BANK(FONT_STREAM));
+    LdxImm(cpu, 0xcde6, STREAM_PLACE(FONT_STREAM));
+    LdyImm(cpu, 0xcde9, FONT_LIST);
     return JmlBody(cpu, 0xcdec, GraphicsDecodeAndUpload);
 }
 
 /* $80:CDF9: Set 2: the status bar of two players and one empty tile, for the course
  * selection. */
 static RecompReturn WindowStatusBarVersus(CpuState *cpu) {
-    LdaImm(cpu, 0xcdf9, 0x92);
-    LdxImm(cpu, 0xcdfc, 0x9505);
-    LdyImm(cpu, 0xcdff, 0xce06);
+    LdaImm(cpu, 0xcdf9, STREAM_BANK(STATUS_BAR_VERSUS_STREAM));
+    LdxImm(cpu, 0xcdfc, STREAM_PLACE(STATUS_BAR_VERSUS_STREAM));
+    LdyImm(cpu, 0xcdff, STATUS_BAR_SELECTION_LIST);
     return JmlBody(cpu, 0xce02, GraphicsDecodeAndUpload);
 }
 
 /* $80:CE19: Set 3: the font on a clear background. No caller was found. */
 static RecompReturn WindowFontClear(CpuState *cpu) {
-    LdaImm(cpu, 0xce19, 0x92);
-    LdxImm(cpu, 0xce1c, 0xc1f2);
-    LdyImm(cpu, 0xce1f, 0xce26);
+    LdaImm(cpu, 0xce19, STREAM_BANK(FONT_CLEAR_STREAM));
+    LdxImm(cpu, 0xce1c, STREAM_PLACE(FONT_CLEAR_STREAM));
+    LdyImm(cpu, 0xce1f, FONT_CLEAR_LIST);
     return JmlBody(cpu, 0xce22, GraphicsDecodeAndUpload);
 }
 
 /* $80:CE2F: Set 4: the pattern behind the file screen. */
 static RecompReturn WindowFilePattern(CpuState *cpu) {
-    LdaImm(cpu, 0xce2f, 0x91);
-    LdxImm(cpu, 0xce32, 0xbf95);
-    LdyImm(cpu, 0xce35, 0xce3c);
+    LdaImm(cpu, 0xce2f, STREAM_BANK(PATTERN_STREAM));
+    LdxImm(cpu, 0xce32, STREAM_PLACE(PATTERN_STREAM));
+    LdyImm(cpu, 0xce35, FILE_PATTERN_LIST);
     return JmlBody(cpu, 0xce38, GraphicsDecodeAndUpload);
 }
 
@@ -410,7 +458,7 @@ static RecompReturn GraphicsLoad(CpuState *cpu) {
     while (Bcs(cpu, 0xce48)) {}
     AslA(cpu, 0xce4a);
     Tax(cpu, 0xce4b);
-    return JmpTableAway(cpu, 0xce4c, 0xce4f);
+    return JmpTableAway(cpu, 0xce4c, SPRITE_ROUTINES);
 }
 
 /* $80:CE87: Entry 27: hang the game. */
@@ -420,39 +468,39 @@ static RecompReturn GraphicsLoadHalt(CpuState *cpu) {
 
 /* $80:CE89: Set 0: all sprite tiles of a course. */
 static RecompReturn SpritesCourse(CpuState *cpu) {
-    LdaImm(cpu, 0xce89, 0x8d);
-    LdxImm(cpu, 0xce8c, 0xca0a);
-    LdyImm(cpu, 0xce8f, 0xce96);
+    LdaImm(cpu, 0xce89, STREAM_BANK(COURSE_SPRITES_STREAM));
+    LdxImm(cpu, 0xce8c, STREAM_PLACE(COURSE_SPRITES_STREAM));
+    LdyImm(cpu, 0xce8f, COURSE_SPRITES_LIST);
     return JmlBody(cpu, 0xce92, GraphicsDecodeAndUpload);
 }
 
 /* $80:CE9F: Set 1: put back the part at $6100 that the cup scene, the sky and other scenes
  * overwrite. */
 static RecompReturn SpritesShotBack(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xce9f, 0xcea7));
+    GUEST_CALL(QueueUpload(cpu, 0xce9f, SHOT_SPRITES_LIST));
     return Rtl(cpu, 0xcea6);
 }
 
 /* $80:CEB0: Set 2: put back the stars and puffs at $6400, where the arrow and the power bar
  * are during the aiming. */
 static RecompReturn SpritesEffectsBack(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xceb0, 0xceb8));
+    GUEST_CALL(QueueUpload(cpu, 0xceb0, EFFECT_SPRITES_LIST));
     return Rtl(cpu, 0xceb7);
 }
 
 /* $80:CEC1: Set 26: the picture of the winner of the hole, by HOLE_WINNER, for the end of
  * the cup scene. */
 static RecompReturn SpritesWinner(CpuState *cpu) {
-    LdaImm(cpu, 0xcec1, 0xced1);
+    LdaImm(cpu, 0xcec1, WINNER_LIST);
     LdxAbs(cpu, 0xcec4, HOLE_WINNER);
-    if (!Beq(cpu, 0xcec7)) LdaImm(cpu, 0xcec9, 0xceda);
+    if (!Beq(cpu, 0xcec7)) LdaImm(cpu, 0xcec9, WINNER_PLAYER_2_LIST);
     GUEST_CALL(JslGuest(cpu, 0xcecc, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xced0);
 }
 
 /* $80:CEE3: Set 4: the bar of the power meter. */
 static RecompReturn SpritesPowerBar(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xcee3, 0xceeb));
+    GUEST_CALL(QueueUpload(cpu, 0xcee3, POWER_BAR_LIST));
     return Rtl(cpu, 0xceea);
 }
 
@@ -469,23 +517,23 @@ static RecompReturn SpritesArrow(CpuState *cpu) {
 
 /* $80:CF47: Set 8: the pictures for the winner who leaves the cup. */
 static RecompReturn SpritesCupLeave(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xcf47, 0xcf4f));
+    GUEST_CALL(QueueUpload(cpu, 0xcf47, CUP_LEAVE_LIST));
     return Rtl(cpu, 0xcf4e);
 }
 
 /* $80:CF60: Set 13: the light of the cup scene, decoded before by BackdropCupScene, for the
  * shape of the cup. */
 static RecompReturn SpritesCupLight(CpuState *cpu) {
-    LdaImm(cpu, 0xcf60, 0xcf70);
+    LdaImm(cpu, 0xcf60, CUP_LIGHT_LIST);
     LdxAbs(cpu, 0xcf63, CUP_SHAPE);
-    if (!Beq(cpu, 0xcf66)) LdaImm(cpu, 0xcf68, 0xcf81);
+    if (!Beq(cpu, 0xcf66)) LdaImm(cpu, 0xcf68, CUP_LIGHT_OTHER_SHAPE_LIST);
     GUEST_CALL(JslGuest(cpu, 0xcf6b, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xcf6f);
 }
 
 /* $80:CFA2: Set 14: the other pictures of the cup scene, from $7E:39DA. */
 static RecompReturn SpritesCupScene(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xcfa2, 0xcfaa));
+    GUEST_CALL(QueueUpload(cpu, 0xcfa2, CUP_SCENE_LIST));
     return Rtl(cpu, 0xcfa9);
 }
 
@@ -493,14 +541,14 @@ static RecompReturn SpritesCupScene(CpuState *cpu) {
 static RecompReturn SpritesFileScreen(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The pencil and other signs. */
-    LdaImm(cpu, 0xcfb3, 0x93);
-    LdxImm(cpu, 0xcfb6, 0xfe96);
-    LdyImm(cpu, 0xcfb9, 0xcfcd);
+    LdaImm(cpu, 0xcfb3, STREAM_BANK(PENCIL_STREAM));
+    LdxImm(cpu, 0xcfb6, STREAM_PLACE(PENCIL_STREAM));
+    LdyImm(cpu, 0xcfb9, PENCIL_LIST);
     JSL_AWAY(0xcfbc, AT(GraphicsDecodeAndUpload));
     /* The digits. */
-    LdaImm(cpu, 0xcfc0, 0x92);
-    LdxImm(cpu, 0xcfc3, 0xf368);
-    LdyImm(cpu, 0xcfc6, 0xcfd6);
+    LdaImm(cpu, 0xcfc0, STREAM_BANK(FILE_DIGITS_STREAM));
+    LdxImm(cpu, 0xcfc3, STREAM_PLACE(FILE_DIGITS_STREAM));
+    LdyImm(cpu, 0xcfc6, FILE_DIGITS_LIST);
     return JmlBody(cpu, 0xcfc9, GraphicsDecodeAndUpload);
     }
 }
@@ -508,8 +556,8 @@ static RecompReturn SpritesFileScreen(CpuState *cpu) {
 /* $80:CFDF: Set 6: decode the ready sign and upload the parts for the player on turn. */
 static RecompReturn SpritesReadySign(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaImm(cpu, 0xcfdf, 0x93);
-    LdxImm(cpu, 0xcfe2, 0xe7d5);
+    LdaImm(cpu, 0xcfdf, STREAM_BANK(READY_SIGN_STREAM));
+    LdxImm(cpu, 0xcfe2, STREAM_PLACE(READY_SIGN_STREAM));
     LdyImm(cpu, 0xcfe5, SCENE_BUFFER);
     JSL_AWAY(0xcfe8, AT(KdcHleCourseStreamDecode));
     LdxAbs(cpu, 0xcfec, TURN_PLAYER);
@@ -532,43 +580,43 @@ static RecompReturn SpritesCupKirbys(CpuState *cpu) {
 
 /* $80:D054: Set 10: the figures of both players, for the card after a hole. */
 static RecompReturn SpritesCardKirbys(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xd054, 0xd043));
+    GUEST_CALL(QueueUpload(cpu, 0xd054, CARD_KIRBYS_LIST));
     return Rtl(cpu, 0xd05b);
 }
 
 /* $80:D05C: Set 9: the large digits of the score card. */
 static RecompReturn SpritesCardDigits(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xd05c, 0xd064));
+    GUEST_CALL(QueueUpload(cpu, 0xd05c, CARD_DIGITS_LIST));
     return Rtl(cpu, 0xd063);
 }
 
 /* $80:D085: Set 11: the letters and fireworks of the hole in one, from $7E:39DA. */
 static RecompReturn SpritesHoleInOne(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xd085, 0xd08d));
+    GUEST_CALL(QueueUpload(cpu, 0xd085, HOLE_IN_ONE_LIST));
     return Rtl(cpu, 0xd08c);
 }
 
 /* $80:D096: Set 12: the pictures for the change of the sky, by the new time of day, from the
  * two buffers. */
 static RecompReturn SpritesSkyChange(CpuState *cpu) {
-    LdaImm(cpu, 0xd096, 0xd0a6);
+    LdaImm(cpu, 0xd096, SKY_TO_DAY_LIST);
     LdxAbs(cpu, 0xd099, IS_NIGHT);
-    if (!Beq(cpu, 0xd09c)) LdaImm(cpu, 0xd09e, 0xd0b7);
+    if (!Beq(cpu, 0xd09c)) LdaImm(cpu, 0xd09e, SKY_TO_NIGHT_LIST);
     GUEST_CALL(JslGuest(cpu, 0xd0a1, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xd0a5);
 }
 
 /* $80:D0C0: Set 15: the first part of the sprites of the course map. No caller was found. */
 static RecompReturn SpritesMapFew(CpuState *cpu) {
-    LdaImm(cpu, 0xd0c0, 0x8e);
-    LdxImm(cpu, 0xd0c3, 0xdd91);
-    LdyImm(cpu, 0xd0c6, 0xd0cd);
+    LdaImm(cpu, 0xd0c0, STREAM_BANK(MAP_SPRITES_STREAM));
+    LdxImm(cpu, 0xd0c3, STREAM_PLACE(MAP_SPRITES_STREAM));
+    LdyImm(cpu, 0xd0c6, MAP_SPRITES_FEW_LIST);
     return JmlBody(cpu, 0xd0c9, GraphicsDecodeAndUpload);
 }
 
 /* $80:D0D6: Set 16: the carrier that brings a fallen ball back, from $7E:39DA. */
 static RecompReturn SpritesBallReturn(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xd0d6, 0xd0de));
+    GUEST_CALL(QueueUpload(cpu, 0xd0d6, CARRIER_LIST));
     return Rtl(cpu, 0xd0dd);
 }
 
@@ -583,15 +631,15 @@ static RecompReturn SpritesReadyFigure(CpuState *cpu) {
     return Rtl(cpu, 0xd0fb);
 }
 
-/* $80:D21C: Set 21: the small figure for a life that was spent. */
+/* $80:D21C: Set 21: Kirby appears with a new life. */
 static RecompReturn SpritesKirbyAppears(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xd21c, 0xd224));
+    GUEST_CALL(QueueUpload(cpu, 0xd21c, KIRBY_APPEARS_LIST));
     return Rtl(cpu, 0xd223);
 }
 
 /* $80:D22D: Set 17: Kracko. */
 static RecompReturn SpritesKracko(CpuState *cpu) {
-    GUEST_CALL(QueueUpload(cpu, 0xd22d, 0xd235));
+    GUEST_CALL(QueueUpload(cpu, 0xd22d, KRACKO_LIST));
     return Rtl(cpu, 0xd234);
 }
 
@@ -606,19 +654,19 @@ static RecompReturn SpritesPlayerFigure(CpuState *cpu) {
 /* $80:D278: Set 20: the pad and the word for a demo. */
 static RecompReturn SpritesDemoSign(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaImm(cpu, 0xd278, 0x94);
-    LdxImm(cpu, 0xd27b, 0xcfa1);
+    LdaImm(cpu, 0xd278, STREAM_BANK(DEMO_SIGN_STREAM));
+    LdxImm(cpu, 0xd27b, STREAM_PLACE(DEMO_SIGN_STREAM));
     JSL_AWAY(0xd27e, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xd282, 0xd28a));
+    GUEST_CALL(QueueUpload(cpu, 0xd282, DEMO_SIGN_LIST));
     return Rtl(cpu, 0xd289);
     }
 }
 
 /* $80:D2AB: Set 22: the sprites of the final battle. */
 static RecompReturn SpritesFinalBattle(CpuState *cpu) {
-    LdaImm(cpu, 0xd2ab, 0x8d);
-    LdxImm(cpu, 0xd2ae, 0xec8c);
-    LdyImm(cpu, 0xd2b1, 0xd2b7);
+    LdaImm(cpu, 0xd2ab, STREAM_BANK(BATTLE_SPRITES_STREAM));
+    LdxImm(cpu, 0xd2ae, STREAM_PLACE(BATTLE_SPRITES_STREAM));
+    LdyImm(cpu, 0xd2b1, BATTLE_SPRITES_LIST);
     JmpAbs(cpu, 0xd2b4);
     return GraphicsDecodeAndUpload(cpu);
 }
@@ -627,8 +675,8 @@ static RecompReturn SpritesFinalBattle(CpuState *cpu) {
  * uploads it picture by picture. */
 static RecompReturn SpritesPowerGlow(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaImm(cpu, 0xd2d0, 0x93);
-    LdxImm(cpu, 0xd2d3, 0xe1b6);
+    LdaImm(cpu, 0xd2d0, STREAM_BANK(POWER_GLOW_STREAM));
+    LdxImm(cpu, 0xd2d3, STREAM_PLACE(POWER_GLOW_STREAM));
     LdyImm(cpu, 0xd2d6, SCENE_BUFFER);
     JSL_AWAY(0xd2d9, AT(KdcHleCourseStreamDecode));
     return Rtl(cpu, 0xd2dd);
@@ -637,17 +685,17 @@ static RecompReturn SpritesPowerGlow(CpuState *cpu) {
 
 /* $80:D2DE: Set 24: the sprites of the course map. */
 static RecompReturn SpritesCourseMap(CpuState *cpu) {
-    LdaImm(cpu, 0xd2de, 0x8e);
-    LdxImm(cpu, 0xd2e1, 0xdd91);
-    LdyImm(cpu, 0xd2e4, 0xd2eb);
+    LdaImm(cpu, 0xd2de, STREAM_BANK(MAP_SPRITES_STREAM));
+    LdxImm(cpu, 0xd2e1, STREAM_PLACE(MAP_SPRITES_STREAM));
+    LdyImm(cpu, 0xd2e4, MAP_SPRITES_LIST);
     return JmlBody(cpu, 0xd2e7, GraphicsDecodeAndUpload);
 }
 
 /* $80:D2F4: Set 25: decode the panel for the spin. ShotPanel uploads the parts that it
  * shows. */
 static RecompReturn SpritesShotPanel(CpuState *cpu) {
-    LdaImm(cpu, 0xd2f4, 0x90);
-    LdxImm(cpu, 0xd2f7, 0xde0e);
+    LdaImm(cpu, 0xd2f4, STREAM_BANK(SHOT_PANEL_STREAM));
+    LdxImm(cpu, 0xd2f7, STREAM_PLACE(SHOT_PANEL_STREAM));
     return JmlBody(cpu, 0xd2fa, GraphicsDecode);
 }
 
@@ -659,7 +707,7 @@ static RecompReturn StatusGraphicsLoad(CpuState *cpu) {
     while (Bcs(cpu, 0xd61b)) {}
     AslA(cpu, 0xd61d);
     Tax(cpu, 0xd61e);
-    return JmpTableAway(cpu, 0xd61f, 0xd622);
+    return JmpTableAway(cpu, 0xd61f, CARD_ROUTINES);
 }
 
 /* $80:D62A: Entry 3: hang the game. */
@@ -667,11 +715,11 @@ static RecompReturn StatusGraphicsHalt(CpuState *cpu) {
     return Halt(cpu, 0xd62a);
 }
 
-/* $80:D62C: Set 0: a sheet of two-color tiles for the file and record screens. */
-static RecompReturn CardFileTiles(CpuState *cpu) {
-    LdaImm(cpu, 0xd62c, 0x92);
-    LdxImm(cpu, 0xd62f, 0xfc08);
-    LdyImm(cpu, 0xd632, 0xd639);
+/* $80:D62C: Set 0: the pattern behind the file and record screens, a tilemap. */
+static RecompReturn CardFileTilemap(CpuState *cpu) {
+    LdaImm(cpu, 0xd62c, STREAM_BANK(CARD_FILE_STREAM));
+    LdxImm(cpu, 0xd62f, STREAM_PLACE(CARD_FILE_STREAM));
+    LdyImm(cpu, 0xd632, CARD_FILE_LIST);
     return JmlBody(cpu, 0xd635, GraphicsDecodeAndUpload);
 }
 
@@ -681,8 +729,8 @@ static RecompReturn CardScoreTiles(CpuState *cpu) {
     /* Two players. */
     LdaAbs(cpu, 0xd642, TWO_PLAYER);
     if (!Beq(cpu, 0xd645)) {
-        LdaImm(cpu, 0xd647, 0x94);
-        LdxImm(cpu, 0xd64a, 0xd99a);
+        LdaImm(cpu, 0xd647, STREAM_BANK(VERSUS_CARD_STREAM));
+        LdxImm(cpu, 0xd64a, STREAM_PLACE(VERSUS_CARD_STREAM));
         Bra(cpu, 0xd64d);
     } else {
         /* One player: address and bank of the stream by the version. */
@@ -692,20 +740,20 @@ static RecompReturn CardScoreTiles(CpuState *cpu) {
         LdaLongX(cpu, 0xd657, SOLO_CARD_BANKS);
         Tyx(cpu, 0xd65b);
     }
-    LdyImm(cpu, 0xd65c, 0xd673);
+    LdyImm(cpu, 0xd65c, SCORE_CARD_LIST);
     return JmlBody(cpu, 0xd65f, GraphicsDecodeAndUpload);
 }
 
 /* $80:D67C: Set 2: two streams next to each other. No caller was found. */
 static RecompReturn CardOtherTiles(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaImm(cpu, 0xd67c, 0x90);
-    LdxImm(cpu, 0xd67f, 0xd59c);
-    LdyImm(cpu, 0xd682, 0xd696);
+    LdaImm(cpu, 0xd67c, STREAM_BANK(UNUSED_CARD_STREAM));
+    LdxImm(cpu, 0xd67f, STREAM_PLACE(UNUSED_CARD_STREAM));
+    LdyImm(cpu, 0xd682, UNUSED_CARD_LIST);
     JSL_AWAY(0xd685, AT(GraphicsDecodeAndUpload));
-    LdaImm(cpu, 0xd689, 0x93);
-    LdxImm(cpu, 0xd68c, 0x8800);
-    LdyImm(cpu, 0xd68f, 0xd69f);
+    LdaImm(cpu, 0xd689, STREAM_BANK(UNUSED_CARD_STREAM_2));
+    LdxImm(cpu, 0xd68c, STREAM_PLACE(UNUSED_CARD_STREAM_2));
+    LdyImm(cpu, 0xd68f, UNUSED_CARD_LIST_2);
     return JmlBody(cpu, 0xd692, GraphicsDecodeAndUpload);
     }
 }
@@ -717,22 +765,22 @@ static RecompReturn CourseSceneryLoad(CpuState *cpu) {
     /* A lesson: the frame for its text. */
     LdaAbs(cpu, 0xd6a8, LESSON);
     if (!Beq(cpu, 0xd6ab)) {
-        LdaImm(cpu, 0xd6ad, 0x91);
-        LdxImm(cpu, 0xd6b0, 0xbf95);
-        LdyImm(cpu, 0xd6b3, 0xd7a3);
+        LdaImm(cpu, 0xd6ad, STREAM_BANK(PATTERN_STREAM));
+        LdxImm(cpu, 0xd6b0, STREAM_PLACE(PATTERN_STREAM));
+        LdyImm(cpu, 0xd6b3, LESSON_PATTERN_LIST);
         JSL_AWAY(0xd6b6, AT(GraphicsDecodeAndUpload));
-        LdaImm(cpu, 0xd6ba, 0x94);
-        LdxImm(cpu, 0xd6bd, 0xf222);
+        LdaImm(cpu, 0xd6ba, STREAM_BANK(LESSON_FRAME_STREAM));
+        LdxImm(cpu, 0xd6bd, STREAM_PLACE(LESSON_FRAME_STREAM));
         LdyImm(cpu, 0xd6c0, LAYER_BUFFER);
         JSL_AWAY(0xd6c3, AT(KdcHleCourseStreamDecode));
-        GUEST_CALL(QueueUpload(cpu, 0xd6c7, 0xd7ac));
+        GUEST_CALL(QueueUpload(cpu, 0xd6c7, SCENERY_MAP_LIST));
         return Rtl(cpu, 0xd6ce);
     }
     /* The scenery's tiles; the call returns with the stream of the map. */
     GUEST_CALL(JslGuest(cpu, 0xd6cf, AT(KdcHleSceneryLoadA)));
     LdyImm(cpu, 0xd6d3, LAYER_BUFFER);
     JSL_AWAY(0xd6d6, AT(KdcHleCourseStreamDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xd6da, 0xd7ac));
+    GUEST_CALL(QueueUpload(cpu, 0xd6da, SCENERY_MAP_LIST));
     return Rtl(cpu, 0xd6e1);
     }
 }
@@ -760,32 +808,32 @@ static RecompReturn SwitchTilesLoad(CpuState *cpu) {
     while (Bcs(cpu, 0xd7b8)) {}
     AslA(cpu, 0xd7ba);
     Tax(cpu, 0xd7bb);
-    return JmpTableAway(cpu, 0xd7bc, 0xd7bf);
+    return JmpTableAway(cpu, 0xd7bc, SWITCH_ROUTINES);
 }
 
 /* $80:D7C5: The sky switches, by day or by night. */
 static RecompReturn SwitchTilesSky(CpuState *cpu) {
-    LdaImm(cpu, 0xd7c5, 0xd7d5);
+    LdaImm(cpu, 0xd7c5, SKY_SWITCHES_DAY_LIST);
     LdxAbs(cpu, 0xd7c8, IS_NIGHT);
-    if (!Beq(cpu, 0xd7cb)) LdaImm(cpu, 0xd7cd, 0xd7de);
+    if (!Beq(cpu, 0xd7cb)) LdaImm(cpu, 0xd7cd, SKY_SWITCHES_NIGHT_LIST);
     GUEST_CALL(JslGuest(cpu, 0xd7d0, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xd7d4);
 }
 
 /* $80:D7E7: The spinner switches, by SPINNERS_ON. */
 static RecompReturn SwitchTilesSpinner(CpuState *cpu) {
-    LdaImm(cpu, 0xd7e7, 0xd7f7);
+    LdaImm(cpu, 0xd7e7, SPINNER_SWITCHES_OFF_LIST);
     LdxAbs(cpu, 0xd7ea, SPINNERS_ON);
-    if (!Beq(cpu, 0xd7ed)) LdaImm(cpu, 0xd7ef, 0xd800);
+    if (!Beq(cpu, 0xd7ed)) LdaImm(cpu, 0xd7ef, SPINNER_SWITCHES_ON_LIST);
     GUEST_CALL(JslGuest(cpu, 0xd7f2, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xd7f6);
 }
 
 /* $80:D809: The water switches, by WATER_OFF. */
 static RecompReturn SwitchTilesWater(CpuState *cpu) {
-    LdaImm(cpu, 0xd809, 0xd822);
+    LdaImm(cpu, 0xd809, WATER_SWITCHES_LIST);
     LdxAbs(cpu, 0xd80c, WATER_OFF);
-    if (!Beq(cpu, 0xd80f)) LdaImm(cpu, 0xd811, 0xd819);
+    if (!Beq(cpu, 0xd80f)) LdaImm(cpu, 0xd811, WATER_SWITCHES_OFF_LIST);
     GUEST_CALL(JslGuest(cpu, 0xd814, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xd818);
 }
@@ -854,7 +902,7 @@ const KdcRoutine kdc_graphics_sets_routines[] = {
     { 0x80d2f4, 3, 0, SpritesShotPanel, NULL },
     { 0x80d618, 0, 0, StatusGraphicsLoad, NULL },
     { 0x80d62a, 0, 0, StatusGraphicsHalt, NULL },
-    { 0x80d62c, 3, 0, CardFileTiles, NULL },
+    { 0x80d62c, 3, 0, CardFileTilemap, NULL },
     { 0x80d642, 3, 0, CardScoreTiles, NULL },
     { 0x80d67c, 3, 0, CardOtherTiles, RESUMES(0xd689) },
     { 0x80d6a8, 3, 0, CourseSceneryLoad, RESUMES(0xd6ba, 0xd6c7, 0xd6da) },

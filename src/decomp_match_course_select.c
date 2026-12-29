@@ -13,15 +13,22 @@
 
 enum {
     /* Memory and tables. */
-    PAD_HELD = 0x67, PAD_PRESSED = 0x6b, FADE_REQUEST = 0x7f, PALETTES_CHANGED = 0xa0,
-   TALLY_TILES = 0xdadc, 
-   COURSE_COLOR_PLACES = 0x83d846,
-    COURSE_COLOR_SOURCES = 0x83d847, FRAME_COLOR_PLACES = 0x83d848,
-    FRAME_COLOR_SOURCES = 0x83d849, TALLY_DIGITS = 0x94f1aa, TALLY_DIGITS_LOWER = 0x94f1be,
-    EXTRA_COURSE_COLORS = 0x98d6bc,
+    PAD_HELD = 0x67, FADE_REQUEST = 0x7f, PALETTES_CHANGED = 0xa0,
+    TALLY_TILES = SCREEN_TILES, COURSE_COLOR_PLACES = 0x83d846, COURSE_COLOR_SOURCES = 0x83d847,
+    FRAME_COLOR_PLACES = 0x83d848, FRAME_COLOR_SOURCES = 0x83d849, TALLY_DIGITS = 0x94f1aa,
+    TALLY_DIGITS_LOWER = 0x94f1be, EXTRA_BACKDROP_COLOR = 0x98d6ba, EXTRA_COURSE_COLORS = 0x98d6bc,
+    EXTRA_MORE_COLORS = 0x98d6ca, PICTURE_TILES_UPLOAD = 0xd6d7, DIGIT_TILES_UPLOAD = 0xd6e0,
+    PICTURE_TILEMAPS_UPLOAD = 0xd6e9, TALLY_TILES_UPLOAD = 0xd7d8,
+
+    /* Compressed graphics and the palettes. */
+    PICTURE_TILES = 0xb825,                 /* bank $8D */
+    DIGIT_TILES = 0xf368, PICTURE_TILEMAPS = 0x9a23, /* bank $92 */
+    TALLY_TILEMAP = 0xdfa8, SELECT_PALETTES = 0xa729, /* bank $94 */
 
     /* Direct page. */
     REPEAT_DELAY = 0x40, REPEATING = 0x42, OLD_COURSE = 0x44,
+    TENS = 0x43, ONES = 0x44,               /* digits of NumberToDigits */
+    DIGIT_SET = 0xb6,
 
     /* Values. */
     DIGITS_FIRST_COLOR = 0, LEAD_TIE = 2, COURSE_SELECT_LAYOUT = 6, NEXT_REPEAT = 8,
@@ -49,23 +56,23 @@ static RecompReturn MatchCourseSelect(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0xd53c, DisplayLayoutLoad));
     /* The pictures of the courses, the windows and the tilemaps. */
     LdaImm(cpu, 0xd540, 0x8d);
-    LdxImm(cpu, 0xd543, 0xb825);
+    LdxImm(cpu, 0xd543, PICTURE_TILES);
     JSL_AWAY(0xd546, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xd54a, 0xd6d7));
+    GUEST_CALL(QueueUpload(cpu, 0xd54a, PICTURE_TILES_UPLOAD));
     LdaImm(cpu, 0xd551, 0x92);
-    LdxImm(cpu, 0xd554, 0xf368);
+    LdxImm(cpu, 0xd554, DIGIT_TILES);
     JSL_AWAY(0xd557, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xd55b, 0xd6e0));
+    GUEST_CALL(QueueUpload(cpu, 0xd55b, DIGIT_TILES_UPLOAD));
     LdaImm(cpu, 0xd562, 2);
     JSL_AWAY(0xd565, AT(WindowGraphicsLoad));
     LdaImm(cpu, 0xd569, 0x92);
-    LdxImm(cpu, 0xd56c, 0x9a23);
+    LdxImm(cpu, 0xd56c, PICTURE_TILEMAPS);
     JSL_AWAY(0xd56f, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xd573, 0xd6e9));
+    GUEST_CALL(QueueUpload(cpu, 0xd573, PICTURE_TILEMAPS_UPLOAD));
     /* All palettes to the copy of the palette memory. */
     LdaImm(cpu, 0xd57a, 0x200);
-    LdxImm(cpu, 0xd57d, 0xa729);
-    LdyImm(cpu, 0xd580, 0x400);
+    LdxImm(cpu, 0xd57d, SELECT_PALETTES);
+    LdyImm(cpu, 0xd580, PALETTE_COLORS);
     Phb(cpu, 0xd583);
     Mvn(cpu, 0xd584, 0x94, 0x00);
     Plb(cpu, 0xd587);
@@ -73,25 +80,25 @@ static RecompReturn MatchCourseSelect(CpuState *cpu) {
     /* The extra courses change the colors of the background and of all four pictures. */
     LdaAbs(cpu, 0xd58e, EXTRA_COURSES);
     if (!Beq(cpu, 0xd591)) {
-        LdaLong(cpu, 0xd593, 0x98d6ba);
+        LdaLong(cpu, 0xd593, EXTRA_BACKDROP_COLOR);
         StaAbs(cpu, 0xd597, PALETTE_COLORS);
         LdyImm(cpu, 0xd59a, 7);
         LdxImm(cpu, 0xd59d, 0);
         do {
             Phy(cpu, 0xd5a0);
             LdaLongX(cpu, 0xd5a1, EXTRA_COURSE_COLORS);
-            StaAbsX(cpu, 0xd5a5, 0x040a);
+            StaAbsX(cpu, 0xd5a5, PALETTE_COLORS + 2 * 5);
             Inx(cpu, 0xd5a8);
             Inx(cpu, 0xd5a9);
             Ply(cpu, 0xd5aa);
             Dey(cpu, 0xd5ab);
         } while (Bne(cpu, 0xd5ac));
         for (unsigned i = 0; i < 3; ++i) {
-            LdaLong(cpu, (uint16_t)(0xd5ae + 7 * i), (uint32_t)(0x98d6ca + 2 * i));
-            StaAbs(cpu, (uint16_t)(0xd5b2 + 7 * i), (uint16_t)(0x0456 + 2 * i));
+            LdaLong(cpu, (uint16_t)(0xd5ae + 7 * i), (uint32_t)(EXTRA_MORE_COLORS + 2 * i));
+            StaAbs(cpu, (uint16_t)(0xd5b2 + 7 * i), (uint16_t)(PALETTE_COLORS + 2 * 0x2b + 2 * i));
         }
-        GUEST_CALL(CopyPalette(cpu, 0xd5c3, 0x14, 0xd6f8, 0x21));
-        GUEST_CALL(CopyPalette(cpu, 0xd5d0, 0x14, 0xd70c, 0x31));
+        GUEST_CALL(CopyPalette(cpu, 0xd5c3, 0x14, GRAY_COLORS_EXTRA, 0x21));
+        GUEST_CALL(CopyPalette(cpu, 0xd5d0, 0x14, GRAY_COLORS_EXTRA + 0x14, 0x31));
     }
     /* All four layers and the sprites, not scrolled. */
     Sep(cpu, 0xd5dd, 0x20);
@@ -101,8 +108,8 @@ static RecompReturn MatchCourseSelect(CpuState *cpu) {
     StaLong(cpu, 0xd5e7, CGWSEL);
     Rep(cpu, 0xd5eb, 0x20);
     for (unsigned i = 0; i < 3; ++i) {
-        StzAbs(cpu, (uint16_t)(0xd5ed + 6 * i), (uint16_t)(0x88 + 4 * i));
-        StzAbs(cpu, (uint16_t)(0xd5f0 + 6 * i), (uint16_t)(0x86 + 4 * i));
+        StzAbs(cpu, (uint16_t)(0xd5ed + 6 * i), (uint16_t)(SCREEN_TOP + 4 * i));
+        StzAbs(cpu, (uint16_t)(0xd5f0 + 6 * i), (uint16_t)(SCREEN_LEFT + 4 * i));
     }
     /* Start on the course that was played last. */
     LdaAbs(cpu, 0xd5ff, COURSE);
@@ -185,7 +192,7 @@ static RecompReturn MatchCourseSelect(CpuState *cpu) {
     StaAbs(cpu, 0xd6cc, COURSE);
     AslA(cpu, 0xd6cf);
     StaAbs(cpu, 0xd6d0, COURSE_WORD);
-    StzAbs(cpu, 0xd6d3, 0xd7a2);
+    StzAbs(cpu, 0xd6d3, COURSE_NOT_CHOSEN);
     return Rtl(cpu, 0xd6d6);
     }
 }
@@ -204,7 +211,7 @@ static RecompReturn MatchTallyUpdate(CpuState *cpu) {
         if (!Bne(cpu, 0xd708)) {
             LdaAbs(cpu, 0xd70a, MATCH_TIES);
             CmpAbs(cpu, 0xd70d, MATCH_TIES_SHOWN);
-            if (Beq(cpu, 0xd710)) goto at_d74e;
+            if (Beq(cpu, 0xd710)) goto tally_shown;
         }
     }
     /* Let the players see the old numbers for a second. */
@@ -226,11 +233,11 @@ static RecompReturn MatchTallyUpdate(CpuState *cpu) {
         LdxImm(cpu, 0xd747, 1);
         JSL_AWAY(0xd74a, AT(PortraitReactionsRun));
     }
-at_d74e:
+tally_shown:
     StzAbs(cpu, 0xd74e, STAR_LEAD_SIZE);
     StzAbs(cpu, 0xd751, STAR_LEAD);
-    StzAbs(cpu, 0xd754, 0xd7e4);
-    StzAbs(cpu, 0xd757, 0xd7e6);
+    StzAbs(cpu, 0xd754, HOLE_STARS);
+    StzAbs(cpu, 0xd757, HOLE_STARS_PLAYER_2);
     SetAbs(cpu, 0xd75a, 0xece1, 0xffff);
     return Rts(cpu, 0xd760);
     }
@@ -240,8 +247,8 @@ at_d74e:
 static RecompReturn MatchTallyLoad(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0xd761, 0x94);
-    LdxImm(cpu, 0xd764, 0xdfa8);
-    LdyImm(cpu, 0xd767, 0xdadc);
+    LdxImm(cpu, 0xd764, TALLY_TILEMAP);
+    LdyImm(cpu, 0xd767, TALLY_TILES);
     JSL_AWAY(0xd76a, AT(KdcHleCourseStreamDecode));
     return MatchTallyDraw(cpu);
     }
@@ -273,27 +280,27 @@ static RecompReturn MatchTallyDraw(CpuState *cpu) {
     LdxImm(cpu, 0xd7a1, DIGITS_THIRD_COLOR);
     LdyImm(cpu, 0xd7a4, 0x620);
     GUEST_CALL(JsrBody(cpu, 0xd7a7, MatchTallyNumber));
-    GUEST_CALL(QueueUpload(cpu, 0xd7aa, 0xd7d8));
+    GUEST_CALL(QueueUpload(cpu, 0xd7aa, TALLY_TILES_UPLOAD));
     return Rts(cpu, 0xd7b1);
 }
 
-/* $83:D7B2: A = number, X = offset of the digit set in the tiles (0, $28 or $50, one per
- * color), Y = offset of the last digit. Draw two digits. */
+/* $83:D7B2: A = number, X = digit set, an offset in the digit tables (0, $28 or $50, one
+ * per color), Y = offset of the last digit. Draw two digits. */
 static RecompReturn MatchTallyNumber(CpuState *cpu) {
-    StxDp(cpu, 0xd7b2, 0xb6);
+    StxDp(cpu, 0xd7b2, DIGIT_SET);
     GUEST_CALL(JslBody(cpu, 0xd7b4, NumberToDigits));
-    LdaDp(cpu, 0xd7b8, OLD_COURSE);
+    LdaDp(cpu, 0xd7b8, ONES);
     GUEST_CALL(JsrBody(cpu, 0xd7ba, MatchTallyDigit));
-    LdaDp(cpu, 0xd7bd, 0x43);
+    LdaDp(cpu, 0xd7bd, TENS);
     return MatchTallyDigit(cpu);
 }
 
-/* $83:D7BF: A = digit, $B6 = digit set, Y = offset. Draw a digit of two tiles, one above the
+/* $83:D7BF: A = digit, DIGIT_SET as above, Y = offset. Draw a digit of two tiles, one above the
  * other, and move Y one tile to the left. Also the second half of MatchTallyNumber. */
 static RecompReturn MatchTallyDigit(CpuState *cpu) {
     AndImm(cpu, 0xd7bf, 0xff);
     AslA(cpu, 0xd7c2);
-    AddDp(cpu, 0xd7c3, 0xb6);
+    AddDp(cpu, 0xd7c3, DIGIT_SET);
     Tax(cpu, 0xd7c6);
     LdaLongX(cpu, 0xd7c7, TALLY_DIGITS);
     StaAbsY(cpu, 0xd7cb, TALLY_TILES);
@@ -330,13 +337,14 @@ static RecompReturn MatchCourseHighlight(CpuState *cpu) {
  * ten bytes of the course's picture and the fourteen of its frame, at the places of the
  * table COURSE_COLOR_PLACES. */
 static RecompReturn MatchCourseColorsCopy(CpuState *cpu) {
+    enum { NORMAL_COLORS = 0x00, PICTURE_COLORS = 0x02, TABLE_ENTRY = 0xba };
     AslA(cpu, 0xd7ff);
     AslA(cpu, 0xd800);
-    StaDp(cpu, 0xd801, 0xba);
-    StxDp(cpu, 0xd803, 0x00);
+    StaDp(cpu, 0xd801, TABLE_ENTRY);
+    StxDp(cpu, 0xd803, NORMAL_COLORS);
     LdxAbs(cpu, 0xd805, EXTRA_COURSES);
-    if (!Bne(cpu, 0xd808)) LdyDp(cpu, 0xd80a, 0x00);
-    StyDp(cpu, 0xd80c, 0x02);
+    if (!Bne(cpu, 0xd808)) LdyDp(cpu, 0xd80a, NORMAL_COLORS);
+    StyDp(cpu, 0xd80c, PICTURE_COLORS);
     /* The picture of the course. */
     Tax(cpu, 0xd80e);
     LdaLongX(cpu, 0xd80f, COURSE_COLOR_PLACES);
@@ -344,18 +352,18 @@ static RecompReturn MatchCourseColorsCopy(CpuState *cpu) {
     Tay(cpu, 0xd816);
     LdaLongX(cpu, 0xd817, COURSE_COLOR_SOURCES);
     AndImm(cpu, 0xd81b, 0xff);
-    AddDp(cpu, 0xd81e, 0x02);
+    AddDp(cpu, 0xd81e, PICTURE_COLORS);
     Tax(cpu, 0xd821);
     LdaImm(cpu, 0xd822, 0xa);
     GUEST_CALL(JslGuest(cpu, 0xd825, AT(KdcHlePaletteCopy)));
     /* Its frame; the same for normal and extra courses. */
-    LdxDp(cpu, 0xd829, 0xba);
+    LdxDp(cpu, 0xd829, TABLE_ENTRY);
     LdaLongX(cpu, 0xd82b, FRAME_COLOR_PLACES);
     AndImm(cpu, 0xd82f, 0xff);
     Tay(cpu, 0xd832);
     LdaLongX(cpu, 0xd833, FRAME_COLOR_SOURCES);
     AndImm(cpu, 0xd837, 0xff);
-    AddDp(cpu, 0xd83a, 0x00);
+    AddDp(cpu, 0xd83a, NORMAL_COLORS);
     Tax(cpu, 0xd83d);
     LdaImm(cpu, 0xd83e, 0xe);
     GUEST_CALL(JslGuest(cpu, 0xd841, AT(KdcHlePaletteCopy)));

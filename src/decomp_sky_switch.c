@@ -3,9 +3,6 @@
  * $82:A3C0 starts it after a ball has rolled over the sky switch. Everything is drawn on the
  * screen, not on the course. SKY_CHANGE_STEP stays set until the figure has gone.
  *
- * In the figure's task TASK_WORD_A counts frames and TASK_WORD_C is 1 on the way out; by day
- * TASK_WORD_D is the companion's task.
- *
  * docs/course-actors.md. */
 #include "decomp_course_scenes.h"
 #include "decomp_scene_memory.h"
@@ -18,6 +15,8 @@ enum {
     COMPANION_COLOR_ROWS = 0x84f7b1, SKY_STAR_OFFSETS = 0x84f8b8, SKY_STAR_SPEEDS = 0x84f8c8,
     ENEMY_STAR_LAYOUTS = 0x84f99e, GOAL_STAR_SWAP_LAYOUTS = 0x84f9a2,
     STARS_SWAP_UPLOADS = 0x84f9a6,
+    SKY_SWITCH_ROUTINES = 0xf0d2,           /* by IS_NIGHT */
+    SKY_EFFECT_ROUTINES = 0xf661,           /* by EFFECT_KIND */
 
     /* Values. */
     EFFECT_STAR = 2, STAR_NOT_WON = 2, STAR_WORTH = 2, OWNER_NONE = 4, TASK_STARS_SWAP = 0x60,
@@ -25,6 +24,32 @@ enum {
     COLOR_FLASH = 0xb2, COLOR_COMPANION = 0xb5, FLIGHT_PULL = 0x1500, LAYOUTS_SKY_SWITCH = 0xc925,
     LAYOUTS_COMPANION = 0xc979, LAYOUTS_COMPANION_SKY = 0xc981, COLORS_COMPANION = 0xd4f2,
     COLORS_COMPANION_SKY = 0xd512, PICTURE_NONE = 0xffff, COMPANION_ENDS = 0xffff,
+    COMPANION_AT_SKY_CHANGE = 2,
+    /* The figure starts to fly with 2.5 pixels a frame to the left and about 4 up. */
+    FLIGHT_SPEED_X = 0xfffd, FLIGHT_SPEED_X_FRACTION = 0x8000,
+    FLIGHT_SPEED_Y = 0xfffb, FLIGHT_SPEED_Y_FRACTION = 0xd800,
+};
+
+/* Work words. */
+enum {
+    /* The figure. */
+    FIGURE_FRAMES = TASK_WORD_A,
+    FIGURE_BRINGS_NIGHT = TASK_WORD_B,
+    FIGURE_LEAVES = TASK_WORD_C,            /* 1 on the way out */
+    FIGURE_FLASH_SET = TASK_WORD_C,         /* during the flash: 0 or 2, one of two color sets */
+    FIGURE_COMPANION = TASK_WORD_D,         /* by day: the companion's task */
+    /* The effects, task $66. */
+    EFFECT_KIND = TASK_WORD_B,              /* 0 companion, 1 burst, EFFECT_STAR */
+    COMPANION_FIGURE = TASK_WORD_A,         /* the figure's task */
+    COMPANION_STATE = TASK_WORD_D,          /* 0 to 2, or COMPANION_ENDS */
+    COMPANION_LAST_STATE = TASK_WORD_H, COMPANION_PICTURE_TIME = TASK_WORD_I,
+    COMPANION_COLOR_TIME = TASK_WORD_E, COMPANION_COLOR_ROW = TASK_WORD_F,
+    STAR_GOES_UP = TASK_WORD_A,
+    /* The swap of the stars. */
+    SWAP_PICTURE = TASK_WORD_B, SWAP_PICTURE_TIME = TASK_WORD_A,
+    /* Words of other tasks: a foe (decomp_course_foes.c) and the goal star. */
+    FOE_HIT_BY = TASK_WORD_A, FOE_STAR_OWNER = TASK_CLONE_NUMBER,
+    GOAL_STAR_OWNER = TASK_WORD_C,          /* 0 or 2, or OWNER_NONE */
 };
 
 static RecompReturn SkySwitchArtUpload(CpuState *cpu);
@@ -34,18 +59,18 @@ static RecompReturn SkyCompanionColors(CpuState *cpu);
 static RecompReturn SkySwitchStarDrift(CpuState *cpu);
 static RecompReturn StarsSwapOwners(CpuState *cpu);
 
-/* $84:F0B9: Task $65, the figure that changes day and night after a ball has pressed the sky
- * switch. TASK_WORD_B = IS_NIGHT, already changed: 0 brings the day, 1 the night. Halts at
- * larger values. */
+/* $84:F0B9: Task $65, the figure that changes day and night after a ball has pressed the
+ * sky switch. FIGURE_BRINGS_NIGHT = IS_NIGHT, already changed: 0 brings the day, 1 the
+ * night. Halts at larger values. */
 static RecompReturn SkySwitchTask(CpuState *cpu) {
     SetAbsY(cpu, 0xf0b9, TASK_LAYOUTS, LAYOUTS_SKY_SWITCH);
     SetAbsY(cpu, 0xf0bf, TASK_SPRITE_BUCKET, 0);
-    LdaAbsY(cpu, 0xf0c5, TASK_WORD_B);
+    LdaAbsY(cpu, 0xf0c5, FIGURE_BRINGS_NIGHT);
     CmpImm(cpu, 0xf0c8, 2);
     while (Bcs(cpu, 0xf0cb)) {}
     AslA(cpu, 0xf0cd);
     Tax(cpu, 0xf0ce);
-    return JmpTableAway(cpu, 0xf0cf, 0xf0d2);
+    return JmpTableAway(cpu, 0xf0cf, SKY_SWITCH_ROUTINES);
 }
 
 /* $84:F0D6: It becomes day. The figure flies in with a companion (task $66), changes the
@@ -59,22 +84,22 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     LdaImm(cpu, 0xf0dc, TASK_SKY_EFFECT);
     GUEST_CALL(JslGuest(cpu, 0xf0df, AT(KdcHleTaskCreateScreen)));
     LdaAbs(cpu, 0xf0e3, IS_NIGHT);
-    StaAbsY(cpu, 0xf0e6, TASK_WORD_B);
+    StaAbsY(cpu, 0xf0e6, EFFECT_KIND);
     LdaDp(cpu, 0xf0e9, DP_TASK);
-    StaAbsY(cpu, 0xf0eb, TASK_WORD_A);
+    StaAbsY(cpu, 0xf0eb, COMPANION_FIGURE);
     Tax(cpu, 0xf0ee);
     Tya(cpu, 0xf0ef);
-    StaAbsX(cpu, 0xf0f0, TASK_WORD_D);
+    StaAbsX(cpu, 0xf0f0, FIGURE_COMPANION);
     Txy(cpu, 0xf0f3);
     /* In from the right, in an arc. */
     GUEST_CALL(PlaySound(cpu, 0xf0f4, SOUND_FLIGHT));
     LdyDp(cpu, 0xf0fb, DP_TASK);
-    SetAbsY(cpu, 0xf0fd, TASK_VELOCITY_X_FRACTION, 0x8000);
-    SetAbsY(cpu, 0xf103, TASK_VELOCITY_X, 0xfffd);
-    SetAbsY(cpu, 0xf109, TASK_VELOCITY_Y_FRACTION, 0xd800);
-    SetAbsY(cpu, 0xf10f, TASK_VELOCITY_Y, 0xfffb);
-    SetAbsY(cpu, 0xf115, TASK_WORD_A, 0);
-    StaAbsY(cpu, 0xf11b, TASK_WORD_C);
+    SetAbsY(cpu, 0xf0fd, TASK_VELOCITY_X_FRACTION, FLIGHT_SPEED_X_FRACTION);
+    SetAbsY(cpu, 0xf103, TASK_VELOCITY_X, FLIGHT_SPEED_X);
+    SetAbsY(cpu, 0xf109, TASK_VELOCITY_Y_FRACTION, FLIGHT_SPEED_Y_FRACTION);
+    SetAbsY(cpu, 0xf10f, TASK_VELOCITY_Y, FLIGHT_SPEED_Y);
+    SetAbsY(cpu, 0xf115, FIGURE_FRAMES, 0);
+    StaAbsY(cpu, 0xf11b, FIGURE_LEAVES);
     SetTaskUpdate(cpu, 0xf11e, AT(SkySwitchFlight));
     SetAbsY(cpu, 0xf12a, TASK_ANIMATION, 0);
     SLEEP(0xf130, 11);
@@ -86,8 +111,8 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     IncTask(cpu, 0xf148, TASK_ANIMATION);
     SLEEP(0xf14c, 11);
     /* The companion's next state. */
-    LdxAbsY(cpu, 0xf153, TASK_WORD_D);
-    SetAbsX(cpu, 0xf156, TASK_WORD_D, 1);
+    LdxAbsY(cpu, 0xf153, FIGURE_COMPANION);
+    SetAbsX(cpu, 0xf156, COMPANION_STATE, 1);
     IncTask(cpu, 0xf15c, TASK_ANIMATION);
     SLEEP(0xf160, 13);
     /* Stop. */
@@ -113,8 +138,8 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     SLEEP(0xf1aa, 15);
     LdaImm(cpu, 0xf1b1, 3);
     GUEST_CALL(JsrBody(cpu, 0xf1b4, SkySwitchArtUpload));
-    LdxAbsY(cpu, 0xf1b7, TASK_WORD_D);
-    SetAbsX(cpu, 0xf1ba, TASK_WORD_D, 2);
+    LdxAbsY(cpu, 0xf1b7, FIGURE_COMPANION);
+    SetAbsX(cpu, 0xf1ba, COMPANION_STATE, COMPANION_AT_SKY_CHANGE);
     /* The day palette, with a sound; another one if stars have changed hands. */
     JSL_AWAY(0xf1c0, AT(SkyPaletteLoad));
     LdaImm(cpu, 0xf1c4, SOUND_SKY);
@@ -144,22 +169,22 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     SetAbsY(cpu, 0xf218, TASK_CALLBACK_PC, 0);
     LdaImm(cpu, 0xf21e, 1);
     GUEST_CALL(JsrBody(cpu, 0xf221, SkySwitchArtUpload));
-    LdxAbsY(cpu, 0xf224, TASK_WORD_D);
-    SetAbsX(cpu, 0xf227, TASK_WORD_D, 1);
+    LdxAbsY(cpu, 0xf224, FIGURE_COMPANION);
+    SetAbsX(cpu, 0xf227, COMPANION_STATE, 1);
     SetAbsY(cpu, 0xf22d, TASK_ANIMATION, 3);
     SLEEP(0xf233, 2);
     IncTask(cpu, 0xf23a, TASK_ANIMATION);
     SLEEP(0xf23e, 15);
     /* Out to the left, in an arc. */
-    LdxAbsY(cpu, 0xf245, TASK_WORD_D);
-    SetAbsX(cpu, 0xf248, TASK_WORD_D, 0);
-    SetAbsY(cpu, 0xf24e, TASK_WORD_A, 0);
-    SetAbsY(cpu, 0xf254, TASK_WORD_C, 1);
+    LdxAbsY(cpu, 0xf245, FIGURE_COMPANION);
+    SetAbsX(cpu, 0xf248, COMPANION_STATE, 0);
+    SetAbsY(cpu, 0xf24e, FIGURE_FRAMES, 0);
+    SetAbsY(cpu, 0xf254, FIGURE_LEAVES, 1);
     GUEST_CALL(PlaySound(cpu, 0xf25a, SOUND_FLIGHT));
     LdyDp(cpu, 0xf261, DP_TASK);
     SetTaskUpdate(cpu, 0xf263, AT(SkySwitchFlight));
-    SetAbsY(cpu, 0xf26f, TASK_VELOCITY_X_FRACTION, 0x8000);
-    SetAbsY(cpu, 0xf275, TASK_VELOCITY_X, 0xfffd);
+    SetAbsY(cpu, 0xf26f, TASK_VELOCITY_X_FRACTION, FLIGHT_SPEED_X_FRACTION);
+    SetAbsY(cpu, 0xf275, TASK_VELOCITY_X, FLIGHT_SPEED_X);
     /* Pictures of the way out. */
     SetAbsY(cpu, 0xf27b, TASK_ANIMATION, 4);
     SLEEP(0xf281, 13);
@@ -179,8 +204,8 @@ static RecompReturn SkySwitchDay(CpuState *cpu) {
     StaAbsY(cpu, 0xf2bd, TASK_VELOCITY_Y_FRACTION);
     SetAbsY(cpu, 0xf2c0, TASK_CALLBACK_PC, 0);
     SetAbsY(cpu, 0xf2c6, TASK_ANIMATION, PICTURE_NONE);
-    LdxAbsY(cpu, 0xf2cc, TASK_WORD_D);
-    SetAbsX(cpu, 0xf2cf, TASK_WORD_D, COMPANION_ENDS);
+    LdxAbsY(cpu, 0xf2cc, FIGURE_COMPANION);
+    SetAbsX(cpu, 0xf2cf, COMPANION_STATE, COMPANION_ENDS);
     SLEEP(0xf2d5, 47);
     /* The course may go on. */
     StzAbs(cpu, 0xf2dc, SKY_CHANGE_STEP);
@@ -204,12 +229,12 @@ static RecompReturn SkySwitchNight(CpuState *cpu) {
     /* In from the right, in an arc, with a trail of stars. */
     GUEST_CALL(PlaySound(cpu, 0xf329, SOUND_FLIGHT));
     LdyDp(cpu, 0xf330, DP_TASK);
-    SetAbsY(cpu, 0xf332, TASK_VELOCITY_X_FRACTION, 0x8000);
-    SetAbsY(cpu, 0xf338, TASK_VELOCITY_X, 0xfffd);
-    SetAbsY(cpu, 0xf33e, TASK_VELOCITY_Y_FRACTION, 0xd800);
-    SetAbsY(cpu, 0xf344, TASK_VELOCITY_Y, 0xfffb);
-    SetAbsY(cpu, 0xf34a, TASK_WORD_A, 0);
-    StaAbsY(cpu, 0xf350, TASK_WORD_C);
+    SetAbsY(cpu, 0xf332, TASK_VELOCITY_X_FRACTION, FLIGHT_SPEED_X_FRACTION);
+    SetAbsY(cpu, 0xf338, TASK_VELOCITY_X, FLIGHT_SPEED_X);
+    SetAbsY(cpu, 0xf33e, TASK_VELOCITY_Y_FRACTION, FLIGHT_SPEED_Y_FRACTION);
+    SetAbsY(cpu, 0xf344, TASK_VELOCITY_Y, FLIGHT_SPEED_Y);
+    SetAbsY(cpu, 0xf34a, FIGURE_FRAMES, 0);
+    StaAbsY(cpu, 0xf350, FIGURE_LEAVES);
     SetTaskUpdate(cpu, 0xf353, AT(SkySwitchFlight));
     /* Four rounds of four pictures. */
     SetAbsY(cpu, 0xf35f, TASK_LOOPS, 3);
@@ -267,7 +292,7 @@ static RecompReturn SkySwitchNight(CpuState *cpu) {
     LdaImm(cpu, 0xf41f, TASK_SKY_EFFECT);
     GUEST_CALL(JslGuest(cpu, 0xf422, AT(KdcHleTaskCreateScreen)));
     LdaAbs(cpu, 0xf426, IS_NIGHT);
-    StaAbsY(cpu, 0xf429, TASK_WORD_B);
+    StaAbsY(cpu, 0xf429, EFFECT_KIND);
     JSL_AWAY(0xf42c, AT(SkyPaletteLoad));
     LdyDp(cpu, 0xf430, DP_TASK);
     /* Flash. */
@@ -319,13 +344,13 @@ static RecompReturn SkySwitchNight(CpuState *cpu) {
     SetAbsY(cpu, 0xf50d, TASK_ANIMATION, 0xd);
     SLEEP(0xf513, 15);
     /* Out to the left, with stars that go up. */
-    SetAbsY(cpu, 0xf51a, TASK_WORD_A, 0);
-    SetAbsY(cpu, 0xf520, TASK_WORD_C, 1);
+    SetAbsY(cpu, 0xf51a, FIGURE_FRAMES, 0);
+    SetAbsY(cpu, 0xf520, FIGURE_LEAVES, 1);
     GUEST_CALL(PlaySound(cpu, 0xf526, SOUND_FLIGHT));
     LdyDp(cpu, 0xf52d, DP_TASK);
     SetTaskUpdate(cpu, 0xf52f, AT(SkySwitchFlight));
-    SetAbsY(cpu, 0xf53b, TASK_VELOCITY_X_FRACTION, 0x8000);
-    SetAbsY(cpu, 0xf541, TASK_VELOCITY_X, 0xfffd);
+    SetAbsY(cpu, 0xf53b, TASK_VELOCITY_X_FRACTION, FLIGHT_SPEED_X_FRACTION);
+    SetAbsY(cpu, 0xf541, TASK_VELOCITY_X, FLIGHT_SPEED_X);
     /* Four rounds of four pictures. */
     SetAbsY(cpu, 0xf547, TASK_LOOPS, 3);
     for (;;) {
@@ -359,15 +384,15 @@ static RecompReturn SkySwitchNight(CpuState *cpu) {
 }
 
 /* $84:F5BC: Y = the figure. Every fourth frame, leave a star at its place; the star goes
- * down, or up on the way out (TASK_WORD_C). */
+ * down, or up on the way out (FIGURE_LEAVES). */
 static RecompReturn SkySwitchTrail(CpuState *cpu) {
-    LdaAbsY(cpu, 0xf5bc, TASK_WORD_A);
+    LdaAbsY(cpu, 0xf5bc, FIGURE_FRAMES);
     CmpImm(cpu, 0xf5bf, 3);
     if (!Bcs(cpu, 0xf5c2)) {
-        IncTask(cpu, 0xf5c4, TASK_WORD_A);
+        IncTask(cpu, 0xf5c4, FIGURE_FRAMES);
         return Rts(cpu, 0xf5c8);
     }
-    SetAbsY(cpu, 0xf5c9, TASK_WORD_A, 0);
+    SetAbsY(cpu, 0xf5c9, FIGURE_FRAMES, 0);
     /* A star at this place. */
     LdaAbsY(cpu, 0xf5cf, TASK_SCREEN_X);
     Tax(cpu, 0xf5d2);
@@ -375,10 +400,10 @@ static RecompReturn SkySwitchTrail(CpuState *cpu) {
     Tay(cpu, 0xf5d6);
     LdaImm(cpu, 0xf5d7, TASK_SKY_EFFECT);
     GUEST_CALL(JslGuest(cpu, 0xf5da, AT(KdcHleTaskCreateScreen)));
-    SetAbsY(cpu, 0xf5de, TASK_WORD_B, EFFECT_STAR);
+    SetAbsY(cpu, 0xf5de, EFFECT_KIND, EFFECT_STAR);
     LdxDp(cpu, 0xf5e4, DP_TASK);
-    LdaAbsX(cpu, 0xf5e6, TASK_WORD_C);
-    StaAbsY(cpu, 0xf5e9, TASK_WORD_A);
+    LdaAbsX(cpu, 0xf5e6, FIGURE_LEAVES);
+    StaAbsY(cpu, 0xf5e9, STAR_GOES_UP);
     Txy(cpu, 0xf5ec);
     return Rts(cpu, 0xf5ed);
 }
@@ -392,7 +417,7 @@ static RecompReturn SkySwitchFlight(CpuState *cpu) {
     LdaImm(cpu, 0xf5f8, 0);
     AdcAbsY(cpu, 0xf5fb, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0xf5fe, TASK_VELOCITY_Y);
-    LdaAbsY(cpu, 0xf601, TASK_WORD_B);
+    LdaAbsY(cpu, 0xf601, FIGURE_BRINGS_NIGHT);
     if (!Beq(cpu, 0xf604)) {
         GUEST_CALL(JsrBody(cpu, 0xf606, SkySwitchTrail));
     }
@@ -403,25 +428,25 @@ static RecompReturn SkySwitchFlight(CpuState *cpu) {
  * sprite colors between two sets. */
 static RecompReturn SkySwitchFlash(CpuState *cpu) {
     /* Every second frame. */
-    LdaAbsY(cpu, 0xf60a, TASK_WORD_A);
+    LdaAbsY(cpu, 0xf60a, FIGURE_FRAMES);
     CmpImm(cpu, 0xf60d, 1);
     if (!Bcs(cpu, 0xf610)) {
-        IncTask(cpu, 0xf612, TASK_WORD_A);
+        IncTask(cpu, 0xf612, FIGURE_FRAMES);
         return Rtl(cpu, 0xf616);
     }
-    SetAbsY(cpu, 0xf617, TASK_WORD_A, 0);
-    LdaAbsY(cpu, 0xf61d, TASK_WORD_C);
+    SetAbsY(cpu, 0xf617, FIGURE_FRAMES, 0);
+    LdaAbsY(cpu, 0xf61d, FIGURE_FLASH_SET);
     EorImm(cpu, 0xf620, 2);
-    StaAbsY(cpu, 0xf623, TASK_WORD_C);
+    StaAbsY(cpu, 0xf623, FIGURE_FLASH_SET);
     /* Three colors by day, four by night. */
     LdaImm(cpu, 0xf626, 6);
-    LdxAbsY(cpu, 0xf629, TASK_WORD_B);
+    LdxAbsY(cpu, 0xf629, FIGURE_BRINGS_NIGHT);
     if (!Beq(cpu, 0xf62c)) LdaImm(cpu, 0xf62e, 8);
     Pha(cpu, 0xf631);
-    LdaAbsY(cpu, 0xf632, TASK_WORD_B);
+    LdaAbsY(cpu, 0xf632, FIGURE_BRINGS_NIGHT);
     AslA(cpu, 0xf635);
     AslA(cpu, 0xf636);
-    AddAbsY(cpu, 0xf637, TASK_WORD_C);
+    AddAbsY(cpu, 0xf637, FIGURE_FLASH_SET);
     Tax(cpu, 0xf63b);
     LdaLongX(cpu, 0xf63c, SKY_FLASH_COLORS);
     Tax(cpu, 0xf640);
@@ -432,31 +457,32 @@ static RecompReturn SkySwitchFlash(CpuState *cpu) {
     return Rtl(cpu, 0xf64b);
 }
 
-/* $84:F654: Task $66. TASK_WORD_B picks the effect: 0 the companion by day, 1 the burst by
+/* $84:F654: Task $66. EFFECT_KIND picks the effect: 0 the companion by day, 1 the burst by
  * night, 2 a star of the trail. Halts at larger values. */
 static RecompReturn SkySwitchEffectTask(CpuState *cpu) {
-    LdaAbsY(cpu, 0xf654, TASK_WORD_B);
+    LdaAbsY(cpu, 0xf654, EFFECT_KIND);
     CmpImm(cpu, 0xf657, 3);
     while (Bcs(cpu, 0xf65a)) {}
     AslA(cpu, 0xf65c);
     Tax(cpu, 0xf65d);
-    return JmpTableAway(cpu, 0xf65e, 0xf661);
+    return JmpTableAway(cpu, 0xf65e, SKY_EFFECT_ROUTINES);
 }
 
-/* $84:F667: Effect 0: a second sprite that stays with the figure in TASK_WORD_A. The figure
- * sets its state in TASK_WORD_D, 0 to 2, and ends it with a negative value. */
+/* $84:F667: Effect 0: a second sprite that stays with the figure in COMPANION_FIGURE. The
+ * figure sets its state in COMPANION_STATE, 0 to 2, and ends it with a negative value. */
 static RecompReturn SkyCompanion(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0xf667, TASK_LAYOUTS, LAYOUTS_COMPANION);
     SetAbsY(cpu, 0xf66d, TASK_SPRITE_BUCKET, 1);
     SetAbsY(cpu, 0xf673, TASK_ANIMATION, 0);
-    SetAbsY(cpu, 0xf679, TASK_WORD_D, 0);
+    SetAbsY(cpu, 0xf679, COMPANION_STATE, 0);
+    /* Also its last state, picture time, color time and color row. */
     for (unsigned i = 0; i < 4; ++i)
-        StaAbsY(cpu, (uint16_t)(0xf67f + 3 * i), (uint16_t)(TASK_WORD_H + 128 * i));
+        StaAbsY(cpu, (uint16_t)(0xf67f + 3 * i), (uint16_t)(COMPANION_LAST_STATE + 128 * i));
     SetTaskUpdate(cpu, 0xf68b, AT(SkyCompanionUpdate));
     do {
         SLEEP(0xf697, 0);
-        LdaAbsY(cpu, 0xf69e, TASK_WORD_D);
+        LdaAbsY(cpu, 0xf69e, COMPANION_STATE);
     } while (Bpl(cpu, 0xf6a1));
     SetAbsY(cpu, 0xf6a3, TASK_CALLBACK_PC, 0);
     LdyDp(cpu, 0xf6a9, DP_TASK);
@@ -464,10 +490,11 @@ static RecompReturn SkyCompanion(CpuState *cpu) {
     }
 }
 
-/* $84:F6AF: Update of the companion: go to the figure's place, animate, and turn the colors. */
+/* $84:F6AF: Update of the companion: go to the figure's place, animate, and turn the
+ * colors. */
 static RecompReturn SkyCompanionUpdate(CpuState *cpu) {
     /* To the figure. */
-    LdaAbsY(cpu, 0xf6af, TASK_WORD_A);
+    LdaAbsY(cpu, 0xf6af, COMPANION_FIGURE);
     Tax(cpu, 0xf6b2);
     LdaAbsX(cpu, 0xf6b3, TASK_SCREEN_X);
     StaAbsY(cpu, 0xf6b6, TASK_SCREEN_X);
@@ -481,26 +508,26 @@ static RecompReturn SkyCompanionUpdate(CpuState *cpu) {
 /* $84:F6C6: Step through four pictures; the state gives the time of each and, from state 2
  * on, other layouts. */
 static RecompReturn SkyCompanionAnimate(CpuState *cpu) {
-    LdaAbsY(cpu, 0xf6c6, TASK_WORD_D);
-    CmpAbsY(cpu, 0xf6c9, TASK_WORD_H);
-    if (!Beq(cpu, 0xf6cc)) StaAbsY(cpu, 0xf6ce, TASK_WORD_H);
+    LdaAbsY(cpu, 0xf6c6, COMPANION_STATE);
+    CmpAbsY(cpu, 0xf6c9, COMPANION_LAST_STATE);
+    if (!Beq(cpu, 0xf6cc)) StaAbsY(cpu, 0xf6ce, COMPANION_LAST_STATE);
     AslA(cpu, 0xf6d1);
     Tax(cpu, 0xf6d2);
     /* The time of this picture. */
-    LdaAbsY(cpu, 0xf6d3, TASK_WORD_I);
+    LdaAbsY(cpu, 0xf6d3, COMPANION_PICTURE_TIME);
     CmpLongX(cpu, 0xf6d6, COMPANION_TIMES);
     if (!Bcs(cpu, 0xf6da)) {
-        IncTask(cpu, 0xf6dc, TASK_WORD_I);
+        IncTask(cpu, 0xf6dc, COMPANION_PICTURE_TIME);
         return Rts(cpu, 0xf6e0);
     }
     /* Layouts by state. */
     LdxImm(cpu, 0xf6e1, LAYOUTS_COMPANION);
-    LdaAbsY(cpu, 0xf6e4, TASK_WORD_D);
-    CmpImm(cpu, 0xf6e7, 2);
+    LdaAbsY(cpu, 0xf6e4, COMPANION_STATE);
+    CmpImm(cpu, 0xf6e7, COMPANION_AT_SKY_CHANGE);
     if (!Bcc(cpu, 0xf6ea)) LdxImm(cpu, 0xf6ec, LAYOUTS_COMPANION_SKY);
     Txa(cpu, 0xf6ef);
     StaAbsY(cpu, 0xf6f0, TASK_LAYOUTS);
-    SetAbsY(cpu, 0xf6f3, TASK_WORD_I, 0);
+    SetAbsY(cpu, 0xf6f3, COMPANION_PICTURE_TIME, 0);
     /* The next of four pictures. */
     IncTask(cpu, 0xf6f9, TASK_ANIMATION);
     LdaAbsX(cpu, 0xf6fd, TASK_ANIMATION);
@@ -512,16 +539,17 @@ static RecompReturn SkyCompanionAnimate(CpuState *cpu) {
 
 /* $84:F715: Upload the tiles of the companion's picture, from the list for its state. */
 static RecompReturn SkyCompanionUpload(CpuState *cpu) {
+    enum { UPLOAD_LIST = 0x20 };
     LdaAbsY(cpu, 0xf715, TASK_ANIMATION);
     LdaWordTable(cpu, 0xf718, COMPANION_UPLOADS);
-    StaDp(cpu, 0xf71e, 0x20);
-    LdaAbsY(cpu, 0xf720, TASK_WORD_D);
-    CmpImm(cpu, 0xf723, 2);
+    StaDp(cpu, 0xf71e, UPLOAD_LIST);
+    LdaAbsY(cpu, 0xf720, COMPANION_STATE);
+    CmpImm(cpu, 0xf723, COMPANION_AT_SKY_CHANGE);
     if (!Bcc(cpu, 0xf726)) {
         LdaLongX(cpu, 0xf728, COMPANION_UPLOADS_SKY);
-        StaDp(cpu, 0xf72c, 0x20);
+        StaDp(cpu, 0xf72c, UPLOAD_LIST);
     }
-    LdaDp(cpu, 0xf72e, 0x20);
+    LdaDp(cpu, 0xf72e, UPLOAD_LIST);
     GUEST_CALL(JslGuest(cpu, 0xf730, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xf734, DP_TASK);
     return Rts(cpu, 0xf736);
@@ -530,20 +558,20 @@ static RecompReturn SkyCompanionUpload(CpuState *cpu) {
 /* $84:F76B: Every ninth frame, copy the next of four color rows to the companion; state 2
  * has its own rows. */
 static RecompReturn SkyCompanionColors(CpuState *cpu) {
-    LdaAbsY(cpu, 0xf76b, TASK_WORD_E);
+    LdaAbsY(cpu, 0xf76b, COMPANION_COLOR_TIME);
     CmpImm(cpu, 0xf76e, 8);
     if (!Bcs(cpu, 0xf771)) {
-        IncTask(cpu, 0xf773, TASK_WORD_E);
+        IncTask(cpu, 0xf773, COMPANION_COLOR_TIME);
         return Rts(cpu, 0xf777);
     }
     /* The colors by state. */
-    SetAbsY(cpu, 0xf778, TASK_WORD_E, 0);
+    SetAbsY(cpu, 0xf778, COMPANION_COLOR_TIME, 0);
     LdaImm(cpu, 0xf77e, COLORS_COMPANION);
-    LdxAbsY(cpu, 0xf781, TASK_WORD_D);
-    CpxImm(cpu, 0xf784, 2);
+    LdxAbsY(cpu, 0xf781, COMPANION_STATE);
+    CpxImm(cpu, 0xf784, COMPANION_AT_SKY_CHANGE);
     if (!Bcc(cpu, 0xf787)) LdaImm(cpu, 0xf789, COLORS_COMPANION_SKY);
     /* The next row. */
-    LdxAbsY(cpu, 0xf78c, TASK_WORD_F);
+    LdxAbsY(cpu, 0xf78c, COMPANION_COLOR_ROW);
     AddLongX(cpu, 0xf78f, COMPANION_COLOR_ROWS);
     Pha(cpu, 0xf794);
     Inx(cpu, 0xf795);
@@ -551,7 +579,7 @@ static RecompReturn SkyCompanionColors(CpuState *cpu) {
     CpxImm(cpu, 0xf797, 8);
     if (!Bcc(cpu, 0xf79a)) LdxImm(cpu, 0xf79c, 0);
     Txa(cpu, 0xf79f);
-    StaAbsY(cpu, 0xf7a0, TASK_WORD_F);
+    StaAbsY(cpu, 0xf7a0, COMPANION_COLOR_ROW);
     Plx(cpu, 0xf7a3);
     LdaImm(cpu, 0xf7a4, 8);
     LdyImm(cpu, 0xf7a7, COLOR_COMPANION);
@@ -615,7 +643,7 @@ static RecompReturn SkySwitchStar(CpuState *cpu) {
 }
 
 /* $84:F871: Y = the star. Start it a random distance off and give it a random slow speed,
- * down, or up if TASK_WORD_A is set. */
+ * down, or up if STAR_GOES_UP is set. */
 static RecompReturn SkySwitchStarDrift(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0xf871, AT(KdcHleRandom)));
     AndImm(cpu, 0xf875, 7);
@@ -626,7 +654,7 @@ static RecompReturn SkySwitchStarDrift(CpuState *cpu) {
     AddLongX(cpu, 0xf87f, SKY_STAR_OFFSETS);
     StaAbsY(cpu, 0xf884, TASK_SCREEN_Y);
     /* Up on the way out. */
-    LdaAbsY(cpu, 0xf887, TASK_WORD_A);
+    LdaAbsY(cpu, 0xf887, STAR_GOES_UP);
     if (!Beq(cpu, 0xf88a)) {
         LdaLongX(cpu, 0xf88c, SKY_STAR_SPEEDS);
         EorImm(cpu, 0xf890, 0xffff);
@@ -657,9 +685,9 @@ static RecompReturn SkySwitchStarDrift(CpuState *cpu) {
 static RecompReturn StarsSwapTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0xf8d8, 0);
-    StzAbsX(cpu, 0xf8db, TASK_WORD_B);
+    StzAbsX(cpu, 0xf8db, SWAP_PICTURE);
     IncA(cpu, 0xf8de);
-    StaAbsX(cpu, 0xf8df, TASK_WORD_A);
+    StaAbsX(cpu, 0xf8df, SWAP_PICTURE_TIME);
     SetTaskUpdate(cpu, 0xf8e2, AT(StarsSwapUploads));
     SetAbsY(cpu, 0xf8ee, TASK_LOOPS, 0x10);
     for (;;) {
@@ -680,14 +708,14 @@ static RecompReturn StarsSwapTask(CpuState *cpu) {
 
 /* $84:F916: Update of StarsSwapTask: animate the stars' tiles, a picture every 2 frames. */
 static RecompReturn StarsSwapUploads(CpuState *cpu) {
-    DecTask(cpu, 0xf916, TASK_WORD_A);
+    DecTask(cpu, 0xf916, SWAP_PICTURE_TIME);
     if (!Bne(cpu, 0xf91a)) {
-        SetAbsY(cpu, 0xf91c, TASK_WORD_A, 2);
-        LdaAbsY(cpu, 0xf922, TASK_WORD_B);
+        SetAbsY(cpu, 0xf91c, SWAP_PICTURE_TIME, 2);
+        LdaAbsY(cpu, 0xf922, SWAP_PICTURE);
         Tax(cpu, 0xf925);
         IncA(cpu, 0xf926);
         AndImm(cpu, 0xf927, 3);
-        StaAbsY(cpu, 0xf92a, TASK_WORD_B);
+        StaAbsY(cpu, 0xf92a, SWAP_PICTURE);
         Txa(cpu, 0xf92d);
         LdaWordTable(cpu, 0xf92e, STARS_SWAP_UPLOADS);
         GUEST_CALL(JslGuest(cpu, 0xf934, AT(KdcHleUploadListQueue)));
@@ -707,13 +735,13 @@ static RecompReturn StarsSwapOwners(CpuState *cpu) {
         if (Bmi(cpu, 0xf945)) break;
         LdaAbsX(cpu, 0xf947, OBJECT_TASK);
         Tax(cpu, 0xf94a);
-        LdaAbsX(cpu, 0xf94b, TASK_WORD_A);
+        LdaAbsX(cpu, 0xf94b, FOE_HIT_BY);
         CmpImm(cpu, 0xf94e, STAR_NOT_WON);
         if (!Beq(cpu, 0xf951)) {
             /* To the other player. */
-            StaAbsX(cpu, 0xf953, TASK_CLONE_NUMBER);
+            StaAbsX(cpu, 0xf953, FOE_STAR_OWNER);
             EorImm(cpu, 0xf956, 1);
-            StaAbsX(cpu, 0xf959, TASK_WORD_A);
+            StaAbsX(cpu, 0xf959, FOE_HIT_BY);
             AslA(cpu, 0xf95c);
             Phx(cpu, 0xf95d);
             Tax(cpu, 0xf95e);
@@ -728,16 +756,16 @@ static RecompReturn StarsSwapOwners(CpuState *cpu) {
         Bra(cpu, 0xf96c);
     }
     /* The goal star, if there is one and somebody owns it. */
-    LdyAbs(cpu, 0xf96e, CUP_FLAG_TASK);
+    LdyAbs(cpu, 0xf96e, GOAL_STAR_TASK);
     if (!Bmi(cpu, 0xf971)) {
-        LdaAbsY(cpu, 0xf973, TASK_WORD_C);
+        LdaAbsY(cpu, 0xf973, GOAL_STAR_OWNER);
         CmpImm(cpu, 0xf976, OWNER_NONE);
         if (!Beq(cpu, 0xf979)) {
             /* It counts for two. */
             StzAbs(cpu, 0xf97b, GOAL_STARS);
             StzAbs(cpu, 0xf97e, OTHER_GOAL_STARS);
             EorImm(cpu, 0xf981, 2);
-            StaAbsY(cpu, 0xf984, TASK_WORD_C);
+            StaAbsY(cpu, 0xf984, GOAL_STAR_OWNER);
             Tax(cpu, 0xf987);
             SetAbsX(cpu, 0xf988, GOAL_STARS, STAR_WORTH);
             LdaLongX(cpu, 0xf98e, GOAL_STAR_SWAP_LAYOUTS);

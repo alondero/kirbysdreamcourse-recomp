@@ -1,5 +1,5 @@
 /* The memory map: names of work RAM, registers, save memory and ROM tables that more than
- * one unit uses. Names record observed use; docs/decompilation.md says how to add one.
+ * one unit uses. Names record observed use; docs/reading-recovered-code.md says how to add one.
  *
  * "LIVE_PLAYER" is the player whose saved record (PLAYER_...) is loaded into the ball's live
  * record; "TURN_PLAYER" is the one who shoots. A word "per player" has player 2's copy two
@@ -8,6 +8,8 @@
 #ifndef DECOMP_SCENE_MEMORY_H
 #define DECOMP_SCENE_MEMORY_H
 
+#include "snes/snes_regs.h"   /* names of the hardware registers */
+
 /* What to add to a word "per player" for player 2's copy. */
 enum { PLAYER_2 = 2 };
 
@@ -15,6 +17,7 @@ enum { PLAYER_2 = 2 };
 enum {
     PAD_BUTTONS = 0x005f,
     PAD_BUTTONS_PLAYER_2 = 0x0061,
+    PAD_PRESSED = 0x006b,
     BRIGHTNESS = 0x007e,                    /* as INIDISP; bit 7 blanks the screen */
     SCREEN_LEFT = 0x0086,
     SCREEN_TOP = 0x0088,
@@ -28,8 +31,8 @@ enum {
 enum {
     REQUEST_RING = 0x0200,
     VRAM_REQUESTS = 0x0200,                 /* ring of 64 eight-byte requests */
-    PALETTE = 0x0400,
     PALETTE_COLORS = 0x0400,
+    PALETTE = 0x0400,
     COLOR_1E = 0x043c,
     COLOR_1F = 0x043e,
     OAM_SHADOW = 0x0600,
@@ -86,11 +89,12 @@ enum {
     ACTIVE_PAD = 0x1803,                    /* 0 or 2 */
     TURN_PLAYER = 0x1803,
     WAITING_INDEX = 0x1805,                 /* index of the player who does not shoot */
-    WAITING_PLAYER = 0x1807,                /* word offset of the player on turn */
+    WAITING_PLAYER = 0x1807,                /* word offset of the player who waits */
     LIVE_PLAYER_INDEX = 0x1809,
     LIVE_PLAYER = 0x180b,                   /* word offset */
     OTHER_PLAYER_INDEX = 0x180d,
     OTHER_PLAYER = 0x180f,
+    WINDOW_UPLOAD = 0x1811,                 /* upload list of the menu window */
     WINDOW_SOURCE = 0x1814,
     WINDOW_PLACE = 0x1817,
     RECORD_SCORES = 0x1e20,
@@ -101,69 +105,10 @@ enum {
 
 /* Picture and sound registers. */
 enum {
-    INIDISP = 0x2100,
-    OBSEL = 0x2101,
-    OAMADDL = 0x2102,
-    OAMADDH = 0x2103,
-    OAMDATA = 0x2104,
-    BGMODE = 0x2105,
-    MOSAIC = 0x2106,
-    BG1SC = 0x2107,
-    BG2SC = 0x2108,
-    BG3SC = 0x2109,
-    BG4SC = 0x210a,
-    BG12NBA = 0x210b,
-    BG34NBA = 0x210c,
-    BG1HOFS = 0x210d,
-    BG1VOFS = 0x210e,
-    BG2HOFS = 0x210f,
-    BG2VOFS = 0x2110,
-    BG3HOFS = 0x2111,
-    BG3VOFS = 0x2112,
-    BG4HOFS = 0x2113,
-    BG4VOFS = 0x2114,
-    VMAIN = 0x2115,
-    VMADDL = 0x2116,
-    VMADDH = 0x2117,
-    VMDATAL = 0x2118,
-    VMDATAH = 0x2119,
-    M7SEL = 0x211a,
-    M7A = 0x211b,
-    M7B = 0x211c,                           /* PPU multiplier: 16-bit, 8-bit */
-    M7C = 0x211d,
-    M7D = 0x211e,
-    M7X = 0x211f,
-    M7Y = 0x2120,
-    CGADD = 0x2121,
-    CGDATA = 0x2122,
-    W12SEL = 0x2123,
-    W34SEL = 0x2124,
-    WOBJSEL = 0x2125,
-    WH0 = 0x2126,
-    WH1 = 0x2127,
-    WH2 = 0x2128,
-    WH3 = 0x2129,
-    WBGLOG = 0x212a,
-    WOBJLOG = 0x212b,
-    TM = 0x212c,
-    TS = 0x212d,
-    TMW = 0x212e,
-    TSW = 0x212f,
-    CGWSEL = 0x2130,
-    CGADSUB = 0x2131,
-    COLDATA = 0x2132,
-    SETINI = 0x2133,
-    MPYL = 0x2134,
-    MPYM = 0x2135,
-    SLHV = 0x2137,
     OAMDATAREAD = 0x2138,
     VMDATALREAD = 0x2139,
     VMDATAHREAD = 0x213a,
     CGDATAREAD = 0x213b,
-    OPHCT = 0x213c,
-    OPVCT = 0x213d,
-    STAT77 = 0x213e,
-    STAT78 = 0x213f,
     APU_COMMAND = 0x2140,
     APU_EFFECT = 0x2141,
     APU_DATA = 0x2142,
@@ -189,43 +134,15 @@ enum {
     CAMERA_OFFSET_X = 0x38c6,
     CAMERA_OFFSET_Y = 0x38c8,
     CAMERA_FOLLOW_PHASE = 0x39d6,
+    EDITED_PICTURE = 0x39da,
     POINT_SCREEN_X = 0x39da,
+    TEXT_TILEMAP = 0x39da,                  /* tilemap of the frame and the text in it */
     SORT_ORDER = 0x3a1a,
     POINT_SCREEN_Y = 0x3bda,
     POINT_ART = 0x3dda,
     POINT_PRIORITY = 0x3fda,
     EXTRA_X = 0x41da,
     SHADOW_SCREEN_X = 0x41da,
-};
-
-/* Processor registers. */
-enum {
-    NMITIMEN = 0x4200,
-    WRIO = 0x4201,
-    WRMPYA = 0x4202,
-    WRMPYB = 0x4203,                        /* CPU multiplier and divider */
-    WRDIVL = 0x4204,
-    WRDIVH = 0x4205,
-    WRDIVB = 0x4206,
-    HTIMEL = 0x4207,
-    HTIMEH = 0x4208,
-    VTIMEL = 0x4209,
-    VTIMEH = 0x420a,
-    MDMAEN = 0x420b,
-    HDMAEN = 0x420c,
-    MEMSEL = 0x420d,
-    RDNMI = 0x4210,
-    TIMEUP = 0x4211,
-    HVBJOY = 0x4212,
-    RDDIVL = 0x4214,
-    RDMPYL = 0x4216,
-    JOY1L = 0x4218,
-    JOY2L = 0x421a,
-    DMAP0 = 0x4300,
-    BBAD0 = 0x4301,
-    A1T0L = 0x4302,
-    A1B0 = 0x4304,
-    DAS0L = 0x4305,
 };
 
 /* Work RAM, tasks: one word for each task slot. */
@@ -291,6 +208,7 @@ enum {
     TASK_Z_FRACTION = 0x5a1c,
     TASK_TURN = 0x5a9c,
     TASK_Z_LEVEL = 0x5a9c,
+    FOE_HEIGHT = 0x5b1c,
     TASK_HEIGHT = 0x5b1c,
     TASK_SPEED = 0x5b1c,
     TASK_ACCELERATION = 0x5b9c,
@@ -350,14 +268,14 @@ enum {
     OUT_OF_ACTION = 0x6932,
     KNOCKED_OUT = 0x6936,
     WHISPY_COUNT = 0x693a,
-    CUP_FLAG_TASK = 0x693c,
+    GOAL_STAR_TASK = 0x693c,
     SAND_CLOUD_ENDS = 0x693e,
     IMPACT_STAR_REPEATS = 0x6940,
-    ROLL_DUST_COUNT = 0x6940,
     FOE_ART_NUMBER = 0x695a,
     RESULT_CARDS = 0x6974,
     SCENE_HOLD_B = 0x6976,
     STAR_COLORS_SWAPPED = 0x6978,
+    FOE_STAR_PRIORITY = 0x697a,
     STARS_CHANGED_HANDS = 0x697c,
     SHOT_HOLD = 0x697e,
     GAME_OVER_CHOICE = 0x6980,
@@ -554,9 +472,12 @@ enum {
     COURSE_HEIGHT = 0x8b94,
     COURSE_PIXEL_WIDTH = 0x8b98,
     COURSE_PIXEL_HEIGHT = 0x8b9a,
+    COURSE_ORIGIN_X = 0x8b9c,               /* screen place of the corner of the first cell */
+    COURSE_ORIGIN_Y = 0x8b9e,
     ROW_OFFSET = 0x8bb0,
     ROW_FIRST = 0x93b0,
     ROW_LAST = 0x9bb0,
+    OCCLUSION_RECORDS = 0xa3b2,             /* first a word for each diagonal; negative: nothing */
     MAP_ID = 0xabb2,
     MAP_WORD = 0xabb4,
     MAP_LONG = 0xabb6,                      /* map number times three */
@@ -574,6 +495,14 @@ enum {
     GORDO_OBJECTS = 0xb6ba,
     OCCLUDER_LIST = 0xb6ba,                 /* offsets; negative terminates */
     MOVING_FLOOR = 0xb6fa,                  /* 0 none, 1 belts, 2 water */
+    WARP_A_X = 0xb6fc,
+    WARP_A_Y = 0xb706,                      /* cells of the four kinds of warp */
+    WARP_B_X = 0xb70e,
+    WARP_B_Y = 0xb718,
+    WARP_C_X = 0xb720,
+    WARP_C_Y = 0xb72a,
+    WARP_D_X = 0xb732,
+    WARP_D_Y = 0xb73c,
     PREVIEW_STEPS = 0xb744,
     POINT_X_FRACTION = 0xb746,
     POINT_Y_FRACTION = 0xbf46,
@@ -586,7 +515,6 @@ enum {
     PLAYER_MIRROR = 0xd75a,
     PLAYER_IMAGE = 0xd75e,
     ABILITY_TIME = 0xd762,
-    EFFECT_5_REDUCED = 0xd762,
     WHEEL_VELOCITY_X = 0xd764,
     WHEEL_VELOCITY_Y = 0xd766,
     CONTACTS_OFF = 0xd768,                  /* a flattened or run-over ball lies there */
@@ -609,7 +537,6 @@ enum {
     LIFE_SCENE_DONE = 0xd798,
     IN_ICE_BLOCK = 0xd79a,
     OCCLUDER_HIT_COUNT = 0xd7a0,
-    COURSE_MAP_LEAVE = 0xd7a2,
     COURSE_NOT_CHOSEN = 0xd7a2,
     IN_COURSE_SELECT = 0xd7a4,
     COURSE_MAP_BUSY = 0xd7ba,
@@ -649,10 +576,12 @@ enum {
     PLAYER_SPIN_AHEAD = 0xd83a,
     PLAYER_STOPPED = 0xd842,                /* per player */
     PLAYER_2_STOPPED = 0xd844,
-    PLAYER_ANIMATION = 0xd84a,
+    PLAYER_SLOW_FRAMES = 0xd846,
+    PLAYER_HIT_EFFECT_OBJECT = 0xd84a,
+    PLAYER_CUP_DEPTH = 0xd84e,
     PLAYER_ABILITY = 0xd852,
     PLAYER_2_ABILITY = 0xd854,
-    PLAYER_EFFECT_TIMER = 0xd856,
+    PLAYER_LAST_EFFECT = 0xd856,
     PLAYER_EFFECT = 0xd85a,
     PLAYER_ABILITY_SPENT = 0xd85e,
     PLAYER_ABILITY_TIMER = 0xd862,
@@ -667,6 +596,7 @@ enum {
     PLAYER_VELOCITY_Y = 0xd87e,
     PLAYER_VELOCITY_Z = 0xd882,
     PLAYER_HEADING = 0xd886,
+    PLAYER_LAST_HEADING = 0xd892,
     PLAYER_AIRBORNE = 0xd8a6,
     PLAYER_X_FRACTION = 0xd8aa,
     OTHER_PLAYER_X_FRACTION = 0xd8ac,
@@ -677,13 +607,26 @@ enum {
     PLAYER_Z_FRACTION = 0xd8ba,
     PLAYER_Z_LEVEL = 0xd8be,
     PLAYER_CELL = 0xd8c2,
+    PLAYER_SHAPE = 0xd8c6,
     PLAYER_ELEVATION = 0xd8ca,
+    PLAYER_ORIENTATION = 0xd8ce,
     PLAYER_SURFACE = 0xd8d2,
+    PLAYER_FLOOR_FRACTION = 0xd8d6,
+    PLAYER_FLOOR_LEVEL = 0xd8da,
     PLAYER_FLOOR_KIND = 0xd8de,
-    PLAYER_BOUNCE_SPEED = 0xd922,
-    PLAYER_BOUNCE_HEIGHT = 0xd926,
-    PLAYER_FRICTION = 0xd92e,
+    PLAYER_DEFAULT_FRICTION = 0xd91e,       /* DEFAULT: what a shot starts with */
+    PLAYER_DEFAULT_BOUNCE_SPEED = 0xd922,
+    PLAYER_DEFAULT_BOUNCE_HEIGHT = 0xd926,
+    PLAYER_DEFAULT_WALL_RESTITUTION = 0xd92a,
+    PLAYER_DEFAULT_WALL_RESTITUTION_Z = 0xd92e,
     PLAYER_GRAVITY = 0xd932,
+    PLAYER_FRICTION = 0xd936,               /* what the last floor or effect made of it */
+    PLAYER_BOUNCE_SPEED = 0xd93a,
+    PLAYER_BOUNCE_HEIGHT = 0xd93e,
+    PLAYER_WALL_RESTITUTION = 0xd942,
+    PLAYER_WALL_RESTITUTION_Z = 0xd946,
+    PLAYER_STOP_SPEED = 0xd94e,
+    PLAYER_AIR_STEPS = 0xd952,
     PLAYER_SINKING = 0xd956,
     OTHER_PLAYER_SINKING = 0xd958,
     PLAYER_2_SINKING = 0xd958,
@@ -691,13 +634,22 @@ enum {
     PLAYER_PRIORITY = 0xd962,
     PLAYER_OCCLUSION = 0xd96a,
     OTHER_PLAYER_OCCLUSION = 0xd96c,
+    PLAYER_VIEW_X_FRACTION = 0xd96e,
     PLAYER_VIEW_X = 0xd972,
+    PLAYER_VIEW_Y_FRACTION = 0xd976,
     PLAYER_VIEW_Y = 0xd97a,
+    PLAYER_OLD_VIEW_X_FRACTION = 0xd97e,
+    PLAYER_OLD_VIEW_X = 0xd982,
+    PLAYER_OLD_VIEW_Y_FRACTION = 0xd986,
+    PLAYER_OLD_VIEW_Y = 0xd98a,
     SHADOW_X = 0xd98e,
     SHADOW_Y = 0xd992,
-    SAVED_LAYER_B = 0xd996,
     SHADOW_SHAPE = 0xd996,
+    PLAYER_SHADOW_PRIORITY = 0xd99a,
+    PLAYER_BEHIND_TERRAIN = 0xd9a2,
     PLAYER_ROLL_MODE = 0xd9a6,
+    PLAYER_ROLL_MODE_WAIT = 0xd9aa,
+    PLAYER_ROLL_MODE_TIME = 0xd9ae,
     SHOT_NUMBER = 0xd9b2,
     AIM_ANGLE = 0xd9b4,
     LOFT = 0xd9b6,
@@ -758,8 +710,11 @@ enum {
     OLD_FLOOR_LEVEL = 0xda28,
     OLD_FLOOR_KIND = 0xda2a,
     WARP_HEADING_BASE = 0xda2c,
+    DEFAULT_FRICTION = 0xda2e,
     DEFAULT_BOUNCE_SPEED = 0xda30,
     DEFAULT_BOUNCE_HEIGHT = 0xda32,
+    DEFAULT_WALL_RESTITUTION = 0xda34,
+    DEFAULT_WALL_RESTITUTION_Z = 0xda36,
     FRICTION = 0xda3a,
     BOUNCE_SPEED = 0xda3c,
     BOUNCE_HEIGHT = 0xda3e,
@@ -785,7 +740,6 @@ enum {
     SHADOW_PICTURE_Y = 0xda68,
     BALL_LAYER = 0xda6a,
     BALL_PRIORITY = 0xda6c,
-    BALL_PRIORITY_NEXT = 0xda70,
     SHADOW_PRIORITY = 0xda70,
     BALL_OCCLUSION = 0xda74,
     ROLL_MODE = 0xda76,
@@ -816,18 +770,19 @@ enum {
     EXTRA_COURSES = 0xeab9,
     MEDAL_KIND = 0xec3b,
     MEDAL_TASKS = 0xec3d,
-    NEW_MEDAL = 0xec4b,
+    COURSE_NEWS = 0xec4b,
     NEW_RECORD_PLACE = 0xec4d,
     COURSE_MEDALS = 0xec4f,
     WINDOW_MAP = 0xec6f,
     CURSOR_X = 0xec71,
     WINDOW_COLUMN = 0xec71,
-    CURSOR_Y = 0xec73,
     WINDOW_ROW = 0xec73,
+    CURSOR_Y = 0xec73,
     WINDOW_RIGHT = 0xec75,
     WINDOW_BOTTOM = 0xec77,
     FILE_LINE = 0xec7b,
     WINDOW_DIGITS = 0xec7f,
+    RECORDS_PAGE = 0xec81,
     TOOL = 0xec83,
     KEPT_AND_BACK = 0xec87,
     RECORDS_SHOWN = 0xec8b,
@@ -839,13 +794,14 @@ enum {
     CAMERA_GOAL_X = 0xecbb,
     CAMERA_GOAL_Y = 0xecbd,
     CUP_SCENE_STEP = 0xecc9,
-    AWARD_STARS_BURST = 0xeccb,
-    CUP_SCENE_OVER = 0xeccb,
+    STAR_GONE = 0xeccb,
     STAR_LEFT = 0xecd1,
+    BEHIND_TERRAIN = 0xecdd,                /* the ball is hidden by terrain or below it */
     COURSE_CHOSEN = 0xecdf,
     GAME_OVER_STATE = 0xece3,
     DEMO_NEXT = 0xece5,
     INTRO_RUNNING = 0xece9,
+    LAYOUT_PRIORITY = 0xeceb,
     INTRO_DONE = 0xeced,
     DICE_ROLLING = 0xecf3,
     DIE_RESULT = 0xecf5,
@@ -904,6 +860,7 @@ enum {
     SAVED_RECORD_ORDER = 0x701958,
     FILE_COUNT = 0x701b38,
     NEXT_AGE = 0x701b3c,
+    WORK_RAM = 0x7e0000,
 };
 
 /* ROM tables. */
@@ -926,8 +883,15 @@ enum {
     CURL_AHEAD = 0x80dd33,
     CURL_SIDE = 0x80dd4d,
     HEADING_SIXTEENTHS = 0x818e98,            /* A direction in 16 steps, by degrees */
+    SHAPE_OFFSETS = 0x819569,
+    SHAPE_BASES = 0x819629,
+    CORNER_SURFACES = 0x819d81,
     SURFACE_RISE_X = 0x819e61,
     SURFACE_RISE_Y = 0x819e73,
+    STEP_LIMITS = 0x81aa3e,                   /* longest path in steps, by PREVIEW_KIND */
+    POINT_ART_AIR = 0x81ad75,                 /* sprite lists by LEG, 0-3 */
+    POINT_ART_GROUND = 0x81ad7d,
+    SHADOW_ARTS = 0x81ad85,                   /* by SURFACE */
     PREVIEW_FLOORS = 0x81b455,
     COURSE_RECORD_OFFSETS = 0x81c394,
     RECORD_OFFSETS = 0x81c3b4,

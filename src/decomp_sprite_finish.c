@@ -8,43 +8,50 @@
 #include "decomp_65816.h"
 #include "decomp_scene_memory.h"
 
+enum { THIS_BANK = 0x810000 };               /* of the balls and course objects */
+
 /* Bodies that this unit calls directly, for JslBody and JmlBody. */
 enum {
     AT_OccluderTest = AT(KdcHleOccluderTest),
     AT_BallsSubmit = AT(KdcHleBallsSubmit),
 };
 
-
 enum {
+    POINT_X = 0xbb46, POINT_Y = 0xc346,
+
+    /* Which of the two comes first, from the offset that BallDrawOrder returns: {0,2,0} and
+     * {4,6,4}. A shadow's actor is four bytes behind its ball's. */
+    BALL_ORDER = 0x81a0bb, SHADOW_ORDER = 0x81a0c1,
 
     /* Direct page shared with the queue and the occlusion classifier. */
     DP_LAYOUT = 0xc0,
     DP_SCREEN_X = 0xc2,
-    DP_COURSE_X = 0x40, DP_COURSE_X_HIGH = 0x42,
-    DP_COURSE_Y = 0x44, DP_COURSE_Y_HIGH = 0x46,
+    PLACE_X_FRACTION = 0x40, PLACE_X_CELL = 0x42,          /* the course position */
+    PLACE_Y_FRACTION = 0x44, PLACE_Y_CELL = 0x46,
+    CORNER_X = 0x48, CORNER_X_HIGH = 0x4a, CORNER_Y = 0x4c, CORNER_Y_HIGH = 0x4e,
 };
 
 static void ObserveSubmit(CpuState *cpu, uint16_t pc) {
     GuestBoundary(cpu, pc);
-    KdcObserveProjection(cpu, 0x810000u | pc);
+    KdcObserveProjection(cpu, THIS_BANK | pc);
 }
 
 /* ---- Terrain occlusion ----------------------------------------------------- */
 
-/* $87:99DE. A = 1 if the course point at $40 has X below $48 and Y at or above $4C. */
+/* $87:99DE. A = 1 if the course point at PLACE has X below CORNER_X and Y at or above
+ * CORNER_Y. */
 static RecompReturn IsBeforeCorner(CpuState *cpu) {
-    enum { CORNER_X = 0x48, CORNER_X_HIGH = 0x4a, CORNER_Y = 0x4c, CORNER_Y_HIGH = 0x4e };
-    LdaDp(cpu, 0x99de, DP_COURSE_X_HIGH);
+    LdaDp(cpu, 0x99de, PLACE_X_CELL);
     CmpDp(cpu, 0x99e0, CORNER_X_HIGH);
     if (!Bne(cpu, 0x99e2)) {
-        LdaDp(cpu, 0x99e4, DP_COURSE_X);
+        LdaDp(cpu, 0x99e4, PLACE_X_FRACTION);
         CmpDp(cpu, 0x99e6, CORNER_X);
     }
     if (!Bcs(cpu, 0x99e8)) {
-        LdaDp(cpu, 0x99ea, DP_COURSE_Y_HIGH);
+        LdaDp(cpu, 0x99ea, PLACE_Y_CELL);
         CmpDp(cpu, 0x99ec, CORNER_Y_HIGH);
         if (!Bne(cpu, 0x99ee)) {
-            LdaDp(cpu, 0x99f0, DP_COURSE_Y);
+            LdaDp(cpu, 0x99f0, PLACE_Y_FRACTION);
             CmpDp(cpu, 0x99f2, CORNER_Y);
         }
         if (!Bcc(cpu, 0x99f4)) {
@@ -63,64 +70,64 @@ static RecompReturn IsBeforeObject(CpuState *cpu, uint16_t pc, uint16_t task) {
     LdaAbsY(cpu, (uint16_t)(pc + 0x03), TASK_X_FRACTION);
     Clc(cpu, (uint16_t)(pc + 0x06));
     AdcImm(cpu, (uint16_t)(pc + 0x07), 0x2800);
-    StaDp(cpu, (uint16_t)(pc + 0x0a), 0x48);
+    StaDp(cpu, (uint16_t)(pc + 0x0a), CORNER_X);
     LdaAbsY(cpu, (uint16_t)(pc + 0x0c), TASK_X_CELL);
     AdcImm(cpu, (uint16_t)(pc + 0x0f), 0);
-    StaDp(cpu, (uint16_t)(pc + 0x12), 0x4a);
+    StaDp(cpu, (uint16_t)(pc + 0x12), CORNER_X_HIGH);
     LdaAbsY(cpu, (uint16_t)(pc + 0x14), TASK_Y_FRACTION);
     Sec(cpu, (uint16_t)(pc + 0x17));
     SbcImm(cpu, (uint16_t)(pc + 0x18), 0x2800);
-    StaDp(cpu, (uint16_t)(pc + 0x1b), 0x4c);
+    StaDp(cpu, (uint16_t)(pc + 0x1b), CORNER_Y);
     LdaAbsY(cpu, (uint16_t)(pc + 0x1d), TASK_Y_CELL);
     SbcImm(cpu, (uint16_t)(pc + 0x20), 0);
-    StaDp(cpu, (uint16_t)(pc + 0x23), 0x4e);
+    StaDp(cpu, (uint16_t)(pc + 0x23), CORNER_Y_HIGH);
     GUEST_CALL(JsrBody(cpu, (uint16_t)(pc + 0x25), IsBeforeCorner));
     return RECOMP_RETURN_NORMAL;
 }
 
-/* $87:98C9. A = the bucket for the course point at $40 on a map with terrain buckets, by
- * its side of three corners: a base point and two moving objects. */
+/* $87:98C9. A = the bucket for the course point at PLACE in the final battle, by its
+ * side of three corners: the boss and its two minions. */
 static RecompReturn TerrainOcclusion(CpuState *cpu) {
-    enum { DP_SIDES = 0xb8, BASE = 0xed2f, FIRST_TASK = 0xed51, SECOND_TASK = 0xed53 };
-    LdaDp(cpu, 0x98c9, DP_COURSE_X_HIGH);
+    enum { DP_SIDES = 0xb8, BUCKETS_BY_SIDES = 0x879965 };
+    LdaDp(cpu, 0x98c9, PLACE_X_CELL);
     bool outside = Bmi(cpu, 0x98cb);
     if (!outside) {
-        LdaDp(cpu, 0x98cd, DP_COURSE_Y_HIGH);
+        LdaDp(cpu, 0x98cd, PLACE_Y_CELL);
         outside = !Bpl(cpu, 0x98cf);
     }
     if (outside) {
         LdaImm(cpu, 0x98d1, 7);
         return Rtl(cpu, 0x98d4);
     }
-    LdaAbs(cpu, 0x98d5, BASE);
+    LdaAbs(cpu, 0x98d5, BOSS_X_FRACTION);
     Clc(cpu, 0x98d8);
     AdcLong(cpu, 0x98d9, BOSS_HALF_WIDTH);
-    StaDp(cpu, 0x98dd, 0x48);
-    LdaAbs(cpu, 0x98df, BASE + 2);
+    StaDp(cpu, 0x98dd, CORNER_X);
+    LdaAbs(cpu, 0x98df, BOSS_X_CELL);
     AdcImm(cpu, 0x98e2, 0);
-    StaDp(cpu, 0x98e5, 0x4a);
-    LdaAbs(cpu, 0x98e7, BASE + 4);
+    StaDp(cpu, 0x98e5, CORNER_X_HIGH);
+    LdaAbs(cpu, 0x98e7, BOSS_Y_FRACTION);
     Sec(cpu, 0x98ea);
     SbcLong(cpu, 0x98eb, BOSS_DEPTH_FRONT);
-    StaDp(cpu, 0x98ef, 0x4c);
-    LdaAbs(cpu, 0x98f1, BASE + 6);
+    StaDp(cpu, 0x98ef, CORNER_Y);
+    LdaAbs(cpu, 0x98f1, BOSS_Y_CELL);
     SbcImm(cpu, 0x98f4, 0);
-    StaDp(cpu, 0x98f7, 0x4e);
+    StaDp(cpu, 0x98f7, CORNER_Y_HIGH);
     GUEST_CALL(JsrBody(cpu, 0x98f9, IsBeforeCorner));
-    StaDp(cpu, 0x98fc, DP_SIDES);                /* three for the base point */
+    StaDp(cpu, 0x98fc, DP_SIDES);                /* three for the boss */
     AslA(cpu, 0x98fe);
     Clc(cpu, 0x98ff);
     AdcDp(cpu, 0x9900, DP_SIDES);
     StaDp(cpu, 0x9902, DP_SIDES);
-    GUEST_STEP(IsBeforeObject(cpu, 0x9904, FIRST_TASK));
+    GUEST_STEP(IsBeforeObject(cpu, 0x9904, MINION_TASK));
     Clc(cpu, 0x992c);
     AdcDp(cpu, 0x992d, DP_SIDES);
     StaDp(cpu, 0x992f, DP_SIDES);
-    GUEST_STEP(IsBeforeObject(cpu, 0x9931, SECOND_TASK));
+    GUEST_STEP(IsBeforeObject(cpu, 0x9931, MINION_TASK_SECOND));
     Clc(cpu, 0x9959);
     AdcDp(cpu, 0x995a, DP_SIDES);
     Tax(cpu, 0x995c);
-    LdaLongX(cpu, 0x995d, 0x879965);
+    LdaLongX(cpu, 0x995d, BUCKETS_BY_SIDES);
     AndImm(cpu, 0x9961, 0x00ff);
     return Rtl(cpu, 0x9964);
 }
@@ -183,7 +190,6 @@ static RecompReturn OamFinish(CpuState *cpu) {
 
 /* ---- Balls ---------------------------------------------------------------- */
 
-/* Per-ball words, indexed by the player's word offset in X. */
 /* $81:A0A0. Submit the overlay once and mark it consumed. */
 static RecompReturn BallOverlaySubmit(CpuState *cpu) {
     LdaImm(cpu, 0xa0a0, 0xffff);
@@ -215,12 +221,15 @@ static RecompReturn BallOverlayAfter(CpuState *cpu) {
 }
 
 /* $81:A0C7. Returns A = 0 or 2, an offset into the order table: which ball is
- * nearer the camera, by course Y - X. $D85A = $11 selects a fixed order. */
+ * nearer the camera, by course Y - X. While the waiting ball is flattened the turn decides. */
 static RecompReturn BallDrawOrder(CpuState *cpu) {
-    enum { DP_FIRST = 0xb0, DP_FIRST_LOW = 0xb6, DP_SECOND_LOW = 0xb8 };
+    enum {
+        DP_FIRST = 0xb0, DP_FIRST_LOW = 0xb6, DP_SECOND_LOW = 0xb8,
+        EFFECT_FLATTENED = 0x11,
+    };
     LdxAbs(cpu, 0xa0c7, WAITING_PLAYER);
     LdaAbsX(cpu, 0xa0ca, PLAYER_EFFECT);
-    CmpImm(cpu, 0xa0cd, 0x0011);
+    CmpImm(cpu, 0xa0cd, EFFECT_FLATTENED);
     if (!Bne(cpu, 0xa0d0)) {
         LdaAbs(cpu, 0xa0d2, TURN);
         AslA(cpu, 0xa0d5);
@@ -239,8 +248,8 @@ static RecompReturn BallDrawOrder(CpuState *cpu) {
     Sec(cpu, 0xa0ef);
     SbcAbs(cpu, 0xa0f0, OTHER_PLAYER_X_FRACTION);
     StaDp(cpu, 0xa0f3, DP_SECOND_LOW);
-    LdaAbs(cpu, 0xa0f5, 0xd8b8);
-    SbcAbs(cpu, 0xa0f8, 0xd8b0);
+    LdaAbs(cpu, 0xa0f5, PLAYER_Y_CELL + PLAYER_2);
+    SbcAbs(cpu, 0xa0f8, PLAYER_X_CELL + PLAYER_2);
     Clc(cpu, 0xa0fb);
     AdcImm(cpu, 0xa0fc, 0x4000);
     CmpDp(cpu, 0xa0ff, DP_FIRST);
@@ -252,14 +261,14 @@ static RecompReturn BallDrawOrder(CpuState *cpu) {
     }
     if (!second_is_less) {
         LdaImm(cpu, 0xa10b, 1);
-        StaAbs(cpu, 0xa10e, 0x6a92);
+        StaAbs(cpu, 0xa10e, BALL_IN_FRONT + PLAYER_2);
         StzAbs(cpu, 0xa111, BALL_IN_FRONT);
         DecA(cpu, 0xa114);
         return Rts(cpu, 0xa115);
     }
     LdaImm(cpu, 0xa116, 1);
     StaAbs(cpu, 0xa119, BALL_IN_FRONT);
-    StzAbs(cpu, 0xa11c, 0x6a92);
+    StzAbs(cpu, 0xa11c, BALL_IN_FRONT + PLAYER_2);
     IncA(cpu, 0xa11f);
     return Rts(cpu, 0xa120);
 }
@@ -275,19 +284,19 @@ static void ShareBallBucket(CpuState *cpu) {
     DecA(cpu, 0xa013);
     if (Beq(cpu, 0xa014)) return;
     LdaAbs(cpu, 0xa016, PLAYER_SINKING);
-    OraAbs(cpu, 0xa019, 0xd958);
+    OraAbs(cpu, 0xa019, PLAYER_2_SINKING);
     if (Bne(cpu, 0xa01c)) return;
     LdaAbs(cpu, 0xa01e, PLAYER_OCCLUDER_HITS);
     CmpAbs(cpu, 0xa021, PLAYER_2_OCCLUDER_HITS);
     if (!Beq(cpu, 0xa024)) {
         DecA(cpu, 0xa026);
         if (!Beq(cpu, 0xa027)) {
-            LdaAbs(cpu, 0xa029, BALL_BUCKET + 2);
+            LdaAbs(cpu, 0xa029, BALL_BUCKET_TWO);
             StaAbs(cpu, 0xa02c, BALL_BUCKET);
             Bra(cpu, 0xa02f);
         } else {
             LdaAbs(cpu, 0xa031, BALL_BUCKET);
-            StaAbs(cpu, 0xa034, BALL_BUCKET + 2);
+            StaAbs(cpu, 0xa034, BALL_BUCKET_TWO);
             Bra(cpu, 0xa037);
         }
         return;
@@ -296,7 +305,7 @@ static void ShareBallBucket(CpuState *cpu) {
     if (Beq(cpu, 0xa03a)) return;
     LdaImm(cpu, 0xa03c, 1);
     StaAbs(cpu, 0xa03f, BALL_BUCKET);
-    StaAbs(cpu, 0xa042, BALL_BUCKET + 2);
+    StaAbs(cpu, 0xa042, BALL_BUCKET_TWO);
 }
 
 /* One ball with its overlay on the side the overlay asks for. */
@@ -315,8 +324,8 @@ static RecompReturn SubmitBallWithOverlay(CpuState *cpu, uint16_t pc) {
 static RecompReturn BallsSubmit(CpuState *cpu) {
     enum { DP_ORDER = 0x0a };
     static const struct { uint16_t source; uint8_t dest; } kPosition[] = {
-        { 0xd8aa, DP_COURSE_X }, { 0xd8ae, DP_COURSE_X_HIGH },
-        { 0xd8b2, DP_COURSE_Y }, { 0xd8b6, DP_COURSE_Y_HIGH },
+        { PLAYER_X_FRACTION, PLACE_X_FRACTION }, { PLAYER_X_CELL, PLACE_X_CELL },
+        { PLAYER_Y_FRACTION, PLACE_Y_FRACTION }, { PLAYER_Y_CELL, PLACE_Y_CELL },
     };
     LdaAbs(cpu, 0x9fc3, FINAL_BATTLE);
     if (!Beq(cpu, 0x9fc6)) {
@@ -331,8 +340,8 @@ static RecompReturn BallsSubmit(CpuState *cpu) {
         StaAbs(cpu, 0x9fe4, PLAYER_PRIORITY);
         StaAbs(cpu, 0x9fe7, BALL_PRIORITY);
         LdaImm(cpu, 0x9fea, 8);
-        StaAbs(cpu, 0x9fed, BALL_BUCKET + 4);
-        StaAbs(cpu, 0x9ff0, 0xd99a);
+        StaAbs(cpu, 0x9fed, SHADOW_BUCKET);
+        StaAbs(cpu, 0x9ff0, PLAYER_SHADOW_PRIORITY);
         StaAbs(cpu, 0x9ff3, SHADOW_PRIORITY);
         LdxImm(cpu, 0x9ff6, 0);
         GUEST_CALL(JslGuest(cpu, 0x9ff9, AT(KdcHleCourseActorSubmit)));
@@ -342,22 +351,20 @@ static RecompReturn BallsSubmit(CpuState *cpu) {
     }
 
     ShareBallBucket(cpu);
-    /* $81:A0BB is {0,2,0},{4,6,4}: from the order offset, two consecutive words
-     * name the balls and then their second actors, in draw order. */
     GUEST_CALL(JsrBody(cpu, 0xa045, BallDrawOrder));
     StaDp(cpu, 0xa048, DP_ORDER);
     Tax(cpu, 0xa04a);
-    LdaLongX(cpu, 0xa04b, 0x81a0bb);
+    LdaLongX(cpu, 0xa04b, BALL_ORDER);
     GUEST_CALL(SubmitBallWithOverlay(cpu, 0xa04f));
     LdxDp(cpu, 0xa05e, DP_ORDER);
-    LdaLongX(cpu, 0xa060, 0x81a0bd);
+    LdaLongX(cpu, 0xa060, BALL_ORDER + 2);
     GUEST_CALL(SubmitBallWithOverlay(cpu, 0xa064));
     LdxDp(cpu, 0xa073, DP_ORDER);
-    LdaLongX(cpu, 0xa075, 0x81a0c1);
+    LdaLongX(cpu, 0xa075, SHADOW_ORDER);
     Tax(cpu, 0xa079);
     GUEST_CALL(JslGuest(cpu, 0xa07a, AT(KdcHleCourseActorSubmit)));
     LdxDp(cpu, 0xa07e, DP_ORDER);
-    LdaLongX(cpu, 0xa080, 0x81a0c3);
+    LdaLongX(cpu, 0xa080, SHADOW_ORDER + 2);
     Tax(cpu, 0xa084);
     GUEST_CALL(JslGuest(cpu, 0xa085, AT(KdcHleCourseActorSubmit)));
     return Rtl(cpu, 0xa089);
@@ -366,14 +373,15 @@ static RecompReturn BallsSubmit(CpuState *cpu) {
 /* ---- Occluders -------------------------------------------------------------- */
 
 enum {
-    DP_POINT_X = 0x48, DP_POINT_Y = 0x4a, DP_BUCKET = 0x4c,
+    DP_POINT_X = 0x48, DP_POINT_Y = 0x4a, DP_BUCKET = 0x4c,      /* the point tested */
     DP_OCCLUDER = 0x4e,
     DP_BOX_X = 0x50, DP_BOX_Y = 0x52, DP_BOX_WIDTH = 0x54, DP_BOX_HEIGHT = 0x56,
 };
 
-/* $82:E608. Carry set when the point is inside the box; then DP $4C is 5 if
- * it is also in front of the occluder, and A = 1 with $4C kept otherwise. */
+/* $82:E608. Carry set when the point is inside the box; then DP_BUCKET is
+ * 5 if it is also in front of the occluder, and A = 1 with DP_BUCKET kept otherwise. */
 static RecompReturn OccluderTest(CpuState *cpu) {
+    enum { POINT_DEPTH = 0xb0 };
     LdaDp(cpu, 0xe608, DP_BOX_X);
     CmpDp(cpu, 0xe60a, DP_POINT_X);
     if (Bcs(cpu, 0xe60c)) goto outside;
@@ -390,14 +398,14 @@ static RecompReturn OccluderTest(CpuState *cpu) {
     if (Bcs(cpu, 0xe620)) goto outside;
 
     /* Depth is course Y - X, biased to compare unsigned. */
-    LdaDp(cpu, 0xe622, DP_COURSE_Y);
+    LdaDp(cpu, 0xe622, PLACE_Y_FRACTION);
     Sec(cpu, 0xe624);
-    SbcDp(cpu, 0xe625, DP_COURSE_X);
-    LdaDp(cpu, 0xe627, DP_COURSE_Y_HIGH);
-    SbcDp(cpu, 0xe629, DP_COURSE_X_HIGH);
+    SbcDp(cpu, 0xe625, PLACE_X_FRACTION);
+    LdaDp(cpu, 0xe627, PLACE_Y_CELL);
+    SbcDp(cpu, 0xe629, PLACE_X_CELL);
     Clc(cpu, 0xe62b);
     AdcImm(cpu, 0xe62c, 0x4000);
-    StaDp(cpu, 0xe62f, 0xb0);
+    StaDp(cpu, 0xe62f, POINT_DEPTH);
     LdxDp(cpu, 0xe631, DP_OCCLUDER);
     LdaAbsX(cpu, 0xe633, TASK_Y_FRACTION);
     Sec(cpu, 0xe636);
@@ -406,7 +414,7 @@ static RecompReturn OccluderTest(CpuState *cpu) {
     SbcAbsX(cpu, 0xe63d, TASK_X_CELL);
     Clc(cpu, 0xe640);
     AdcImm(cpu, 0xe641, 0x4000);
-    CmpDp(cpu, 0xe644, 0xb0);
+    CmpDp(cpu, 0xe644, POINT_DEPTH);
     if (Beq(cpu, 0xe646) || !Bcs(cpu, 0xe648)) {
         LdaImm(cpu, 0xe64a, 5);
         StaDp(cpu, 0xe64d, DP_BUCKET);
@@ -514,7 +522,7 @@ static RecompReturn StageOccluderBucketed(CpuState *cpu, uint16_t pc,
     StaDp(cpu, (uint16_t)(pc + 0x1f), DP_POINT_Y);
     LdaAbsX(cpu, (uint16_t)(pc + 0x21), o->bucket);
     StaDp(cpu, (uint16_t)(pc + 0x24), DP_BUCKET);
-    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x26), 0x82e658));
+    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x26), AT(KdcHleOccluderBucket)));
     IncA(cpu, (uint16_t)(pc + 0x2a));
     return RECOMP_RETURN_NORMAL;
 }
@@ -524,7 +532,7 @@ static void StageCoursePosition(CpuState *cpu, uint16_t pc,
                                 const uint16_t arrays[4]) {
     for (unsigned i = 0; i < 4; ++i) {
         LdaAbsX(cpu, (uint16_t)(pc + 5 * i), arrays[i]);
-        StaDp(cpu, (uint16_t)(pc + 5 * i + 3), (uint8_t)(DP_COURSE_X + 2 * i));
+        StaDp(cpu, (uint16_t)(pc + 5 * i + 3), (uint8_t)(PLACE_X_FRACTION + 2 * i));
     }
 }
 
@@ -542,11 +550,13 @@ enum {
     TRAIL_TERRAIN = 0xaefc, TRAIL_OCCLUDER = 0xaf2d, TRAIL_EXTRA = 0xaf58,
 };
 
-/* $81:AE36: the $6ACA objects of the $6AF4 arrays. */
+/* $81:AE36: the OBJECT_COUNT markers of the MARKER arrays. */
 static RecompReturn CourseMarkersFrom(CpuState *cpu, uint16_t at) {
-    static const uint16_t kPosition[4] = { 0x6b0c, 0x6b12, 0x6b18, 0x6b1e };
-    static const ObjectArrays kObjects = { 0x6af4, 0x6afa, 0x6b00, 0x6b06 };
-    enum {    DP_INDEX = 0x00, };
+    static const uint16_t kPosition[4] = { MARKER_X_FRACTION, MARKER_X, MARKER_Y_FRACTION,
+                                          MARKER_Y };
+    static const ObjectArrays kObjects = { MARKER_ART, MARKER_SCREEN_X, MARKER_SCREEN_Y,
+                                           MARKER_PRIORITY };
+    enum { DP_INDEX = 0x00 };
     if (at == LOOP_TOP) StzDp(cpu, 0xae36, DP_INDEX);
     do {
         if (at == LOOP_TOP) {
@@ -573,18 +583,16 @@ static RecompReturn CourseMarkersFrom(CpuState *cpu, uint16_t at) {
     return Rtl(cpu, 0xaeae);
 }
 
-/* $81:AEAF: every fourth $6AEE point, starting at a phase that advances every
+/* $81:AEAF: every fourth point of the path, starting at a phase that advances every
  * five calls, each with an optional second layout. */
 static RecompReturn TrailFrom(CpuState *cpu, uint16_t at) {
-    static const uint16_t kPosition[4] = { 0xb746, 0xbb46, 0xbf46, 0xc346 };
-    static const ObjectArrays kPoints = { 0x3dda, 0x39da, 0x3bda, 0x3fda };
-    enum {
-        DP_UNUSED = 0x00, DP_INDEX = 0x02,
-       PHASE_TIMER = 0x6af0, PHASE = 0x6af2,
-    };
+    static const uint16_t kPosition[4] = { POINT_X_FRACTION, POINT_X, POINT_Y_FRACTION, POINT_Y };
+    static const ObjectArrays kPoints = { POINT_ART, POINT_SCREEN_X, POINT_SCREEN_Y,
+                                          POINT_PRIORITY };
+    enum { DP_UNUSED = 0x00, DP_INDEX = 0x02 };
     if (at == LOOP_TOP) {
         StzDp(cpu, 0xaeaf, DP_UNUSED);
-        LdxAbs(cpu, 0xaeb1, PHASE);
+        LdxAbs(cpu, 0xaeb1, TRAIL_PHASE);
         StxDp(cpu, 0xaeb4, DP_INDEX);
         LdaAbs(cpu, 0xaeb6, POINT_COUNT);
         if (!Bne(cpu, 0xaeb9)) return Rtl(cpu, 0xaebb);
@@ -642,14 +650,14 @@ static RecompReturn TrailFrom(CpuState *cpu, uint16_t at) {
         if (Bcs(cpu, 0xaf67)) break;
         JmpAbs(cpu, 0xaf69);
     }
-    DecAbs(cpu, 0xaf6c, PHASE_TIMER);
+    DecAbs(cpu, 0xaf6c, TRAIL_TIMER);
     if (!Bne(cpu, 0xaf6f)) {
         LdaImm(cpu, 0xaf71, 5);
-        StaAbs(cpu, 0xaf74, PHASE_TIMER);
-        LdaAbs(cpu, 0xaf77, PHASE);
+        StaAbs(cpu, 0xaf74, TRAIL_TIMER);
+        LdaAbs(cpu, 0xaf77, TRAIL_PHASE);
         IncA(cpu, 0xaf7a);
         AndImm(cpu, 0xaf7b, 3);
-        StaAbs(cpu, 0xaf7e, PHASE);
+        StaAbs(cpu, 0xaf7e, TRAIL_PHASE);
     }
     return Rtl(cpu, 0xaf81);
 }
@@ -667,7 +675,7 @@ static RecompReturn TrailExtra(CpuState *cpu) { return TrailFrom(cpu, TRAIL_EXTR
 /* $80:82CA. The transfer is set up on channel 0; this store runs it. */
 static RecompReturn OamUploadStart(CpuState *cpu) {
     GuestBoundary(cpu, 0x82ca);
-    KdcObserveSprites(cpu, 0x8082ca);
+    KdcObserveSprites(cpu, AT(KdcHleOamUploadStart));
     if (!GuestNative(cpu) || cpu->m_flag || !cpu->x_flag) return GuestDecline(cpu, 0x82ca);
     StxAbs(cpu, 0x82ca, MDMAEN);
     return Rts(cpu, 0x82cd);
@@ -684,7 +692,7 @@ static RecompReturn OamUpload(CpuState *cpu) {
     StxAbs(cpu, 0x82b4, A1B0);
     LdxImm(cpu, 0x82b7, 4);
     StxAbs(cpu, 0x82b9, BBAD0);
-    LdaImm(cpu, 0x82bc, 0x0600);
+    LdaImm(cpu, 0x82bc, OAM_SHADOW);
     StaAbs(cpu, 0x82bf, A1T0L);
     LdaImm(cpu, 0x82c2, 0x0220);
     StaAbs(cpu, 0x82c5, DAS0L);

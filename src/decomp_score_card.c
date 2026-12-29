@@ -18,14 +18,13 @@
 
 enum {
     /* Memory and tables. */
-   FADE_REQUEST = 0x7f, BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88,
-    BG2_SCROLL_X = 0x8a, BG2_SCROLL_Y = 0x8c, STREAM_CHUNK = 0xb1, STREAM_UPLOAD_LIST = 0xb5,
-   STREAM_VRAM = 0xb7, 
-   RECORDS_COURSE = 0xec81, 
-   TOTAL_SHOWN = 0xecd7, DIGIT_SET = 0xecdb,
-   SAVED_RECORD_HOLES = 0x70035e,
-   RECORD_MEMBER_OFFSETS = 0x81c3b4,
-   GAME_RECORD_HOLES = 0x81cadd, SAVED_MEMBER_PICTURES = 0x81cfaa,
+    FADE_REQUEST = 0x7f, BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88,
+    BG2_SCROLL_X = 0x8a, BG2_SCROLL_Y = 0x8c, BG3_SCROLL_X = 0x8e, BG3_SCROLL_Y = 0x90,
+    STREAM_CHUNK = 0xb1, STREAM_UPLOAD_LIST = 0xb5, STREAM_VRAM = 0xb7,
+    CARD_TILES_UPLOAD = 0x181b, CARD_MAP_UPLOAD = 0x1825,    /* lists that the streams fill in */
+    TOTAL_SHOWN = 0xecd7, DIGIT_SET = 0xecdb,
+    SAVED_RECORD_HOLES = 0x70035e,
+    GAME_RECORD_HOLES = 0x81cadd, SAVED_MEMBER_PICTURES = 0x81cfaa,
     CARD_KINDS = 0x83cbd9, CARD_KIND_UPLOADS = 0x83cbf9, CARD_COURSE_UPLOADS = 0x83cc0f,
     CARD_MATCH_COURSES = 0x83cc67, CARD_MATCH_UPLOADS = 0x83cc87, CARD_RECORDS_UPLOADS = 0x83cd2a,
     CARD_X = 0x83cd82, CARD_TOTAL_X = 0x83cd92, CARD_Y_HIGH = 0x83cd93, CARD_TOTAL_Y = 0x83cda4,
@@ -36,12 +35,41 @@ enum {
     MATCH_Y_PLAYER_2 = 0x83ce00, MATCH_TOTAL_Y_PLAYER_2 = 0x83ce10, COUNT_UP_DELAYS = 0x83cee7,
     DIGIT_PICTURES = 0x83d212, MARK_PICTURES = 0x83d23a, MARK_TIMES = 0x83d24e,
 
+    /* Graphics: packed tiles and maps, and where they are unpacked. */
+    CARD_TILES_PACKED = 0x8ce478, CARD_MAP_PACKED = 0x94a123, MATCH_CARD_MAP_PACKED = 0x94d99a,
+    CARD_MAP = 0xdadc, MEMBER_PICTURE_TILES = 0x7f1400, RECORD_PICTURE_TILES = 0x7f1600,
+
+    /* Upload lists. */
+    RECORD_PICTURE_LIST = 0xc9f6, CLEAR_MAP_LIST = 0xcb2b, MEMBER_PICTURE_LIST = 0xcb36,
+    CARD_LAST_TILES_LIST = 0xcb3f,          /* tiles $1F0-$1FF; the card's maps do not use them */
+    CARD_TILES_LIST = 0xcbc8, RECORDS_CARD_TILES_LIST = 0xcd07,
+    RECORDS_NORMAL_COURSE_LIST = 0xcd18, RECORDS_EXTRA_COURSE_LIST = 0xcd21,
+
+    /* Direct page. */
+    PICTURE_SOURCE = 0x20, PICTURE_SOURCE_BANK = 0x22,       /* for PictureExpand */
+    PICTURE_TARGET = 0x24, PICTURE_TARGET_BANK = 0x26,
+    ONES = 0x44,                                             /* from NumberToDigits */
+    SPRITE_LAYOUT = 0xc0, SPRITE_X = 0xc2,                   /* for the sprite queue */
+
+    /* Words of ScoreNumberTask. X is that of the last digit, SOUND is 0-2, SHOWN is not zero
+     * once the digits are to be seen, MARK that of a hole in one. */
+    NUMBER_ONES = TASK_WORD_C, NUMBER_TENS = TASK_WORD_A, NUMBER_HUNDREDS = TASK_WORD_B,
+    NUMBER_X = TASK_WORD_H, NUMBER_Y = TASK_WORD_I, NUMBER_DELAY = TASK_WORD_D,
+    NUMBER_SOUND = TASK_CLONE_PARENT, NUMBER_SHOWN = TASK_CLONE_NUMBER,
+    NUMBER_HAS_MARK = TASK_WORD_E, MARK_TIME = TASK_WORD_F, MARK_STEP = TASK_WORD_J,
+    MARK_PICTURE = TASK_WORD_G,
+    /* Words of ScoreDigitFlashTask. */
+    FLASH_PICTURE = TASK_WORD_A, FLASH_DIGIT = TASK_WORD_B, FLASH_X = TASK_WORD_C,
+    FLASH_Y = TASK_WORD_D,
+    /* Of the figure and the sparks: the task of their star. */
+    FOLLOWED_STAR = TASK_WORD_B,
+
     /* Values. */
     HOLE_IN_ONE = 1, HOLES = 8, DIGIT_WIDTH = 9, BLANK_DIGIT = 0xa, HOLES_AS_WORDS = 0x10,
     TWO_DIGITS_WIDTH = 0x12, SECOND_DIGIT_SET = 0x14, FIRST_GAME_RECORD = 0x19,
     MARK_DISTANCE = 0x1e, SLIDE_FRAMES = 0x2e, SLIDE_SLOWDOWN = 0x30, SOUND_SCORE = 0x44,
     SOUND_TOTAL = 0x45, BUTTON_CONFIRM = 0x80, TASK_WINNER_COLORS = 0x82,
-    TASK_WINNER_TRAIL = 0x83, TASK_CARD_KIRBY = 0x88, TASK_CARD_KIRBY_PART = 0x89,
+    TASK_STAR_SPARKS = 0x83, TASK_CARD_STAR = 0x88, TASK_CARD_STAR_FIGURE = 0x89,
     TASK_SCORE_NUMBER = 0x8c, TASK_SCORE_FLASH = 0x8d, FADE_IN = 0x101, SLIDE_SPEED = 0xa40,
     SOUND_OF_HOLE = 0x1000, AFTER_30_FRAMES = 0x1e00, SOUND_OF_TOTAL = 0x2000,
     AFTER_60_FRAMES = 0x3c00, SLEEP_LONG = 0x7fff, PICTURE_FLASH = 0xb389,
@@ -62,6 +90,7 @@ static RecompReturn ScoreCardKirbyCreate(CpuState *cpu);
  * For one player also load the best record of the course, draw its holes and total and the
  * picture of its member. */
 static RecompReturn ScoreCards(CpuState *cpu) {
+    enum { COURSE_RECORDS_OFFSET = 0xb0, MEMBER = 0xb6, RECORD_NUMBER = 0xb6 };
     GUEST_RESUMABLE {
     SetAbs(cpu, 0xc8dd, CARDS_LOADING, 0);
     LdaImm(cpu, 0xc8e3, 0x10);
@@ -86,19 +115,19 @@ static RecompReturn ScoreCards(CpuState *cpu) {
         Tax(cpu, 0xc914);
         LdaLongX(cpu, 0xc915, SAVED_RECORD_BEST);
         AndImm(cpu, 0xc919, 0xff);
-        StaDp(cpu, 0xc91c, 0xb6);
+        StaDp(cpu, 0xc91c, RECORD_NUMBER);
         CmpImm(cpu, 0xc91e, FIRST_GAME_RECORD);
         if (!Bcc(cpu, 0xc921)) {
             /* A record of the game itself: total, member and eight holes from the ROM. */
             LdxAbs(cpu, 0xc923, COURSE_WORD);
             LdaLongX(cpu, 0xc926, ROM_RECORDS);
-            SubImm(cpu, 0xc92a, 0xcad7);
+            SubImm(cpu, 0xc92a, (uint16_t)GAME_RECORD_MEMBER);
             Tax(cpu, 0xc92e);
             LdaLongX(cpu, 0xc92f, GAME_RECORD_TOTAL);
             StaAbs(cpu, 0xc933, BEST_TOTAL);
             LdaLongX(cpu, 0xc936, GAME_RECORD_MEMBER);
             AndImm(cpu, 0xc93a, 0xff);
-            StaDp(cpu, 0xc93d, 0xb6);
+            StaDp(cpu, 0xc93d, MEMBER);
             LdyImm(cpu, 0xc93f, 0);
             do {
                 LdaLongX(cpu, 0xc942, GAME_RECORD_HOLES);
@@ -111,19 +140,20 @@ static RecompReturn ScoreCards(CpuState *cpu) {
             } while (Bcc(cpu, 0xc952));
             Bra(cpu, 0xc954);
         } else {
-            /* A record in the save memory: course offset plus the member's offset. */
+            /* A record in the save memory: course offset plus the offset of its
+             * number. */
             LdxAbs(cpu, 0xc956, COURSE_WORD);
             LdaLongX(cpu, 0xc959, COURSE_RECORD_OFFSETS);
-            StaDp(cpu, 0xc95d, 0xb0);
-            LdaDp(cpu, 0xc95f, 0xb6);
-            LdaWordTable(cpu, 0xc961, RECORD_MEMBER_OFFSETS);
-            AddDp(cpu, 0xc967, 0xb0);
+            StaDp(cpu, 0xc95d, COURSE_RECORDS_OFFSET);
+            LdaDp(cpu, 0xc95f, RECORD_NUMBER);
+            LdaWordTable(cpu, 0xc961, RECORD_OFFSETS);
+            AddDp(cpu, 0xc967, COURSE_RECORDS_OFFSET);
             Tax(cpu, 0xc96a);
             LdaLongX(cpu, 0xc96b, SAVED_RECORD_TOTAL);
             StaAbs(cpu, 0xc96f, BEST_TOTAL);
             LdaLongX(cpu, 0xc972, SAVED_RECORD_MEMBER);
             AndImm(cpu, 0xc976, 0xff);
-            StaDp(cpu, 0xc979, 0xb6);
+            StaDp(cpu, 0xc979, MEMBER);
             LdyImm(cpu, 0xc97b, 0);
             do {
                 LdaLongX(cpu, 0xc97e, SAVED_RECORD_HOLES);
@@ -136,18 +166,18 @@ static RecompReturn ScoreCards(CpuState *cpu) {
             } while (Bcc(cpu, 0xc98e));
         }
         /* Draw the record, then the picture of its member. */
-        LdaDp(cpu, 0xc990, 0xb6);
+        LdaDp(cpu, 0xc990, MEMBER);
         Pha(cpu, 0xc992);
         GUEST_CALL(JsrBody(cpu, 0xc993, ScoreCardRecordDraw));
         Pla(cpu, 0xc996);
         GUEST_CALL(JslBody(cpu, 0xc997, MemberPicturePointers));
-        SetDp(cpu, 0xc99b, 0x24, 0x1600);
-        SetDp(cpu, 0xc9a0, 0x26, 0x7f);
+        SetDp(cpu, 0xc99b, PICTURE_TARGET, (uint16_t)RECORD_PICTURE_TILES);
+        SetDp(cpu, 0xc9a0, PICTURE_TARGET_BANK, RECORD_PICTURE_TILES >> 16);
         LdaImm(cpu, 0xc9a5, 0xf);
         LdxImm(cpu, 0xc9a8, 0xe);
         LdyImm(cpu, 0xc9ab, 9);
         GUEST_CALL(JslBody(cpu, 0xc9ae, PictureExpand));
-        GUEST_CALL(QueueUpload(cpu, 0xc9b2, 0xc9f6));
+        GUEST_CALL(QueueUpload(cpu, 0xc9b2, RECORD_PICTURE_LIST));
     }
     return Rtl(cpu, 0xc9b9);
     }
@@ -206,28 +236,28 @@ static RecompReturn ScoreCardAfterCourse(CpuState *cpu) {
     Rep(cpu, 0xca13, 0x20);
     StzAbs(cpu, 0xca15, BG_SCROLL_X);
     StzAbs(cpu, 0xca18, BG_SCROLL_Y);
-    GUEST_CALL(QueueUpload(cpu, 0xca1b, 0xcb2b));
+    GUEST_CALL(QueueUpload(cpu, 0xca1b, CLEAR_MAP_LIST));
     JSL_AWAY(0xca22, AT(KdcFlowFrameStep));
     /* The graphics come in pieces of $A80 bytes while frames go on, decoded by task 1. */
-    SetAbs(cpu, 0xca26, STREAM_UPLOAD_LIST, 0x181b);
+    SetAbs(cpu, 0xca26, STREAM_UPLOAD_LIST, CARD_TILES_UPLOAD);
     SetAbs(cpu, 0xca2c, STREAM_VRAM, 0);
     SetAbs(cpu, 0xca32, STREAM_CHUNK, 0xa80);
-    LdaImm(cpu, 0xca38, 0x7f8c);
-    LdxImm(cpu, 0xca3b, 0xe478);
+    LdaImm(cpu, 0xca38, 0x7f00 | CARD_TILES_PACKED >> 16);
+    LdxImm(cpu, 0xca3b, (uint16_t)CARD_TILES_PACKED);
     LdyImm(cpu, 0xca3e, 0);
     GUEST_CALL(JslBody(cpu, 0xca41, PacedUploadStart));
     /* The tilemap for one or two players the same way. */
-    SetAbs(cpu, 0xca45, STREAM_UPLOAD_LIST, 0x1825);
+    SetAbs(cpu, 0xca45, STREAM_UPLOAD_LIST, CARD_MAP_UPLOAD);
     SetAbs(cpu, 0xca4b, STREAM_VRAM, 0x5400);
     SetAbs(cpu, 0xca51, STREAM_CHUNK, 0x100);
-    LdaImm(cpu, 0xca57, 0x7e94);
-    LdxImm(cpu, 0xca5a, 0xa123);
+    LdaImm(cpu, 0xca57, 0x7e00 | CARD_MAP_PACKED >> 16);
+    LdxImm(cpu, 0xca5a, (uint16_t)CARD_MAP_PACKED);
     LdyAbs(cpu, 0xca5d, TWO_PLAYER);
     if (!Beq(cpu, 0xca60)) {
-        LdaImm(cpu, 0xca62, 0x7e94);
-        LdxImm(cpu, 0xca65, 0xd99a);
+        LdaImm(cpu, 0xca62, 0x7e00 | MATCH_CARD_MAP_PACKED >> 16);
+        LdxImm(cpu, 0xca65, (uint16_t)MATCH_CARD_MAP_PACKED);
     }
-    LdyImm(cpu, 0xca68, 0xdadc);
+    LdyImm(cpu, 0xca68, CARD_MAP);
     GUEST_CALL(JslBody(cpu, 0xca6b, PacedUploadStart));
     /* Seven frames are enough for both. */
     LdaImm(cpu, 0xca6f, 6);
@@ -238,16 +268,16 @@ static RecompReturn ScoreCardAfterCourse(CpuState *cpu) {
     if (!Bne(cpu, 0xca7a)) {
         LdaAbs(cpu, 0xca7c, SAVE_MEMBER);
         LdaWordTable(cpu, 0xca7f, SAVED_MEMBER_PICTURES);
-        StaDp(cpu, 0xca85, 0x20);
-        SetDp(cpu, 0xca87, 0x22, 0x70);
-        SetDp(cpu, 0xca8c, 0x24, 0x1400);
-        SetDp(cpu, 0xca91, 0x26, 0x7f);
+        StaDp(cpu, 0xca85, PICTURE_SOURCE);
+        SetDp(cpu, 0xca87, PICTURE_SOURCE_BANK, SAVE_MEMORY >> 16);
+        SetDp(cpu, 0xca8c, PICTURE_TARGET, (uint16_t)MEMBER_PICTURE_TILES);
+        SetDp(cpu, 0xca91, PICTURE_TARGET_BANK, MEMBER_PICTURE_TILES >> 16);
         LdaImm(cpu, 0xca96, 0xf);
         LdxImm(cpu, 0xca99, 0xe);
         LdyImm(cpu, 0xca9c, 9);
         GUEST_CALL(JslBody(cpu, 0xca9f, PictureExpand));
-        GUEST_CALL(QueueUpload(cpu, 0xcaa3, 0xcb36));
-        GUEST_CALL(QueueUpload(cpu, 0xcaaa, 0xcb3f));
+        GUEST_CALL(QueueUpload(cpu, 0xcaa3, MEMBER_PICTURE_LIST));
+        GUEST_CALL(QueueUpload(cpu, 0xcaaa, CARD_LAST_TILES_LIST));
     }
     GUEST_CALL(JslBody(cpu, 0xcab1, ScoreCardNameLoad));
     JSL_AWAY(0xcab5, AT(KdcFlowFrameStep));
@@ -281,31 +311,32 @@ static RecompReturn ScoreCardAfterCourse(CpuState *cpu) {
 /* $83:CAEE: Slide the card into the screen by BG_SCROLL_Y for 46 frames. The speed starts at
  * 10.25 lines a frame and drops by 3/16 each frame. */
 static RecompReturn ScoreCardSlideIn(CpuState *cpu) {
+    enum { SPEED = 0x00, SLOWDOWN = 0x02, LINES_FRACTION = 0x04, LINES = 0x06 };
     GUEST_RESUMABLE {
-    SetDp(cpu, 0xcaee, 0x00, SLIDE_SPEED);
-    SetDp(cpu, 0xcaf3, 0x02, SLIDE_SLOWDOWN);
-    StzDp(cpu, 0xcaf8, 0x04);
-    StzDp(cpu, 0xcafa, 0x06);
+    SetDp(cpu, 0xcaee, SPEED, SLIDE_SPEED);
+    SetDp(cpu, 0xcaf3, SLOWDOWN, SLIDE_SLOWDOWN);
+    StzDp(cpu, 0xcaf8, LINES_FRACTION);
+    StzDp(cpu, 0xcafa, LINES);
     LdyImm(cpu, 0xcafc, SLIDE_FRAMES);
     do {
         /* Position += speed, as 8.8 numbers. */
         Phy(cpu, 0xcaff);
-        LdaDp(cpu, 0xcb00, 0x00);
+        LdaDp(cpu, 0xcb00, SPEED);
         Xba(cpu, 0xcb02);
         AndImm(cpu, 0xcb03, 0xff);
         Pha(cpu, 0xcb06);
-        LdaDp(cpu, 0xcb07, 0x00);
+        LdaDp(cpu, 0xcb07, SPEED);
         AndImm(cpu, 0xcb09, 0xff);
-        AddDp(cpu, 0xcb0c, 0x04);
-        StaDp(cpu, 0xcb0f, 0x04);
+        AddDp(cpu, 0xcb0c, LINES_FRACTION);
+        StaDp(cpu, 0xcb0f, LINES_FRACTION);
         Pla(cpu, 0xcb11);
-        AdcDp(cpu, 0xcb12, 0x06);
-        StaDp(cpu, 0xcb14, 0x06);
+        AdcDp(cpu, 0xcb12, LINES);
+        StaDp(cpu, 0xcb14, LINES);
         /* The speed goes down. */
-        LdaDp(cpu, 0xcb16, 0x00);
-        SubDp(cpu, 0xcb18, 0x02);
-        StaDp(cpu, 0xcb1b, 0x00);
-        LdaDp(cpu, 0xcb1d, 0x06);
+        LdaDp(cpu, 0xcb16, SPEED);
+        SubDp(cpu, 0xcb18, SLOWDOWN);
+        StaDp(cpu, 0xcb1b, SPEED);
+        LdaDp(cpu, 0xcb1d, LINES);
         StaAbs(cpu, 0xcb1f, BG_SCROLL_Y);
         JSL_AWAY(0xcb22, AT(KdcFlowFrameStep));
         Ply(cpu, 0xcb26);
@@ -320,24 +351,24 @@ static RecompReturn ScoreCardSlideIn(CpuState *cpu) {
 static RecompReturn ScoreCardGraphicsLoad(CpuState *cpu) {
     GUEST_RESUMABLE {
     StzAbs(cpu, 0xcb48, DIGIT_SET);
-    LdaImm(cpu, 0xcb4b, 0x8c);
-    LdxImm(cpu, 0xcb4e, 0xe478);
+    LdaImm(cpu, 0xcb4b, CARD_TILES_PACKED >> 16);
+    LdxImm(cpu, 0xcb4e, (uint16_t)CARD_TILES_PACKED);
     JSL_AWAY(0xcb51, AT(GraphicsDecode));
     LdaAbs(cpu, 0xcb55, TWO_PLAYER);
     if (!Bne(cpu, 0xcb58)) {
         /* The picture of the current member, from the save memory. */
         LdaAbs(cpu, 0xcb5a, SAVE_MEMBER);
         LdaWordTable(cpu, 0xcb5d, SAVED_MEMBER_PICTURES);
-        StaDp(cpu, 0xcb63, 0x20);
-        SetDp(cpu, 0xcb65, 0x22, 0x70);
-        SetDp(cpu, 0xcb6a, 0x24, 0x1400);
-        SetDp(cpu, 0xcb6f, 0x26, 0x7f);
+        StaDp(cpu, 0xcb63, PICTURE_SOURCE);
+        SetDp(cpu, 0xcb65, PICTURE_SOURCE_BANK, SAVE_MEMORY >> 16);
+        SetDp(cpu, 0xcb6a, PICTURE_TARGET, (uint16_t)MEMBER_PICTURE_TILES);
+        SetDp(cpu, 0xcb6f, PICTURE_TARGET_BANK, MEMBER_PICTURE_TILES >> 16);
         LdaImm(cpu, 0xcb74, 0xf);
         LdxImm(cpu, 0xcb77, 0xe);
         LdyImm(cpu, 0xcb7a, 9);
         GUEST_CALL(JslBody(cpu, 0xcb7d, PictureExpand));
     }
-    GUEST_CALL(QueueUpload(cpu, 0xcb81, 0xcbc8));
+    GUEST_CALL(QueueUpload(cpu, 0xcb81, CARD_TILES_LIST));
     return ScoreCardNameLoad(cpu);
     }
 }
@@ -379,25 +410,25 @@ static RecompReturn ScoreCardMemberLoad(CpuState *cpu) {
     GUEST_RESUMABLE {
     Pha(cpu, 0xccb3);
     SetAbs(cpu, 0xccb4, DIGIT_SET, SECOND_DIGIT_SET);
-    LdaImm(cpu, 0xccba, 0x8c);
-    LdxImm(cpu, 0xccbd, 0xe478);
+    LdaImm(cpu, 0xccba, CARD_TILES_PACKED >> 16);
+    LdxImm(cpu, 0xccbd, (uint16_t)CARD_TILES_PACKED);
     JSL_AWAY(0xccc0, AT(GraphicsDecode));
     /* The picture of the member. */
     Pla(cpu, 0xccc4);
     GUEST_CALL(JslBody(cpu, 0xccc5, MemberPicturePointers));
-    SetDp(cpu, 0xccc9, 0x24, 0x1400);
-    SetDp(cpu, 0xccce, 0x26, 0x7f);
+    SetDp(cpu, 0xccc9, PICTURE_TARGET, (uint16_t)MEMBER_PICTURE_TILES);
+    SetDp(cpu, 0xccce, PICTURE_TARGET_BANK, MEMBER_PICTURE_TILES >> 16);
     LdaImm(cpu, 0xccd3, 0xf);
     LdxImm(cpu, 0xccd6, 0xe);
     LdyImm(cpu, 0xccd9, 9);
     GUEST_CALL(JslBody(cpu, 0xccdc, PictureExpand));
-    GUEST_CALL(QueueUpload(cpu, 0xcce0, 0xcd07));
+    GUEST_CALL(QueueUpload(cpu, 0xcce0, RECORDS_CARD_TILES_LIST));
     /* Normal or extra courses, then the course. */
-    LdaImm(cpu, 0xcce7, 0xcd18);
+    LdaImm(cpu, 0xcce7, RECORDS_NORMAL_COURSE_LIST);
     LdyAbs(cpu, 0xccea, EXTRA_COURSES);
-    if (!Beq(cpu, 0xcced)) LdaImm(cpu, 0xccef, 0xcd21);
+    if (!Beq(cpu, 0xcced)) LdaImm(cpu, 0xccef, RECORDS_EXTRA_COURSE_LIST);
     GUEST_CALL(JslGuest(cpu, 0xccf2, AT(KdcHleUploadListQueue)));
-    LdaAbs(cpu, 0xccf6, RECORDS_COURSE);
+    LdaAbs(cpu, 0xccf6, RECORDS_PAGE);
     AndImm(cpu, 0xccf9, 7);
     LdaWordTable(cpu, 0xccfc, CARD_RECORDS_UPLOADS);
     GUEST_CALL(JslGuest(cpu, 0xcd02, AT(KdcHleUploadListQueue)));
@@ -733,41 +764,42 @@ static RecompReturn ScoreCardBothHolesDraw(CpuState *cpu) {
  * the high byte, frames to wait; Y = y and, in the high byte, whether it gets the mark of a
  * hole in one. Create the number's task. */
 static RecompReturn ScoreNumberCreate(CpuState *cpu) {
-    StaDp(cpu, 0xd081, 0xb6);
-    StxDp(cpu, 0xd083, 0xbc);
-    StyDp(cpu, 0xd085, 0xbe);
+    enum { NUMBER_AND_SOUND = 0xb6, X_AND_DELAY = 0xbc, Y_AND_MARK = 0xbe };
+    StaDp(cpu, 0xd081, NUMBER_AND_SOUND);
+    StxDp(cpu, 0xd083, X_AND_DELAY);
+    StyDp(cpu, 0xd085, Y_AND_MARK);
     /* Split the number into digits and blank the leading zeros. */
     AndImm(cpu, 0xd087, 0xfff);
     GUEST_CALL(JslBody(cpu, 0xd08a, NumberToDigits));
     GUEST_CALL(JslBody(cpu, 0xd08e, NumberBlankZeros));
     GUEST_CALL(CreateTask(cpu, 0xd092, TASK_SCORE_NUMBER));
-    /* Ones to TASK_WORD_C, tens to TASK_WORD_A, hundreds to TASK_WORD_B. */
+    /* Ones, tens, hundreds. */
     for (unsigned i = 0; i < 3; ++i) {
-        LdaDp(cpu, (uint16_t)(0xd099 + 8 * i), (uint16_t)(0x44 - i));
+        LdaDp(cpu, (uint16_t)(0xd099 + 8 * i), (uint16_t)(ONES - i));
         AndImm(cpu, (uint16_t)(0xd09b + 8 * i), 0xff);
-        StaAbsY(cpu, (uint16_t)(0xd09e + 8 * i), (uint16_t)(TASK_WORD_C - 128 * i));
+        StaAbsY(cpu, (uint16_t)(0xd09e + 8 * i), (uint16_t)(NUMBER_ONES - 128 * i));
     }
     /* The place, the delay and the mark from the two bytes of X and Y. */
-    LdaDp(cpu, 0xd0b1, 0xbc);
+    LdaDp(cpu, 0xd0b1, X_AND_DELAY);
     AndImm(cpu, 0xd0b3, 0xff);
-    StaAbsY(cpu, 0xd0b6, TASK_WORD_H);
-    LdaDp(cpu, 0xd0b9, 0xbe);
+    StaAbsY(cpu, 0xd0b6, NUMBER_X);
+    LdaDp(cpu, 0xd0b9, Y_AND_MARK);
     AndImm(cpu, 0xd0bb, 0xff);
-    StaAbsY(cpu, 0xd0be, TASK_WORD_I);
-    LdaDp(cpu, 0xd0c1, 0xbc);
+    StaAbsY(cpu, 0xd0be, NUMBER_Y);
+    LdaDp(cpu, 0xd0c1, X_AND_DELAY);
     AndImm(cpu, 0xd0c3, 0xff00);
     Xba(cpu, 0xd0c6);
-    StaAbsY(cpu, 0xd0c7, TASK_WORD_D);
-    LdaDp(cpu, 0xd0ca, 0xbe);
+    StaAbsY(cpu, 0xd0c7, NUMBER_DELAY);
+    LdaDp(cpu, 0xd0ca, Y_AND_MARK);
     AndImm(cpu, 0xd0cc, 0xff00);
-    StaAbsY(cpu, 0xd0cf, TASK_WORD_E);
+    StaAbsY(cpu, 0xd0cf, NUMBER_HAS_MARK);
     /* The sound: 0 none, 1 a hole, 2 the total. */
-    LdaDp(cpu, 0xd0d2, 0xb6);
+    LdaDp(cpu, 0xd0d2, NUMBER_AND_SOUND);
     AndImm(cpu, 0xd0d4, 0xf000);
     for (unsigned i = 0; i < 4; ++i)
         LsrA(cpu, (uint16_t)(0xd0d7 + i));
     Xba(cpu, 0xd0db);
-    StaAbsY(cpu, 0xd0dc, TASK_CLONE_PARENT);
+    StaAbsY(cpu, 0xd0dc, NUMBER_SOUND);
     return Rts(cpu, 0xd0df);
 }
 
@@ -776,16 +808,16 @@ static RecompReturn ScoreNumberCreate(CpuState *cpu) {
  * tasks are reset. */
 static RecompReturn ScoreNumberTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0xd0e0, TASK_WORD_F, 0);
-    StaAbsY(cpu, 0xd0e6, TASK_WORD_J);
-    StaAbsY(cpu, 0xd0e9, TASK_CLONE_NUMBER);
+    SetAbsY(cpu, 0xd0e0, MARK_TIME, 0);
+    StaAbsY(cpu, 0xd0e6, MARK_STEP);
+    StaAbsY(cpu, 0xd0e9, NUMBER_SHOWN);
     SetTaskUpdate(cpu, 0xd0ec, AT(ScoreNumberUpdate));
     /* Without a delay the number is there at once. */
-    LdaAbsY(cpu, 0xd0f8, TASK_WORD_D);
+    LdaAbsY(cpu, 0xd0f8, NUMBER_DELAY);
     if (!Beq(cpu, 0xd0fb)) {
         JSL_AWAY(0xd0fd, AT(TaskSleep));
         /* The sound; the total also tells the card that all is shown. */
-        LdxAbsY(cpu, 0xd101, TASK_CLONE_PARENT);
+        LdxAbsY(cpu, 0xd101, NUMBER_SOUND);
         if (!Beq(cpu, 0xd104)) {
             LdaImm(cpu, 0xd106, SOUND_SCORE);
             Dex(cpu, 0xd109);
@@ -797,23 +829,23 @@ static RecompReturn ScoreNumberTask(CpuState *cpu) {
         }
         /* A flash for each of the three digits. */
         LdyDp(cpu, 0xd116, DP_TASK);
-        LdxAbsY(cpu, 0xd118, TASK_WORD_H);
-        LdaAbsY(cpu, 0xd11b, TASK_WORD_C);
+        LdxAbsY(cpu, 0xd118, NUMBER_X);
+        LdaAbsY(cpu, 0xd11b, NUMBER_ONES);
         GUEST_CALL(JsrBody(cpu, 0xd11e, ScoreDigitFlashCreate));
-        LdaAbsY(cpu, 0xd121, TASK_WORD_H);
+        LdaAbsY(cpu, 0xd121, NUMBER_X);
         SubImm(cpu, 0xd124, DIGIT_WIDTH);
         Tax(cpu, 0xd128);
-        LdaAbsY(cpu, 0xd129, TASK_WORD_A);
+        LdaAbsY(cpu, 0xd129, NUMBER_TENS);
         GUEST_CALL(JsrBody(cpu, 0xd12c, ScoreDigitFlashCreate));
-        LdaAbsY(cpu, 0xd12f, TASK_WORD_H);
+        LdaAbsY(cpu, 0xd12f, NUMBER_X);
         SubImm(cpu, 0xd132, TWO_DIGITS_WIDTH);
         Tax(cpu, 0xd136);
-        LdaAbsY(cpu, 0xd137, TASK_WORD_B);
+        LdaAbsY(cpu, 0xd137, NUMBER_HUNDREDS);
         GUEST_CALL(JsrBody(cpu, 0xd13a, ScoreDigitFlashCreate));
         SLEEP(0xd13d, 7);
     }
     /* From now on the update draws. */
-    IncAbsX(cpu, 0xd144, TASK_CLONE_NUMBER);
+    IncAbsX(cpu, 0xd144, NUMBER_SHOWN);
     LdyDp(cpu, 0xd147, DP_TASK);
     SetAbsY(cpu, 0xd149, TASK_DELAY, SLEEP_LONG);
     SetTaskResumeHere(cpu, 0xd14f, ScoreNumberTask);
@@ -827,12 +859,12 @@ static RecompReturn ScoreDigitFlashCreate(CpuState *cpu) {
     Pha(cpu, 0xd15d);
     GUEST_CALL(CreateTask(cpu, 0xd15e, TASK_SCORE_FLASH));
     Pla(cpu, 0xd165);
-    StaAbsY(cpu, 0xd166, TASK_WORD_B);
+    StaAbsY(cpu, 0xd166, FLASH_DIGIT);
     Pla(cpu, 0xd169);
-    StaAbsY(cpu, 0xd16a, TASK_WORD_C);
+    StaAbsY(cpu, 0xd16a, FLASH_X);
     LdxDp(cpu, 0xd16d, DP_TASK);
-    LdaAbsX(cpu, 0xd16f, TASK_WORD_I);
-    StaAbsY(cpu, 0xd172, TASK_WORD_D);
+    LdaAbsX(cpu, 0xd16f, NUMBER_Y);
+    StaAbsY(cpu, 0xd172, FLASH_Y);
     Txy(cpu, 0xd175);
     return Rts(cpu, 0xd176);
 }
@@ -840,55 +872,56 @@ static RecompReturn ScoreDigitFlashCreate(CpuState *cpu) {
 /* $83:D177: Update of the task: draw the three digits, 9 pixels apart, and step and draw the
  * mark of a hole in one 30 pixels left of the last digit. */
 static RecompReturn ScoreNumberUpdate(CpuState *cpu) {
+    enum { STEP = 0xb0 };
     /* The digits, once they are to be seen. */
-    LdaAbsY(cpu, 0xd177, TASK_CLONE_NUMBER);
+    LdaAbsY(cpu, 0xd177, NUMBER_SHOWN);
     if (!Beq(cpu, 0xd17a)) {
-        LdaAbsY(cpu, 0xd17c, TASK_WORD_H);
-        LdxAbsY(cpu, 0xd17f, TASK_WORD_C);
+        LdaAbsY(cpu, 0xd17c, NUMBER_X);
+        LdxAbsY(cpu, 0xd17f, NUMBER_ONES);
         GUEST_CALL(JsrBody(cpu, 0xd182, ScoreDigitSprite));
-        LdaAbsY(cpu, 0xd185, TASK_WORD_H);
+        LdaAbsY(cpu, 0xd185, NUMBER_X);
         SubImm(cpu, 0xd188, DIGIT_WIDTH);
-        LdxAbsY(cpu, 0xd18c, TASK_WORD_A);
+        LdxAbsY(cpu, 0xd18c, NUMBER_TENS);
         GUEST_CALL(JsrBody(cpu, 0xd18f, ScoreDigitSprite));
-        LdaAbsY(cpu, 0xd192, TASK_WORD_H);
+        LdaAbsY(cpu, 0xd192, NUMBER_X);
         SubImm(cpu, 0xd195, TWO_DIGITS_WIDTH);
-        LdxAbsY(cpu, 0xd199, TASK_WORD_B);
+        LdxAbsY(cpu, 0xd199, NUMBER_HUNDREDS);
         GUEST_CALL(JsrBody(cpu, 0xd19c, ScoreDigitSprite));
     }
     /* Does it have a mark? */
-    LdaAbsY(cpu, 0xd19f, TASK_WORD_E);
+    LdaAbsY(cpu, 0xd19f, NUMBER_HAS_MARK);
     if (!Beq(cpu, 0xd1a2)) {
         /* Next picture of the mark when its time is over; zero starts the table again. */
-        DecAbsX(cpu, 0xd1a4, TASK_WORD_F);
+        DecAbsX(cpu, 0xd1a4, MARK_TIME);
         if (!Bpl(cpu, 0xd1a7)) {
-            LdaAbsY(cpu, 0xd1a9, TASK_WORD_J);
+            LdaAbsY(cpu, 0xd1a9, MARK_STEP);
             IncA(cpu, 0xd1ac);
             IncA(cpu, 0xd1ad);
             for (;;) {
-                StaAbsY(cpu, 0xd1ae, TASK_WORD_J);
-                StaDp(cpu, 0xd1b1, 0xb0);
+                StaAbsY(cpu, 0xd1ae, MARK_STEP);
+                StaDp(cpu, 0xd1b1, STEP);
                 LdaAbs(cpu, 0xd1b3, DIGIT_SET);
                 LsrA(cpu, 0xd1b6);
-                AddDp(cpu, 0xd1b7, 0xb0);
+                AddDp(cpu, 0xd1b7, STEP);
                 Tax(cpu, 0xd1ba);
                 LdaLongX(cpu, 0xd1bb, MARK_PICTURES);
                 if (Bne(cpu, 0xd1bf)) break;
                 LdaImm(cpu, 0xd1c1, 0);
                 Bra(cpu, 0xd1c4);
             }
-            StaAbsY(cpu, 0xd1c6, TASK_WORD_G);
+            StaAbsY(cpu, 0xd1c6, MARK_PICTURE);
             LdaLongX(cpu, 0xd1c9, MARK_TIMES);
-            StaAbsY(cpu, 0xd1cd, TASK_WORD_F);
+            StaAbsY(cpu, 0xd1cd, MARK_TIME);
         }
         /* Draw the mark left of the number. */
-        LdaAbsY(cpu, 0xd1d0, TASK_CLONE_NUMBER);
+        LdaAbsY(cpu, 0xd1d0, NUMBER_SHOWN);
         if (!Beq(cpu, 0xd1d3)) {
-            LdaAbsY(cpu, 0xd1d5, TASK_WORD_G);
-            StaDp(cpu, 0xd1d8, 0xc0);
-            LdaAbsY(cpu, 0xd1da, TASK_WORD_H);
+            LdaAbsY(cpu, 0xd1d5, MARK_PICTURE);
+            StaDp(cpu, 0xd1d8, SPRITE_LAYOUT);
+            LdaAbsY(cpu, 0xd1da, NUMBER_X);
             SubImm(cpu, 0xd1dd, MARK_DISTANCE);
-            StaDp(cpu, 0xd1e1, 0xc2);
-            LdaAbsY(cpu, 0xd1e3, TASK_WORD_I);
+            StaDp(cpu, 0xd1e1, SPRITE_X);
+            LdaAbsY(cpu, 0xd1e3, NUMBER_Y);
             Tay(cpu, 0xd1e6);
             LdaImm(cpu, 0xd1e7, 0);
             GUEST_CALL(JslGuest(cpu, 0xd1ea, AT(KdcSpriteQueueEnqueue)));
@@ -900,7 +933,7 @@ static RecompReturn ScoreNumberUpdate(CpuState *cpu) {
 /* $83:D1EF: A = x, X = digit, Y = task. Draw a digit of the current set; $A is blank.
  * Returns X = Y = the task. */
 static RecompReturn ScoreDigitSprite(CpuState *cpu) {
-    StaDp(cpu, 0xd1ef, 0xc2);
+    StaDp(cpu, 0xd1ef, SPRITE_X);
     Txa(cpu, 0xd1f1);
     CmpImm(cpu, 0xd1f2, BLANK_DIGIT);
     if (!Bcs(cpu, 0xd1f5)) {
@@ -908,8 +941,8 @@ static RecompReturn ScoreDigitSprite(CpuState *cpu) {
         AddAbs(cpu, 0xd1f8, DIGIT_SET);
         Tax(cpu, 0xd1fc);
         LdaLongX(cpu, 0xd1fd, DIGIT_PICTURES);
-        StaDp(cpu, 0xd201, 0xc0);
-        LdaAbsY(cpu, 0xd203, TASK_WORD_I);
+        StaDp(cpu, 0xd201, SPRITE_LAYOUT);
+        LdaAbsY(cpu, 0xd203, NUMBER_Y);
         Tay(cpu, 0xd206);
         LdaImm(cpu, 0xd207, 0);
         GUEST_CALL(JslGuest(cpu, 0xd20a, AT(KdcSpriteQueueEnqueue)));
@@ -923,14 +956,14 @@ static RecompReturn ScoreDigitSprite(CpuState *cpu) {
  * digit. */
 static RecompReturn ScoreDigitFlashTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0xd262, TASK_WORD_B);
+    LdaAbsY(cpu, 0xd262, FLASH_DIGIT);
     CmpImm(cpu, 0xd265, BLANK_DIGIT);
     if (!Bcs(cpu, 0xd268)) {
         SetTaskUpdate(cpu, 0xd26a, AT(ScoreDigitFlashDraw));
         /* Bright, then fading. */
-        SetAbsY(cpu, 0xd276, TASK_WORD_A, PICTURE_FLASH);
+        SetAbsY(cpu, 0xd276, FLASH_PICTURE, PICTURE_FLASH);
         SLEEP(0xd27c, 3);
-        SetAbsY(cpu, 0xd283, TASK_WORD_A, PICTURE_FLASH_FADES);
+        SetAbsY(cpu, 0xd283, FLASH_PICTURE, PICTURE_FLASH_FADES);
         SLEEP(0xd289, 3);
     }
     LdyDp(cpu, 0xd290, DP_TASK);
@@ -940,11 +973,11 @@ static RecompReturn ScoreDigitFlashTask(CpuState *cpu) {
 
 /* $83:D296: Update of the flash: draw its picture. */
 static RecompReturn ScoreDigitFlashDraw(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd296, TASK_WORD_A);
-    StaDp(cpu, 0xd299, 0xc0);
-    LdaAbsY(cpu, 0xd29b, TASK_WORD_C);
-    StaDp(cpu, 0xd29e, 0xc2);
-    LdaAbsY(cpu, 0xd2a0, TASK_WORD_D);
+    LdaAbsY(cpu, 0xd296, FLASH_PICTURE);
+    StaDp(cpu, 0xd299, SPRITE_LAYOUT);
+    LdaAbsY(cpu, 0xd29b, FLASH_X);
+    StaDp(cpu, 0xd29e, SPRITE_X);
+    LdaAbsY(cpu, 0xd2a0, FLASH_Y);
     Tay(cpu, 0xd2a3);
     LdaImm(cpu, 0xd2a4, 0);
     return JmlBody(cpu, 0xd2a7, KdcSpriteQueueEnqueue);
@@ -1004,8 +1037,8 @@ static RecompReturn ScoreCardAfterHole(CpuState *cpu) {
     StzAbs(cpu, 0xd470, BG_SCROLL_X);
     SetAbs(cpu, 0xd473, BG2_SCROLL_Y, 0x100);
     StzAbs(cpu, 0xd479, BG2_SCROLL_X);
-    StzAbs(cpu, 0xd47c, 0x90);
-    StzAbs(cpu, 0xd47f, 0x8e);
+    StzAbs(cpu, 0xd47c, BG3_SCROLL_Y);
+    StzAbs(cpu, 0xd47f, BG3_SCROLL_X);
     SetAbs(cpu, 0xd482, FADE_REQUEST, FADE_IN);
     JSL_AWAY(0xd488, AT(ScreenFadeInWait));
     JSL_AWAY(0xd48c, AT(KdcFlowFrameStep));
@@ -1032,31 +1065,32 @@ static RecompReturn ScoreCardLeave(CpuState *cpu) {
     }
 }
 
-/* $83:D4BC: A = player. Create his Kirby, the part that follows him and his trail at the
+/* $83:D4BC: A = player. Create his star, his figure on it and the star's sparks at the
  * place that CAMERA_GOAL_X and CAMERA_GOAL_Y hold. */
 static RecompReturn ScoreCardKirbyCreate(CpuState *cpu) {
-    /* He himself; clone number = player. */
-    StaDp(cpu, 0xd4bc, 0x00);
-    LdaImm(cpu, 0xd4be, TASK_CARD_KIRBY);
+    enum { PLAYER = 0x00, STAR = 0xb8 };
+    /* His star; clone number = player. */
+    StaDp(cpu, 0xd4bc, PLAYER);
+    LdaImm(cpu, 0xd4be, TASK_CARD_STAR);
     LdxAbs(cpu, 0xd4c1, CAMERA_GOAL_X);
     LdyAbs(cpu, 0xd4c4, CAMERA_GOAL_Y);
     GUEST_CALL(JslGuest(cpu, 0xd4c7, AT(KdcHleTaskCreateScreen)));
-    LdaDp(cpu, 0xd4cb, 0x00);
+    LdaDp(cpu, 0xd4cb, PLAYER);
     StaAbsY(cpu, 0xd4cd, TASK_CLONE_NUMBER);
-    StyDp(cpu, 0xd4d0, 0xb8);
-    /* The part that goes with him. */
-    LdaImm(cpu, 0xd4d2, TASK_CARD_KIRBY_PART);
+    StyDp(cpu, 0xd4d0, STAR);
+    /* His figure on it. */
+    LdaImm(cpu, 0xd4d2, TASK_CARD_STAR_FIGURE);
     LdxAbs(cpu, 0xd4d5, CAMERA_GOAL_X);
     LdyAbs(cpu, 0xd4d8, CAMERA_GOAL_Y);
     GUEST_CALL(JslGuest(cpu, 0xd4db, AT(KdcHleTaskCreateScreen)));
-    LdaDp(cpu, 0xd4df, 0x00);
+    LdaDp(cpu, 0xd4df, PLAYER);
     StaAbsY(cpu, 0xd4e1, TASK_CLONE_NUMBER);
-    LdaDp(cpu, 0xd4e4, 0xb8);
-    StaAbsY(cpu, 0xd4e6, TASK_WORD_B);
-    /* His trail. */
-    GUEST_CALL(CreateTask(cpu, 0xd4e9, TASK_WINNER_TRAIL));
-    LdaDp(cpu, 0xd4f0, 0xb8);
-    StaAbsY(cpu, 0xd4f2, TASK_WORD_B);
+    LdaDp(cpu, 0xd4e4, STAR);
+    StaAbsY(cpu, 0xd4e6, FOLLOWED_STAR);
+    /* The sparks of the star. */
+    GUEST_CALL(CreateTask(cpu, 0xd4e9, TASK_STAR_SPARKS));
+    LdaDp(cpu, 0xd4f0, STAR);
+    StaAbsY(cpu, 0xd4f2, FOLLOWED_STAR);
     return Rts(cpu, 0xd4f5);
 }
 

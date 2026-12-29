@@ -12,7 +12,7 @@
 
 enum {
     /* Memory and tables. */
-   FADE_REQUEST = 0x7f, PALETTES_CHANGED = 0xa0, 
+    FADE_REQUEST = 0x7f, PALETTES_CHANGED = 0xa0,
     COPY_WARNING_COLORS = 0x98f850,
 
     /* Values. */

@@ -4,6 +4,7 @@
 
 #include "decomp_ball_state.h"
 #include "decomp_scene_memory.h"
+#include "decomp_shot_state.h"
 
 /* Bodies that this unit calls directly, for JslBody and JmlBody. */
 enum {
@@ -25,7 +26,7 @@ enum {                                           /* direct page */
     B_ALONG = 0x76, B_ACROSS = 0x78, B_NORMAL = 0x7a, B_NORMAL_NEW = 0x7c,
 };
 
-#define OBSTACLE_MATRICES 0x889390u
+#define OBSTACLE_MATRICES 0x889390u          /* by direction, twelve bytes for a degree */
 
 static RecompReturn ReflectFromPoint(CpuState *cpu);
 static RecompReturn ArrowTurnMinusY(CpuState *cpu);
@@ -65,13 +66,14 @@ static RecompReturn ReflectFromCellCenter(CpuState *cpu) {
  * the direction to it. The matrix is in rows; the middle column is zero but for the
  * vertical axis. */
 static RecompReturn ReflectFromPoint(CpuState *cpu) {
+    enum { DEGREES_BY_FOUR = 0x00 };
     GUEST_CALL(JslGuest(cpu, 0xe6c1, AT(KdcHleDirection)));
     AslA(cpu, 0xe6c5);
     AslA(cpu, 0xe6c6);
-    StaDp(cpu, 0xe6c7, 0x00);
+    StaDp(cpu, 0xe6c7, DEGREES_BY_FOUR);
     AslA(cpu, 0xe6c9);
     Clc(cpu, 0xe6ca);
-    AdcDp(cpu, 0xe6cb, 0x00);
+    AdcDp(cpu, 0xe6cb, DEGREES_BY_FOUR);
     Tax(cpu, 0xe6cd);
     LdaLongX(cpu, 0xe6ce, OBSTACLE_MATRICES);
     StaDp(cpu, 0xe6d2, M00);
@@ -93,9 +95,9 @@ static RecompReturn ReflectFromPoint(CpuState *cpu) {
     return Rtl(cpu, 0xe700);
 }
 
-/* $82:E701. Carry set if the two spheres at ($00, $04, $08) and ($20, $24, $28) with radii
- * $0C and $2C are closer than the sum of their radii on every axis; $40, $44 and $48 are
- * the offsets and $1C counts the axes that passed. */
+/* $82:E701. Carry set if the two spheres at BALL_X.. and OBSTACLE_X.. are closer than the
+ * sum of their radii on every axis; APART_X.. are the offsets and AXES_NEAR counts the axes
+ * that passed. */
 static RecompReturn SphereTest(CpuState *cpu) {
     StzDp(cpu, 0xe701, AXES_NEAR);
     LdaDp(cpu, 0xe703, BALL_RADIUS);
@@ -165,11 +167,10 @@ static RecompReturn SphereTest(CpuState *cpu) {
     return Rtl(cpu, 0xe7af);
 }
 
-/* $82:E7B0. Exchange momentum along the line between two bodies of velocities ($10, $12,
- * $14) and ($30, $32, $34), with the offsets of SphereTest. Each velocity is turned into
- * axes along and across that line, the components along it are swapped, and both are
- * turned back, to $16-$1A and $36-$3A. The game skips the swap where the masses $0E and
- * $2E differ. */
+/* $82:E7B0. Exchange momentum along the line between two bodies of velocities IN_X.. and
+ * OBJ_X.., with the offsets of SphereTest. Each velocity is turned into axes along and
+ * across that line, the components along it are swapped, and both are turned back, to
+ * OUT_X.. and OBJ_OUT_X.. The game skips the swap where MASS_A and MASS_B differ. */
 static RecompReturn SphereCollision(CpuState *cpu) {
     LdxDp(cpu, 0xe7b0, APART_Y);
     LdaDp(cpu, 0xe7b2, APART_Z);
@@ -379,11 +380,12 @@ static RecompReturn PositionRestore(CpuState *cpu) {
 /* $82:ECFC. Turn the velocity to face side A, by rotating it from the current heading and
  * clearing the axis across. */
 static RecompReturn ArrowTurn(CpuState *cpu) {
+    enum { TURN_BY_SIDE = 0xed06 };
     CmpImm(cpu, 0xecfc, 4);
     if (Bcs(cpu, 0xecff)) return GuestResumeOriginal(cpu, 0xecff);  /* hangs */
     AslA(cpu, 0xed01);
     Tax(cpu, 0xed02);
-    switch (JmpTableX(cpu, 0xed03, 0xed06)) {
+    switch (JmpTableX(cpu, 0xed03, TURN_BY_SIDE)) {
     case 0xed0e: return ArrowTurnMinusY(cpu);
     case 0xed23: return ArrowTurnPlusX(cpu);
     case 0xed13: return ArrowTurnPlusY(cpu);
@@ -450,52 +452,56 @@ static RecompReturn VelocityRotate(CpuState *cpu) {
 
 /* $82:ED4C. (X, Y) turned by A degrees, which may be negative. */
 static RecompReturn VectorRotate(CpuState *cpu) {
-    StxDp(cpu, 0xed4c, 0x4a);
-    StyDp(cpu, 0xed4e, 0x4c);
+    enum {
+        ANGLE = 0x40, X_COS = 0x42, Y_SIN = 0x44, X_SIN = 0x46, Y_COS = 0x48,
+        VECTOR_X = 0x4a, VECTOR_Y = 0x4c,
+    };
+    StxDp(cpu, 0xed4c, VECTOR_X);
+    StyDp(cpu, 0xed4e, VECTOR_Y);
     Tax(cpu, 0xed50);
     Php(cpu, 0xed51);
     NegateIfMinus(cpu, 0xed52);
-    StaDp(cpu, 0xed58, 0x40);
+    StaDp(cpu, 0xed58, ANGLE);
     GUEST_CALL(JslGuest(cpu, 0xed5a, AT(KdcHleCosine)));
-    LdxDp(cpu, 0xed5e, 0x4a);
+    LdxDp(cpu, 0xed5e, VECTOR_X);
     GUEST_CALL(JslGuest(cpu, 0xed60, AT(KdcHleBallFixedMultiply)));
-    StaDp(cpu, 0xed64, 0x42);
-    LdaDp(cpu, 0xed66, 0x40);
+    StaDp(cpu, 0xed64, X_COS);
+    LdaDp(cpu, 0xed66, ANGLE);
     GUEST_CALL(JslGuest(cpu, 0xed68, AT(KdcHleSine)));
-    LdxDp(cpu, 0xed6c, 0x4c);
+    LdxDp(cpu, 0xed6c, VECTOR_Y);
     GUEST_CALL(JslGuest(cpu, 0xed6e, AT(KdcHleBallFixedMultiply)));
-    StaDp(cpu, 0xed72, 0x44);
-    LdaDp(cpu, 0xed74, 0x40);
+    StaDp(cpu, 0xed72, Y_SIN);
+    LdaDp(cpu, 0xed74, ANGLE);
     GUEST_CALL(JslGuest(cpu, 0xed76, AT(KdcHleSine)));
-    LdxDp(cpu, 0xed7a, 0x4a);
+    LdxDp(cpu, 0xed7a, VECTOR_X);
     GUEST_CALL(JslGuest(cpu, 0xed7c, AT(KdcHleBallFixedMultiply)));
-    StaDp(cpu, 0xed80, 0x46);
-    LdaDp(cpu, 0xed82, 0x40);
+    StaDp(cpu, 0xed80, X_SIN);
+    LdaDp(cpu, 0xed82, ANGLE);
     GUEST_CALL(JslGuest(cpu, 0xed84, AT(KdcHleCosine)));
-    LdxDp(cpu, 0xed88, 0x4c);
+    LdxDp(cpu, 0xed88, VECTOR_Y);
     GUEST_CALL(JslGuest(cpu, 0xed8a, AT(KdcHleBallFixedMultiply)));
-    StaDp(cpu, 0xed8e, 0x48);
+    StaDp(cpu, 0xed8e, Y_COS);
     Plp(cpu, 0xed90);
     if (!Bmi(cpu, 0xed91)) {
-        LdaDp(cpu, 0xed93, 0x44);
+        LdaDp(cpu, 0xed93, Y_SIN);
         NegateA(cpu, 0xed95);
         Clc(cpu, 0xed99);
-        AdcDp(cpu, 0xed9a, 0x42);
+        AdcDp(cpu, 0xed9a, X_COS);
         Tax(cpu, 0xed9c);
-        LdaDp(cpu, 0xed9d, 0x46);
+        LdaDp(cpu, 0xed9d, X_SIN);
         Clc(cpu, 0xed9f);
-        AdcDp(cpu, 0xeda0, 0x48);
+        AdcDp(cpu, 0xeda0, Y_COS);
         Tay(cpu, 0xeda2);
         return Rtl(cpu, 0xeda3);
     }
-    LdaDp(cpu, 0xeda4, 0x42);
+    LdaDp(cpu, 0xeda4, X_COS);
     Clc(cpu, 0xeda6);
-    AdcDp(cpu, 0xeda7, 0x44);
+    AdcDp(cpu, 0xeda7, Y_SIN);
     Tax(cpu, 0xeda9);
-    LdaDp(cpu, 0xedaa, 0x46);
+    LdaDp(cpu, 0xedaa, X_SIN);
     NegateA(cpu, 0xedac);
     Clc(cpu, 0xedb0);
-    AdcDp(cpu, 0xedb1, 0x48);
+    AdcDp(cpu, 0xedb1, Y_COS);
     Tay(cpu, 0xedb3);
     return Rtl(cpu, 0xedb4);
 }
@@ -520,84 +526,89 @@ static RecompReturn QuarterBoxTest(CpuState *cpu) {
 /* $82:EDE9. (X, Y) mirrored in a line at angle A: turned by -A, one component negated,
  * turned back. */
 static RecompReturn MirrorInLine(CpuState *cpu) {
-    StaDp(cpu, 0xede9, 0x40);
-    StxDp(cpu, 0xedeb, 0x44);
-    StyDp(cpu, 0xeded, 0x46);
+    enum {
+        ANGLE = 0x40, BACK_ANGLE = 0x42, VECTOR_X = 0x44, VECTOR_Y = 0x46,
+        X_COS = 0x48, X_SIN = 0x4a, Y_COS = 0x4c, Y_SIN = 0x4e,  /* first of VECTOR, then TURNED */
+        COSINE = 0x50, SINE = 0x52, TURNED_X = 0x54, TURNED_Y = 0x56,
+    };
+    StaDp(cpu, 0xede9, ANGLE);
+    StxDp(cpu, 0xedeb, VECTOR_X);
+    StyDp(cpu, 0xeded, VECTOR_Y);
     LdaImm(cpu, 0xedef, 0x0168);
     Sec(cpu, 0xedf2);
-    SbcDp(cpu, 0xedf3, 0x40);
-    StaDp(cpu, 0xedf5, 0x42);
-    LdaDp(cpu, 0xedf7, 0x42);
+    SbcDp(cpu, 0xedf3, ANGLE);
+    StaDp(cpu, 0xedf5, BACK_ANGLE);
+    LdaDp(cpu, 0xedf7, BACK_ANGLE);
     GUEST_CALL(JslGuest(cpu, 0xedf9, AT(KdcHleCosine)));
-    StaDp(cpu, 0xedfd, 0x50);
-    LdxDp(cpu, 0xedff, 0x44);
+    StaDp(cpu, 0xedfd, COSINE);
+    LdxDp(cpu, 0xedff, VECTOR_X);
     GUEST_CALL(JslGuest(cpu, 0xee01, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee05, PRODUCT_HIGH);
     AslA(cpu, 0xee08);
-    StaDp(cpu, 0xee09, 0x48);
-    LdaDp(cpu, 0xee0b, 0x42);
+    StaDp(cpu, 0xee09, X_COS);
+    LdaDp(cpu, 0xee0b, BACK_ANGLE);
     GUEST_CALL(JslGuest(cpu, 0xee0d, AT(KdcHleSine)));
-    StaDp(cpu, 0xee11, 0x52);
-    LdxDp(cpu, 0xee13, 0x44);
+    StaDp(cpu, 0xee11, SINE);
+    LdxDp(cpu, 0xee13, VECTOR_X);
     GUEST_CALL(JslGuest(cpu, 0xee15, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee19, PRODUCT_HIGH);
     AslA(cpu, 0xee1c);
-    StaDp(cpu, 0xee1d, 0x4a);
-    LdaDp(cpu, 0xee1f, 0x52);
-    LdxDp(cpu, 0xee21, 0x46);
+    StaDp(cpu, 0xee1d, X_SIN);
+    LdaDp(cpu, 0xee1f, SINE);
+    LdxDp(cpu, 0xee21, VECTOR_Y);
     GUEST_CALL(JslGuest(cpu, 0xee23, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee27, PRODUCT_HIGH);
     AslA(cpu, 0xee2a);
-    StaDp(cpu, 0xee2b, 0x4e);
-    LdaDp(cpu, 0xee2d, 0x50);
-    LdxDp(cpu, 0xee2f, 0x46);
+    StaDp(cpu, 0xee2b, Y_SIN);
+    LdaDp(cpu, 0xee2d, COSINE);
+    LdxDp(cpu, 0xee2f, VECTOR_Y);
     GUEST_CALL(JslGuest(cpu, 0xee31, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee35, PRODUCT_HIGH);
     AslA(cpu, 0xee38);
-    StaDp(cpu, 0xee39, 0x4c);
-    LdaDp(cpu, 0xee3b, 0x48);
+    StaDp(cpu, 0xee39, Y_COS);
+    LdaDp(cpu, 0xee3b, X_COS);
     Sec(cpu, 0xee3d);
-    SbcDp(cpu, 0xee3e, 0x4e);
-    StaDp(cpu, 0xee40, 0x54);
-    LdaDp(cpu, 0xee42, 0x4a);
+    SbcDp(cpu, 0xee3e, Y_SIN);
+    StaDp(cpu, 0xee40, TURNED_X);
+    LdaDp(cpu, 0xee42, X_SIN);
     Clc(cpu, 0xee44);
-    AdcDp(cpu, 0xee45, 0x4c);
-    StaDp(cpu, 0xee47, 0x56);
-    LdaDp(cpu, 0xee49, 0x40);
+    AdcDp(cpu, 0xee45, Y_COS);
+    StaDp(cpu, 0xee47, TURNED_Y);
+    LdaDp(cpu, 0xee49, ANGLE);
     GUEST_CALL(JslGuest(cpu, 0xee4b, AT(KdcHleCosine)));
-    StaDp(cpu, 0xee4f, 0x50);
-    LdxDp(cpu, 0xee51, 0x54);
+    StaDp(cpu, 0xee4f, COSINE);
+    LdxDp(cpu, 0xee51, TURNED_X);
     GUEST_CALL(JslGuest(cpu, 0xee53, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee57, PRODUCT_HIGH);
     AslA(cpu, 0xee5a);
-    StaDp(cpu, 0xee5b, 0x48);
-    LdaDp(cpu, 0xee5d, 0x40);
+    StaDp(cpu, 0xee5b, X_COS);
+    LdaDp(cpu, 0xee5d, ANGLE);
     GUEST_CALL(JslGuest(cpu, 0xee5f, AT(KdcHleSine)));
-    StaDp(cpu, 0xee63, 0x52);
-    LdxDp(cpu, 0xee65, 0x54);
+    StaDp(cpu, 0xee63, SINE);
+    LdxDp(cpu, 0xee65, TURNED_X);
     GUEST_CALL(JslGuest(cpu, 0xee67, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee6b, PRODUCT_HIGH);
     AslA(cpu, 0xee6e);
-    StaDp(cpu, 0xee6f, 0x4a);
-    LdaDp(cpu, 0xee71, 0x52);
-    LdxDp(cpu, 0xee73, 0x56);
+    StaDp(cpu, 0xee6f, X_SIN);
+    LdaDp(cpu, 0xee71, SINE);
+    LdxDp(cpu, 0xee73, TURNED_Y);
     GUEST_CALL(JslGuest(cpu, 0xee75, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee79, PRODUCT_HIGH);
     AslA(cpu, 0xee7c);
-    StaDp(cpu, 0xee7d, 0x4e);
-    LdaDp(cpu, 0xee7f, 0x50);
-    LdxDp(cpu, 0xee81, 0x56);
+    StaDp(cpu, 0xee7d, Y_SIN);
+    LdaDp(cpu, 0xee7f, COSINE);
+    LdxDp(cpu, 0xee81, TURNED_Y);
     GUEST_CALL(JslGuest(cpu, 0xee83, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xee87, PRODUCT_HIGH);
     AslA(cpu, 0xee8a);
-    StaDp(cpu, 0xee8b, 0x4c);
-    LdaDp(cpu, 0xee8d, 0x48);
+    StaDp(cpu, 0xee8b, Y_COS);
+    LdaDp(cpu, 0xee8d, X_COS);
     Clc(cpu, 0xee8f);
-    AdcDp(cpu, 0xee90, 0x4e);
+    AdcDp(cpu, 0xee90, Y_SIN);
     Tax(cpu, 0xee92);
-    LdaDp(cpu, 0xee93, 0x4a);
+    LdaDp(cpu, 0xee93, X_SIN);
     Sec(cpu, 0xee95);
-    SbcDp(cpu, 0xee96, 0x4c);
+    SbcDp(cpu, 0xee96, Y_COS);
     Tay(cpu, 0xee98);
     return Rtl(cpu, 0xee99);
 }
@@ -605,7 +616,7 @@ static RecompReturn MirrorInLine(CpuState *cpu) {
 /* $82:EE9A. With Spark, remove the object from the cell. Carry set, its task in Y. */
 static RecompReturn SparkDestroyObject(CpuState *cpu) {
     LdaAbs(cpu, 0xee9a, ACTIVE_EFFECT);
-    CmpImm(cpu, 0xee9d, 7);
+    CmpImm(cpu, 0xee9d, SPARK);
     if (!Bne(cpu, 0xeea0)) {
         LoadCellObject(cpu, 0xeea2);
         LdaAbsX(cpu, 0xeeac, OBJECT_TASK);
@@ -634,66 +645,71 @@ static RecompReturn SparkDestroyObject(CpuState *cpu) {
 
 /* $82:EED8 */
 static RecompReturn ImpactEffect(CpuState *cpu) {
-    LdaImm(cpu, 0xeed8, 0x002f);
+    enum { TASK_WALL_HIT_STAR = 0x2f, IMPACT_HEADING = TASK_WORD_B };
+    LdaImm(cpu, 0xeed8, TASK_WALL_HIT_STAR);
     GUEST_CALL(JslGuest(cpu, 0xeedb, AT(KdcHleTaskCreateWorld)));
     LdaAbs(cpu, 0xeedf, LIVE_PLAYER);
     StaAbsY(cpu, 0xeee2, TASK_PLAYER);
     LdaAbs(cpu, 0xeee5, HEADING_HALF_STEP);
     LsrA(cpu, 0xeee8);
-    StaAbsY(cpu, 0xeee9, TASK_WORD_B);
+    StaAbsY(cpu, 0xeee9, IMPACT_HEADING);
     return Rtl(cpu, 0xeeec);
 }
 
 /* $82:EF23. Scale (X, Y) up until |X| + |Y| reaches A; at rest, take the last heading. */
 static RecompReturn MinimumSpeed(CpuState *cpu) {
-    StxDp(cpu, 0xef23, 0xb2);
-    StyDp(cpu, 0xef25, 0xb4);
-    StaDp(cpu, 0xef27, 0xbe);
-    LdaDp(cpu, 0xef29, 0xb2);
+    enum {
+        VECTOR_X = 0xb2, VECTOR_Y = 0xb4, SIZE_X = 0xb6, SIZE_Y = 0xb8, SUM_X = 0xba,
+        SUM_Y = 0xbc, LEAST_SUM = 0xbe,
+    };
+    StxDp(cpu, 0xef23, VECTOR_X);
+    StyDp(cpu, 0xef25, VECTOR_Y);
+    StaDp(cpu, 0xef27, LEAST_SUM);
+    LdaDp(cpu, 0xef29, VECTOR_X);
     NegateIfMinus(cpu, 0xef2b);
-    StaDp(cpu, 0xef31, 0xb6);
-    LdaDp(cpu, 0xef33, 0xb4);
+    StaDp(cpu, 0xef31, SIZE_X);
+    LdaDp(cpu, 0xef33, VECTOR_Y);
     NegateIfMinus(cpu, 0xef35);
-    StaDp(cpu, 0xef3b, 0xb8);
+    StaDp(cpu, 0xef3b, SIZE_Y);
     Clc(cpu, 0xef3d);
-    AdcDp(cpu, 0xef3e, 0xb6);
-    CmpDp(cpu, 0xef40, 0xbe);
+    AdcDp(cpu, 0xef3e, SIZE_X);
+    CmpDp(cpu, 0xef40, LEAST_SUM);
     if (!Bcs(cpu, 0xef42)) {
         CmpImm(cpu, 0xef44, 0);
         if (!Bne(cpu, 0xef47)) {
             LdaAbs(cpu, 0xef49, LAST_HEADING);
             GUEST_CALL(JslGuest(cpu, 0xef4c, AT(KdcHleCosine)));
-            LdxDp(cpu, 0xef50, 0xbe);
+            LdxDp(cpu, 0xef50, LEAST_SUM);
             GUEST_CALL(JslGuest(cpu, 0xef52, AT(KdcHleMultiplySigned)));
             LdxAbs(cpu, 0xef56, PRODUCT_HIGH);
             Phx(cpu, 0xef59);
             LdaAbs(cpu, 0xef5a, LAST_HEADING);
             GUEST_CALL(JslGuest(cpu, 0xef5d, AT(KdcHleSine)));
-            LdxDp(cpu, 0xef61, 0xbe);
+            LdxDp(cpu, 0xef61, LEAST_SUM);
             GUEST_CALL(JslGuest(cpu, 0xef63, AT(KdcHleMultiplySigned)));
             LdyAbs(cpu, 0xef67, PRODUCT_HIGH);
             Plx(cpu, 0xef6a);
             Bra(cpu, 0xef6b);
         } else {
-            StzDp(cpu, 0xef6d, 0xba);
-            StzDp(cpu, 0xef6f, 0xbc);
+            StzDp(cpu, 0xef6d, SUM_X);
+            StzDp(cpu, 0xef6f, SUM_Y);
             Clc(cpu, 0xef71);
             do {
-                LdaDp(cpu, 0xef72, 0xba);
-                AdcDp(cpu, 0xef74, 0xb6);
-                StaDp(cpu, 0xef76, 0xba);
-                LdaDp(cpu, 0xef78, 0xbc);
-                AdcDp(cpu, 0xef7a, 0xb8);
-                StaDp(cpu, 0xef7c, 0xbc);
-                AdcDp(cpu, 0xef7e, 0xba);
-                CmpDp(cpu, 0xef80, 0xbe);
+                LdaDp(cpu, 0xef72, SUM_X);
+                AdcDp(cpu, 0xef74, SIZE_X);
+                StaDp(cpu, 0xef76, SUM_X);
+                LdaDp(cpu, 0xef78, SUM_Y);
+                AdcDp(cpu, 0xef7a, SIZE_Y);
+                StaDp(cpu, 0xef7c, SUM_Y);
+                AdcDp(cpu, 0xef7e, SUM_X);
+                CmpDp(cpu, 0xef80, LEAST_SUM);
             } while (Bcc(cpu, 0xef82));
-            LdaDp(cpu, 0xef84, 0xba);
-            LdxDp(cpu, 0xef86, 0xb2);
+            LdaDp(cpu, 0xef84, SUM_X);
+            LdxDp(cpu, 0xef86, VECTOR_X);
             NegateIfMinus(cpu, 0xef88);
             Tax(cpu, 0xef8e);
-            LdaDp(cpu, 0xef8f, 0xbc);
-            LdyDp(cpu, 0xef91, 0xb4);
+            LdaDp(cpu, 0xef8f, SUM_Y);
+            LdyDp(cpu, 0xef91, VECTOR_Y);
             NegateIfMinus(cpu, 0xef93);
             Tay(cpu, 0xef99);
         }
@@ -703,28 +719,29 @@ static RecompReturn MinimumSpeed(CpuState *cpu) {
 
 /* $82:EF9B. X at least as large as |A|, by adding A to itself. */
 static RecompReturn PairMinimum(CpuState *cpu) {
+    enum { STEP = 0xb0, SIZE = 0xb6, LEAST_SIZE = 0xb8 };
     Pha(cpu, 0xef9b);
-    StaDp(cpu, 0xef9c, 0xb6);
+    StaDp(cpu, 0xef9c, SIZE);
     Txa(cpu, 0xef9e);
     NegateIfMinus(cpu, 0xef9f);
-    StaDp(cpu, 0xefa5, 0xb8);
-    LdaDp(cpu, 0xefa7, 0xb6);
+    StaDp(cpu, 0xefa5, LEAST_SIZE);
+    LdaDp(cpu, 0xefa7, SIZE);
     NegateIfMinus(cpu, 0xefa9);
-    StaDp(cpu, 0xefaf, 0xb6);
-    CmpDp(cpu, 0xefb1, 0xb8);
+    StaDp(cpu, 0xefaf, SIZE);
+    CmpDp(cpu, 0xefb1, LEAST_SIZE);
     if (!Bcs(cpu, 0xefb3)) {
         CmpImm(cpu, 0xefb5, 0);
         if (!Bne(cpu, 0xefb8)) {
             Pla(cpu, 0xefba);
-            StxDp(cpu, 0xefbb, 0xb6);
+            StxDp(cpu, 0xefbb, SIZE);
             Bra(cpu, 0xefbd);
             return Rtl(cpu, 0xefce);
         }
-        StaDp(cpu, 0xefbf, 0xb0);
+        StaDp(cpu, 0xefbf, STEP);
         Clc(cpu, 0xefc1);
         do {
-            AdcDp(cpu, 0xefc2, 0xb0);
-            CmpDp(cpu, 0xefc4, 0xb8);
+            AdcDp(cpu, 0xefc2, STEP);
+            CmpDp(cpu, 0xefc4, LEAST_SIZE);
         } while (Bcc(cpu, 0xefc6));
     }
     Plx(cpu, 0xefc8);

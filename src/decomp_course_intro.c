@@ -11,8 +11,36 @@
 
 enum {
     /* Memory and tables. */
+    FADE_REQUEST = 0x7f,
+    /* Priority of the sprites of many layouts, which name one of these words. */
+    LETTERS = 0x7f1800, LETTERS_LOWER = 0x7f1810,   /* tile numbers, one row for each half */
+    TITLE = SCREEN_TILES, TITLE_LOWER = SCREEN_TILES + 0x20,
+    MESSAGE_COLORS = 0x98f858,
+    /* Task words of a shadow. */
+    WHICH_KIRBY = TASK_WORD_A,              /* 0: the first, 1: the second */
+    KIRBY_TASK = TASK_WORD_B,
+
+    /* Tables in this bank, one word for each course. */
+    SHADOW_HEIGHTS = 0x86f8fe, SHADOW_SCRIPTS = 0xf1b7, FOE_LISTS = 0x86fe75,
+
+    /* Compressed pictures. */
+    MESSAGE_PICTURE = 0xeaca, MESSAGE_PICTURE_BANK = 0x93,
+    INTRO_TILES = 0xc57d, INTRO_TILES_BANK = 0x91,
+    BACKGROUND_MAPS = 0xd85c, BACKGROUND_MAPS_BANK = 0x93,
+
+    /* Upload lists in this bank. */
+    MESSAGE_UPLOAD = 0x8035,
+    TILES_UPLOAD = 0xfda5,                  /* for the backgrounds and the sprites */
+    MAPS_UPLOAD = 0xfdd6,                   /* map of layer 2, and an empty title */
+    FRONT_MAP_UPLOAD = 0xfde9, FRONT_MAP_LARGE_UPLOAD = 0xfdf2,
+    EFFECTS_UPLOAD = 0xfd9c,                /* the stars and puffs of every scene */
+    TITLE_UPLOAD = 0xfe64,
+
+    /* Sprite layouts. */
+    LAYOUTS_SHADOW = 0x9351, LAYOUTS_SHADOW_2 = 0x9365,
 
     /* Values. */
+    FADE_IN = 0x101, FOURTH_TWO_PLAYER_COURSE = 0x13, FOURTH_TWO_PLAYER_EXTRA = 0x1b,
     COURSE_WITH_DEDEDE = 7, TASK_INTRO_PICTURE = 0xc4, TASK_INTRO_KIRBY = 0xc5,
     INTRO_SKIP_BUTTONS = 0xd0c0,
 };
@@ -31,15 +59,15 @@ static RecompReturn RegionErrorShow(CpuState *cpu) {
     LdyImm(cpu, 0x800a, 0x5800);
     GUEST_CALL(JslBody(cpu, 0x800d, Layer3Setup));
     /* Decode the message and upload it. */
-    LdaImm(cpu, 0x8011, 0x93);
-    LdxImm(cpu, 0x8014, 0xeaca);
+    LdaImm(cpu, 0x8011, MESSAGE_PICTURE_BANK);
+    LdxImm(cpu, 0x8014, MESSAGE_PICTURE);
     JSL_AWAY(0x8017, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0x801b, 0x8035));
+    GUEST_CALL(QueueUpload(cpu, 0x801b, MESSAGE_UPLOAD));
     /* Five colors, written straight into the palette copy. */
     LdxImm(cpu, 0x8022, 8);
     do {
         Pha(cpu, 0x8025);
-        LdaLongX(cpu, 0x8026, 0x98f858);
+        LdaLongX(cpu, 0x8026, MESSAGE_COLORS);
         StaAbsX(cpu, 0x802a, PALETTE_COLORS);
         Dex(cpu, 0x802d);
         Dex(cpu, 0x802e);
@@ -49,21 +77,21 @@ static RecompReturn RegionErrorShow(CpuState *cpu) {
     }
 }
 
-/* $86:F16D: Task type $C7: the shadow of a Kirby, on the ground. TASK_WORD_A = 0 for the
- * first Kirby, 1 for the second; TASK_WORD_B = the task of that Kirby. Takes its height from
- * the table at $86:F8FE and jumps to the script of COURSE. */
+/* $86:F16D: Task type $C7: the shadow of a Kirby, on the ground. WHICH_KIRBY and
+ * KIRBY_TASK are set by the creator. Takes its height from a table and jumps to the script
+ * of COURSE. */
 static RecompReturn IntroShadowTask(CpuState *cpu) {
     SetAbsY(cpu, 0xf16d, TASK_SPRITE_BUCKET, 6);
-    SetAbsY(cpu, 0xf173, TASK_LAYOUTS, 0x9351);
+    SetAbsY(cpu, 0xf173, TASK_LAYOUTS, LAYOUTS_SHADOW);
     /* The second Kirby has his own shadow shape. */
-    LdaAbsY(cpu, 0xf179, TASK_WORD_A);
-    if (!Beq(cpu, 0xf17c)) SetAbsY(cpu, 0xf17e, TASK_LAYOUTS, 0x9365);
+    LdaAbsY(cpu, 0xf179, WHICH_KIRBY);
+    if (!Beq(cpu, 0xf17c)) SetAbsY(cpu, 0xf17e, TASK_LAYOUTS, LAYOUTS_SHADOW_2);
     SetAbsY(cpu, 0xf184, TASK_ANIMATION, 0);
     GUEST_CALL(JslBody(cpu, 0xf18a, TaskMotionClear));
     SetTaskDraw(cpu, 0xf18e, AT(TaskMotionDrawScreen));
     /* The ground is at another height in each course. */
     LdxAbs(cpu, 0xf19a, COURSE_WORD);
-    LdaLongX(cpu, 0xf19d, 0x86f8fe);
+    LdaLongX(cpu, 0xf19d, SHADOW_HEIGHTS);
     StaAbsY(cpu, 0xf1a1, TASK_SCREEN_Y);
     SetAbsY(cpu, 0xf1a4, TASK_SCREEN_Y_FRACTION, 0);
     /* One script per course. */
@@ -72,7 +100,7 @@ static RecompReturn IntroShadowTask(CpuState *cpu) {
     while (Bcs(cpu, 0xf1b0)) {}
     AslA(cpu, 0xf1b2);
     Tax(cpu, 0xf1b3);
-    return JmpTableAway(cpu, 0xf1b4, 0xf1b7);
+    return JmpTableAway(cpu, 0xf1b4, SHADOW_SCRIPTS);
 }
 
 /* $86:F1F7: Y = shadow. The path of both shadows in the two-player scene of course 3 (COURSE
@@ -80,7 +108,7 @@ static RecompReturn IntroShadowTask(CpuState *cpu) {
  * Kirby. */
 static RecompReturn IntroShadowCourse2P3(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0xf1f7, TASK_WORD_A);
+    LdaAbsY(cpu, 0xf1f7, WHICH_KIRBY);
     if (!Beq(cpu, 0xf1fa)) {
         JmpAbs(cpu, 0xf1fc);
     } else {
@@ -175,7 +203,7 @@ static RecompReturn IntroShadowCourse2P3(CpuState *cpu) {
  * 19), in places on the course because that scene scrolls. */
 static RecompReturn IntroShadowCourse2P4(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0xf3ff, TASK_WORD_A);
+    LdaAbsY(cpu, 0xf3ff, WHICH_KIRBY);
     if (!Beq(cpu, 0xf402)) {
         JmpAbs(cpu, 0xf404);
     } else {
@@ -240,7 +268,7 @@ static RecompReturn IntroShadowCourse2P4(CpuState *cpu) {
  * 17). */
 static RecompReturn IntroShadowCourse2P2(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0xf545, TASK_WORD_A);
+    LdaAbsY(cpu, 0xf545, WHICH_KIRBY);
     if (!Beq(cpu, 0xf548)) {
         JmpAbs(cpu, 0xf54a);
     } else {
@@ -307,7 +335,7 @@ static RecompReturn IntroShadowCourse2P2(CpuState *cpu) {
  * 16). */
 static RecompReturn IntroShadowCourse2P1(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0xf693, TASK_WORD_A);
+    LdaAbsY(cpu, 0xf693, WHICH_KIRBY);
     if (!Beq(cpu, 0xf696)) {
         JmpAbs(cpu, 0xf698);
     } else {
@@ -408,26 +436,27 @@ static RecompReturn IntroShadowCourse2P1(CpuState *cpu) {
 }
 
 /* $86:F8B3: Task type $C8, and the shadow script of solo courses 1, 7 and 8: a shadow that
- * keeps its height and copies the X of the task in TASK_WORD_B, until that task sets its
- * TASK_WORD_A. TASK_WORD_A = 0 or 1 selects the shape. */
+ * keeps its height and copies the X of KIRBY_TASK, until that task sets its own word
+ * SHADOW_ENDS. WHICH_KIRBY selects the shape. */
 static RecompReturn IntroDropShadowTask(CpuState *cpu) {
+    enum { SHADOW_ENDS = TASK_WORD_A };
     GUEST_RESUMABLE {
     GUEST_CALL(JslBody(cpu, 0xf8b3, TaskMotionClear));
     SetTaskDraw(cpu, 0xf8b7, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xf8c3, TASK_SPRITE_BUCKET, 4);
-    SetAbsY(cpu, 0xf8c9, TASK_LAYOUTS, 0x9351);
+    SetAbsY(cpu, 0xf8c9, TASK_LAYOUTS, LAYOUTS_SHADOW);
     /* The second Kirby has his own shape. */
-    LdaAbsY(cpu, 0xf8cf, TASK_WORD_A);
-    if (!Beq(cpu, 0xf8d2)) SetAbsY(cpu, 0xf8d4, TASK_LAYOUTS, 0x9365);
+    LdaAbsY(cpu, 0xf8cf, WHICH_KIRBY);
+    if (!Beq(cpu, 0xf8d2)) SetAbsY(cpu, 0xf8d4, TASK_LAYOUTS, LAYOUTS_SHADOW_2);
     SetAbsY(cpu, 0xf8da, TASK_ANIMATION, 0);
     /* Only the horizontal place follows. */
-    LdxAbsY(cpu, 0xf8e0, TASK_WORD_B);
+    LdxAbsY(cpu, 0xf8e0, KIRBY_TASK);
     do {
         LdaAbsX(cpu, 0xf8e3, TASK_SCREEN_X);
         StaAbsY(cpu, 0xf8e6, TASK_SCREEN_X);
         SLEEP(0xf8e9, 0);
-        LdxAbsY(cpu, 0xf8f0, TASK_WORD_B);
-        LdaAbsX(cpu, 0xf8f3, TASK_WORD_A);
+        LdxAbsY(cpu, 0xf8f0, KIRBY_TASK);
+        LdaAbsX(cpu, 0xf8f3, SHADOW_ENDS);
     } while (Beq(cpu, 0xf8f6));
     LdyDp(cpu, 0xf8f8, DP_TASK);
     return JmlBody(cpu, 0xf8fa, KdcHleTaskFree);
@@ -571,19 +600,20 @@ static RecompReturn IntroShadowSolo2(CpuState *cpu) {
 }
 
 /* $86:FBC3: Y = shadow. Solo course 4: stay one pixel under Kirby, and six pixels under him
- * once he sets TASK_WORD_H because he is dizzy. */
+ * once he sets KIRBY_IS_DIZZY. */
 static RecompReturn IntroShadowSolo4(CpuState *cpu) {
+    enum { PIXELS_BELOW = TASK_WORD_A, KIRBY_IS_DIZZY = TASK_WORD_H };
     GUEST_RESUMABLE {
     /* One pixel under Kirby while he is a tornado. */
-    SetAbsY(cpu, 0xfbc3, TASK_WORD_A, 1);
+    SetAbsY(cpu, 0xfbc3, PIXELS_BELOW, 1);
     SetTaskUpdate(cpu, 0xfbc9, AT(IntroShadowFollow));
     do {
         SLEEP(0xfbd5, 0);
-        LdxAbsY(cpu, 0xfbdc, TASK_WORD_B);
-        LdaAbsX(cpu, 0xfbdf, TASK_WORD_H);
+        LdxAbsY(cpu, 0xfbdc, KIRBY_TASK);
+        LdaAbsX(cpu, 0xfbdf, KIRBY_IS_DIZZY);
     } while (Beq(cpu, 0xfbe2));
     /* He now draws six pixels higher, so go lower. */
-    SetAbsY(cpu, 0xfbe4, TASK_WORD_A, 6);
+    SetAbsY(cpu, 0xfbe4, PIXELS_BELOW, 6);
     LdyDp(cpu, 0xfbea, DP_TASK);
     SetAbsY(cpu, 0xfbec, TASK_DELAY, 0x7fff);
     SetTaskResumeHere(cpu, 0xfbf2, IntroShadowSolo4);
@@ -594,9 +624,10 @@ static RecompReturn IntroShadowSolo4(CpuState *cpu) {
 /* $86:FBFF: Y = shadow. Solo course 5: follow Kirby while he hops, then take the path of his
  * last three bounces. */
 static RecompReturn IntroShadowSolo5(CpuState *cpu) {
+    enum { PIXELS_BELOW = TASK_WORD_A };
     GUEST_RESUMABLE {
     /* Follow him through the hops. */
-    SetAbsY(cpu, 0xfbff, TASK_WORD_A, 1);
+    SetAbsY(cpu, 0xfbff, PIXELS_BELOW, 1);
     SetTaskUpdate(cpu, 0xfc05, AT(IntroShadowFollow));
     SLEEP(0xfc11, 67);
     SLEEP(0xfc18, 199);
@@ -619,13 +650,14 @@ static RecompReturn IntroShadowSolo5(CpuState *cpu) {
     }
 }
 
-/* $86:FC80: Y = shadow, an update routine. Copies the place of the task in TASK_WORD_B,
- * TASK_WORD_A pixels lower. */
+/* $86:FC80: Y = shadow, an update routine. Copies the place of KIRBY_TASK, PIXELS_BELOW
+ * lower. */
 static RecompReturn IntroShadowFollow(CpuState *cpu) {
-    LdaAbsY(cpu, 0xfc80, TASK_WORD_B);
+    enum { PIXELS_BELOW = TASK_WORD_A };
+    LdaAbsY(cpu, 0xfc80, KIRBY_TASK);
     Tax(cpu, 0xfc83);
     LdaAbsX(cpu, 0xfc84, TASK_SCREEN_Y);
-    AddAbsY(cpu, 0xfc87, TASK_WORD_A);
+    AddAbsY(cpu, 0xfc87, PIXELS_BELOW);
     StaAbsY(cpu, 0xfc8b, TASK_SCREEN_Y);
     LdaAbsX(cpu, 0xfc8e, TASK_SCREEN_X);
     StaAbsY(cpu, 0xfc91, TASK_SCREEN_X);
@@ -640,17 +672,17 @@ static RecompReturn CourseIntroRun(CpuState *cpu) {
     /* The title and the foes of this course. */
     GUEST_CALL(JsrBody(cpu, 0xfc98, CourseIntroTitle));
     LdxAbs(cpu, 0xfc9b, COURSE_WORD);
-    LdaLongX(cpu, 0xfc9e, 0x86fe75);
-    LdyImm(cpu, 0xfca2, 0x86);
+    LdaLongX(cpu, 0xfc9e, FOE_LISTS);
+    LdyImm(cpu, 0xfca2, BANK_OF(CourseIntroRun));
     GUEST_CALL(JslBody(cpu, 0xfca5, IntroFoesBuild));
     /* No last foe yet. */
     SetAbs(cpu, 0xfca9, LAST_FOE_TASK, 0xffff);
-    SetAbs(cpu, 0xfcaf, 0x697a, 2);
+    SetAbs(cpu, 0xfcaf, FOE_STAR_PRIORITY, 2);
     /* The fixed picture and the first Kirby; he starts the other actors. */
     GUEST_CALL(CreateTask(cpu, 0xfcb5, TASK_INTRO_PICTURE));
     LdaImm(cpu, 0xfcbc, TASK_INTRO_KIRBY);
     GUEST_CALL(JslGuest(cpu, 0xfcbf, AT(KdcHleTaskCreateScreen)));
-    SetAbs(cpu, 0xfcc3, 0x7f, 0x101);
+    SetAbs(cpu, 0xfcc3, FADE_REQUEST, FADE_IN);
     /* Music, cup pictures, fade in. */
     GUEST_CALL(PlayMusic(cpu, 0xfcc9, 0x93));
     LdaImm(cpu, 0xfcd0, 0);
@@ -662,12 +694,12 @@ static RecompReturn CourseIntroRun(CpuState *cpu) {
         LdaAbs(cpu, 0xfcde, INTRO_DONE);
         if (Bne(cpu, 0xfce1)) break;
         JSL_AWAY(0xfce3, AT(KdcFlowFrameStep));
-        LdaAbs(cpu, 0xfce7, 0x6b);
+        LdaAbs(cpu, 0xfce7, PAD_PRESSED);
         AndImm(cpu, 0xfcea, INTRO_SKIP_BUTTONS);
     } while (Beq(cpu, 0xfced));
     /* Fade out and clean up. */
     JSL_AWAY(0xfcef, AT(ScreenFadeOut));
-    SetAbs(cpu, 0xfcf3, 0xeceb, 3);
+    SetAbs(cpu, 0xfcf3, LAYOUT_PRIORITY, 3);
     StzAbs(cpu, 0xfcf9, INTRO_DONE);
     StzAbs(cpu, 0xfcfc, INTRO_RUNNING);
     return Rtl(cpu, 0xfcff);
@@ -690,25 +722,25 @@ static RecompReturn CourseIntroLoad(CpuState *cpu) {
     LdaImm(cpu, 0xfd19, 0);
     JSL_AWAY(0xfd1c, AT(GraphicsLoad));
     /* The pictures of the actors. */
-    LdaImm(cpu, 0xfd20, 0x91);
-    LdxImm(cpu, 0xfd23, 0xc57d);
+    LdaImm(cpu, 0xfd20, INTRO_TILES_BANK);
+    LdxImm(cpu, 0xfd23, INTRO_TILES);
     JSL_AWAY(0xfd26, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xfd2a, 0xfda5));
+    GUEST_CALL(QueueUpload(cpu, 0xfd2a, TILES_UPLOAD));
     /* The background and its map. */
-    LdaImm(cpu, 0xfd31, 0x93);
-    LdxImm(cpu, 0xfd34, 0xd85c);
+    LdaImm(cpu, 0xfd31, BACKGROUND_MAPS_BANK);
+    LdxImm(cpu, 0xfd34, BACKGROUND_MAPS);
     JSL_AWAY(0xfd37, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xfd3b, 0xfdd6));
-    /* The fourth two-player course uses its own colors list. */
-    LdaImm(cpu, 0xfd42, 0xfde9);
+    GUEST_CALL(QueueUpload(cpu, 0xfd3b, MAPS_UPLOAD));
+    /* The scene of the fourth two-player course scrolls: its front map is twice as large. */
+    LdaImm(cpu, 0xfd42, FRONT_MAP_UPLOAD);
     LdxAbs(cpu, 0xfd45, COURSE);
-    CpxImm(cpu, 0xfd48, 0x1b);
+    CpxImm(cpu, 0xfd48, FOURTH_TWO_PLAYER_EXTRA);
     if (!Beq(cpu, 0xfd4b)) {
-        CpxImm(cpu, 0xfd4d, 0x13);
-        if (Bne(cpu, 0xfd50)) goto at_fd55;
+        CpxImm(cpu, 0xfd4d, FOURTH_TWO_PLAYER_COURSE);
+        if (Bne(cpu, 0xfd50)) goto upload_front_map;
     }
-    LdaImm(cpu, 0xfd52, 0xfdf2);
-at_fd55:
+    LdaImm(cpu, 0xfd52, FRONT_MAP_LARGE_UPLOAD);
+upload_front_map:
     GUEST_CALL(JslGuest(cpu, 0xfd55, AT(KdcHleUploadListQueue)));
     /* The introduction is running and not done. */
     LdaImm(cpu, 0xfd59, 0);
@@ -734,14 +766,14 @@ at_fd55:
     LdaImm(cpu, 0xfd8c, 0xe0);
     StaLong(cpu, 0xfd8e, COLDATA);
     Rep(cpu, 0xfd92, 0x20);
-    /* The last upload: the title layer starts empty. */
-    GUEST_CALL(QueueUpload(cpu, 0xfd94, 0xfd9c));
+    /* The effects that every scene uses. */
+    GUEST_CALL(QueueUpload(cpu, 0xfd94, EFFECTS_UPLOAD));
     return Rts(cpu, 0xfd9b);
     }
 }
 
-/* $86:FDFB: Solo courses only: puts the name of the course together from letter tiles in
- * $7F1800 and uploads it. Extra courses get one more word in front. */
+/* $86:FDFB: Solo courses only: puts the name of the course together from the letter tiles in
+ * LETTERS and uploads it. Extra courses get one more word in front. */
 static RecompReturn CourseIntroTitle(CpuState *cpu) {
     /* Two-player courses have no title. */
     LdaAbs(cpu, 0xfdfb, TWO_PLAYER);
@@ -749,7 +781,7 @@ static RecompReturn CourseIntroTitle(CpuState *cpu) {
     /* Clear the title. */
     LdxImm(cpu, 0xfe01, 0x38);
     do {
-        StzAbsX(cpu, 0xfe04, SCREEN_TILES);
+        StzAbsX(cpu, 0xfe04, TITLE);
         Dex(cpu, 0xfe07);
         Dex(cpu, 0xfe08);
     } while (Bpl(cpu, 0xfe09));
@@ -773,20 +805,20 @@ static RecompReturn CourseIntroTitle(CpuState *cpu) {
     Tax(cpu, 0xfe32);
     LdaImm(cpu, 0xfe33, 1);
     GUEST_CALL(JsrBody(cpu, 0xfe36, CourseIntroTitleWord));
-    GUEST_CALL(QueueUpload(cpu, 0xfe39, 0xfe64));
+    GUEST_CALL(QueueUpload(cpu, 0xfe39, TITLE_UPLOAD));
     return Rts(cpu, 0xfe40);
 }
 
-/* $86:FE41: A = letters to copy, X = offset of the first in the tile rows at $7F1800, Y =
- * offset in the title. Copies the two rows of a word and a blank. Returns Y after it. */
+/* $86:FE41: A = letters to copy, X = offset of the first in LETTERS, Y = offset
+ * in the title. Copies the two rows of a word and a blank. Returns Y after it. */
 static RecompReturn CourseIntroTitleWord(CpuState *cpu) {
     do {
         /* The upper and the lower half of the letter. */
         Pha(cpu, 0xfe41);
-        LdaLongX(cpu, 0xfe42, 0x7f1800);
-        StaAbsY(cpu, 0xfe46, SCREEN_TILES);
-        LdaLongX(cpu, 0xfe49, 0x7f1810);
-        StaAbsY(cpu, 0xfe4d, 0xdafc);
+        LdaLongX(cpu, 0xfe42, LETTERS);
+        StaAbsY(cpu, 0xfe46, TITLE);
+        LdaLongX(cpu, 0xfe49, LETTERS_LOWER);
+        StaAbsY(cpu, 0xfe4d, TITLE_LOWER);
         Inx(cpu, 0xfe50);
         Inx(cpu, 0xfe51);
         Iny(cpu, 0xfe52);
@@ -795,8 +827,8 @@ static RecompReturn CourseIntroTitleWord(CpuState *cpu) {
         DecA(cpu, 0xfe55);
     } while (Bne(cpu, 0xfe56));
     /* A blank after the word. */
-    SetAbsY(cpu, 0xfe58, SCREEN_TILES, 0);
-    StaAbsY(cpu, 0xfe5e, 0xdafc);
+    SetAbsY(cpu, 0xfe58, TITLE, 0);
+    StaAbsY(cpu, 0xfe5e, TITLE_LOWER);
     Iny(cpu, 0xfe61);
     Iny(cpu, 0xfe62);
     return Rts(cpu, 0xfe63);

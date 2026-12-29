@@ -19,7 +19,13 @@ enum {
     /* Memory and tables. */
     EDGE_STAR_PICTURES = 0x81a3ad, EDGE_STAR_BUCKETS = 0x81a3b2, EDGE_STAR_X_CELLS = 0x81a3b5,
     EDGE_STAR_X_FRACTIONS = 0x81a3b6, EDGE_STAR_Y_CELLS = 0x81a3b7,
-   EDGE_STAR_Y_FRACTIONS = 0x81a3b8, 
+    EDGE_STAR_Y_FRACTIONS = 0x81a3b8,
+    IDLE_STAGES = 0xa2b4, NOTHING_STAGES = 0xa2c8,       /* code by SHOT_STARTED */
+
+    /* Direct page: the course position to project, the screen point to test for occluders. */
+    PLACE_X_FRACTION = 0x40, PLACE_X_CELL = 0x42, PLACE_Y_FRACTION = 0x44,
+    PLACE_Y_CELL = 0x46, PLACE_Z_FRACTION = 0x48, PLACE_Z_LEVEL = 0x4a,
+    DP_POINT_X = 0x48, DP_POINT_Y = 0x4a, DP_BUCKET = 0x4c,
 
     /* Values. */
     SOUND_EDGE = 7, EFFECT_UFO = 0xa, SLOW_FRAMES_TO_STOP = 0x1e, SOUND_FELL = 0x32,
@@ -65,7 +71,7 @@ RecompReturn BallPictureUpdate(CpuState *cpu) {
                 DecAbs(cpu, 0xa141, FALL_TIME);
                 if (!Bne(cpu, 0xa144)) SetAbs(cpu, 0xa146, STOPPED, 1);
                 JmpAbs(cpu, 0xa14c);
-                goto at_a21e;
+                goto write_sprite;
             }
             SetAbs(cpu, 0xa14f, FALL_TIME, FALL_FRAMES_BATTLE);
             LdaImm(cpu, 0xa155, SOUND_FELL);
@@ -101,7 +107,7 @@ RecompReturn BallPictureUpdate(CpuState *cpu) {
             DecAbsX(cpu, 0xa19e, FALL_TIME);
             LdaAbs(cpu, 0xa1a1, Z_LEVEL);
             CmpImm(cpu, 0xa1a4, FALL_DEPTH);
-            if (Bcs(cpu, 0xa1a7)) goto at_a21e;
+            if (Bcs(cpu, 0xa1a7)) goto write_sprite;
         }
         /* The fall is over. The mark $F0 makes the next one start with its tune. */
         SetAbsX(cpu, 0xa1a9, FALL_TIME, FALL_STARTS);
@@ -128,20 +134,20 @@ RecompReturn BallPictureUpdate(CpuState *cpu) {
     } else {
         /* Find the ball's place in the drawing order among the objects near it, then behind
          * scenery that covers it. */
-        LdaAbs(cpu, 0xa1e6, 0xecdd);
+        LdaAbs(cpu, 0xa1e6, BEHIND_TERRAIN);
         if (!Bne(cpu, 0xa1e9)) {
             GUEST_CALL(JsrBody(cpu, 0xa1eb, BallOrderArguments));
             GUEST_CALL(JslGuest(cpu, 0xa1ee, AT(KdcHleAimObjectOrder)));
             StaAbs(cpu, 0xa1f2, BALL_PRIORITY);
-            StaDp(cpu, 0xa1f5, 0x4c);
+            StaDp(cpu, 0xa1f5, DP_BUCKET);
             LdxAbs(cpu, 0xa1f7, LIVE_PLAYER);
             Tya(cpu, 0xa1fa);
             StaAbsX(cpu, 0xa1fb, PLAYER_OCCLUDER_HITS);
             LdaAbs(cpu, 0xa1fe, BALL_PICTURE_X);
-            StaDp(cpu, 0xa201, 0x48);
+            StaDp(cpu, 0xa201, DP_POINT_X);
             LdaAbs(cpu, 0xa203, COURSE_PIXEL_HEIGHT);
             SubAbs(cpu, 0xa206, BALL_PICTURE_Y);
-            StaDp(cpu, 0xa20a, 0x4a);
+            StaDp(cpu, 0xa20a, DP_POINT_Y);
             GUEST_CALL(JslGuest(cpu, 0xa20c, AT(KdcHleOccluderBucket)));
             if (!Bcc(cpu, 0xa210)) {
                 StaAbs(cpu, 0xa212, BALL_PRIORITY);
@@ -151,7 +157,7 @@ RecompReturn BallPictureUpdate(CpuState *cpu) {
             }
         }
     }
-at_a21e:
+write_sprite:
     /* Write the sprite. The picture's Y axis points up, that of the screen down. */
     LdxAbs(cpu, 0xa21e, LIVE_PLAYER);
     LdaAbs(cpu, 0xa221, BALL_PICTURE_X);
@@ -181,7 +187,7 @@ RecompReturn BallShadowUpdate(CpuState *cpu) {
             if (!Bne(cpu, 0xa251)) {
                 LdaAbs(cpu, 0xa253, FLOOR_LEVEL);
                 OraAbs(cpu, 0xa256, FLOOR_FRACTION);
-                if (Bne(cpu, 0xa259)) goto at_a263;
+                if (Bne(cpu, 0xa259)) goto cast_shadow;
             }
         }
     }
@@ -191,7 +197,7 @@ RecompReturn BallShadowUpdate(CpuState *cpu) {
     LdaAbsX(cpu, 0xa2a0, SHADOW_SHAPE);
     StaAbsX(cpu, 0xa2a3, SPRITE_FRAME_B);
     return Rtl(cpu, 0xa2a6);
-at_a263:
+cast_shadow:
     /* The shadow lies on the slope of the floor. Under open water that is the bed. */
     LdaAbs(cpu, 0xa263, SURFACE);
     LdyAbs(cpu, 0xa266, WATER_FROZEN);
@@ -226,7 +232,7 @@ static RecompReturn BallShotStageIdle(CpuState *cpu) {
     while (Bcs(cpu, 0xa2ad)) {}
     AslA(cpu, 0xa2af);
     Tax(cpu, 0xa2b0);
-    return JmpTableAway(cpu, 0xa2b1, 0xa2b4);
+    return JmpTableAway(cpu, 0xa2b1, IDLE_STAGES);
 }
 
 /* $81:A2BA: The three entries of that table: nothing to do. */
@@ -242,7 +248,7 @@ static RecompReturn BallShotStageNothing(CpuState *cpu) {
     while (Bcs(cpu, 0xa2c1)) {}
     AslA(cpu, 0xa2c3);
     Tax(cpu, 0xa2c4);
-    return JmpTableAway(cpu, 0xa2c5, 0xa2c8);
+    return JmpTableAway(cpu, 0xa2c5, NOTHING_STAGES);
 }
 
 /* $81:A2CE: The return that all entries of BallShotStageNothing's table point at. */
@@ -251,18 +257,18 @@ static RecompReturn BallShotStageDone(CpuState *cpu) {
 }
 
 /* $81:A2CF: Load the arguments of the drawing-order search at $82:E26B: the ball's course
- * position in $40-$4B, and X and Y = the place of its sprite in the frame before. */
+ * position at PLACE, and X and Y = the place of its sprite in the frame before. */
 static RecompReturn BallOrderArguments(CpuState *cpu) {
     LdaAbs(cpu, 0xa2cf, Z_FRACTION);
-    StaDp(cpu, 0xa2d2, 0x48);
+    StaDp(cpu, 0xa2d2, PLACE_Z_FRACTION);
     LdaAbs(cpu, 0xa2d4, Z_LEVEL);
-    StaDp(cpu, 0xa2d7, 0x4a);
+    StaDp(cpu, 0xa2d7, PLACE_Z_LEVEL);
     LdaAbs(cpu, 0xa2d9, LIVE_PLAYER);
     AddImm(cpu, 0xa2dc, 0);
     Tax(cpu, 0xa2e0);
     for (unsigned i = 0; i < 4; ++i) {
         LdaAbs(cpu, (uint16_t)(0xa2e1 + 5 * i), (uint16_t)(X_FRACTION + 2 * i));
-        StaDp(cpu, (uint16_t)(0xa2e4 + 5 * i), (uint16_t)(0x40 + 2 * i));
+        StaDp(cpu, (uint16_t)(0xa2e4 + 5 * i), (uint16_t)(PLACE_X_FRACTION + 2 * i));
     }
     LdaAbsX(cpu, 0xa2f5, BALL_SPRITE_Y);
     Tay(cpu, 0xa2f8);
@@ -275,7 +281,7 @@ static RecompReturn BallOrderArguments(CpuState *cpu) {
  * that edge of its cell with a sound, and clear the contact. EDGE_SIDE is the edge, negative
  * for none; FENCE_RESPONSE chooses the picture and the place. */
 RecompReturn BallEdgeStar(CpuState *cpu) {
-    goto at_a406;
+    goto entry;
     for (;;) {
         /* Nothing to do without a contact. */
         LdaAbs(cpu, 0xa2fe, EDGE_SIDE);
@@ -283,15 +289,15 @@ RecompReturn BallEdgeStar(CpuState *cpu) {
         /* The middle of the star: the ball's cell and the height of the block above its
          * floor. */
         LdaAbs(cpu, 0xa304, X_CELL);
-        StaDp(cpu, 0xa307, 0x42);
+        StaDp(cpu, 0xa307, PLACE_X_CELL);
         LdaAbs(cpu, 0xa309, Y_CELL);
-        StaDp(cpu, 0xa30c, 0x46);
+        StaDp(cpu, 0xa30c, PLACE_Y_CELL);
         LdaAbs(cpu, 0xa30e, ELEVATION);
         IncA(cpu, 0xa311);
         LdaWordTable(cpu, 0xa312, ELEVATION_LEVELS);
-        StaDp(cpu, 0xa318, 0x4a);
+        StaDp(cpu, 0xa318, PLACE_Z_LEVEL);
         LdaLongX(cpu, 0xa31a, ELEVATION_FRACTIONS);
-        StaDp(cpu, 0xa31e, 0x48);
+        StaDp(cpu, 0xa31e, PLACE_Z_FRACTION);
         /* Entry of the offset table: 20 bytes per edge, one per response, four bytes each. A
          * cell part is signed. */
         LdaAbs(cpu, 0xa320, EDGE_SIDE);
@@ -309,11 +315,11 @@ RecompReturn BallEdgeStar(CpuState *cpu) {
             Xba(cpu, 0xa341);
             AndImm(cpu, 0xa342, 0xff);
         }
-        AddDp(cpu, 0xa345, 0x42);
-        StaDp(cpu, 0xa348, 0x42);
+        AddDp(cpu, 0xa345, PLACE_X_CELL);
+        StaDp(cpu, 0xa348, PLACE_X_CELL);
         LdaLongX(cpu, 0xa34a, EDGE_STAR_X_FRACTIONS);
         AndImm(cpu, 0xa34e, 0xff00);
-        StaDp(cpu, 0xa351, 0x40);
+        StaDp(cpu, 0xa351, PLACE_X_FRACTION);
         LdaLongX(cpu, 0xa353, EDGE_STAR_Y_CELLS);
         AndImm(cpu, 0xa357, 0xff00);
         OraImm(cpu, 0xa35a, 0xff);
@@ -321,12 +327,12 @@ RecompReturn BallEdgeStar(CpuState *cpu) {
             Xba(cpu, 0xa35f);
             AndImm(cpu, 0xa360, 0xff);
         }
-        AddDp(cpu, 0xa363, 0x46);
-        StaDp(cpu, 0xa366, 0x46);
+        AddDp(cpu, 0xa363, PLACE_Y_CELL);
+        StaDp(cpu, 0xa366, PLACE_Y_CELL);
         /* Project the point and create the star there. */
         LdaLongX(cpu, 0xa368, EDGE_STAR_Y_FRACTIONS);
         AndImm(cpu, 0xa36c, 0xff00);
-        StaDp(cpu, 0xa36f, 0x44);
+        StaDp(cpu, 0xa36f, PLACE_Y_FRACTION);
         GUEST_CALL(JslGuest(cpu, 0xa371, AT(KdcHleProjectPosition)));
         LdaImm(cpu, 0xa375, TASK_EDGE_STAR);
         LdxAbs(cpu, 0xa378, WORLD_X);
@@ -345,7 +351,7 @@ RecompReturn BallEdgeStar(CpuState *cpu) {
         StzAbs(cpu, 0xa3a2, FENCE_RESPONSE);
         GUEST_CALL(PlaySound(cpu, 0xa3a5, SOUND_EDGE));
         return Rtl(cpu, 0xa3ac);
-    at_a406:
+    entry:
         JmpLong(cpu, 0xa406, BANK_OF(BallEdgeStar));
     }
 }
@@ -354,15 +360,16 @@ RecompReturn BallEdgeStar(CpuState *cpu) {
  * Y counted from the bottom of the picture. Make an actor in slots $14-$1D. Nothing is known
  * to call it. */
 static RecompReturn BallActorAtHeight(CpuState *cpu) {
+    enum { HEIGHT = 0xb6 };
     Pha(cpu, 0xa40a);
     Xba(cpu, 0xa40b);
     AndImm(cpu, 0xa40c, 0xff);
     StaAbs(cpu, 0xa40f, ACTOR_NEW_BUCKET);
     SetAbs(cpu, 0xa412, ACTOR_SLOT_FIRST, 0x14);
     SetAbs(cpu, 0xa418, ACTOR_SLOT_LIMIT, 0x1e);
-    StyDp(cpu, 0xa41e, 0xb6);
+    StyDp(cpu, 0xa41e, HEIGHT);
     LdaAbs(cpu, 0xa420, COURSE_PIXEL_HEIGHT);
-    SubDp(cpu, 0xa423, 0xb6);
+    SubDp(cpu, 0xa423, HEIGHT);
     Tay(cpu, 0xa426);
     Pla(cpu, 0xa427);
     AndImm(cpu, 0xa428, 0xff);
@@ -392,7 +399,7 @@ static RecompReturn BallShadowKeep(CpuState *cpu) {
 static RecompReturn BallProject(CpuState *cpu) {
     for (unsigned i = 0; i < 6; ++i) {
         LdaAbs(cpu, (uint16_t)(0xa46f + 5 * i), (uint16_t)(X_FRACTION + 2 * i));
-        StaDp(cpu, (uint16_t)(0xa472 + 5 * i), (uint16_t)(0x40 + 2 * i));
+        StaDp(cpu, (uint16_t)(0xa472 + 5 * i), (uint16_t)(PLACE_X_FRACTION + 2 * i));
     }
     GUEST_CALL(JslGuest(cpu, 0xa48d, AT(KdcHleProjectPosition)));
     return Rtl(cpu, 0xa491);
@@ -403,7 +410,7 @@ static RecompReturn BallProject(CpuState *cpu) {
 static RecompReturn BallShadowProject(CpuState *cpu) {
     for (unsigned i = 0; i < 4; ++i) {
         LdaAbs(cpu, (uint16_t)(0xa492 + 5 * i), (uint16_t)(X_FRACTION + 2 * i));
-        StaDp(cpu, (uint16_t)(0xa495 + 5 * i), (uint16_t)(0x40 + 2 * i));
+        StaDp(cpu, (uint16_t)(0xa495 + 5 * i), (uint16_t)(PLACE_X_FRACTION + 2 * i));
     }
     LdxAbs(cpu, 0xa4a6, FLOOR_FRACTION);
     LdyAbs(cpu, 0xa4a9, FLOOR_LEVEL);
@@ -415,8 +422,8 @@ static RecompReturn BallShadowProject(CpuState *cpu) {
             LdyAbs(cpu, 0xa4ba, BED_LEVEL);
         }
     }
-    StxDp(cpu, 0xa4bd, 0x48);
-    StyDp(cpu, 0xa4bf, 0x4a);
+    StxDp(cpu, 0xa4bd, PLACE_Z_FRACTION);
+    StyDp(cpu, 0xa4bf, PLACE_Z_LEVEL);
     GUEST_CALL(JslGuest(cpu, 0xa4c1, AT(KdcHleProjectPosition)));
     return Rtl(cpu, 0xa4c5);
 }
@@ -425,6 +432,7 @@ static RecompReturn BallShadowProject(CpuState *cpu) {
  * once in the final battle, or when it lies in the cup. In the air or in contact with an
  * object the count of slow frames starts again. */
 RecompReturn BallStopTest(CpuState *cpu) {
+    enum { SPEED_ACROSS = 0x00 };                /* the size of VELOCITY_X */
     /* At rest in the cup. */
     LdaAbs(cpu, 0xa5cd, SINKING);
     if (!Beq(cpu, 0xa5d0)) {
@@ -445,21 +453,21 @@ RecompReturn BallStopTest(CpuState *cpu) {
                 EorImm(cpu, 0xa5e6, 0xffff);
                 IncA(cpu, 0xa5e9);
             }
-            StaDp(cpu, 0xa5ea, 0x00);
+            StaDp(cpu, 0xa5ea, SPEED_ACROSS);
             LdaAbs(cpu, 0xa5ec, VELOCITY_Y);
             if (!Bpl(cpu, 0xa5ef)) {
                 EorImm(cpu, 0xa5f1, 0xffff);
                 IncA(cpu, 0xa5f4);
             }
-            AddDp(cpu, 0xa5f5, 0x00);
+            AddDp(cpu, 0xa5f5, SPEED_ACROSS);
             CmpAbs(cpu, 0xa5f8, STOP_SPEED);
-            if (Bcc(cpu, 0xa5fb)) goto at_a602;
+            if (Bcc(cpu, 0xa5fb)) goto slow;
         }
         /* Fast enough: start counting again. */
         StzAbs(cpu, 0xa5fd, SLOW_FRAMES);
         Bra(cpu, 0xa600);
         return Rtl(cpu, 0xa618);
-    at_a602:
+    slow:
         /* Slow. It must stay so for 30 frames, but not in the final battle. */
         LdaAbs(cpu, 0xa602, FINAL_BATTLE);
         if (!Bne(cpu, 0xa605)) {
@@ -503,38 +511,44 @@ static RecompReturn BattleAimFrameEndWait(CpuState *cpu) {
 /* $81:BBC5: Turn the ball of the player who does not shoot towards the ball on turn. The
  * direction is rounded to 45 degrees and stored in both forms of that player's facing. */
 RecompReturn WaitingBallFaceOther(CpuState *cpu) {
-    /* Both saved positions: $00-$07 the waiting ball, $08-$0F the one on turn. */
+    enum {
+        WAITING_X_FRACTION = 0x00, WAITING_X = 0x02, WAITING_Y_FRACTION = 0x04, WAITING_Y = 0x06,
+        TURN_X_FRACTION = 0x08, TURN_X = 0x0a, TURN_Y_FRACTION = 0x0c, TURN_Y = 0x0e,
+        TURNED_PLAYER = 0x10,            /* word offset of the player whose ball turns */
+        ROUNDED = 0x12,                  /* a coordinate as a byte, then the direction */
+    };
+    /* Both saved positions. */
     LdyAbs(cpu, 0xbbc5, TURN_PLAYER);
     LdaAbs(cpu, 0xbbc8, TURN);
     EorImm(cpu, 0xbbcb, 1);
     AslA(cpu, 0xbbce);
     Tax(cpu, 0xbbcf);
-    StaDp(cpu, 0xbbd0, 0x10);
+    StaDp(cpu, 0xbbd0, TURNED_PLAYER);
     for (unsigned i = 0; i < 4; ++i) {
         LdaAbsX(cpu, (uint16_t)(0xbbd2 + 10 * i), (uint16_t)(PLAYER_X_FRACTION + 4 * i));
-        StaDp(cpu, (uint16_t)(0xbbd5 + 10 * i), (uint16_t)(0x00 + 2 * i));
+        StaDp(cpu, (uint16_t)(0xbbd5 + 10 * i), (uint16_t)(WAITING_X_FRACTION + 2 * i));
         LdaAbsY(cpu, (uint16_t)(0xbbd7 + 10 * i), (uint16_t)(PLAYER_X_FRACTION + 4 * i));
-        StaDp(cpu, (uint16_t)(0xbbda + 10 * i), (uint16_t)(0x08 + 2 * i));
+        StaDp(cpu, (uint16_t)(0xbbda + 10 * i), (uint16_t)(TURN_X_FRACTION + 2 * i));
     }
     /* Difference in Y, then in X, in rounded cell units; the direction between them in
      * degrees. */
-    LdxDp(cpu, 0xbbfa, 0x06);
-    LdaDp(cpu, 0xbbfc, 0x04);
+    LdxDp(cpu, 0xbbfa, WAITING_Y);
+    LdaDp(cpu, 0xbbfc, WAITING_Y_FRACTION);
     GUEST_CALL(JslGuest(cpu, 0xbbfe, AT(KdcHleRoundToByte)));
-    StaDp(cpu, 0xbc02, 0x12);
-    LdxDp(cpu, 0xbc04, 0x0e);
-    LdaDp(cpu, 0xbc06, 0x0c);
+    StaDp(cpu, 0xbc02, ROUNDED);
+    LdxDp(cpu, 0xbc04, TURN_Y);
+    LdaDp(cpu, 0xbc06, TURN_Y_FRACTION);
     GUEST_CALL(JslGuest(cpu, 0xbc08, AT(KdcHleRoundToByte)));
-    SubDp(cpu, 0xbc0c, 0x12);
+    SubDp(cpu, 0xbc0c, ROUNDED);
     Pha(cpu, 0xbc0f);
-    LdxDp(cpu, 0xbc10, 0x02);
-    LdaDp(cpu, 0xbc12, 0x00);
+    LdxDp(cpu, 0xbc10, WAITING_X);
+    LdaDp(cpu, 0xbc12, WAITING_X_FRACTION);
     GUEST_CALL(JslGuest(cpu, 0xbc14, AT(KdcHleRoundToByte)));
-    StaDp(cpu, 0xbc18, 0x12);
-    LdxDp(cpu, 0xbc1a, 0x0a);
-    LdaDp(cpu, 0xbc1c, 0x08);
+    StaDp(cpu, 0xbc18, ROUNDED);
+    LdxDp(cpu, 0xbc1a, TURN_X);
+    LdaDp(cpu, 0xbc1c, TURN_X_FRACTION);
     GUEST_CALL(JslGuest(cpu, 0xbc1e, AT(KdcHleRoundToByte)));
-    SubDp(cpu, 0xbc22, 0x12);
+    SubDp(cpu, 0xbc22, ROUNDED);
     Plx(cpu, 0xbc25);
     GUEST_CALL(JslGuest(cpu, 0xbc26, AT(KdcHleDirection)));
     /* Round to the nearest multiple of 45 degrees. */
@@ -571,7 +585,7 @@ RecompReturn WaitingBallFaceOther(CpuState *cpu) {
                                 Bra(cpu, 0xbc69);
                             } else {
                                 CmpImm(cpu, 0xbc6b, 0x152);
-                                if (Bcs(cpu, 0xbc6e)) goto at_bc75;
+                                if (Bcs(cpu, 0xbc6e)) goto east;
                                 LdaImm(cpu, 0xbc70, 0x13b);
                                 Bra(cpu, 0xbc73);
                             }
@@ -581,20 +595,20 @@ RecompReturn WaitingBallFaceOther(CpuState *cpu) {
             }
         }
     } else {
-    at_bc75:
+    east:
         LdaImm(cpu, 0xbc75, 0);
     }
     /* From the direction on the course to that on the screen, then to a picture number. */
-    StaDp(cpu, 0xbc78, 0x12);
+    StaDp(cpu, 0xbc78, ROUNDED);
     LdaImm(cpu, 0xbc7a, DEGREES);
-    SubDp(cpu, 0xbc7d, 0x12);
+    SubDp(cpu, 0xbc7d, ROUNDED);
     AddImm(cpu, 0xbc80, 0x70);
     CmpImm(cpu, 0xbc84, DEGREES);
     if (!Bcc(cpu, 0xbc87)) SubImm(cpu, 0xbc89, DEGREES);
     Tax(cpu, 0xbc8d);
     LdaLongX(cpu, 0xbc8e, HEADING_SIXTEENTHS);
     AndImm(cpu, 0xbc92, 0xff);
-    LdxDp(cpu, 0xbc95, 0x10);
+    LdxDp(cpu, 0xbc95, TURNED_PLAYER);
     LsrA(cpu, 0xbc97);
     StaAbsX(cpu, 0xbc98, PLAYER_FACING_FINE);
     LsrA(cpu, 0xbc9b);

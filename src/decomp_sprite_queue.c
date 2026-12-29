@@ -12,6 +12,20 @@
 
 extern Snes *g_snes;
 
+#define WORK_RAM 0x7e0000u
+
+/* The ten buckets of the queue lie one behind the other. Each has room for 64 sprites, one
+ * word per sprite in each of three lists, and the end of the lists behind them. */
+enum {
+    BUCKET_COUNT = 10, BUCKETS = 0x2884, BUCKET_BYTES = 0x182,
+    BUCKET_LAYOUT = 0, BUCKET_X = 0x80, BUCKET_Y = 0x100, BUCKET_END = 0x180,
+
+    /* Direct page. */
+    OAM_CURSOR = 0x2c, DIRECT_LAYOUT_BANK = 0x41,
+    NEW_LAYOUT = 0xc0, NEW_X = 0xc2,        /* of a sprite that joins the queue */
+
+    LAYOUT_BANK = 0x9e, STAGED_BUCKET = 0x2880, SPRITES_HELD = 0x2882, ENQUEUE_BLOCKS = 0x8b0e,
+};
 
 static unsigned ChargeBusCycles(CpuState *cpu, uint8 op) {
     unsigned memory_width = cpu->m_flag ? 1u : 2u;
@@ -201,8 +215,8 @@ static int NativeBinary16(CpuState *cpu) {
 
 static void ClearQueueWords(CpuState *cpu, uint16 first_pc) {
     static const uint8 op_stz_abs = 0x9c;
-    for (unsigned bucket = 0; bucket < 10; ++bucket) {
-        uint16 count_addr = (uint16)(0x2884 + bucket * 0x182 + 0x180);
+    for (unsigned bucket = 0; bucket < BUCKET_COUNT; ++bucket) {
+        uint16 count_addr = (uint16)(BUCKETS + bucket * BUCKET_BYTES + BUCKET_END);
         Charge(cpu, (uint16)(first_pc + bucket * 3), op_stz_abs, 0);
         WriteAbs16(cpu, count_addr, 0);
     }
@@ -239,9 +253,9 @@ static RecompReturn KdcSpriteQueueResetImpl(CpuState *cpu) {
         return GuestRunOriginal(cpu, 0x8823, 3);
 
     static const struct { uint16 value, address, pc; } init[] = {
-        { 0x0600, 0x002c, 0x8823 },
-        { 0x0800, 0x002e, 0x8829 },
-        { 0x0800, 0x0032, 0x882f },
+        { 0x0600, OAM_CURSOR, 0x8823 },
+        { 0x0800, SPRITE_HIGH_POINTER, 0x8829 },
+        { 0x0800, SPRITE_OAM_LIMIT, 0x882f },
         { 0x0820, 0x0034, 0x8835 },
         { 0x8000, 0x0030, 0x883b },
     };
@@ -280,34 +294,34 @@ static RecompReturn EnqueueCommon(CpuState *cpu) {
 
     Charge(cpu, 0x8b0b, 0x7c, 0);       /* JMP ($8b0e,X) */
     unsigned bucket = cpu->X / 2;
-    uint16 base = (uint16)(0x2884 + bucket * 0x182);
-    uint32_t vector = (((uint32_t)cpu->PB << 16) + 0x8b0e + cpu->X) & 0xffffffu;
+    uint16 base = (uint16)(BUCKETS + bucket * BUCKET_BYTES);
+    uint32_t vector = (((uint32_t)cpu->PB << 16) + ENQUEUE_BLOCKS + cpu->X) & 0xffffffu;
     uint16 arm_pc = Read16At(cpu, vector);
 
     Charge(cpu, arm_pc, 0xa5, 0);       /* LDA $c0 */
-    cpu->A = ReadDp16(cpu, 0xc0);
+    cpu->A = ReadDp16(cpu, NEW_LAYOUT);
     SetNZ16(cpu, cpu->A);
 
     Charge(cpu, (uint16)(arm_pc + 2), 0xae, 0); /* LDX count */
-    cpu->X = ReadAbs16(cpu, (uint16)(base + 0x180));
+    cpu->X = ReadAbs16(cpu, (uint16)(base + BUCKET_END));
     SetNZ16(cpu, cpu->X);
 
     Charge(cpu, (uint16)(arm_pc + 5), 0x9d, 0); /* STA layout,X */
     WriteAbsX16(cpu, base, cpu->A);
 
     Charge(cpu, (uint16)(arm_pc + 8), 0xa5, 0); /* LDA $c2 */
-    cpu->A = ReadDp16(cpu, 0xc2);
+    cpu->A = ReadDp16(cpu, NEW_X);
     SetNZ16(cpu, cpu->A);
 
     Charge(cpu, (uint16)(arm_pc + 10), 0x9d, 0); /* STA x,X */
-    WriteAbsX16(cpu, (uint16)(base + 0x80), cpu->A);
+    WriteAbsX16(cpu, (uint16)(base + BUCKET_X), cpu->A);
 
     Charge(cpu, (uint16)(arm_pc + 13), 0x98, 0); /* TYA */
     cpu->A = cpu->Y;
     SetNZ16(cpu, cpu->A);
 
     Charge(cpu, (uint16)(arm_pc + 14), 0x9d, 0); /* STA y,X */
-    WriteAbsX16(cpu, (uint16)(base + 0x100), cpu->A);
+    WriteAbsX16(cpu, (uint16)(base + BUCKET_Y), cpu->A);
 
     Charge(cpu, (uint16)(arm_pc + 17), 0xe8, 0); /* INX */
     cpu->X = (uint16)(cpu->X + 1);
@@ -317,7 +331,7 @@ static RecompReturn EnqueueCommon(CpuState *cpu) {
     SetNZ16(cpu, cpu->X);
 
     Charge(cpu, (uint16)(arm_pc + 19), 0x8e, 0); /* STX count */
-    WriteAbs16(cpu, (uint16)(base + 0x180), cpu->X);
+    WriteAbs16(cpu, (uint16)(base + BUCKET_END), cpu->X);
 
     Charge(cpu, (uint16)(arm_pc + 22), 0x6b, 0); /* RTL */
     (void)Pop16(cpu);
@@ -331,13 +345,13 @@ static RecompReturn KdcSpriteQueueEnqueueStagedImpl(CpuState *cpu) {
         return GuestRunOriginal(cpu, 0x8b02, 3);
 
     Charge(cpu, 0x8b02, 0x85, 0);       /* STA $c0 */
-    cpu_write16_paced(cpu, 0, (uint16)(cpu->D + 0xc0), cpu->A);
+    cpu_write16_paced(cpu, 0, (uint16)(cpu->D + NEW_LAYOUT), cpu->A);
 
     Charge(cpu, 0x8b04, 0x86, 0);       /* STX $c2 */
-    cpu_write16_paced(cpu, 0, (uint16)(cpu->D + 0xc2), cpu->X);
+    cpu_write16_paced(cpu, 0, (uint16)(cpu->D + NEW_X), cpu->X);
 
     Charge(cpu, 0x8b06, 0xad, 0);       /* LDA $2880 */
-    cpu->A = ReadAbs16(cpu, 0x2880);
+    cpu->A = ReadAbs16(cpu, STAGED_BUCKET);
     SetNZ16(cpu, cpu->A);
 
     return EnqueueCommon(cpu);
@@ -370,8 +384,8 @@ static void OpLdaAbs(CpuState *cpu, uint16 pc, uint16 address) {
 
 static RecompReturn ExpandQueuedBodyUnchecked(CpuState *cpu) {
     Charge(cpu, 0x8d89, 0xa6, 0);       /* LDX $2c */
-    LdxValue(cpu, ReadDpXWidth(cpu, 0x2c));
-    OpCpxDp(cpu, 0x8d8b, 0x32);
+    LdxValue(cpu, ReadDpXWidth(cpu, OAM_CURSOR));
+    OpCpxDp(cpu, 0x8d8b, SPRITE_OAM_LIMIT);
     int has_capacity = !cpu->_flag_C;
     OpBranch(cpu, 0x8d8d, 0x90, has_capacity);
     if (!has_capacity) {
@@ -383,12 +397,12 @@ static RecompReturn ExpandQueuedBodyUnchecked(CpuState *cpu) {
 
     if (priority) {
         Charge(cpu, 0x8ea7, 0x86, 0);   /* STX $2c */
-        WriteDpIndexWidth(cpu, 0x2c, cpu->X);
+        WriteDpIndexWidth(cpu, OAM_CURSOR, cpu->X);
         OpRep(cpu, 0x8ea9, CPU_P_M);
         OpRts(cpu, 0x8eab);
     } else {
         Charge(cpu, 0x8e27, 0x86, 0);   /* STX $2c */
-        WriteDpIndexWidth(cpu, 0x2c, cpu->X);
+        WriteDpIndexWidth(cpu, OAM_CURSOR, cpu->X);
         OpRep(cpu, 0x8e29, CPU_P_M);
         OpRts(cpu, 0x8e2b);
     }
@@ -413,12 +427,12 @@ static RecompReturn ConsumeBuckets(CpuState *cpu) {
     OpPhd(cpu, 0x8c12);
     OpPea(cpu, 0x8c13, 0);
     OpPld(cpu, 0x8c16);
-    OpLdaAbs(cpu, 0x8c17, 0x009e);
+    OpLdaAbs(cpu, 0x8c17, LAYOUT_BANK);
     OpPea(cpu, 0x8c1a, 0x7e89);
     OpPlb(cpu, 0x8c1d);
 
-    for (unsigned bucket = 0; bucket < 10; ++bucket) {
-        uint16 base = (uint16)(0x2884 + bucket * 0x182);
+    for (unsigned bucket = 0; bucket < BUCKET_COUNT; ++bucket) {
+        uint16 base = (uint16)(BUCKETS + bucket * BUCKET_BYTES);
         uint16 bucket_pc = (uint16)(0x8c1e + bucket * 0x24);
         uint16 call_pc = (uint16)(0x8c35 + bucket * 0x24);
         OpLdxImm(cpu, bucket_pc, 0);
@@ -426,7 +440,7 @@ static RecompReturn ConsumeBuckets(CpuState *cpu) {
         for (;;) {
             OpTxa(cpu, (uint16)(bucket_pc + 0x1d));
             OpCmpLong(cpu, (uint16)(bucket_pc + 0x1e),
-                       0x7e0000u + (uint16)(base + 0x180));
+                       WORK_RAM + (uint16)(base + BUCKET_END));
             int process = !cpu->_flag_C;
             OpBranch(cpu, (uint16)(bucket_pc + 0x22), 0x90, process);
             if (!process)
@@ -434,13 +448,13 @@ static RecompReturn ConsumeBuckets(CpuState *cpu) {
 
             OpPhx(cpu, (uint16)(bucket_pc + 5));
             OpLdaLongX(cpu, (uint16)(bucket_pc + 6),
-                       0x7e0000u + (uint16)(base + 0x80));
-            OpStaDp(cpu, (uint16)(bucket_pc + 10), 0x36);
+                       WORK_RAM + (uint16)(base + BUCKET_X));
+            OpStaDp(cpu, (uint16)(bucket_pc + 10), SPRITE_BASE_X);
             OpLdaLongX(cpu, (uint16)(bucket_pc + 12),
-                       0x7e0000u + (uint16)(base + 0x100));
-            OpStaDp(cpu, (uint16)(bucket_pc + 16), 0x38);
+                       WORK_RAM + (uint16)(base + BUCKET_Y));
+            OpStaDp(cpu, (uint16)(bucket_pc + 16), SPRITE_BASE_Y);
             OpLdaLongX(cpu, (uint16)(bucket_pc + 18),
-                       0x7e0000u + base);
+                       WORK_RAM + base);
             OpTay(cpu, (uint16)(bucket_pc + 22));
 
             Charge(cpu, call_pc, 0x20, 0);       /* JSR expander */
@@ -466,7 +480,7 @@ static RecompReturn KdcSpriteQueueConsumeImpl(CpuState *cpu) {
         return GuestRunOriginal(cpu, 0x8c08, 2);
 
     OpRep(cpu, 0x8c08, CPU_P_M | CPU_P_X);
-    OpLdaAbs(cpu, 0x8c0a, 0x2882);
+    OpLdaAbs(cpu, 0x8c0a, SPRITES_HELD);
     int skip_updater = cpu->_flag_N;
     OpBranch(cpu, 0x8c0d, 0x30, skip_updater);
     if (!skip_updater) {
@@ -492,7 +506,7 @@ static RecompReturn ExpandDirectLoop(CpuState *cpu) {
     ExpansionLoop(cpu, 1);
 
     Charge(cpu, 0x8adb, 0x86, 0);       /* STX $2c */
-    WriteDpIndexWidth(cpu, 0x2c, cpu->X);
+    WriteDpIndexWidth(cpu, OAM_CURSOR, cpu->X);
     OpPlb(cpu, 0x8add);
     OpPld(cpu, 0x8ade);
     OpPlp(cpu, 0x8adf);
@@ -508,13 +522,13 @@ static RecompReturn ExpandDirectBody(CpuState *cpu) {
     OpRep(cpu, 0x8a24, CPU_P_M | CPU_P_X);
 
     Charge(cpu, 0x8a26, 0x86, 0);       /* STX $36 */
-    WriteDpIndexWidth(cpu, 0x36, cpu->X);
+    WriteDpIndexWidth(cpu, SPRITE_BASE_X, cpu->X);
     Charge(cpu, 0x8a28, 0x84, 0);       /* STY $38 */
-    WriteDpIndexWidth(cpu, 0x38, cpu->Y);
+    WriteDpIndexWidth(cpu, SPRITE_BASE_Y, cpu->Y);
     OpTay(cpu, 0x8a2a);
     Charge(cpu, 0x8a2b, 0xa6, 0);       /* LDX $2c */
-    LdxValue(cpu, ReadDpXWidth(cpu, 0x2c));
-    OpCpxDp(cpu, 0x8a2d, 0x32);
+    LdxValue(cpu, ReadDpXWidth(cpu, OAM_CURSOR));
+    OpCpxDp(cpu, 0x8a2d, SPRITE_OAM_LIMIT);
     int has_capacity = !cpu->_flag_C;
     OpBranch(cpu, 0x8a2f, 0x90, has_capacity);
     if (!has_capacity) {
@@ -526,7 +540,7 @@ static RecompReturn ExpandDirectBody(CpuState *cpu) {
 
     OpPhb(cpu, 0x8a34);
     OpSep(cpu, 0x8a35, CPU_P_M);
-    OpLdaDp(cpu, 0x8a37, 0x41);
+    OpLdaDp(cpu, 0x8a37, DIRECT_LAYOUT_BANK);
     Charge(cpu, 0x8a39, 0x48, 0);       /* PHA */
     Push8(cpu, (uint8)(cpu->A & 0xff));
     OpPlb(cpu, 0x8a3a);

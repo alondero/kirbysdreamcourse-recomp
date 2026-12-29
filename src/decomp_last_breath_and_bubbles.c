@@ -7,7 +7,7 @@
  * A Kirby under water lets off air bubbles: task $43 follows a ball as long as it is in
  * water that is not frozen and makes one bubble at a time. Tasks $44 and $45 are single
  * bubbles, of a clash under water and of other splashes. All use the same small body, which
- * returns to $641C when the bubble has burst.
+ * returns to TASK_RETURN_PC when the bubble has burst.
  *
  * docs/last-breath-and-bubbles.md. */
 #include "decomp_course_scenes.h"
@@ -16,7 +16,8 @@
 
 enum {
     /* Memory and tables. */
-   LAST_BREATH_MOTIONS = 0x85e26b, BUBBLE_MOUTH_X = 0x85e845,
+    LAST_BREATH_ROUTINES = 0xe0a5,          /* by the clone number */
+    LAST_BREATH_MOTIONS = 0x85e26b, BUBBLE_MOUTH_X = 0x85e845,
     BUBBLE_FACINGS = 0x85e855, BUBBLE_MOUTH_BUCKETS = 0x85e865, BUBBLE_PAUSE_KINDS = 0x85e875,
     BUBBLE_PAUSES = 0x85e87d, BUBBLE_SHIFT_X = 0x85ea2f, BUBBLE_SHIFT_Y = 0x85ea31,
 
@@ -24,12 +25,22 @@ enum {
     LAYOUTS_BUBBLE = 0x952b, LAYOUTS_LAST_BREATH = 0xb327, LAYOUTS_LAST_BREATH_STAR = 0xb32f,
     UPLOAD_KIRBY_TURN_A = 0xe1f8, UPLOAD_KIRBY_TURN_B = 0xe201, UPLOAD_KIRBY_TURN_C = 0xe20a,
     UPLOAD_LAST_BREATH_STARS = 0xe213, PICTURE_NONE = 0xffff,
+
+    /* Direct page. */
+    DP_TASK_ENTRY = 0xde, DP_TASK_ENTRY_BANK = 0xe0,
+
+    /* Work words. */
+    LAST_BREATH_MOTION = TASK_WORD_B,       /* entry in LAST_BREATH_MOTIONS */
+    BUBBLES_PLAYER = TASK_WORD_B, BUBBLES_FIRST_DELAY = TASK_WORD_A,
+    BUBBLES_PAUSE_HALF = TASK_WORD_C,       /* which half of the pauses is next */
+    BUBBLES_LEFT_WATER = TASK_WORD_D,
+    BUBBLE_DELAY = TASK_WORD_B,             /* of the two single bubbles */
 };
 
 static RecompReturn LastBreathMotionSet(CpuState *cpu);
 static RecompReturn BubbleRise(CpuState *cpu);
 
-/* $85:E08E: Task $BE, placed on the course; $531C = entry in the table of motions. Jumps by
+/* $85:E08E: Task $BE, placed on the course; LAST_BREATH_MOTION is set. Jumps by
  * the clone number: 0 is Kirby himself, 1-8 are the stars. */
 static RecompReturn LastBreathTask(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0xe08e, TaskMotionClear));
@@ -39,12 +50,12 @@ static RecompReturn LastBreathTask(CpuState *cpu) {
     while (Bcs(cpu, 0xe09e)) {}
     AslA(cpu, 0xe0a0);
     Tax(cpu, 0xe0a1);
-    return JmpTableAway(cpu, 0xe0a2, 0xe0a5);
+    return JmpTableAway(cpu, 0xe0a2, LAST_BREATH_ROUTINES);
 }
 
 /* $85:E0B7: Clone 0: send off the eight stars, turn over twice, first with the motion of
- * entry $531C and then with the one two entries on, stay hidden for 120 frames, and set
- * LIFE_SCENE_DONE. */
+ * entry LAST_BREATH_MOTION and then with the one two entries on, stay hidden for 120
+ * frames, and set LIFE_SCENE_DONE. */
 static RecompReturn LastBreathKirby(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The eight stars start from the same place. */
@@ -85,10 +96,10 @@ static RecompReturn LastBreathKirby(CpuState *cpu) {
     GUEST_CALL(QueueUpload(cpu, 0xe159, UPLOAD_KIRBY_TURN_B));
     SLEEP(0xe160, 3);
     /* Now the way down, a frame slower. */
-    LdaAbsY(cpu, 0xe167, TASK_WORD_B);
+    LdaAbsY(cpu, 0xe167, LAST_BREATH_MOTION);
     IncA(cpu, 0xe16a);
     IncA(cpu, 0xe16b);
-    StaAbsY(cpu, 0xe16c, TASK_WORD_B);
+    StaAbsY(cpu, 0xe16c, LAST_BREATH_MOTION);
     GUEST_CALL(JsrBody(cpu, 0xe16f, LastBreathMotionSet));
     GUEST_CALL(QueueUpload(cpu, 0xe172, UPLOAD_KIRBY_TURN_A));
     LdyDp(cpu, 0xe179, DP_TASK);
@@ -120,11 +131,11 @@ static RecompReturn LastBreathKirby(CpuState *cpu) {
     }
 }
 
-/* $85:E224: Y = task. Fill its motion words from entry $531C of the table of motions, 16
- * bytes each: heading, turn, speed, acceleration, pull heading, pull, drift X and drift Y.
- * The pull starts at speed 0. */
+/* $85:E224: Y = task. Fill its motion words from entry LAST_BREATH_MOTION of the table of
+ * motions, 16 bytes each: heading, turn, speed, acceleration, pull heading, pull, drift X
+ * and drift Y. The pull starts at speed 0. */
 static RecompReturn LastBreathMotionSet(CpuState *cpu) {
-    LdaAbsY(cpu, 0xe224, TASK_WORD_B);
+    LdaAbsY(cpu, 0xe224, LAST_BREATH_MOTION);
     AslA(cpu, 0xe227);
     AslA(cpu, 0xe228);
     AslA(cpu, 0xe229);
@@ -132,14 +143,14 @@ static RecompReturn LastBreathMotionSet(CpuState *cpu) {
     /* Five words to the first five motion words, which lie 128 bytes apart. */
     for (unsigned i = 0; i < 5; ++i) {
         StaAbsY(cpu, (uint16_t)(0xe230 + 7 * i), (uint16_t)(TASK_HEADING + 128 * i));
-        LdaLongX(cpu, (uint16_t)(0xe233 + 7 * i), (uint32_t)(0x85e26d + 2 * i));
+        LdaLongX(cpu, (uint16_t)(0xe233 + 7 * i), (uint32_t)(LAST_BREATH_MOTIONS + 2 + 2 * i));
     }
     StaAbsY(cpu, 0xe253, TASK_PULL);
     /* The pull starts from rest. */
     SetAbsY(cpu, 0xe256, TASK_PULL_SPEED, 0);
-    LdaLongX(cpu, 0xe25c, 0x85e277);
+    LdaLongX(cpu, 0xe25c, LAST_BREATH_MOTIONS + 12);
     StaAbsY(cpu, 0xe260, TASK_DRIFT_X);
-    LdaLongX(cpu, 0xe263, 0x85e279);
+    LdaLongX(cpu, 0xe263, LAST_BREATH_MOTIONS + 14);
     StaAbsY(cpu, 0xe267, TASK_DRIFT_Y);
     return Rts(cpu, 0xe26a);
 }
@@ -457,26 +468,29 @@ static RecompReturn LastBreathStarDownLeft(CpuState *cpu) {
     }
 }
 
-/* $85:E76B: Task $43, $531C = player word, $539C = frames before the first bubble, $541C =
- * which half of the pauses is next. While the player is in water: a bubble, a random pause,
- * and the next, but none over frozen water, without energy or in the air. The end of the
- * routine is a piece of its own: A = sprite bucket, X and Y = offset; it puts the task there
- * with a small random shift and lets the bubble rise. */
+/* $85:E76B: Task $43, of the player in BUBBLES_PLAYER. While the player is in water: a
+ * bubble, a random pause, and the next, but none over frozen water, without energy or in
+ * the air. The end of the routine is a piece of its own: A = sprite bucket, X and Y =
+ * offset; it puts the task there with a small random shift and lets the bubble rise. */
 static RecompReturn BallBubblesTask(CpuState *cpu) {
+    enum {
+        BUBBLE_DONE = 0xe7ef,               /* where the bubble returns to */
+        BALLS_BUCKET = 0xb0, SHIFT_Y = 0xb6, BUBBLE_BUCKET = 0x00, OFFSET_X = 0x02, OFFSET_Y = 0x04,
+    };
     GUEST_RESUMABLE {
     /* Wait before the first bubble. */
-    LdaAbsY(cpu, 0xe76b, TASK_WORD_A);
+    LdaAbsY(cpu, 0xe76b, BUBBLES_FIRST_DELAY);
     JSL_AWAY(0xe76e, AT(TaskSleep));
     SetTaskUpdate(cpu, 0xe772, AT(BallBubblesWaterCheck));
     SetAbsY(cpu, 0xe77e, TASK_LAYOUTS, LAYOUTS_BUBBLE);
-    SetAbsY(cpu, 0xe784, TASK_WORD_C, 0);
-    StaAbsY(cpu, 0xe78a, TASK_WORD_D);
+    SetAbsY(cpu, 0xe784, BUBBLES_PAUSE_HALF, 0);
+    StaAbsY(cpu, 0xe78a, BUBBLES_LEFT_WATER);
     for (;;) {
         /* Out of the water: end. */
-        LdaAbsY(cpu, 0xe78d, TASK_WORD_D);
+        LdaAbsY(cpu, 0xe78d, BUBBLES_LEFT_WATER);
         if (!Bne(cpu, 0xe790)) {
             /* No bubbles below ice, or from a player without energy. */
-            LdxAbsY(cpu, 0xe792, TASK_WORD_B);
+            LdxAbsY(cpu, 0xe792, BUBBLES_PLAYER);
             LdaAbs(cpu, 0xe795, WATER_FROZEN);
             AndAbsX(cpu, 0xe798, PLAYER_IN_WATER);
             if (!Bne(cpu, 0xe79b)) {
@@ -485,16 +499,16 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
                     LdaAbsX(cpu, 0xe7a2, PLAYER_STOPPED);
                     if (!Beq(cpu, 0xe7a5)) {
                         /* A Kirby at rest breathes out in the direction he faces. */
-                        SetTaskReturn(cpu, 0xe7a7, 0x85e7ef);
+                        SetTaskReturn(cpu, 0xe7a7, WITHIN(BallBubblesTask, BUBBLE_DONE));
                         LdaAbsX(cpu, 0xe7b3, BALL_BUCKET);
-                        StaDp(cpu, 0xe7b6, 0xb0);
+                        StaDp(cpu, 0xe7b6, BALLS_BUCKET);
                         LdaAbsX(cpu, 0xe7b8, PLAYER_FACING);
                         LdaWordTable(cpu, 0xe7bb, BUBBLE_FACINGS);
                         Tay(cpu, 0xe7c1);
                         LdaLongX(cpu, 0xe7c2, BUBBLE_MOUTH_X);
                         Pha(cpu, 0xe7c6);
                         LdaLongX(cpu, 0xe7c7, BUBBLE_MOUTH_BUCKETS);
-                        AddDp(cpu, 0xe7cb, 0xb0);
+                        AddDp(cpu, 0xe7cb, BALLS_BUCKET);
                         Plx(cpu, 0xe7ce);
                         JmpLong(cpu, 0xe7cf, BANK_OF(BallBubblesTask));
                         break;
@@ -502,7 +516,7 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
                     /* A moving ball bubbles too, unless it is in the air. */
                     LdaAbsX(cpu, 0xe7d3, PLAYER_AIRBORNE);
                     if (!Bne(cpu, 0xe7d6)) {
-                        SetTaskReturn(cpu, 0xe7d8, 0x85e7ef);
+                        SetTaskReturn(cpu, 0xe7d8, WITHIN(BallBubblesTask, BUBBLE_DONE));
                         LdaAbsX(cpu, 0xe7e4, BALL_BUCKET);
                         LdxImm(cpu, 0xe7e7, 0);
                         Txy(cpu, 0xe7ea);
@@ -510,7 +524,7 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
                         break;
                     case 0xe7ef:
                         Bra(cpu, 0xe7ef);
-                        goto at_e800;
+                        goto pause;
                     }
                 }
             }
@@ -521,16 +535,16 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
         }
         LdyDp(cpu, 0xe7fa, DP_TASK);
         return JmlBody(cpu, 0xe7fc, KdcHleTaskFree);
-    at_e800:
+    pause:
         /* A random pause. Every other one takes six bytes on, which is past the table: the
          * first bytes of task $44 are read as the pause. */
         GUEST_CALL(JslGuest(cpu, 0xe800, AT(KdcHleRandom)));
         AndImm(cpu, 0xe804, 7);
         Tax(cpu, 0xe807);
         LdyDp(cpu, 0xe808, DP_TASK);
-        LdaAbsY(cpu, 0xe80a, TASK_WORD_C);
+        LdaAbsY(cpu, 0xe80a, BUBBLES_PAUSE_HALF);
         EorImm(cpu, 0xe80d, 1);
-        StaAbsY(cpu, 0xe810, TASK_WORD_C);
+        StaAbsY(cpu, 0xe810, BUBBLES_PAUSE_HALF);
         OraImm(cpu, 0xe813, 0x600);
         StaLong(cpu, 0xe816, WRMPYA);
         LdaLongX(cpu, 0xe81a, BUBBLE_PAUSE_KINDS);
@@ -544,45 +558,45 @@ static RecompReturn BallBubblesTask(CpuState *cpu) {
         JmpAbs(cpu, 0xe833);
     }
     /* Put the bubble at the ball, with the offset and a random shift. */
-    StaDp(cpu, 0xe8fc, 0x00);
-    StxDp(cpu, 0xe8fe, 0x02);
-    StyDp(cpu, 0xe900, 0x04);
+    StaDp(cpu, 0xe8fc, BUBBLE_BUCKET);
+    StxDp(cpu, 0xe8fe, OFFSET_X);
+    StyDp(cpu, 0xe900, OFFSET_Y);
     GUEST_CALL(JslGuest(cpu, 0xe902, AT(KdcHleRandom)));
     LdyDp(cpu, 0xe906, DP_TASK);
     AndImm(cpu, 0xe908, 7);
     AslA(cpu, 0xe90b);
     LdaWordTable(cpu, 0xe90c, BUBBLE_SHIFT_Y);
-    StaDp(cpu, 0xe912, 0xb6);
+    StaDp(cpu, 0xe912, SHIFT_Y);
     LdaLongX(cpu, 0xe914, BUBBLE_SHIFT_X);
-    LdxAbsY(cpu, 0xe918, TASK_WORD_B);
+    LdxAbsY(cpu, 0xe918, BUBBLES_PLAYER);
     AddAbsX(cpu, 0xe91b, BALL_SPRITE_X);
-    AdcDp(cpu, 0xe91f, 0x02);
+    AdcDp(cpu, 0xe91f, OFFSET_X);
     StaAbsY(cpu, 0xe921, TASK_SCREEN_X);
-    LdaDp(cpu, 0xe924, 0xb6);
+    LdaDp(cpu, 0xe924, SHIFT_Y);
     AddAbsX(cpu, 0xe926, BALL_SPRITE_Y);
-    AdcDp(cpu, 0xe92a, 0x04);
+    AdcDp(cpu, 0xe92a, OFFSET_Y);
     StaAbsY(cpu, 0xe92c, TASK_SCREEN_Y);
     /* In the bucket that was asked for. */
-    LdaDp(cpu, 0xe92f, 0x00);
+    LdaDp(cpu, 0xe92f, BUBBLE_BUCKET);
     StaAbsY(cpu, 0xe931, TASK_SPRITE_BUCKET);
     return BubbleRise(cpu);
     }
 }
 
-/* $85:E836: Update of the bubbles: $549C = 1 as soon as the player has left the water; the
- * task then ends after the bubble that is on its way. */
+/* $85:E836: Update of the bubbles: BUBBLES_LEFT_WATER = 1 as soon as the player has left
+ * the water; the task then ends after the bubble that is on its way. */
 static RecompReturn BallBubblesWaterCheck(CpuState *cpu) {
-    LdxAbsY(cpu, 0xe836, TASK_WORD_B);
+    LdxAbsY(cpu, 0xe836, BUBBLES_PLAYER);
     LdaAbsX(cpu, 0xe839, PLAYER_IN_WATER);
-    if (!Bne(cpu, 0xe83c)) SetAbsY(cpu, 0xe83e, TASK_WORD_D, 1);
+    if (!Bne(cpu, 0xe83c)) SetAbsY(cpu, 0xe83e, BUBBLES_LEFT_WATER, 1);
     return Rtl(cpu, 0xe844);
 }
 
-/* $85:E883: Task $44, $531C = delay. One bubble at the task's place with a random shift, in
- * front of both balls. */
+/* $85:E883: Task $44, after BUBBLE_DELAY. One bubble at the task's place with a random
+ * shift, in front of both balls. */
 static RecompReturn ClashBubbleTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0xe883, TASK_WORD_B);
+    LdaAbsY(cpu, 0xe883, BUBBLE_DELAY);
     JSL_AWAY(0xe886, AT(TaskSleep));
     SetAbsY(cpu, 0xe88a, TASK_LAYOUTS, LAYOUTS_BUBBLE);
     /* A random shift of a few pixels. */
@@ -613,10 +627,10 @@ case 0xe8d3:
     }
 }
 
-/* $85:E8D9: Task $45, $531C = delay. One bubble at the task's place. */
+/* $85:E8D9: Task $45, after BUBBLE_DELAY. One bubble at the task's place. */
 static RecompReturn SingleBubbleTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0xe8d9, TASK_WORD_B);
+    LdaAbsY(cpu, 0xe8d9, BUBBLE_DELAY);
     JSL_AWAY(0xe8dc, AT(TaskSleep));
     SetAbsY(cpu, 0xe8e0, TASK_LAYOUTS, LAYOUTS_BUBBLE);
     /* One bubble, then end. */
@@ -628,8 +642,8 @@ case 0xe8f6:
     }
 }
 
-/* $85:E934: Task subroutine, returns to $641C: a small bubble rises for 27 frames, wobbling
- * and ever faster, grows, and bursts. */
+/* $85:E934: Task subroutine, returns to TASK_RETURN_PC: a small bubble rises for 27
+ * frames, wobbling and ever faster, grows, and bursts. */
 static RecompReturn BubbleRise(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Hardly moving for six frames, small. */
@@ -678,9 +692,9 @@ static RecompReturn BubbleRise(CpuState *cpu) {
     SLEEP(0xea15, 3);
     SetAbsY(cpu, 0xea1c, TASK_ANIMATION, PICTURE_NONE);
     LdaAbsY(cpu, 0xea22, TASK_RETURN_PC);
-    StaDp(cpu, 0xea25, 0xde);
+    StaDp(cpu, 0xea25, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xea27, TASK_RETURN_BANK);
-    StaDp(cpu, 0xea2a, 0xe0);
+    StaDp(cpu, 0xea2a, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0xea2c, TASK_ENTRY);
     }
 }

@@ -1,6 +1,7 @@
 #include "dev_start.h"
 #include "course_pack.h"
 #include "cpu_state.h"
+#include "decomp_scene_memory.h"
 #include "flow_points.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -170,31 +171,31 @@ static void Observe(CpuState *cpu, uint32_t pc)
 {
     if (!pending) return;
     switch (pc & 0x7fffff) {
-    case 0x00f0ff:
+    case KDC_SITE(KdcFlowBootReady):
         /* Reset, SRAM validation and hardware/APU initialization have run.
          * Enter new-game initialization on the same main-loop stack. */
         if (target.has_pack)
             (void)KdcCoursePackSelect(target.pack, target.pack_course);
-        Word(cpu, 0x17ff, target.multiplayer);
-        Word(cpu, 0xeab9, target.extra);
-        KdcFlowRedirect(0x80f1db);
+        Word(cpu, TWO_PLAYER, target.multiplayer);
+        Word(cpu, EXTRA_COURSES, target.extra);
+        KdcFlowRedirect(AT(GameStart));
         break;
-    case 0x00f1df:
+    case KDC_SITE(KdcFlowNewGameReady):
         /* C036 has initialized player health, lives and scores. Skip file,
          * name and course menus and the preview, retaining the hole loader. */
-        Word(cpu, 0x6a5a, target.course);
-        Word(cpu, 0x6a5c, target.course * 2);
-        Word(cpu, 0x6a5e, target.hole);
-        Word(cpu, 0x6a60, target.hole * 2);
-        KdcFlowRedirect(0x80f256);
+        Word(cpu, COURSE, target.course);
+        Word(cpu, COURSE_WORD, target.course * 2);
+        Word(cpu, HOLE, target.hole);
+        Word(cpu, HOLE_WORD, target.hole * 2);
+        KdcFlowRedirect(AT(KdcFlowLoadHole));
         break;
-    case 0x00c168:
+    case KDC_SITE(KdcFlowMapSelected):
         /* B0A4 has computed the map-table indices. Raw slots keep a valid
          * single/multiplayer course context for HUD and scoring tables. */
         if (target.raw) {
-            Word(cpu, 0xabb2, target.map);
-            Word(cpu, 0xabb4, target.map * 2);
-            Word(cpu, 0xabb6, target.map * 3);
+            Word(cpu, MAP_ID, target.map);
+            Word(cpu, MAP_WORD, target.map * 2);
+            Word(cpu, MAP_LONG, target.map * 3);
         }
         if (target.has_pack) {
             const KdcCoursePack *pack = KdcCoursePackGet(target.pack);
@@ -214,7 +215,8 @@ static void Observe(CpuState *cpu, uint32_t pc)
 
 void KdcDevInitialize(void)
 {
-    static const uint32_t sites[] = {0x80f0ff, 0x80f1df, 0x80c168};
+    static const uint32_t sites[] = {AT(KdcFlowBootReady), AT(KdcFlowNewGameReady),
+                                     AT(KdcFlowMapSelected)};
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
         if (!KdcFlowOn(sites[i], Observe)) {
             fputs("Unable to register developer hole start\n", stderr);

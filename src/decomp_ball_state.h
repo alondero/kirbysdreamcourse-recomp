@@ -9,12 +9,12 @@
 
 enum {
     /* The ball's record. A step first copies $D9EC-$DA0B to $DA0C-$DA2B. */
-   GRAVITY = 0xda38, 
+    GRAVITY = 0xda38,
 
     /* Latches per player: standing on a floor that acts once per visit. */
 
-    PAD_HELD = 0x0067, PAD_PRESSED = 0x006b,
-   PRODUCT = 0x389e, PRODUCT_HIGH = 0x38a0,
+    PAD_HELD = 0x0067,
+    PRODUCT = 0x389e, PRODUCT_HIGH = 0x38a0,
 
     FIRST_WALL_SURFACE = 9, WALL_SOUND = 4,
 

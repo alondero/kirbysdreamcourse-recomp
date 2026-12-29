@@ -24,10 +24,14 @@ enum {
     /* Memory and tables. */
     WARM_BOOT_MARK_LOW = 0x00, WARM_BOOT_MARK_MIDDLE = 0x02, WARM_BOOT_MARK_THIRD = 0x04,
     COLD_START = 0x06, NMI_KEEPS_CALLBACK = 0x08, HDMA_ENABLE = 0x16, BUFFER_HEAD = 0x28,
-    BUFFER_TAIL = 0x2a, FRAME_NOT_DONE = 0x4b, REPEAT_DELAY = 0x75, REPEAT_PERIOD = 0x77,
-   RANDOM_STATE = 0x79, RANDOM_SEED = 0x7b, DISPLAY_SHADOW = 0x7d, 
-   BG12NBA_SHADOW = 0x84, PALETTE_DIRTY = 0xa0, DEMO = 0xc2,
-   SRAM_SMALL = 0x701ff0, SRAM_LARGE = 0x703ff0,
+    BUFFER_TAIL = 0x2a, FRAME_NOT_DONE = 0x4b, FRAME_FLAG = 0x4d, FRAME_COUNT = 0x4e,
+    REPEAT_DELAY = 0x75, REPEAT_PERIOD = 0x77,
+    RANDOM_STATE = 0x79, RANDOM_SEED = 0x7b, DISPLAY_SHADOW = 0x7d,
+    FADE_STEP = 0x80, FADE_TIMER = 0x81,
+    BG12NBA_SHADOW = 0x84, LAYOUT_BANK = 0x9e, DIRECT_LAYOUT_BANK = 0x41, PALETTE_DIRTY = 0xa0,
+    SRAM_SMALL = 0x701ff0, SRAM_LARGE = 0x703ff0,
+    DEMO_SIGN_OFF = 0xedef,                 /* nothing that was found writes it */
+    LAST_WORDS = 0x7efffa,                  /* three words of the check for a cold start */
     WARM_BOOT_SUM = 0x808eca, SOLO_REWARD_ENERGY = 0x80dd5a, WINNER_REWARD_ENERGY = 0x80dd5b,
     SAVED_MEMBER_PICTURES = 0x81cfaa,
 
@@ -64,6 +68,7 @@ static RecompReturn NoEnergyMarkUpdate(CpuState *cpu);
  * the console (a failure ends in one of two warning screens), find out whether this is a
  * cold start, and show the first logo. Goes on at $80:F0FF. */
 static RecompReturn ResetHandler(CpuState *cpu) {
+    enum { REST_OF_BANK = 0xdff8 /* bytes from $2008 on */ };
     GUEST_RESUMABLE {
     /* Clear the first 8 KB of memory; the stack and the direct page go to the top of it. */
     LdaImm(cpu, 0x800b, 0x1ff8);
@@ -76,9 +81,9 @@ static RecompReturn ResetHandler(CpuState *cpu) {
     LdaImm(cpu, 0x8018, 0x80);
     StaAbs(cpu, 0x801a, INIDISP);
     StaAbs(cpu, 0x801d, BRIGHTNESS);
-    StzAbs(cpu, 0x8020, 0x80);
+    StzAbs(cpu, 0x8020, FADE_STEP);
     LdaImm(cpu, 0x8023, 1);
-    StaAbs(cpu, 0x8025, 0x81);
+    StaAbs(cpu, 0x8025, FADE_TIMER);
     StzAbs(cpu, 0x8028, OBSEL);
     StzAbs(cpu, 0x802b, OAMADDL);
     StzAbs(cpu, 0x802e, OAMADDH);
@@ -157,7 +162,7 @@ static RecompReturn ResetHandler(CpuState *cpu) {
     Rep(cpu, 0x814a, 0x20);
     /* Clear the rest of memory bank $7E. */
     Rep(cpu, 0x814c, 0x30);
-    LdaImm(cpu, 0x814e, 0xdff7);
+    LdaImm(cpu, 0x814e, REST_OF_BANK - 1);
     Mvn(cpu, 0x8151, 0x7e, 0x7e);
     /* The upload lists start empty. */
     SetAbs(cpu, 0x8154, BUFFER_HEAD, UPLOAD_BUFFER_ONE);
@@ -166,8 +171,8 @@ static RecompReturn ResetHandler(CpuState *cpu) {
     StzAbs(cpu, 0x8163, FRAME_NOT_DONE);
     StzAbs(cpu, 0x8166, NMI_KEEPS_CALLBACK);
     StzAbs(cpu, 0x8169, 0x0c);
-    SetAbs(cpu, 0x816c, 0x9e, 0x89);
-    StaAbs(cpu, 0x8172, 0x41);
+    SetAbs(cpu, 0x816c, LAYOUT_BANK, 0x89);
+    StaAbs(cpu, 0x8172, DIRECT_LAYOUT_BANK);
     /* The logo leaves check words in memory. If their sum is right, the console was only
      * reset. */
     StzAbs(cpu, 0x8175, COLD_START);
@@ -175,9 +180,9 @@ static RecompReturn ResetHandler(CpuState *cpu) {
     AddAbs(cpu, 0x817b, WARM_BOOT_MARK_LOW);
     AdcAbs(cpu, 0x817f, WARM_BOOT_MARK_MIDDLE);
     AdcAbs(cpu, 0x8182, WARM_BOOT_MARK_THIRD);
-    AdcLong(cpu, 0x8185, 0x7efffa);
-    AdcLong(cpu, 0x8189, 0x7efffc);
-    AdcLong(cpu, 0x818d, 0x7efffe);
+    AdcLong(cpu, 0x8185, LAST_WORDS);
+    AdcLong(cpu, 0x8189, LAST_WORDS + 2);
+    AdcLong(cpu, 0x818d, LAST_WORDS + 4);
     CmpLong(cpu, 0x8191, WARM_BOOT_SUM);
     if (!Beq(cpu, 0x8195)) IncAbs(cpu, 0x8197, COLD_START);
     /* The game starts: no soft reset yet, then turn on the NMI and the automatic pad
@@ -204,6 +209,7 @@ static RecompReturn ResetHandler(CpuState *cpu) {
  * program is late, only the sound goes on, with the callback and the pads if
  * NMI_KEEPS_CALLBACK is set. */
 static RecompReturn NmiHandler(CpuState *cpu) {
+    enum { RETURN_FROM_INTERRUPT = 0x8215 };
     /* Save everything. Bank and direct page 0 for the registers. */
     Pha(cpu, 0x81a1);
     Phx(cpu, 0x81a2);
@@ -218,13 +224,13 @@ static RecompReturn NmiHandler(CpuState *cpu) {
     Sep(cpu, 0x81af, 0x20);
     LdaAbs(cpu, 0x81b1, RDNMI);
     /* Tell the main program that a frame has passed. */
-    IncDp(cpu, 0x81b4, 0x4d);
-    IncDp(cpu, 0x81b6, 0x4e);
+    IncDp(cpu, 0x81b4, FRAME_FLAG);
+    IncDp(cpu, 0x81b6, FRAME_COUNT);
     /* Is the main program still busy with its frame? */
-    LdaDp(cpu, 0x81b8, 0x4b);
+    LdaDp(cpu, 0x81b8, FRAME_NOT_DONE);
     if (!Beq(cpu, 0x81ba)) {
         /* Yes: at most wait a little for the beam, run the callback and read the pads. */
-        LdaDp(cpu, 0x81bc, 0x08);
+        LdaDp(cpu, 0x81bc, NMI_KEEPS_CALLBACK);
         if (!Beq(cpu, 0x81be)) {
             LdaImm(cpu, 0x81c0, 0x9a);
             do {
@@ -234,7 +240,7 @@ static RecompReturn NmiHandler(CpuState *cpu) {
             GUEST_CALL(JsrGuest(cpu, 0x81c8, AT(KdcHleJoypadRead)));
             Sep(cpu, 0x81cb, 0x20);
         }
-        StzDp(cpu, 0x81cd, 0x4d);
+        StzDp(cpu, 0x81cd, FRAME_FLAG);
         Bra(cpu, 0x81cf);
     } else {
         /* No: upload everything, in the order of its urgency. */
@@ -250,10 +256,10 @@ static RecompReturn NmiHandler(CpuState *cpu) {
         /* Swap the two buffers for uploads. */
         Rep(cpu, 0x81ec, 0x30);
         LdaImm(cpu, 0x81ee, UPLOAD_BUFFER_ONE);
-        CmpDp(cpu, 0x81f1, 0x2a);
+        CmpDp(cpu, 0x81f1, BUFFER_TAIL);
         if (!Bne(cpu, 0x81f3)) LdaImm(cpu, 0x81f5, UPLOAD_BUFFER_TWO);
-        StaDp(cpu, 0x81f8, 0x2a);
-        StaDp(cpu, 0x81fa, 0x28);
+        StaDp(cpu, 0x81f8, BUFFER_TAIL);
+        StaDp(cpu, 0x81fa, BUFFER_HEAD);
     }
     /* A sound channel whose time is up accepts any effect again. */
     LdxImm(cpu, 0x81fc, 4);
@@ -270,7 +276,7 @@ static RecompReturn NmiHandler(CpuState *cpu) {
     Plx(cpu, 0x8212);
     Pla(cpu, 0x8213);
     Plp(cpu, 0x8214);
-    return JumpAway(cpu, 0x808215);
+    return JumpAway(cpu, WITHIN(NmiHandler, RETURN_FROM_INTERRUPT));
 }
 
 /* $80:BF90: After reset: seed the random numbers, set the repeat of the pads, start the
@@ -383,7 +389,7 @@ static RecompReturn TitleChoiceRun(CpuState *cpu) {
     /* Neither a lesson nor a demo: a new game. */
     LdaAbs(cpu, 0xf150, LESSON);
     if (!Bne(cpu, 0xf153)) {
-        LdaAbs(cpu, 0xf155, DEMO);
+        LdaAbs(cpu, 0xf155, DEMO_MODE);
         if (Bne(cpu, 0xf158)) return JumpAway(cpu, AT(KdcFlowEnterDemo));
         JmpAbs(cpu, 0xf15a);
         return GameStart(cpu);
@@ -400,7 +406,7 @@ static RecompReturn TitleChoiceRun(CpuState *cpu) {
         return JumpAway(cpu, AT(KdcFlowBootReady));
     }
     /* A lesson plays like a demo, with its own recording. */
-    IncAbs(cpu, 0xf181, DEMO);
+    IncAbs(cpu, 0xf181, DEMO_MODE);
     GUEST_CALL(JslBody(cpu, 0xf184, GameStateReset));
     GUEST_CALL(JslBody(cpu, 0xf188, DemoStartLesson));
     Bra(cpu, 0xf18c);
@@ -428,9 +434,8 @@ static RecompReturn DemoHoleStart(CpuState *cpu) {
     JSL_AWAY(0xf1a9, AT(HoleGraphicsLoad));
     GUEST_CALL(JslBody(cpu, 0xf1ad, HoleBallsPlace));
     JSL_AWAY(0xf1b1, AT(HoleObjectsBuild));
-    /* The sign DEMO, unless something suppresses it. Nothing that was found writes this
-     * word. */
-    LdaAbs(cpu, 0xf1b5, 0xedef);
+    /* The sign DEMO, unless something suppresses it. */
+    LdaAbs(cpu, 0xf1b5, DEMO_SIGN_OFF);
     if (!Bne(cpu, 0xf1b8)) {
         GUEST_CALL(CreateTask(cpu, 0xf1ba, TASK_DEMO_PAD));
         LdaImm(cpu, 0xf1c1, GRAPHICS_DEMO_SIGN);
@@ -477,7 +482,7 @@ static RecompReturn CourseChooseAndStart(CpuState *cpu) {
         /* Erase damaged files, and reset the state of a course. */
         GUEST_CALL(JslBody(cpu, 0xf1f8, SaveChecksumsTest));
         GUEST_CALL(JslBody(cpu, 0xf1fc, CourseStateReset));
-    at_f200:
+    choose_course:
         /* Choose the course. The player may go back to the start instead. */
         JSL_AWAY(0xf200, AT(KdcFlowCourseSelect));
         LdaAbs(cpu, 0xf204, COURSE_NOT_CHOSEN);
@@ -506,7 +511,7 @@ static RecompReturn CourseChooseAndStart(CpuState *cpu) {
         Bra(cpu, 0xf237);
     } else {
         JSL_AWAY(0xf239, AT(OrderAndHandicapScreen));
-        if (Bcs(cpu, 0xf23d)) goto at_f200;
+        if (Bcs(cpu, 0xf23d)) goto choose_course;
     }
     /* The intro of the course, and the portrait. */
     JSL_AWAY(0xf23f, AT(KdcFlowCourseIntro));
@@ -575,7 +580,7 @@ static RecompReturn HoleRun(CpuState *cpu) {
             StzAbs(cpu, 0xf2a9, SPRITES_HELD);
             JSL_AWAY(0xf2ac, AT(TurnStartTired));
             JmpAbs(cpu, 0xf2b0);
-            goto at_f30f;
+            goto take_shot;
         }
         /* Two players. Show the hole with the figure of the player who waits. */
         JSL_AWAY(0xf2b3, AT(HoleOpen));
@@ -618,7 +623,7 @@ static RecompReturn HoleRun(CpuState *cpu) {
             JmpAbs(cpu, 0xf30c);
             return JumpAway(cpu, AT(KdcFlowHoleFinished));
         }
-    at_f30f:
+    take_shot:
         /* The shot, for one and two players. Count it and clear the last one. */
         GUEST_CALL(JslBody(cpu, 0xf30f, TurnCountAndPrepare));
         StzAbs(cpu, 0xf313, SPIN_DELAY);
@@ -670,7 +675,7 @@ static RecompReturn HoleRun(CpuState *cpu) {
                  * gone and the ball comes back. */
                 LdaAbs(cpu, 0xf37f, PLAYER_FELL_OUT);
                 AndImm(cpu, 0xf382, 1);
-                if (Beq(cpu, 0xf385)) goto at_f39f;
+                if (Beq(cpu, 0xf385)) goto ball_rests;
                 LdaAbs(cpu, 0xf387, LIVES);
                 if (!Bne(cpu, 0xf38a)) {
                     JmpAbs(cpu, 0xf38c);
@@ -683,7 +688,7 @@ static RecompReturn HoleRun(CpuState *cpu) {
             } else {
                 JmpAbs(cpu, 0xf39c);
                 return JumpAway(cpu, AT(KdcFlowHoleFinished));
-            at_f39f:
+            ball_rests:
                 /* The ball lies on the course. Without energy, a life is lost. */
                 LdaImm(cpu, 0xf39f, 0x1e);
                 JSL_AWAY(0xf3a2, AT(WaitFrames));
@@ -722,7 +727,7 @@ static RecompReturn HoleRun(CpuState *cpu) {
             LdaAbs(cpu, 0xf3f4, PLAYER_FELL_OUT);
             OraAbs(cpu, 0xf3f7, PLAYER_2_FELL_OUT);
             AndImm(cpu, 0xf3fa, 1);
-            if (Beq(cpu, 0xf3fd)) goto at_f429;
+            if (Beq(cpu, 0xf3fd)) goto both_balls_rest;
             JSL_AWAY(0xf3ff, AT(FallScreenLeave));
             Bra(cpu, 0xf403);
         } else {
@@ -745,7 +750,7 @@ static RecompReturn HoleRun(CpuState *cpu) {
             }
             JmpAbs(cpu, 0xf426);
             return JumpAway(cpu, AT(KdcFlowHoleFinished));
-        at_f429:
+        both_balls_rest:
             /* Both lie on the course: the next aim starts without a chosen loft. */
             LdaImm(cpu, 0xf429, 0x1e);
             JSL_AWAY(0xf42c, AT(WaitFrames));
@@ -798,7 +803,7 @@ static RecompReturn HoleFinished(CpuState *cpu) {
     /* The colors of the cup scene. */
     JSL_AWAY(0xf495, AT(PaletteLoad));
     /* A demo or a lesson: stop its recording, wait a moment and go back. */
-    LdaAbs(cpu, 0xf499, DEMO);
+    LdaAbs(cpu, 0xf499, DEMO_MODE);
     if (!Beq(cpu, 0xf49c)) {
         GUEST_CALL(JslBody(cpu, 0xf49e, DemoPause));
         IncAbs(cpu, 0xf4a2, CUP_OPEN);
@@ -994,14 +999,14 @@ static RecompReturn HoleRewardsCount(CpuState *cpu) {
         LdaAbs(cpu, 0xf649, ROM_CHECK);
         if (!Beq(cpu, 0xf64c)) {
             JmpAbs(cpu, 0xf64e);
-            goto at_f6b6;
+            goto portraits_react;
         }
         /* Energy for finishing the hole. If the check of the program failed, there is none. */
         LdxImm(cpu, 0xf651, 0);
         LdaLong(cpu, 0xf654, SOLO_REWARD_ENERGY);
         AndImm(cpu, 0xf658, 0xff);
         Bra(cpu, 0xf65b);
-        goto at_f69c;
+        goto give_energy;
     }
     /* Two players: music, and both totals count up. */
     JSL_AWAY(0xf65d, AT(StatusBarText));
@@ -1024,7 +1029,7 @@ static RecompReturn HoleRewardsCount(CpuState *cpu) {
         LdaLong(cpu, 0xf695, WINNER_REWARD_ENERGY);
         AndImm(cpu, 0xf699, 0xff);
         do {
-        at_f69c:
+        give_energy:
             /* Point by point, with a sound. */
             Pha(cpu, 0xf69c);
             Phx(cpu, 0xf69d);
@@ -1038,7 +1043,7 @@ static RecompReturn HoleRewardsCount(CpuState *cpu) {
             DecA(cpu, 0xf6b3);
         } while (Bne(cpu, 0xf6b4));
     }
-at_f6b6:
+portraits_react:
     /* The portraits show joy or grief. */
     LdxImm(cpu, 0xf6b6, 0);
     JSL_AWAY(0xf6b9, AT(PortraitReactionsRun));
@@ -1107,8 +1112,8 @@ RecompReturn TurnBallLoad(CpuState *cpu) {
     LdxAbs(cpu, 0xf73b, TURN_PLAYER);
     /* Place of the ball in all three axes, whole and fraction. */
     for (unsigned i = 0; i < 6; ++i) {
-        LdaAbsX(cpu, (uint16_t)(0xf73e + 6 * i), (uint16_t)(0xd8aa + 4 * i));
-        StaAbs(cpu, (uint16_t)(0xf741 + 6 * i), (uint16_t)(0xd9f0 + 2 * i));
+        LdaAbsX(cpu, (uint16_t)(0xf73e + 6 * i), (uint16_t)(PLAYER_X_FRACTION + 4 * i));
+        StaAbs(cpu, (uint16_t)(0xf741 + 6 * i), (uint16_t)(X_FRACTION + 2 * i));
     }
     /* Place in the picture, drawing order and shadow. */
     LdaAbsX(cpu, 0xf762, PLAYER_VIEW_X);
@@ -1141,8 +1146,8 @@ RecompReturn TurnBallLoad(CpuState *cpu) {
 static RecompReturn TurnBallStore(CpuState *cpu) {
     LdxAbs(cpu, 0xf79f, TURN_PLAYER);
     for (unsigned i = 0; i < 6; ++i) {
-        LdaAbs(cpu, (uint16_t)(0xf7a2 + 6 * i), (uint16_t)(0xd9f0 + 2 * i));
-        StaAbsX(cpu, (uint16_t)(0xf7a5 + 6 * i), (uint16_t)(0xd8aa + 4 * i));
+        LdaAbs(cpu, (uint16_t)(0xf7a2 + 6 * i), (uint16_t)(X_FRACTION + 2 * i));
+        StaAbsX(cpu, (uint16_t)(0xf7a5 + 6 * i), (uint16_t)(PLAYER_X_FRACTION + 4 * i));
     }
     LdaAbs(cpu, 0xf7c6, BALL_PICTURE_X);
     StaAbsX(cpu, 0xf7c9, PLAYER_VIEW_X);
@@ -1190,13 +1195,13 @@ static RecompReturn MatchWinnerCount(CpuState *cpu) {
     LdaAbs(cpu, 0xf819, TOTAL_SCORE);
     CmpAbs(cpu, 0xf81c, TOTAL_SCORE_PLAYER_2);
     if (!Beq(cpu, 0xf81f)) {
-        if (Bcs(cpu, 0xf821)) goto at_f827;
+        if (Bcs(cpu, 0xf821)) goto count_win;
         Bra(cpu, 0xf823);
     } else {
         Inx(cpu, 0xf825);
     }
     Inx(cpu, 0xf826);
-at_f827:
+count_win:
     Txa(cpu, 0xf827);
     Pha(cpu, 0xf828);
     AslA(cpu, 0xf829);
@@ -1307,6 +1312,7 @@ RecompReturn NoEnergyMarksUpdate(CpuState *cpu) {
 /* $80:F906: X = player word. Create the mark over the ball if this player has no energy, was
  * not knocked out and is on the course, and has no mark yet. With energy, forget the mark. */
 static RecompReturn NoEnergyMarkUpdate(CpuState *cpu) {
+    enum { MARKED_PLAYER = TASK_WORD_B };
     LdaAbsX(cpu, 0xf906, PLAYER_ENERGY);
     if (!Bne(cpu, 0xf909)) {
         /* Neither marked nor knocked out, and on the course: create the mark. */
@@ -1321,7 +1327,7 @@ static RecompReturn NoEnergyMarkUpdate(CpuState *cpu) {
                 LdaImm(cpu, 0xf91f, TASK_NO_ENERGY_MARK);
                 GUEST_CALL(JslGuest(cpu, 0xf922, AT(KdcHleTaskCreateWorld)));
                 Pla(cpu, 0xf926);
-                StaAbsY(cpu, 0xf927, TASK_WORD_B);
+                StaAbsY(cpu, 0xf927, MARKED_PLAYER);
             }
         }
         return Rts(cpu, 0xf92a);

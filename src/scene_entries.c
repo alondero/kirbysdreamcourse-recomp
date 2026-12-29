@@ -5,7 +5,9 @@
 #include <stdlib.h>
 
 /* These run inside the NMI, everything else outside. */
-enum { NMI_BODY = 0x0081a1, VBLANK_CALLBACK = 0x00f92f };
+enum {
+    NMI_BODY = AT(NmiHandler) & 0x7fffff, VBLANK_CALLBACK = AT(CourseMapVblank) & 0x7fffff,
+};
 
 /* Every PC at which a routine can be entered, sorted; found by the framework's pc. */
 typedef struct EntryPoint {

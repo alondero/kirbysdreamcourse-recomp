@@ -5,19 +5,31 @@
  * physics, its ability and its reaction, camera and shadow, store the record. Then the two
  * balls may touch, and the frame is shown. docs/shot-and-abilities.md. */
 #include "decomp_course_scenes.h"
+#include "decomp_player_state.h"
 #include "decomp_shot_state.h"
 #include "decomp_scene_memory.h"
 
 enum {
 
     /* The state to which a ball returns that fell off the course, per player. */
-   RETURN_WORDS = 0xda7c,
+    RETURN_WORDS = 0xda7c,
 
     /* Direct page of $82:E7B0: two spheres at $00 and $20, each with position (12 bytes),
-     * radius, mass, velocity and new velocity; then the point where they touch. */
-    BALL_RADIUS = 0x2800,
+     * radius, mass, velocity and new velocity; then how far they are apart. The names are
+     * those of src/decomp_obstacle.c: the first sphere is the ball, the second the object. */
+    SPHERE_RADIUS = 0x0c, MASS_A = 0x0e, IN_X = 0x10, IN_Y = 0x12, IN_Z = 0x14,
+    NEXT_SPHERE = 0x20, MASS_B = 0x2e, OBJ_X = 0x30, OBJ_Y = 0x32, OBJ_Z = 0x34,
+    APART_X = 0x40, APART_Y = 0x44, APART_Z = 0x48,      /* two words each */
+    DISTANCE_X = 0x4c, DISTANCE_Y = 0x50, DISTANCE_Z = 0x54,
     NEW_VELOCITY_X = 0x16, NEW_VELOCITY_Y = 0x18, NEW_VELOCITY_Z = 0x1a,
     WAITING_VELOCITY_X = 0x36, WAITING_VELOCITY_Y = 0x38, WAITING_VELOCITY_Z = 0x3a,
+    /* Direct page: half a distance above; and the place that KdcHleProjectPosition projects. */
+    HALF_DISTANCE = 0x00,
+    PROJECT_X_FRACTION = 0x40, PROJECT_X_CELL = 0x42, PROJECT_Y_FRACTION = 0x44,
+    PROJECT_Y_CELL = 0x46, PROJECT_Z_FRACTION = 0x48, PROJECT_Z_LEVEL = 0x4a,
+    SCENE_PAGE = 0x1e00,                         /* where the direct page is in memory */
+
+    BALL_RADIUS = 0x2800,                        /* of the test between the balls */
     HOP_ALONG = 0x3e8, HOP_LIFT = 0x400, BUMP_LIFT = 0xa00, SPARK_SPEED = 0x1f40,
 };
 
@@ -26,13 +38,20 @@ enum {
 #define CONTACT_ENERGY 0x82c41eu
 #define TURN_RESPONSES 0x82c6bau
 #define WAITING_RESPONSES 0x82c728u
+/* The routines that these numbers stand for, words in bank $82. */
+#define TURN_RESPONSE_ROUTINES 0xc4acu
+#define WAITING_RESPONSE_ROUTINES 0xc607u
 
 /* A ball's saved record that a return needs, in the order of the copy. */
 static const uint16_t kReturnFields[] = {
     PLAYER_FELL_OUT, PLAYER_AIM, PLAYER_LOFT, PLAYER_SPIN_SIDE, PLAYER_SPIN_AHEAD, PLAYER_ABILITY,
     PLAYER_IN_WATER, PLAYER_X_FRACTION, PLAYER_X_CELL, PLAYER_Y_FRACTION, PLAYER_Y_CELL,
-    PLAYER_Z_FRACTION, PLAYER_Z_LEVEL, PLAYER_LAYER, PLAYER_PRIORITY, 0xd966, PLAYER_OCCLUSION,
-    PLAYER_VIEW_X, PLAYER_VIEW_Y, SAVED_LAYER_B, 0xd99a, 0xd99e, 0xd98e, 0xd992,
+    PLAYER_Z_FRACTION, PLAYER_Z_LEVEL, PLAYER_LAYER, PLAYER_PRIORITY,
+    0xd966,                                      /* PLAYER_PRIORITY's neighbor; no reader is known */
+    PLAYER_OCCLUSION,
+    PLAYER_VIEW_X, PLAYER_VIEW_Y, SHADOW_SHAPE, PLAYER_SHADOW_PRIORITY,
+    0xd99e,                                      /* nothing else in the game uses it */
+    SHADOW_X, SHADOW_Y,
 };
 enum { RETURN_FIELD_COUNT = sizeof(kReturnFields) / sizeof(kReturnFields[0]) };
 
@@ -43,9 +62,9 @@ static void BallsToSpheres(CpuState *cpu, uint16_t pc) {
     for (unsigned player = 0; player < 2; ++player) {
         for (unsigned i = 0; i < 6; ++i, pc += 5) {
             LdaAbs(cpu, pc, (uint16_t)(kPosition[i] + 2 * player));
-            StaDp(cpu, (uint16_t)(pc + 3), (uint8_t)(0x20 * player + 2 * i));
+            StaDp(cpu, (uint16_t)(pc + 3), (uint8_t)(NEXT_SPHERE * player + 2 * i));
         }
-        SetDp(cpu, pc, (uint8_t)(0x20 * player + 0x0c), BALL_RADIUS);
+        SetDp(cpu, pc, (uint8_t)(NEXT_SPHERE * player + SPHERE_RADIUS), BALL_RADIUS);
         pc += 5;
     }
 }
@@ -61,7 +80,7 @@ static RecompReturn TurnBallStays(CpuState *cpu);
 static RecompReturn ReturnPointSave(CpuState *cpu);
 static RecompReturn ReturnPointLoad(CpuState *cpu);
 
-/* $82:BFBC: the whole shot. $D74A lets a boss end it early. */
+/* $82:BFBC: the whole shot. SHOT_CUT_SHORT lets a boss end it early. */
 static RecompReturn ShotRun(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The camera starts from the ball or from where the player looked around. */
@@ -98,13 +117,13 @@ static RecompReturn ShotRun(CpuState *cpu) {
         JSL_AWAY(0xc012, AT(WaitFrames));
         GUEST_CALL(CreateTask(cpu, 0xc016, TASK_FULL_POWER));
         Tyx(cpu, 0xc01d);
-        StzAbsX(cpu, 0xc01e, TASK_X_CELL);
+        StzAbsX(cpu, 0xc01e, TASK_CLONE_NUMBER);
     }
     GUEST_CALL(JsrBody(cpu, 0xc021, LaunchEffects));
     SetAbs(cpu, 0xc024, SHOT_STARTED, 2);
     StzAbs(cpu, 0xc02a, 0xd748);
     StzAbs(cpu, 0xc02d, PLAYER_ABILITY_TIMER);
-    StzAbs(cpu, 0xc030, PLAYER_ABILITY_TIMER + 2);
+    StzAbs(cpu, 0xc030, PLAYER_ABILITY_TIMER + PLAYER_2);
     for (;;) {
         /* Player 1's ball. One that lies still is skipped. */
         LdaAbs(cpu, 0xc033, PLAYER_STOPPED);
@@ -154,7 +173,7 @@ static RecompReturn ShotRun(CpuState *cpu) {
                 JSL_AWAY(0xc0ad, AT(ReactionStart));
                 StzAbs(cpu, 0xc0b1, PLAYER_REACTION);
             }
-            /* $DA74 belongs to the ball on turn. */
+            /* BALL_OCCLUSION belongs to the ball on turn. */
             LdaAbs(cpu, 0xc0b4, TURN);
             if (!Bne(cpu, 0xc0b7)) {
                 LdaAbs(cpu, 0xc0b9, PLAYER_OCCLUSION);
@@ -162,9 +181,9 @@ static RecompReturn ShotRun(CpuState *cpu) {
             }
         }
         /* The same for player 2's ball. */
-        LdaAbs(cpu, 0xc0bf, PLAYER_STOPPED + 2);
+        LdaAbs(cpu, 0xc0bf, PLAYER_STOPPED + PLAYER_2);
         if (!Beq(cpu, 0xc0c2)) {
-            SetAbs(cpu, 0xc0c4, PLAYER_ROLL_MODE + 2, 0xffff);
+            SetAbs(cpu, 0xc0c4, PLAYER_ROLL_MODE + PLAYER_2, 0xffff);
             Bra(cpu, 0xc0ca);
         } else {
             SetAbs(cpu, 0xc0cc, LIVE_PLAYER_INDEX, 1);
@@ -182,7 +201,7 @@ static RecompReturn ShotRun(CpuState *cpu) {
             GUEST_CALL(JslBody(cpu, 0xc0fb, BallStopTest));
             JSL_AWAY(0xc0ff, AT(CheckAbilityActivation));
             LdaAbs(cpu, 0xc103, FELL_OUT);
-            AndAbs(cpu, 0xc106, PLAYER_FELL_OUT + 2);
+            AndAbs(cpu, 0xc106, PLAYER_FELL_OUT + PLAYER_2);
             AndImm(cpu, 0xc109, 1);
             if (!Bne(cpu, 0xc10c)) {
                 LdaAbs(cpu, 0xc10e, FELL_OUT);
@@ -196,14 +215,14 @@ static RecompReturn ShotRun(CpuState *cpu) {
             }
             GUEST_CALL(JslBody(cpu, 0xc121, BallEdgeStar));
             GUEST_CALL(JslGuest(cpu, 0xc125, AT(KdcHlePlayerStateStore)));
-            LdaAbs(cpu, 0xc129, PLAYER_REACTION + 2);
+            LdaAbs(cpu, 0xc129, PLAYER_REACTION + PLAYER_2);
             if (!Beq(cpu, 0xc12c)) {
                 JSL_AWAY(0xc12e, AT(ReactionStart));
-                StzAbs(cpu, 0xc132, PLAYER_REACTION + 2);
+                StzAbs(cpu, 0xc132, PLAYER_REACTION + PLAYER_2);
             }
             LdaAbs(cpu, 0xc135, TURN);
             if (!Beq(cpu, 0xc138)) {
-                LdaAbs(cpu, 0xc13a, PLAYER_OCCLUSION + 2);
+                LdaAbs(cpu, 0xc13a, PLAYER_OCCLUSION + PLAYER_2);
                 StaAbs(cpu, 0xc13d, BALL_OCCLUSION);
             }
         }
@@ -215,14 +234,14 @@ static RecompReturn ShotRun(CpuState *cpu) {
         }
         JSL_AWAY(0xc14d, AT(WaitForFrame));
         LdaAbs(cpu, 0xc151, SHOT_CUT_SHORT);
-        if (Bne(cpu, 0xc154)) goto at_c160;
+        if (Bne(cpu, 0xc154)) goto cut_short;
         GUEST_CALL(JsrBody(cpu, 0xc156, BothStopped));
         if (Bne(cpu, 0xc159)) break;
         JmpAbs(cpu, 0xc15b);
     }
     Bra(cpu, 0xc15e);
-    goto at_c172;
-at_c160:
+    goto let_scenes_finish;
+cut_short:
     /* Ended early: the ball of the player on turn stops here. */
     LdxAbs(cpu, 0xc160, TURN_PLAYER);
     StzAbsX(cpu, 0xc163, PLAYER_VELOCITY_X);
@@ -231,7 +250,7 @@ at_c160:
     StzAbsX(cpu, 0xc16c, PLAYER_AIRBORNE);
     StzAbsX(cpu, 0xc16f, PLAYER_SPINNING);
     do {
-    at_c172:
+    let_scenes_finish:
         JSL_AWAY(0xc172, AT(WaitForFrame));
         /* Whatever still plays on the course may finish. */
         LdaAbs(cpu, 0xc176, LAST_SCENE_BUSY);
@@ -244,10 +263,10 @@ at_c160:
 static RecompReturn BothStopped(CpuState *cpu) {
     LdaAbs(cpu, 0xc17c, PLAYER_STOPPED);
     (void)Beq(cpu, 0xc17f);
-    LdaAbs(cpu, 0xc181, PLAYER_STOPPED + 2);
+    LdaAbs(cpu, 0xc181, PLAYER_STOPPED + PLAYER_2);
     (void)Beq(cpu, 0xc184);
     LdaAbs(cpu, 0xc186, PLAYER_STOPPED);
-    AndAbs(cpu, 0xc189, PLAYER_STOPPED + 2);
+    AndAbs(cpu, 0xc189, PLAYER_STOPPED + PLAYER_2);
     return Rts(cpu, 0xc18c);
 }
 
@@ -265,16 +284,16 @@ static RecompReturn HurtTimes(CpuState *cpu) {
 }
 
 /* $82:C199: do the balls touch? Then find their new velocities, and let each respond in the
- * way that the abilities of both call for. $D746 stays set until they are apart. */
+ * way that the abilities of both call for. BALLS_TOUCH stays set until they are apart. */
 static RecompReturn BallsContact(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* A ball that fell off or is in the cup touches nothing. */
     LdaAbs(cpu, 0xc199, PLAYER_FELL_OUT);
-    OraAbs(cpu, 0xc19c, PLAYER_FELL_OUT + 2);
+    OraAbs(cpu, 0xc19c, PLAYER_FELL_OUT + PLAYER_2);
     AndImm(cpu, 0xc19f, 0x8001);
     if (!Beq(cpu, 0xc1a2)) return Rtl(cpu, 0xc1a4);
     LdaAbs(cpu, 0xc1a5, PLAYER_SINKING);
-    OraAbs(cpu, 0xc1a8, PLAYER_SINKING + 2);
+    OraAbs(cpu, 0xc1a8, PLAYER_SINKING + PLAYER_2);
     if (!Beq(cpu, 0xc1ab)) return Rtl(cpu, 0xc1ad);
     BallsToSpheres(cpu, 0xc1ae);
     GUEST_CALL(JslGuest(cpu, 0xc1f4, AT(KdcHleObstacleSphereTest)));
@@ -288,23 +307,23 @@ static RecompReturn BallsContact(CpuState *cpu) {
     if (Bne(cpu, 0xc207)) return Rtl(cpu, 0xc200);
     IncAbs(cpu, 0xc209, BALLS_TOUCH);
     IncAbs(cpu, 0xc20c, BALL_CONTACT);
-    /* $0E and $2E are the masses, both 1. */
+    /* Both masses are 1. */
     LdxAbs(cpu, 0xc20f, TURN_PLAYER);
     LdyAbs(cpu, 0xc212, WAITING_PLAYER);
     LdaAbsX(cpu, 0xc215, PLAYER_VELOCITY_X);
-    StaDp(cpu, 0xc218, 0x10);
+    StaDp(cpu, 0xc218, IN_X);
     LdaAbsX(cpu, 0xc21a, PLAYER_VELOCITY_Y);
-    StaDp(cpu, 0xc21d, 0x12);
+    StaDp(cpu, 0xc21d, IN_Y);
     LdaAbsX(cpu, 0xc21f, PLAYER_VELOCITY_Z);
-    StaDp(cpu, 0xc222, 0x14);
+    StaDp(cpu, 0xc222, IN_Z);
     LdaAbsY(cpu, 0xc224, PLAYER_VELOCITY_X);
-    StaDp(cpu, 0xc227, 0x30);
+    StaDp(cpu, 0xc227, OBJ_X);
     LdaAbsY(cpu, 0xc229, PLAYER_VELOCITY_Y);
-    StaDp(cpu, 0xc22c, 0x32);
+    StaDp(cpu, 0xc22c, OBJ_Y);
     LdaAbsY(cpu, 0xc22e, PLAYER_VELOCITY_Z);
-    StaDp(cpu, 0xc231, 0x34);
-    SetDp(cpu, 0xc233, 0x0e, 1);
-    StaDp(cpu, 0xc238, 0x2e);
+    StaDp(cpu, 0xc231, OBJ_Z);
+    SetDp(cpu, 0xc233, MASS_A, 1);
+    StaDp(cpu, 0xc238, MASS_B);
     GUEST_CALL(JslGuest(cpu, 0xc23a, AT(KdcHleObstacleSphereCollision)));
     GUEST_CALL(JsrBody(cpu, 0xc23e, ContactStars));
     JSR_AWAY(0xc241, AT(ContactDamage));
@@ -316,14 +335,14 @@ static RecompReturn BallsContact(CpuState *cpu) {
     CmpImm(cpu, 0xc250, STONE);
     if (!Beq(cpu, 0xc253)) {
         CmpImm(cpu, 0xc255, NEEDLE);
-        if (Bne(cpu, 0xc258)) goto at_c267;
+        if (Bne(cpu, 0xc258)) goto test_turn_ball;
     }
     DecAbs(cpu, 0xc25a, CONTACTS_LEFT);
     if (!Bne(cpu, 0xc25d)) {
         SetAbsX(cpu, 0xc25f, PLAYER_POSE, POSE_ROLLING);
         Bra(cpu, 0xc265);
-        goto at_c285;
-    at_c267:
+        goto effect_ends;
+    test_turn_ball:
         LdxAbs(cpu, 0xc267, TURN_PLAYER);
         LdaAbsX(cpu, 0xc26a, PLAYER_EFFECT);
         CmpImm(cpu, 0xc26d, STONE);
@@ -335,9 +354,9 @@ static RecompReturn BallsContact(CpuState *cpu) {
         if (!Bne(cpu, 0xc27a)) {
             SetAbsX(cpu, 0xc27c, PLAYER_POSE, POSE_ROLLING);
             StzAbsX(cpu, 0xc282, PLAYER_STOPPED);
-        at_c285:
+        effect_ends:
             SetAbsX(cpu, 0xc285, PLAYER_EFFECT, NO_EFFECT);
-            StaAbsX(cpu, 0xc28b, PLAYER_EFFECT_TIMER);
+            StaAbsX(cpu, 0xc28b, PLAYER_LAST_EFFECT);
             SetAbsX(cpu, 0xc28e, SPRITE_FRAME_A, 0);
             StaAbsX(cpu, 0xc294, PLAYER_LAYER);
             SetAbs(cpu, 0xc297, CONTACTS_LEFT, 2);
@@ -361,34 +380,35 @@ static RecompReturn BallsTouchAtStart(CpuState *cpu) {
 
 /* $82:C2F6: stars where the balls touch, halfway between them, and a splash under water. */
 static RecompReturn ContactStars(CpuState *cpu) {
-    /* $4C, $50 and $54 hold the distance along each axis, $42, $46 and $4A its sign. */
-    LdaDp(cpu, 0xc2f6, 0x4c);
+    /* The sphere test left the distance along each axis, and its sign in the high word of
+     * APART. The point that is projected overwrites the latter. */
+    LdaDp(cpu, 0xc2f6, DISTANCE_X);
     LsrA(cpu, 0xc2f8);
-    StaDp(cpu, 0xc2f9, 0x00);
-    LdaAbs(cpu, 0xc2fb, PLAYER_X_FRACTION + 2);
-    LdxAbs(cpu, 0xc2fe, PLAYER_X_CELL + 2);
-    LdyDp(cpu, 0xc301, 0x42);
+    StaDp(cpu, 0xc2f9, HALF_DISTANCE);
+    LdaAbs(cpu, 0xc2fb, PLAYER_X_FRACTION + PLAYER_2);
+    LdxAbs(cpu, 0xc2fe, PLAYER_X_CELL + PLAYER_2);
+    LdyDp(cpu, 0xc301, APART_X + 2);
     GUEST_CALL(JsrBody(cpu, 0xc303, Halfway));
-    StaDp(cpu, 0xc306, 0x42);
-    StyDp(cpu, 0xc308, 0x40);
-    LdaDp(cpu, 0xc30a, 0x50);
+    StaDp(cpu, 0xc306, PROJECT_X_CELL);
+    StyDp(cpu, 0xc308, PROJECT_X_FRACTION);
+    LdaDp(cpu, 0xc30a, DISTANCE_Y);
     LsrA(cpu, 0xc30c);
-    StaDp(cpu, 0xc30d, 0x00);
-    LdaAbs(cpu, 0xc30f, PLAYER_Y_FRACTION + 2);
-    LdxAbs(cpu, 0xc312, PLAYER_Y_CELL + 2);
-    LdyDp(cpu, 0xc315, 0x46);
+    StaDp(cpu, 0xc30d, HALF_DISTANCE);
+    LdaAbs(cpu, 0xc30f, PLAYER_Y_FRACTION + PLAYER_2);
+    LdxAbs(cpu, 0xc312, PLAYER_Y_CELL + PLAYER_2);
+    LdyDp(cpu, 0xc315, APART_Y + 2);
     GUEST_CALL(JsrBody(cpu, 0xc317, Halfway));
-    StaDp(cpu, 0xc31a, 0x46);
-    StyDp(cpu, 0xc31c, 0x44);
-    LdaDp(cpu, 0xc31e, 0x54);
+    StaDp(cpu, 0xc31a, PROJECT_Y_CELL);
+    StyDp(cpu, 0xc31c, PROJECT_Y_FRACTION);
+    LdaDp(cpu, 0xc31e, DISTANCE_Z);
     LsrA(cpu, 0xc320);
-    StaDp(cpu, 0xc321, 0x00);
-    LdaAbs(cpu, 0xc323, PLAYER_Z_FRACTION + 2);
-    LdxAbs(cpu, 0xc326, PLAYER_Z_LEVEL + 2);
-    LdyDp(cpu, 0xc329, 0x4a);
+    StaDp(cpu, 0xc321, HALF_DISTANCE);
+    LdaAbs(cpu, 0xc323, PLAYER_Z_FRACTION + PLAYER_2);
+    LdxAbs(cpu, 0xc326, PLAYER_Z_LEVEL + PLAYER_2);
+    LdyDp(cpu, 0xc329, APART_Z + 2);
     GUEST_CALL(JsrBody(cpu, 0xc32b, Halfway));
-    StaDp(cpu, 0xc32e, 0x4a);
-    StyDp(cpu, 0xc330, 0x48);
+    StaDp(cpu, 0xc32e, PROJECT_Z_LEVEL);
+    StyDp(cpu, 0xc330, PROJECT_Z_FRACTION);
     GUEST_CALL(JslGuest(cpu, 0xc332, AT(KdcHleProjectPosition)));
     LdxAbs(cpu, 0xc336, WORLD_X);
     LdyAbs(cpu, 0xc339, WORLD_Y);
@@ -424,17 +444,17 @@ static RecompReturn ContactStars(CpuState *cpu) {
     return Rts(cpu, 0xc39d);
 }
 
-/* $82:C39E: Y and A = coordinate X:A of ball 2 moved by the distance in $00 towards ball 1;
+/* $82:C39E: Y and A = coordinate X:A of ball 2 moved by HALF_DISTANCE towards ball 1;
  * the sign flag tells the direction. */
 static RecompReturn Halfway(CpuState *cpu) {
     if (!Bmi(cpu, 0xc39e)) {
-        SubDp(cpu, 0xc3a0, 0x00);
+        SubDp(cpu, 0xc3a0, HALF_DISTANCE);
         Tay(cpu, 0xc3a3);
         Txa(cpu, 0xc3a4);
         SbcImm(cpu, 0xc3a5, 0);
         return Rts(cpu, 0xc3a8);
     }
-    AddDp(cpu, 0xc3a9, 0x00);
+    AddDp(cpu, 0xc3a9, HALF_DISTANCE);
     Tay(cpu, 0xc3ac);
     Txa(cpu, 0xc3ad);
     AdcImm(cpu, 0xc3ae, 0);
@@ -444,15 +464,16 @@ static RecompReturn Halfway(CpuState *cpu) {
 /* $82:C3B2: who loses energy, by the abilities of both. Without any ability on either side the
  * players exchange the abilities they hold. */
 static RecompReturn ContactDamage(CpuState *cpu) {
+    enum { TURN_ABILITY = 0xba, ROW = 0xbc };
     GUEST_RESUMABLE {
-    SetDp(cpu, 0xc3b2, 0xbe, 0x82);
+    SetDp(cpu, 0xc3b2, ROW + 2, 0x82);
     LdxAbs(cpu, 0xc3b7, WAITING_PLAYER);
     LdaAbsX(cpu, 0xc3ba, PLAYER_EFFECT);
     LdaWordTable(cpu, 0xc3bd, CONTACT_ENERGY);
-    StaDp(cpu, 0xc3c3, 0xbc);
+    StaDp(cpu, 0xc3c3, ROW);
     LdxAbs(cpu, 0xc3c5, TURN_PLAYER);
     LdyAbsX(cpu, 0xc3c8, PLAYER_EFFECT);
-    LdaDpLongY(cpu, 0xc3cb, 0xbc);
+    LdaDpLongY(cpu, 0xc3cb, ROW);
     /* With bit 7 the player on turn pays, by the low bits; otherwise the other one. */
     AndImm(cpu, 0xc3cd, 0xff);
     if (!Beq(cpu, 0xc3d0)) {
@@ -483,16 +504,16 @@ static RecompReturn ContactDamage(CpuState *cpu) {
     }
     /* No ability on either ball. */
     LdaAbs(cpu, 0xc3fb, PLAYER_EFFECT);
-    OraAbs(cpu, 0xc3fe, PLAYER_EFFECT + 2);
+    OraAbs(cpu, 0xc3fe, PLAYER_EFFECT + PLAYER_2);
     if (!Bne(cpu, 0xc401)) {
         JSL_AWAY(0xc403, AT(PortraitsExchange));
         LdxAbs(cpu, 0xc407, TURN_PLAYER);
         LdyAbs(cpu, 0xc40a, WAITING_PLAYER);
         LdaAbsX(cpu, 0xc40d, PLAYER_ABILITY);
-        StaDp(cpu, 0xc410, 0xba);
+        StaDp(cpu, 0xc410, TURN_ABILITY);
         LdaAbsY(cpu, 0xc412, PLAYER_ABILITY);
         StaAbsX(cpu, 0xc415, PLAYER_ABILITY);
-        LdaDp(cpu, 0xc418, 0xba);
+        LdaDp(cpu, 0xc418, TURN_ABILITY);
         StaAbsY(cpu, 0xc41a, PLAYER_ABILITY);
     }
     return Rts(cpu, 0xc41d);
@@ -501,21 +522,22 @@ static RecompReturn ContactDamage(CpuState *cpu) {
 
 /* $82:C481: the ball of the player on turn, by the abilities of both. */
 static RecompReturn TurnBallRespond(CpuState *cpu) {
+    enum { ROW = 0xbc };
     LdxAbs(cpu, 0xc481, WAITING_PLAYER);
     LdaAbsX(cpu, 0xc484, PLAYER_EFFECT);
     LdaWordTable(cpu, 0xc487, TURN_RESPONSES);
-    StaDp(cpu, 0xc48d, 0xbc);
-    SetDp(cpu, 0xc48f, 0xbe, 0x82);
+    StaDp(cpu, 0xc48d, ROW);
+    SetDp(cpu, 0xc48f, ROW + 2, 0x82);
     LdxAbs(cpu, 0xc494, TURN_PLAYER);
     StzAbsX(cpu, 0xc497, PLAYER_STOPPED);
     LdyAbsX(cpu, 0xc49a, PLAYER_EFFECT);
-    LdaDpLongY(cpu, 0xc49d, 0xbc);
+    LdaDpLongY(cpu, 0xc49d, ROW);
     AndImm(cpu, 0xc49f, 0xff);
     CmpImm(cpu, 0xc4a2, 0xa);
     while (Bcs(cpu, 0xc4a5)) {}
     AslA(cpu, 0xc4a7);
     Tax(cpu, 0xc4a8);
-    return JmpTableAway(cpu, 0xc4a9, 0xc4ac);
+    return JmpTableAway(cpu, 0xc4a9, TURN_RESPONSE_ROUTINES);
 }
 
 /* $82:C4C0: it goes on as if nothing was there. */
@@ -541,21 +563,22 @@ static RecompReturn TurnBallBounces(CpuState *cpu) {
 
 /* $82:C4DE: a small hop along its heading. */
 static RecompReturn TurnBallHopsAlong(CpuState *cpu) {
+    enum { DIRECTION = 0xb0, NEW_X = 0xb2 };
     LdxAbs(cpu, 0xc4de, TURN_PLAYER);
     SetAbsX(cpu, 0xc4e1, PLAYER_VELOCITY_Z, HOP_LIFT);
     LdaAbsX(cpu, 0xc4e7, PLAYER_HEADING);
-    StaDp(cpu, 0xc4ea, 0xb0);
+    StaDp(cpu, 0xc4ea, DIRECTION);
     GUEST_CALL(JslGuest(cpu, 0xc4ec, AT(KdcHleCosine)));
     LdxImm(cpu, 0xc4f0, HOP_ALONG);
     GUEST_CALL(JslGuest(cpu, 0xc4f3, AT(KdcHleBallFixedMultiply)));
-    StaDp(cpu, 0xc4f7, 0xb2);
-    LdaDp(cpu, 0xc4f9, 0xb0);
+    StaDp(cpu, 0xc4f7, NEW_X);
+    LdaDp(cpu, 0xc4f9, DIRECTION);
     GUEST_CALL(JslGuest(cpu, 0xc4fb, AT(KdcHleSine)));
     LdxImm(cpu, 0xc4ff, HOP_ALONG);
     GUEST_CALL(JslGuest(cpu, 0xc502, AT(KdcHleBallFixedMultiply)));
     LdxAbs(cpu, 0xc506, TURN_PLAYER);
     StaAbsX(cpu, 0xc509, PLAYER_VELOCITY_Y);
-    LdaDp(cpu, 0xc50c, 0xb2);
+    LdaDp(cpu, 0xc50c, NEW_X);
     StaAbsX(cpu, 0xc50e, PLAYER_VELOCITY_X);
     SetAbsX(cpu, 0xc511, PLAYER_AIRBORNE, 1);
     return Rts(cpu, 0xc517);
@@ -583,49 +606,51 @@ static RecompReturn TurnBallReverses(CpuState *cpu) {
 
 /* $82:C540: away from the other ball at the speed of a spark. */
 static RecompReturn TurnBallShootsOff(CpuState *cpu) {
+    enum { DIRECTION = 0xb0, NEW_X = 0xb2 };
     LdaDp(cpu, 0xc540, NEW_VELOCITY_X);
     OraDp(cpu, 0xc542, NEW_VELOCITY_Y);
     if (Beq(cpu, 0xc544)) return TurnBallReverses(cpu);
     LdaDp(cpu, 0xc546, NEW_VELOCITY_X);
     LdxDp(cpu, 0xc548, NEW_VELOCITY_Y);
     GUEST_CALL(JslGuest(cpu, 0xc54a, AT(KdcHleDirection)));
-    StaDp(cpu, 0xc54e, 0xb0);
+    StaDp(cpu, 0xc54e, DIRECTION);
     GUEST_CALL(JslGuest(cpu, 0xc550, AT(KdcHleCosine)));
     LdxImm(cpu, 0xc554, SPARK_SPEED);
     GUEST_CALL(JslGuest(cpu, 0xc557, AT(KdcHleBallFixedMultiply)));
-    StaDp(cpu, 0xc55b, 0xb2);
-    LdaDp(cpu, 0xc55d, 0xb0);
+    StaDp(cpu, 0xc55b, NEW_X);
+    LdaDp(cpu, 0xc55d, DIRECTION);
     GUEST_CALL(JslGuest(cpu, 0xc55f, AT(KdcHleSine)));
     LdxImm(cpu, 0xc563, SPARK_SPEED);
     GUEST_CALL(JslGuest(cpu, 0xc566, AT(KdcHleBallFixedMultiply)));
     LdxAbs(cpu, 0xc56a, TURN_PLAYER);
     StaAbsX(cpu, 0xc56d, PLAYER_VELOCITY_Y);
-    LdaAbs(cpu, 0xc570, 0x1eb2);
+    LdaAbs(cpu, 0xc570, SCENE_PAGE + NEW_X);
     StaAbsX(cpu, 0xc573, PLAYER_VELOCITY_X);
     return Rts(cpu, 0xc576);
 }
 
 /* $82:C577: a wheel keeps its speed and takes the new direction. */
 static RecompReturn WheelTurnsAway(CpuState *cpu) {
+    enum { DIRECTION = 0xb0, NEW_X = 0xb2 };
     LdaDp(cpu, 0xc577, NEW_VELOCITY_X);
     OraDp(cpu, 0xc579, NEW_VELOCITY_Y);
     if (Beq(cpu, 0xc57b)) return TurnBallTurnsBack(cpu);
     LdaDp(cpu, 0xc57d, NEW_VELOCITY_X);
     LdxDp(cpu, 0xc57f, NEW_VELOCITY_Y);
     GUEST_CALL(JslGuest(cpu, 0xc581, AT(KdcHleDirection)));
-    StaDp(cpu, 0xc585, 0xb0);
+    StaDp(cpu, 0xc585, DIRECTION);
     GUEST_CALL(JslGuest(cpu, 0xc587, AT(KdcHleCosine)));
     LdxAbs(cpu, 0xc58b, ABILITY_COUNT);
     GUEST_CALL(JslGuest(cpu, 0xc58e, AT(KdcHleBallFixedMultiply)));
-    StaDp(cpu, 0xc592, 0xb2);
-    LdaDp(cpu, 0xc594, 0xb0);
+    StaDp(cpu, 0xc592, NEW_X);
+    LdaDp(cpu, 0xc594, DIRECTION);
     GUEST_CALL(JslGuest(cpu, 0xc596, AT(KdcHleSine)));
     LdxAbs(cpu, 0xc59a, ABILITY_COUNT);
     GUEST_CALL(JslGuest(cpu, 0xc59d, AT(KdcHleBallFixedMultiply)));
     LdxAbs(cpu, 0xc5a1, TURN_PLAYER);
     StaAbsX(cpu, 0xc5a4, PLAYER_VELOCITY_Y);
     StaAbs(cpu, 0xc5a7, WHEEL_VELOCITY_Y);
-    LdaDp(cpu, 0xc5aa, 0xb2);
+    LdaDp(cpu, 0xc5aa, NEW_X);
     StaAbsX(cpu, 0xc5ac, PLAYER_VELOCITY_X);
     StaAbs(cpu, 0xc5af, WHEEL_VELOCITY_X);
     return Rts(cpu, 0xc5b2);
@@ -669,20 +694,21 @@ static RecompReturn TurnBallStays(CpuState *cpu) {
 
 /* $82:C5DF: the ball of the waiting player, by the abilities of both. */
 static RecompReturn WaitingBallRespond(CpuState *cpu) {
+    enum { ROW = 0xbc };
     LdxAbs(cpu, 0xc5df, WAITING_PLAYER);
     LdaAbsX(cpu, 0xc5e2, PLAYER_EFFECT);
     LdaWordTable(cpu, 0xc5e5, WAITING_RESPONSES);
-    StaDp(cpu, 0xc5eb, 0xbc);
-    SetDp(cpu, 0xc5ed, 0xbe, 0x82);
+    StaDp(cpu, 0xc5eb, ROW);
+    SetDp(cpu, 0xc5ed, ROW + 2, 0x82);
     LdxAbs(cpu, 0xc5f2, TURN_PLAYER);
     LdyAbsX(cpu, 0xc5f5, PLAYER_EFFECT);
-    LdaDpLongY(cpu, 0xc5f8, 0xbc);
+    LdaDpLongY(cpu, 0xc5f8, ROW);
     AndImm(cpu, 0xc5fa, 0xff);
     CmpImm(cpu, 0xc5fd, 7);
     while (Bcs(cpu, 0xc600)) {}
     AslA(cpu, 0xc602);
     Tax(cpu, 0xc603);
-    return JmpTableAway(cpu, 0xc604, 0xc607);
+    return JmpTableAway(cpu, 0xc604, WAITING_RESPONSE_ROUTINES);
 }
 
 /* $82:C616: it takes the velocity that the collision gave it. */
@@ -764,7 +790,7 @@ static RecompReturn WaitingBallReacts(CpuState *cpu) {
 static RecompReturn BothBallsKnocked(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbs(cpu, 0xc698, PLAYER_EFFECT, NO_EFFECT);
-    StaAbs(cpu, 0xc69e, PLAYER_EFFECT + 2);
+    StaAbs(cpu, 0xc69e, PLAYER_EFFECT + PLAYER_2);
     GUEST_CALL(JsrBody(cpu, 0xc6a1, TurnBallBounces));
     LdaImm(cpu, 0xc6a4, KNOCKED);
     JSL_AWAY(0xc6a7, AT(ReactionStart));
@@ -791,7 +817,7 @@ static RecompReturn LaunchEffects(CpuState *cpu) {
         CmpImm(cpu, 0xc79e, 5);
         if (!Bcc(cpu, 0xc7a1)) {
             CmpImm(cpu, 0xc7a3, 8);
-            if (Bcc(cpu, 0xc7a6)) goto at_c7fc;
+            if (Bcc(cpu, 0xc7a6)) goto trail;
         }
         LdaAbs(cpu, 0xc7a8, POWER);
         CmpImm(cpu, 0xc7ab, 0x1f);
@@ -818,7 +844,7 @@ static RecompReturn LaunchEffects(CpuState *cpu) {
             SetAbsY(cpu, 0xc7f6, TASK_WORD_B, 0xc);
         }
     }
-at_c7fc:
+trail:
     GUEST_CALL(CreateTask(cpu, 0xc7fc, TASK_SHOT_TRAIL));
     GUEST_CALL(JslBody(cpu, 0xc803, RollingPose));
     return Rts(cpu, 0xc807);
@@ -826,6 +852,7 @@ at_c7fc:
 
 /* $82:C808: how the ball turns: by the larger of its two spins, 0 to 6 on either side. */
 RecompReturn RollingPose(CpuState *cpu) {
+    enum { SPIN = 0xb0 };                        /* distance from the middle */
     LdaAbs(cpu, 0xc808, SHOT_ROLLS);
     /* A rolling shot has no spin of its own. */
     if (!Beq(cpu, 0xc80b)) {
@@ -837,12 +864,12 @@ RecompReturn RollingPose(CpuState *cpu) {
         LdaAbsY(cpu, 0xc818, PLAYER_SPIN_B);
         SubImm(cpu, 0xc81b, 6);
         NegateIfMinus(cpu, 0xc81f);
-        StaDp(cpu, 0xc825, 0xb0);
+        StaDp(cpu, 0xc825, SPIN);
         LdaAbsY(cpu, 0xc827, PLAYER_SPIN_A);
         SubImm(cpu, 0xc82a, 6);
         NegateIfMinus(cpu, 0xc82e);
-        CmpDp(cpu, 0xc834, 0xb0);
-        if (!Bcs(cpu, 0xc836)) LdaDp(cpu, 0xc838, 0xb0);
+        CmpDp(cpu, 0xc834, SPIN);
+        if (!Bcs(cpu, 0xc836)) LdaDp(cpu, 0xc838, SPIN);
         Tax(cpu, 0xc83a);
         LdaImm(cpu, 0xc83b, POSE_ROLLING);
         CpxImm(cpu, 0xc83e, 3);
@@ -857,7 +884,7 @@ RecompReturn RollingPose(CpuState *cpu) {
 }
 
 /* $82:E1EE: the ball of the only player is out of energy or fell off: stop the sound, darken
- * the course, and show the scene of a lost life. $D798 tells when it is over. */
+ * the course, and show the scene of a lost life. LIFE_SCENE_DONE tells when it is over. */
 static RecompReturn LifeLost(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaAbs(cpu, 0xe1ee, TWO_PLAYER);
@@ -887,7 +914,7 @@ static RecompReturn LifeLost(CpuState *cpu) {
         LdaImm(cpu, 0xe236, TASK_LAST_BREATH);
         GUEST_CALL(JslGuest(cpu, 0xe239, AT(KdcHleTaskCreateWorld)));
         Tyx(cpu, 0xe23d);
-        StzAbsX(cpu, 0xe23e, TASK_X_CELL);
+        StzAbsX(cpu, 0xe23e, TASK_CLONE_NUMBER);
         StzAbsX(cpu, 0xe241, TASK_WORD_B);
         GUEST_CALL(PlayMusic(cpu, 0xe244, 0x8f));
         GUEST_CALL(JslGuest(cpu, 0xe24b, AT(KdcHleAimStatusShow)));
@@ -938,14 +965,14 @@ RecompReturn ReturnPointsLoad(CpuState *cpu) {
         LdaImm(cpu, 0xf44e, 1);
         TsbAbs(cpu, 0xf451, PLAYER_FELL_OUT);
     }
-    LdaAbs(cpu, 0xf454, PLAYER_FELL_OUT + 2);
+    LdaAbs(cpu, 0xf454, PLAYER_FELL_OUT + PLAYER_2);
     AndImm(cpu, 0xf457, 1);
     if (!Beq(cpu, 0xf45a)) {
         LdxImm(cpu, 0xf45c, 2);
         LdyImm(cpu, 0xf45f, 2);
         GUEST_CALL(JsrBody(cpu, 0xf462, ReturnPointLoad));
         LdaImm(cpu, 0xf465, 1);
-        TsbAbs(cpu, 0xf468, PLAYER_FELL_OUT + 2);
+        TsbAbs(cpu, 0xf468, PLAYER_FELL_OUT + PLAYER_2);
     }
     return Rtl(cpu, 0xf46b);
 }

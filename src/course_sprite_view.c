@@ -23,6 +23,25 @@ enum {
     kParasolSideScriptsP1 = 0xb6a1,
     kParasolSideScriptsP2 = 0xb6b1,
     kParasolSideOffsets = 0xb6dc,
+    /* Tables in kBallBank by direction: the upload lists of an image, and the layouts. */
+    kFireballUploads1P1 = 0xa55d, kFireballUploads1P2 = 0xc3e3,
+    kFireballUploads2P1 = 0xa583, kFireballUploads2P2 = 0xc409,
+    kFireballLayoutsP1 = 0xa537, kFireballLayoutsP2 = 0xc3bd,
+    kWheelUploads1P1 = 0xa7de, kWheelUploads1P2 = 0xc654,
+    kWheelUploads2P1 = 0xa840, kWheelUploads2P2 = 0xc6b6,
+    kWheelUploads3P1 = 0xa74d, kWheelUploads3P2 = 0xc5c3,
+    kWheelLayouts1P1 = 0xa7c8, kWheelLayouts1P2 = 0xc63e,    /* of the first image */
+    kWheelLayoutsP1 = 0xa82a, kWheelLayoutsP2 = 0xc6a0,
+    kHiJumpStartUploadsP1 = 0xa8cc, kHiJumpStartUploadsP2 = 0xc742,    /* of pose 18 */
+    kHiJumpUploads1P1 = 0xa8f3, kHiJumpUploads1P2 = 0xc769,
+    kHiJumpUploads2P1 = 0xa919, kHiJumpUploads2P2 = 0xc78f,
+    kHiJumpUploads3P1 = 0xa93f, kHiJumpUploads3P2 = 0xc7b5,
+    kHiJumpUploads4P1 = 0xa965, kHiJumpUploads4P2 = 0xc7db,
+    kHiJumpUploads5P1 = 0xa98b, kHiJumpUploads5P2 = 0xc801,
+    kHiJumpUploads6P1 = 0xa9b1, kHiJumpUploads6P2 = 0xc827,
+    kHiJumpLayoutsP1 = 0xa2f9, kHiJumpLayoutsP2 = 0xc19e,
+    kUfoLayoutsP1 = 0xaa4e, kUfoLayoutsP2 = 0xc8c4,
+    kUfoUploadsP1 = 0xb88a, kUfoUploadsP2 = 0xd6f7,    /* one list, not a table */
     kPhaseStride = 9,  /* one queued script per animation phase */
     kBallPhases = 3,
 };
@@ -141,26 +160,26 @@ static unsigned TileSource(const Transfers *list, unsigned address)
  * bytes or little-endian words; the low byte is enough. */
 typedef struct AbilityPhase { unsigned uploads[2], layouts[2], stride, mirrored; } AbilityPhase;
 static const AbilityPhase kFireball[] = {
-    {{0xa55d, 0xc3e3}, {0xa537, 0xc3bd}, 2, 0x0b},
-    {{0xa583, 0xc409}, {0xa537, 0xc3bd}, 2, 0x0b},
+    {{kFireballUploads1P1, kFireballUploads1P2}, {kFireballLayoutsP1, kFireballLayoutsP2}, 2, 0x0b},
+    {{kFireballUploads2P1, kFireballUploads2P2}, {kFireballLayoutsP1, kFireballLayoutsP2}, 2, 0x0b},
 };
 /* The first wheel phase shows the turning spokes: it repeats every half turn
  * and has a layout table of its own. */
 static const AbilityPhase kWheel[] = {
-    {{0xa7de, 0xc654}, {0xa7c8, 0xc63e}, 1, 0x07},
-    {{0xa840, 0xc6b6}, {0xa82a, 0xc6a0}, 1, 0x07},
-    {{0xa74d, 0xc5c3}, {0xa82a, 0xc6a0}, 1, 0x07},
+    {{kWheelUploads1P1, kWheelUploads1P2}, {kWheelLayouts1P1, kWheelLayouts1P2}, 1, 0x07},
+    {{kWheelUploads2P1, kWheelUploads2P2}, {kWheelLayoutsP1, kWheelLayoutsP2}, 1, 0x07},
+    {{kWheelUploads3P1, kWheelUploads3P2}, {kWheelLayoutsP1, kWheelLayoutsP2}, 1, 0x07},
 };
 /* Pose 18, then the phases of pose 19. Getting up (poses 06 and 07) shows the
  * same images in another order. */
 static const AbilityPhase kHiJump[] = {
-    {{0xa8cc, 0xc742}, {0xa2f9, 0xc19e}, 1, 0x07},
-    {{0xa8f3, 0xc769}, {0xa2f9, 0xc19e}, 1, 0x07},
-    {{0xa919, 0xc78f}, {0xa2f9, 0xc19e}, 1, 0x07},
-    {{0xa93f, 0xc7b5}, {0xa2f9, 0xc19e}, 1, 0x07},
-    {{0xa965, 0xc7db}, {0xa2f9, 0xc19e}, 1, 0x07},
-    {{0xa98b, 0xc801}, {0xa2f9, 0xc19e}, 1, 0x07},
-    {{0xa9b1, 0xc827}, {0xa2f9, 0xc19e}, 1, 0x07},
+    {{kHiJumpStartUploadsP1, kHiJumpStartUploadsP2}, {kHiJumpLayoutsP1, kHiJumpLayoutsP2}, 1, 0x07},
+    {{kHiJumpUploads1P1, kHiJumpUploads1P2}, {kHiJumpLayoutsP1, kHiJumpLayoutsP2}, 1, 0x07},
+    {{kHiJumpUploads2P1, kHiJumpUploads2P2}, {kHiJumpLayoutsP1, kHiJumpLayoutsP2}, 1, 0x07},
+    {{kHiJumpUploads3P1, kHiJumpUploads3P2}, {kHiJumpLayoutsP1, kHiJumpLayoutsP2}, 1, 0x07},
+    {{kHiJumpUploads4P1, kHiJumpUploads4P2}, {kHiJumpLayoutsP1, kHiJumpLayoutsP2}, 1, 0x07},
+    {{kHiJumpUploads5P1, kHiJumpUploads5P2}, {kHiJumpLayoutsP1, kHiJumpLayoutsP2}, 1, 0x07},
+    {{kHiJumpUploads6P1, kHiJumpUploads6P2}, {kHiJumpLayoutsP1, kHiJumpLayoutsP2}, 1, 0x07},
 };
 
 static unsigned AbilityMirror(const uint8_t *rom, const AbilityPhase *phase,
@@ -231,12 +250,12 @@ static bool ApplyUfoView(const uint8_t *rom, const uint16_t *vram, const KdcSpri
     /* Layouts 23 to 28 of $89:9295/$89:92F3. */
     static const struct { uint8_t tile, mirror; } layouts[] =
         {{0xc5, 0}, {0xc7, 0}, {0xc9, 0}, {0xcb, 0}, {0xc9, 1}, {0xc7, 1}};
-    const unsigned table = view->player ? 0xc8c4 : 0xaa4e;
+    const unsigned table = view->player ? kUfoLayoutsP2 : kUfoLayoutsP1;
     const unsigned page = view->player ? 0x120 : 0x100;
     const int turn = (int)lround(yaw * (4 / 3.14159265358979323846));
     Transfers list;
     if (!(turn & 7) || size != 16 || view->facing >= 8 ||
-        !ReadTransfers(rom, kBallBank, view->player ? 0xd6f7 : 0xb88a, &list) ||
+        !ReadTransfers(rom, kBallBank, view->player ? kUfoUploadsP2 : kUfoUploadsP1, &list) ||
         !Matches(rom, vram, &list)) return false;
     int shown = -1, best = 8;
     unsigned selected[8];

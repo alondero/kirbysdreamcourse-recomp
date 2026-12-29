@@ -4,12 +4,13 @@
 
 #include "course_sprites.h"
 #include "decomp_65816.h"
+#include "decomp_routines.h"
 #include "decomp_sprite_submit.h"
 #include "decomp_task_scheduler.h"
 #include "decomp_scene_memory.h"
 
 enum {
-   SHADOW_SCREEN_BIAS = 0x5b9c, 
+    SHADOW_SCREEN_BIAS = 0x5b9c,
     DP_CURRENT_SLOT = 0xd2, DP_LAYOUT = 0xc0,
 };
 
@@ -35,7 +36,7 @@ static RecompReturn RewardRise(CpuState *cpu) {
         TASK_VELOCITY_X, TASK_VELOCITY_Y, TASK_VELOCITY_X_FRACTION, TASK_VELOCITY_Y_FRACTION,
     };
     GuestBoundary(cpu, 0xefc1);
-    KdcObserveSprites(cpu, 0x84efc1);
+    KdcObserveSprites(cpu, AT(KdcHleRewardRise));
     if (!GuestNative16(cpu)) return GuestDecline(cpu, 0xefc1);
     LdaImm(cpu, 0xefc1, 0);
     for (unsigned i = 0; i < 4; ++i)
@@ -51,9 +52,9 @@ static RecompReturn RewardRise(CpuState *cpu) {
     StaAbsY(cpu, 0xefe4, TASK_SCREEN_Y);
     LdaImm(cpu, 0xefe7, 0);
     StaAbsY(cpu, 0xefea, TASK_SPRITE_BUCKET);
-    LdaImm(cpu, 0xefed, 0xf04b);
+    LdaImm(cpu, 0xefed, (uint16_t)AT(RewardMarkDraw));
     StaAbsY(cpu, 0xeff0, TASK_DRAW_PC);
-    LdaImm(cpu, 0xeff3, 0x84);
+    LdaImm(cpu, 0xeff3, AT(RewardMarkDraw) >> 16);
     StaAbsY(cpu, 0xeff6, TASK_DRAW_BANK);
     return SetSpeedAndWait(cpu, 0xeff9, (uint16_t)-3, 3);
 }
@@ -77,7 +78,7 @@ static RecompReturn RewardEnd(CpuState *cpu) {
 /* $85:977A. A = queue bucket, X/Y = course position, layout in $C0. */
 static RecompReturn EnemyShadowSubmit(CpuState *cpu) {
     GuestBoundary(cpu, 0x977a);
-    KdcObserveProjection(cpu, 0x85977a);
+    KdcObserveProjection(cpu, AT(KdcHleEnemyShadowSubmit));
     if (!GuestNative16(cpu)) return GuestDecline(cpu, 0x977a);
     return JmlBody(cpu, 0x977a, KdcHleSpriteSubmitWorld);
 }

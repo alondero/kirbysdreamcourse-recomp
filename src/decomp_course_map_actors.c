@@ -17,13 +17,41 @@
 
 enum {
     /* Memory and tables. */
-   COURSE_MAP_START_X = 0x698e, COURSE_MAP_START_Y = 0x6990,
-   COURSE_MAP_SHADOW = 0xd7b6,
+    BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, BG12NBA_SHADOW = 0x84,
+    COURSE_MAP_START_X = 0x698e, COURSE_MAP_START_Y = 0x6990,
+    COURSE_MAP_SHADOW = 0xd7b6,
     COURSE_MAP_LINES_X = 0x838220, COURSE_MAP_LINES_Y = 0x838232, COURSE_MAP_JUMPS = 0x8382f1,
     COURSE_MAP_LOOKS = 0x838e59, COURSE_MAP_LOOK_SHADOWS = 0x838e63,
     COURSE_MAP_COLOR_STEPS = 0x838f20, COURSE_MAP_TRAIL_DELAYS = 0x8392f8,
     COURSE_MAP_TRAIL_STEPS = 0x839380, COURSE_MAP_TRAIL_SPEEDS = 0x839390,
     COURSE_MAP_MEDAL_PLACES_X = 0x839a24, COURSE_MAP_MEDAL_PLACES_Y = 0x839a36,
+
+    /* Tables of routines, by the clone number, the course, or the word named here. */
+    JOURNEY_KINDS = 0x8042, JOURNEY_PATHS = 0x8077, KIRBY_ENTRANCES = 0x8283,
+    LAST_APPEAR_PARTS = 0x85cc, PUFF_TIMINGS = 0x901b, HOP_STAR_DIRECTIONS = 0x9188,
+    TRAIL_STAR_KINDS = 0x9328,
+    /* Lists of sprite layouts. */
+    LAYOUTS_MEDALS = 0x8000, LAYOUTS_MEDAL_FLASH = 0x8008, LAYOUTS_MAP_KIRBY = 0x8012,
+    LAYOUTS_MAP_STARS = 0x8034, LAYOUTS_MAP_SHADOW = 0x804e, LAYOUTS_PUFF = 0x8054,
+    LAYOUTS_LAST_COURSE = 0x805e,
+    /* Colors in bank $98: seven palettes of the last course, and the cycles of the scenery. */
+    LAST_COURSE_COLORS = 0xdbd0, PALETTE_BYTES = 0x20, SCENERY_COLORS = 0xda70,
+    SCENERY_COLORS_EXTRA = 0xdb20,
+    /* Direct page: the address for the jump through TASK_ENTRY. */
+    DP_TASK_ENTRY = 0xde, DP_TASK_ENTRY_BANK = 0xe0,
+    /* Direct page: a velocity, and the middle of it in 1/256 pixel. */
+    REVERSED_FRACTION = 0xb2, REVERSED_WHOLE = 0xb4, REVERSED_SPEED = 0xb3,
+
+    /* Task words of the journey: the picture for Kirby's shadow, and the signal to start. */
+    JOURNEY_SHADOW = TASK_WORD_A, JOURNEY_STARTED = TASK_WORD_B,
+    /* Of Kirby: the task of the journey, 1 until he has landed, his looks around, his trail. */
+    KIRBY_JOURNEY = TASK_WORD_A, KIRBY_TRAVELS = TASK_WORD_B, LOOK_COUNTDOWN = TASK_WORD_D,
+    LOOK_STEP = TASK_WORD_H, TRAIL_KIND = TASK_WORD_I, TRAIL_COUNTDOWN = TASK_WORD_H,
+    /* Of a star of the trail. */
+    STAR_TRAIL_KIND = TASK_WORD_A, STAR_MAKER = TASK_WORD_B,
+    /* Of the scenery, of a new medal and of a puff. */
+    COLOR_STEP = TASK_WORD_A, COLOR_COUNTDOWN = TASK_WORD_B, NEW_MEDAL_COURSE = TASK_WORD_B,
+    PUFF_TIMING = TASK_WORD_B,
 
     /* Values. */
     LAST_COURSE = 8, SCREEN_CENTER_Y = 0x70, SCREEN_CENTER_X = 0x80,
@@ -61,13 +89,13 @@ static RecompReturn CourseMapTrailReverse(CpuState *cpu);
 static RecompReturn CourseMapJourneyTask(CpuState *cpu) {
     SetTaskDraw(cpu, 0x8000, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0x800c, TASK_SPRITE_BUCKET, 3);
-    SetAbsY(cpu, 0x8012, TASK_LAYOUTS, 0x8012);
+    SetAbsY(cpu, 0x8012, TASK_LAYOUTS, LAYOUTS_MAP_KIRBY);
     SetAbsY(cpu, 0x8018, TASK_ANIMATION, NO_PICTURE);
     TASK_PLACE(0x801e, 0, 0);
     /* The way is counted from where the map stands now. */
-    LdaAbs(cpu, 0x8025, 0x86);
+    LdaAbs(cpu, 0x8025, BG_SCROLL_X);
     StaAbs(cpu, 0x8028, COURSE_MAP_START_X);
-    LdaAbs(cpu, 0x802b, 0x88);
+    LdaAbs(cpu, 0x802b, BG_SCROLL_Y);
     StaAbs(cpu, 0x802e, COURSE_MAP_START_Y);
     GUEST_CALL(JslBody(cpu, 0x8031, TaskMotionClear));
     LdaAbsY(cpu, 0x8035, TASK_CLONE_NUMBER);
@@ -76,20 +104,20 @@ static RecompReturn CourseMapJourneyTask(CpuState *cpu) {
     while (Bcs(cpu, 0x803b)) {}
     AslA(cpu, 0x803d);
     Tax(cpu, 0x803e);
-    return JmpTableAway(cpu, 0x803f, 0x8042);
+    return JmpTableAway(cpu, 0x803f, JOURNEY_KINDS);
 }
 
-/* $83:8048: Clone 0. Wait until Kirby's task sets TASK_WORD_B, then jump by the course shown
+/* $83:8048: Clone 0. Wait until Kirby's task sets JOURNEY_STARTED, then jump by the course shown
  * (1-8) to the path that leads there. */
 static RecompReturn CourseMapJourneyOpened(CpuState *cpu) {
     GUEST_RESUMABLE {
     Tyx(cpu, 0x8048);
-    StzAbsX(cpu, 0x8049, TASK_WORD_B);
-    SetAbsX(cpu, 0x804c, TASK_WORD_A, 0xffff);
+    StzAbsX(cpu, 0x8049, JOURNEY_STARTED);
+    SetAbsX(cpu, 0x804c, JOURNEY_SHADOW, NO_PICTURE);
     do {
         /* Kirby's task starts the journey by setting the word. */
         SLEEP(0x8052, 0);
-        LdaAbsY(cpu, 0x8059, TASK_WORD_B);
+        LdaAbsY(cpu, 0x8059, JOURNEY_STARTED);
     } while (Beq(cpu, 0x805c));
     SetTaskUpdate(cpu, 0x805e, AT(CourseMapFollowBackward));
     LdaAbs(cpu, 0x806a, COURSE_MAP_COURSE);
@@ -97,7 +125,7 @@ static RecompReturn CourseMapJourneyOpened(CpuState *cpu) {
     while (Bcs(cpu, 0x8070)) {}
     AslA(cpu, 0x8072);
     Tax(cpu, 0x8073);
-    return JmpTableAway(cpu, 0x8074, 0x8077);
+    return JmpTableAway(cpu, 0x8074, JOURNEY_PATHS);
     }
 }
 
@@ -180,7 +208,7 @@ static RecompReturn CourseMapPathLast(CpuState *cpu) {
     TASK_DRIFT(0x8123, 0, 0x114);
     SLEEP(0x812a, 63);
     /* No shadow under Kirby in the air above the last course. */
-    SetAbsY(cpu, 0x8131, TASK_WORD_A, 0xffff);
+    SetAbsY(cpu, 0x8131, JOURNEY_SHADOW, NO_PICTURE);
     SLEEP(0x8137, 2);
     TASK_HALT(0x813e);
     TASK_DRIFT(0x8141, 0, 0);
@@ -220,16 +248,16 @@ static RecompReturn CourseMapJourneyLine(CpuState *cpu) {
     LdaLongX(cpu, 0x8184, COURSE_MAP_LINES_X);
     StaAbsY(cpu, 0x8188, TASK_DRIFT_X);
     /* The shadow: picture 0 for five frames, then none. */
-    SetAbsY(cpu, 0x818b, TASK_WORD_A, 0);
+    SetAbsY(cpu, 0x818b, JOURNEY_SHADOW, 0);
     GUEST_CALL(PlaySound(cpu, 0x8191, 0x66));
     SLEEP(0x8198, 4);
-    SetAbsY(cpu, 0x819f, TASK_WORD_A, 0xffff);
+    SetAbsY(cpu, 0x819f, JOURNEY_SHADOW, NO_PICTURE);
     SLEEP(0x81a5, 9);
     /* The last course has no ground for a shadow. */
     LdaAbs(cpu, 0x81ac, COURSE_MAP_COURSE);
     CmpImm(cpu, 0x81af, LAST_COURSE);
     if (Bne(cpu, 0x81b2)) return CourseMapJourneyEnd(cpu);
-    LdaImm(cpu, 0x81b4, 0xffff);
+    LdaImm(cpu, 0x81b4, NO_PICTURE);
     Bra(cpu, 0x81b7);
     return CourseMapJourneyStop(cpu);
     }
@@ -246,7 +274,7 @@ static RecompReturn CourseMapJourneyEnd(CpuState *cpu) {
 static RecompReturn CourseMapJourneyStop(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The shadow is back for the last three frames. */
-    StaAbsY(cpu, 0x81bc, TASK_WORD_A);
+    StaAbsY(cpu, 0x81bc, JOURNEY_SHADOW);
     SLEEP(0x81bf, 2);
     TASK_HALT(0x81c6);
     TASK_DRIFT(0x81c9, 0, 0);
@@ -255,7 +283,7 @@ static RecompReturn CourseMapJourneyStop(CpuState *cpu) {
     /* The screen may go on. */
     StzAbs(cpu, 0x81dd, COURSE_MAP_BUSY);
     Tyx(cpu, 0x81e0);
-    StzAbsX(cpu, 0x81e1, TASK_WORD_B);
+    StzAbsX(cpu, 0x81e1, JOURNEY_STARTED);
     LdyDp(cpu, 0x81e4, DP_TASK);
     return JmlBody(cpu, 0x81e6, KdcHleTaskFree);
     }
@@ -264,7 +292,7 @@ static RecompReturn CourseMapJourneyStop(CpuState *cpu) {
 /* $83:81EA: Update routine: scroll goal = the place at the start plus the way travelled.
  * Hands the shadow picture on. */
 static RecompReturn CourseMapFollowForward(CpuState *cpu) {
-    LdaAbsY(cpu, 0x81ea, TASK_WORD_A);
+    LdaAbsY(cpu, 0x81ea, JOURNEY_SHADOW);
     StaAbs(cpu, 0x81ed, COURSE_MAP_SHADOW);
     LdaAbs(cpu, 0x81f0, COURSE_MAP_START_X);
     AddAbsX(cpu, 0x81f3, TASK_SCREEN_X);
@@ -278,7 +306,7 @@ static RecompReturn CourseMapFollowForward(CpuState *cpu) {
 /* $83:8205: Update routine: scroll goal = the place at the start minus the way travelled.
  * Hands the shadow picture on. */
 static RecompReturn CourseMapFollowBackward(CpuState *cpu) {
-    LdaAbsY(cpu, 0x8205, TASK_WORD_A);
+    LdaAbsY(cpu, 0x8205, JOURNEY_SHADOW);
     StaAbs(cpu, 0x8208, COURSE_MAP_SHADOW);
     LdaAbs(cpu, 0x820b, COURSE_MAP_START_X);
     SubAbsX(cpu, 0x820e, TASK_SCREEN_X);
@@ -294,7 +322,7 @@ static RecompReturn CourseMapFollowBackward(CpuState *cpu) {
  * first time, 3 the last course opens. */
 static RecompReturn CourseMapKirbyTask(CpuState *cpu) {
     SetTaskDraw(cpu, 0x8244, AT(TaskMotionDrawScreen));
-    SetAbsY(cpu, 0x8250, TASK_LAYOUTS, 0x8012);
+    SetAbsY(cpu, 0x8250, TASK_LAYOUTS, LAYOUTS_MAP_KIRBY);
     SetAbsY(cpu, 0x8256, TASK_SPRITE_BUCKET, 1);
     TASK_PLACE(0x825c, 0x80, 0x70);
     LdxImm(cpu, 0x8263, SCREEN_CENTER_X);
@@ -309,13 +337,14 @@ static RecompReturn CourseMapKirbyTask(CpuState *cpu) {
     while (Bcs(cpu, 0x827c)) {}
     AslA(cpu, 0x827e);
     Tax(cpu, 0x827f);
-    return JmpTableAway(cpu, 0x8280, 0x8283);
+    return JmpTableAway(cpu, 0x8280, KIRBY_ENTRANCES);
 }
 
 /* $83:828B: Clone 0: hop up in place, then take the jump that belongs to the new course
- * ($83:82F1), with a trail of stars, while the journey task scrolls the map. That jump
+ * (COURSE_MAP_JUMPS), with a trail of stars, while the journey task scrolls the map. That jump
  * returns through TASK_RETURN_PC. */
 static RecompReturn CourseMapKirbyOpened(CpuState *cpu) {
+    enum { LANDED = 0x8309, TIMES_THREE = 0xde };
     GUEST_RESUMABLE {
     /* Picture 0 for a second; then the burst and the hop. */
     SHOW_FRAME(0x828b, 0, 59);
@@ -330,26 +359,25 @@ case 0x82a9:
     GUEST_CALL(PlaySound(cpu, 0x82b2, 0x36));
     LdyDp(cpu, 0x82b9, DP_TASK);
     SetTaskUpdate(cpu, 0x82bb, AT(CourseMapTrailBlown));
-    /* Three bytes per course: the address of its jump. A task subroutine that returns to
-     * $83:8309. */
+    /* Three bytes per course: the address of its jump, a task subroutine. */
     LdaAbs(cpu, 0x82c7, COURSE_MAP_COURSE);
     CmpImm(cpu, 0x82ca, 8);
     while (Bcs(cpu, 0x82cd)) {}
-    StaDp(cpu, 0x82cf, 0xde);
+    StaDp(cpu, 0x82cf, TIMES_THREE);
     AslA(cpu, 0x82d1);
-    AddDp(cpu, 0x82d2, 0xde);
+    AddDp(cpu, 0x82d2, TIMES_THREE);
     Tax(cpu, 0x82d5);
     LdaLongX(cpu, 0x82d6, COURSE_MAP_JUMPS);
-    StaDp(cpu, 0x82da, 0xde);
-    LdaLongX(cpu, 0x82dc, 0x8382f2);
-    StaDp(cpu, 0x82e0, 0xdf);
-    SetTaskReturn(cpu, 0x82e2, 0x838309);
+    StaDp(cpu, 0x82da, DP_TASK_ENTRY);
+    LdaLongX(cpu, 0x82dc, COURSE_MAP_JUMPS + 1);
+    StaDp(cpu, 0x82e0, DP_TASK_ENTRY + 1);
+    SetTaskReturn(cpu, 0x82e2, WITHIN(CourseMapKirbyOpened, LANDED));
     return JmlAway(cpu, 0x82ee, TASK_ENTRY);
     /* Landed: no more trail. */
 case 0x8309:
     SetAbsY(cpu, 0x8309, TASK_CALLBACK_PC, 0);
     Tyx(cpu, 0x830f);
-    StzAbsX(cpu, 0x8310, TASK_WORD_B);
+    StzAbsX(cpu, 0x8310, KIRBY_TRAVELS);
     SLEEP(0x8313, 5);
     return CourseMapKirbyWait(cpu);
     }
@@ -366,8 +394,8 @@ static RecompReturn CourseMapKirbyWait(CpuState *cpu) {
     /* The screen may take buttons again. */
     StzAbs(cpu, 0x832b, COURSE_MAP_BUSY);
     Tyx(cpu, 0x832e);
-    StzAbsX(cpu, 0x832f, TASK_WORD_D);
-    StzAbsX(cpu, 0x8332, TASK_WORD_H);
+    StzAbsX(cpu, 0x832f, LOOK_COUNTDOWN);
+    StzAbsX(cpu, 0x8332, LOOK_STEP);
     SetTaskUpdate(cpu, 0x8335, AT(CourseMapKirbyLook));
     do {
         /* Look around until COURSE_MAP_CHOSEN is set. */
@@ -489,6 +517,7 @@ static RecompReturn CourseMapKirbyFirstVisit(CpuState *cpu) {
 /* $83:84B4: Clone 3: hop, wait 352 frames while task $9D shows the last course, then make
  * course 9 the course shown and jump to it in five arcs. */
 static RecompReturn CourseMapKirbyLastOpened(CpuState *cpu) {
+    enum { NEW_JOURNEY = TASK_WORD_B };
     GUEST_RESUMABLE {
     /* The same entrance as for any other course. */
     SHOW_FRAME(0x84b4, 0, 59);
@@ -502,8 +531,8 @@ case 0x84d2:
     TASK_PLACE(0x84db, 0x80, 0x70);
     SLEEP(0x84e2, 11);
     Tyx(cpu, 0x84e9);
-    StzAbsX(cpu, 0x84ea, TASK_WORD_D);
-    StzAbsX(cpu, 0x84ed, TASK_WORD_H);
+    StzAbsX(cpu, 0x84ea, LOOK_COUNTDOWN);
+    StzAbsX(cpu, 0x84ed, LOOK_STEP);
     SetTaskUpdate(cpu, 0x84f0, AT(CourseMapKirbyLook));
     /* The last course appears; he watches. */
     GUEST_CALL(CreateTask(cpu, 0x84fc, TASK_COURSE_MAP_LAST_APPEAR));
@@ -517,10 +546,10 @@ case 0x84d2:
     SetAbsY(cpu, 0x8520, TASK_CLONE_NUMBER, 0);
     LdxDp(cpu, 0x8526, DP_TASK);
     Tya(cpu, 0x8528);
-    StaAbsX(cpu, 0x8529, TASK_WORD_B);
+    StaAbsX(cpu, 0x8529, NEW_JOURNEY);
     SLEEP(0x852c, 0);
-    LdxAbsY(cpu, 0x8533, TASK_WORD_B);
-    IncAbsX(cpu, 0x8536, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8533, NEW_JOURNEY);
+    IncAbsX(cpu, 0x8536, JOURNEY_STARTED);
     /* Five arcs in the air: up, down, up, down, and the landing. */
     TASK_MOVE_PULLED(0x8539, 0x34, 0, 6, 0, 0xc0, 0x80);
     SLEEP(0x8545, 19);
@@ -542,7 +571,7 @@ case 0x84d2:
  * spark behind it, 2-5 the sparks when it is done. */
 static RecompReturn CourseMapLastAppearTask(CpuState *cpu) {
     SetTaskDraw(cpu, 0x859e, AT(TaskMotionDrawWorld));
-    SetAbsY(cpu, 0x85aa, TASK_LAYOUTS, 0x805e);
+    SetAbsY(cpu, 0x85aa, TASK_LAYOUTS, LAYOUTS_LAST_COURSE);
     SetAbsY(cpu, 0x85b0, TASK_SPRITE_BUCKET, 2);
     SetAbsY(cpu, 0x85b6, TASK_ANIMATION, NO_PICTURE);
     TASK_HALT(0x85bc);
@@ -551,7 +580,7 @@ static RecompReturn CourseMapLastAppearTask(CpuState *cpu) {
     while (Bcs(cpu, 0x85c5)) {}
     AslA(cpu, 0x85c7);
     Tax(cpu, 0x85c8);
-    return JmpTableAway(cpu, 0x85c9, 0x85cc);
+    return JmpTableAway(cpu, 0x85c9, LAST_APPEAR_PARTS);
 }
 
 /* $83:85D8: Clone 0: flicker between places around ($17C,$9C), ever nearer and with ever
@@ -912,49 +941,49 @@ static RecompReturn CourseMapLastSparksRight(CpuState *cpu) {
 
 /* $83:8B69: Show the last course in the first of its seven palettes, the one it keeps. */
 static RecompReturn CourseMapLastColorsPlain(CpuState *cpu) {
-    LdxImm(cpu, 0x8b69, 0xdbd0);
+    LdxImm(cpu, 0x8b69, LAST_COURSE_COLORS);
     Bra(cpu, 0x8b6c);
     return CourseMapLastColorsSet(cpu);
 }
 
 /* $83:8B6E: The same in the second palette. */
 static RecompReturn CourseMapLastColorsSecond(CpuState *cpu) {
-    LdxImm(cpu, 0x8b6e, 0xdbf0);
+    LdxImm(cpu, 0x8b6e, LAST_COURSE_COLORS + PALETTE_BYTES);
     Bra(cpu, 0x8b71);
     return CourseMapLastColorsSet(cpu);
 }
 
 /* $83:8B73: The same in the third palette. */
 static RecompReturn CourseMapLastColorsThird(CpuState *cpu) {
-    LdxImm(cpu, 0x8b73, 0xdc10);
+    LdxImm(cpu, 0x8b73, LAST_COURSE_COLORS + 2 * PALETTE_BYTES);
     Bra(cpu, 0x8b76);
     return CourseMapLastColorsSet(cpu);
 }
 
 /* $83:8B78: The same in the fourth palette. */
 static RecompReturn CourseMapLastColorsFourth(CpuState *cpu) {
-    LdxImm(cpu, 0x8b78, 0xdc30);
+    LdxImm(cpu, 0x8b78, LAST_COURSE_COLORS + 3 * PALETTE_BYTES);
     Bra(cpu, 0x8b7b);
     return CourseMapLastColorsSet(cpu);
 }
 
 /* $83:8B7D: The same in the fifth palette. */
 static RecompReturn CourseMapLastColorsFifth(CpuState *cpu) {
-    LdxImm(cpu, 0x8b7d, 0xdc50);
+    LdxImm(cpu, 0x8b7d, LAST_COURSE_COLORS + 4 * PALETTE_BYTES);
     Bra(cpu, 0x8b80);
     return CourseMapLastColorsSet(cpu);
 }
 
 /* $83:8B82: The same in the sixth palette. */
 static RecompReturn CourseMapLastColorsSixth(CpuState *cpu) {
-    LdxImm(cpu, 0x8b82, 0xdc70);
+    LdxImm(cpu, 0x8b82, LAST_COURSE_COLORS + 5 * PALETTE_BYTES);
     Bra(cpu, 0x8b85);
     return CourseMapLastColorsSet(cpu);
 }
 
 /* $83:8B87: The same in the seventh palette, used once after the flash. */
 static RecompReturn CourseMapLastColorsSeventh(CpuState *cpu) {
-    LdxImm(cpu, 0x8b87, 0xdc90);
+    LdxImm(cpu, 0x8b87, LAST_COURSE_COLORS + 6 * PALETTE_BYTES);
     return CourseMapLastColorsSet(cpu);
 }
 
@@ -974,7 +1003,7 @@ static RecompReturn CourseMapLastColorsSet(CpuState *cpu) {
 
 /* $83:8BA8: Task $9E: the last course on the map, once it has been opened. Stands still. */
 static RecompReturn CourseMapLastTask(CpuState *cpu) {
-    SetAbsY(cpu, 0x8ba8, TASK_LAYOUTS, 0x805e);
+    SetAbsY(cpu, 0x8ba8, TASK_LAYOUTS, LAYOUTS_LAST_COURSE);
     SetAbsY(cpu, 0x8bae, TASK_SCREEN_X, 0x17c);
     Tyx(cpu, 0x8bb4);
     StzAbsX(cpu, 0x8bb5, TASK_SCREEN_X_FRACTION);
@@ -1005,9 +1034,9 @@ static RecompReturn CourseMapKirbyHop(CpuState *cpu) {
     TASK_PLACE(0x8c17, 0x80, 0x70);
     /* Return to the caller's address. */
     LdaAbsY(cpu, 0x8c1e, TASK_RETURN_PC);
-    StaDp(cpu, 0x8c21, 0xde);
+    StaDp(cpu, 0x8c21, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x8c23, TASK_RETURN_BANK);
-    StaDp(cpu, 0x8c26, 0xe0);
+    StaDp(cpu, 0x8c26, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x8c28, TASK_ENTRY);
     }
 }
@@ -1016,17 +1045,17 @@ static RecompReturn CourseMapKirbyHop(CpuState *cpu) {
  * down, then return through TASK_RETURN_PC. */
 static RecompReturn CourseMapKirbyJumpHigh(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdxAbsY(cpu, 0x8c2b, TASK_WORD_A);
-    IncAbsX(cpu, 0x8c2e, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8c2b, KIRBY_JOURNEY);
+    IncAbsX(cpu, 0x8c2e, JOURNEY_STARTED);
     SLEEP(0x8c31, 19);
     TASK_MOVE_PULLED(0x8c38, 0x40, 0, 9, 0, 0xc4, 0x78);
     SLEEP(0x8c44, 24);
     TASK_MOVE_PULLED(0x8c4b, 0xc0, 0, 9, 0, 0x44, 0x78);
     SLEEP(0x8c57, 18);
     LdaAbsY(cpu, 0x8c5e, TASK_RETURN_PC);
-    StaDp(cpu, 0x8c61, 0xde);
+    StaDp(cpu, 0x8c61, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x8c63, TASK_RETURN_BANK);
-    StaDp(cpu, 0x8c66, 0xe0);
+    StaDp(cpu, 0x8c66, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x8c68, TASK_ENTRY);
     }
 }
@@ -1042,8 +1071,8 @@ static RecompReturn CourseMapKirbyJumpLoop(CpuState *cpu) {
     SLEEP(0x8c91, 6);
     TASK_MOVE_PULLED(0x8c98, 0x98, 0, 6, 0, 0, 0xe0);
     SLEEP(0x8ca4, 6);
-    LdxAbsY(cpu, 0x8cab, TASK_WORD_A);
-    IncAbsX(cpu, 0x8cae, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8cab, KIRBY_JOURNEY);
+    IncAbsX(cpu, 0x8cae, JOURNEY_STARTED);
     TASK_MOVE_PULLED(0x8cb1, 0xd8, 0, 6, 0, 0x40, 0xc0);
     SLEEP(0x8cbd, 6);
     TASK_MOVE_PULLED(0x8cc4, 0x10, 0, 5, 0, 0x75, 0x80);
@@ -1051,9 +1080,9 @@ static RecompReturn CourseMapKirbyJumpLoop(CpuState *cpu) {
     TASK_MOVE_PULLED(0x8cd7, 0x40, 0, 4, 0, 0xc1, 0x52);
     SLEEP(0x8ce3, 31);
     LdaAbsY(cpu, 0x8cea, TASK_RETURN_PC);
-    StaDp(cpu, 0x8ced, 0xde);
+    StaDp(cpu, 0x8ced, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x8cef, TASK_RETURN_BANK);
-    StaDp(cpu, 0x8cf2, 0xe0);
+    StaDp(cpu, 0x8cf2, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x8cf4, TASK_ENTRY);
     }
 }
@@ -1064,8 +1093,8 @@ static RecompReturn CourseMapKirbyJumpDrift(CpuState *cpu) {
     SLEEP(0x8cf7, 19);
     TASK_MOVE_PULLED(0x8cfe, 0x40, 0, 7, 0, 0xc0, 0x4a);
     SLEEP(0x8d0a, 17);
-    LdxAbsY(cpu, 0x8d11, TASK_WORD_A);
-    IncAbsX(cpu, 0x8d14, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8d11, KIRBY_JOURNEY);
+    IncAbsX(cpu, 0x8d14, JOURNEY_STARTED);
     SLEEP(0x8d17, 2);
     TASK_MOVE_PULLED(0x8d1e, 0x40, 0, 2, 0, 0xbc, 0x4a);
     SLEEP(0x8d2a, 20);
@@ -1078,9 +1107,9 @@ static RecompReturn CourseMapKirbyJumpDrift(CpuState *cpu) {
     TASK_MOVE_PULLED(0x8d6a, 0xca, 0, 2, 0, 0xc8, 0x41);
     SLEEP(0x8d76, 0);
     LdaAbsY(cpu, 0x8d7d, TASK_RETURN_PC);
-    StaDp(cpu, 0x8d80, 0xde);
+    StaDp(cpu, 0x8d80, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x8d82, TASK_RETURN_BANK);
-    StaDp(cpu, 0x8d85, 0xe0);
+    StaDp(cpu, 0x8d85, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x8d87, TASK_ENTRY);
     }
 }
@@ -1089,8 +1118,8 @@ static RecompReturn CourseMapKirbyJumpDrift(CpuState *cpu) {
 static RecompReturn CourseMapKirbyJumpSoft(CpuState *cpu) {
     GUEST_RESUMABLE {
     SLEEP(0x8d8a, 19);
-    LdxAbsY(cpu, 0x8d91, TASK_WORD_A);
-    IncAbsX(cpu, 0x8d94, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8d91, KIRBY_JOURNEY);
+    IncAbsX(cpu, 0x8d94, JOURNEY_STARTED);
     TASK_MOVE_PULLED(0x8d97, 0x40, 0, 9, 0, 0xc4, 0x78);
     SLEEP(0x8da3, 24);
     TASK_MOVE_PULLED(0x8daa, 0xc0, 0, 9, 0, 0x44, 0x78);
@@ -1100,9 +1129,9 @@ static RecompReturn CourseMapKirbyJumpSoft(CpuState *cpu) {
     TASK_MOVE(0x8dd0, 0x40, 0, 1, 0);
     SLEEP(0x8dd9, 12);
     LdaAbsY(cpu, 0x8de0, TASK_RETURN_PC);
-    StaDp(cpu, 0x8de3, 0xde);
+    StaDp(cpu, 0x8de3, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x8de5, TASK_RETURN_BANK);
-    StaDp(cpu, 0x8de8, 0xe0);
+    StaDp(cpu, 0x8de8, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x8dea, TASK_ENTRY);
     }
 }
@@ -1111,15 +1140,15 @@ static RecompReturn CourseMapKirbyJumpSoft(CpuState *cpu) {
 static RecompReturn CourseMapKirbyJumpLong(CpuState *cpu) {
     GUEST_RESUMABLE {
     SLEEP(0x8ded, 16);
-    LdxAbsY(cpu, 0x8df4, TASK_WORD_A);
-    IncAbsX(cpu, 0x8df7, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8df4, KIRBY_JOURNEY);
+    IncAbsX(cpu, 0x8df7, JOURNEY_STARTED);
     SLEEP(0x8dfa, 2);
     TASK_MOVE_PULLED(0x8e01, 0x40, 0, 7, 0, 0xc0, 0x4c);
     SLEEP(0x8e0d, 42);
     LdaAbsY(cpu, 0x8e14, TASK_RETURN_PC);
-    StaDp(cpu, 0x8e17, 0xde);
+    StaDp(cpu, 0x8e17, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x8e19, TASK_RETURN_BANK);
-    StaDp(cpu, 0x8e1c, 0xe0);
+    StaDp(cpu, 0x8e1c, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x8e1e, TASK_ENTRY);
     }
 }
@@ -1130,10 +1159,10 @@ static RecompReturn CourseMapKirbyLook(CpuState *cpu) {
     LdaAbs(cpu, 0x8e21, COURSE_MAP_COURSE);
     CmpImm(cpu, 0x8e24, LAST_COURSE);
     if (!Bne(cpu, 0x8e27)) SetAbs(cpu, 0x8e29, COURSE_MAP_SHADOW, NO_PICTURE);
-    DecAbsX(cpu, 0x8e2f, TASK_WORD_D);
+    DecAbsX(cpu, 0x8e2f, LOOK_COUNTDOWN);
     if (!Bpl(cpu, 0x8e32)) {
         /* The next picture; a negative entry starts over. */
-        LdxAbsY(cpu, 0x8e34, TASK_WORD_H);
+        LdxAbsY(cpu, 0x8e34, LOOK_STEP);
         Inx(cpu, 0x8e37);
         Inx(cpu, 0x8e38);
         for (;;) {
@@ -1144,8 +1173,8 @@ static RecompReturn CourseMapKirbyLook(CpuState *cpu) {
         }
         StaAbsY(cpu, 0x8e44, TASK_ANIMATION);
         Txa(cpu, 0x8e47);
-        StaAbsY(cpu, 0x8e48, TASK_WORD_H);
-        SetAbsY(cpu, 0x8e4b, TASK_WORD_D, 0xb);
+        StaAbsY(cpu, 0x8e48, LOOK_STEP);
+        SetAbsY(cpu, 0x8e4b, LOOK_COUNTDOWN, 0xb);
         LdaLongX(cpu, 0x8e51, COURSE_MAP_LOOK_SHADOWS);
         StaAbs(cpu, 0x8e55, COURSE_MAP_SHADOW);
     }
@@ -1156,7 +1185,7 @@ static RecompReturn CourseMapKirbyLook(CpuState *cpu) {
 static RecompReturn CourseMapShadowTask(CpuState *cpu) {
     SetAbs(cpu, 0x8e6b, COURSE_MAP_SHADOW, NO_PICTURE);
     SetAbsY(cpu, 0x8e71, TASK_SPRITE_BUCKET, 8);
-    SetAbsY(cpu, 0x8e77, TASK_LAYOUTS, 0x804e);
+    SetAbsY(cpu, 0x8e77, TASK_LAYOUTS, LAYOUTS_MAP_SHADOW);
     SetTaskUpdate(cpu, 0x8e7d, AT(CourseMapShadowUpdate));
     LdyDp(cpu, 0x8e89, DP_TASK);
     SetAbsY(cpu, 0x8e8b, TASK_DELAY, 0x7fff);
@@ -1175,24 +1204,24 @@ static RecompReturn CourseMapShadowUpdate(CpuState *cpu) {
  * every 30 frames; the update routine turns the colors. */
 static RecompReturn CourseMapSceneryTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    StzAbsX(cpu, 0x8ea5, TASK_WORD_B);
-    StzAbsX(cpu, 0x8ea8, TASK_WORD_A);
+    StzAbsX(cpu, 0x8ea5, COLOR_COUNTDOWN);
+    StzAbsX(cpu, 0x8ea8, COLOR_STEP);
     SetTaskUpdate(cpu, 0x8eab, AT(CourseMapSceneryColors));
     for (;;) {
         /* Character base 3 for background 1, for 30 frames. */
         Sep(cpu, 0x8eb7, 0x20);
-        LdaAbs(cpu, 0x8eb9, 0x84);
+        LdaAbs(cpu, 0x8eb9, BG12NBA_SHADOW);
         AndImm(cpu, 0x8ebc, 0xf);
         OraImm(cpu, 0x8ebe, 0x30);
-        StaAbs(cpu, 0x8ec0, 0x84);
+        StaAbs(cpu, 0x8ec0, BG12NBA_SHADOW);
         Rep(cpu, 0x8ec3, 0x20);
         SLEEP(0x8ec5, 29);
         /* Character base 4, for 30 frames. */
         Sep(cpu, 0x8ecc, 0x20);
-        LdaAbs(cpu, 0x8ece, 0x84);
+        LdaAbs(cpu, 0x8ece, BG12NBA_SHADOW);
         AndImm(cpu, 0x8ed1, 0xf);
         OraImm(cpu, 0x8ed3, 0x40);
-        StaAbs(cpu, 0x8ed5, 0x84);
+        StaAbs(cpu, 0x8ed5, BG12NBA_SHADOW);
         Rep(cpu, 0x8ed8, 0x20);
         SLEEP(0x8eda, 29);
         Bra(cpu, 0x8ee1);
@@ -1203,32 +1232,33 @@ static RecompReturn CourseMapSceneryTask(CpuState *cpu) {
 /* $83:8EE3: Update routine: every 16 frames copy the next 11 colors of a cycle, from a list
  * of its own for the extra courses. */
 static RecompReturn CourseMapSceneryColors(CpuState *cpu) {
-    DecAbsX(cpu, 0x8ee3, TASK_WORD_B);
+    enum { STEP_OFFSET = 0xb0 };
+    DecAbsX(cpu, 0x8ee3, COLOR_COUNTDOWN);
     if (!Bpl(cpu, 0x8ee6)) {
         /* The next step of the cycle; a negative entry starts over. */
-        LdaAbsY(cpu, 0x8ee8, TASK_WORD_A);
+        LdaAbsY(cpu, 0x8ee8, COLOR_STEP);
         IncA(cpu, 0x8eeb);
         IncA(cpu, 0x8eec);
         for (;;) {
-            StaAbsY(cpu, 0x8eed, TASK_WORD_A);
+            StaAbsY(cpu, 0x8eed, COLOR_STEP);
             Tax(cpu, 0x8ef0);
             LdaLongX(cpu, 0x8ef1, COURSE_MAP_COLOR_STEPS);
             if (Bpl(cpu, 0x8ef5)) break;
             LdaImm(cpu, 0x8ef7, 0);
             Bra(cpu, 0x8efa);
         }
-        StaDp(cpu, 0x8efc, 0xb0);
+        StaDp(cpu, 0x8efc, STEP_OFFSET);
         /* One list of colors for the normal courses, one for the extra courses. */
-        LdaImm(cpu, 0x8efe, 0xda70);
+        LdaImm(cpu, 0x8efe, SCENERY_COLORS);
         LdxAbs(cpu, 0x8f01, EXTRA_COURSES);
-        if (!Beq(cpu, 0x8f04)) LdaImm(cpu, 0x8f06, 0xdb20);
-        AddDp(cpu, 0x8f09, 0xb0);
+        if (!Beq(cpu, 0x8f04)) LdaImm(cpu, 0x8f06, SCENERY_COLORS_EXTRA);
+        AddDp(cpu, 0x8f09, STEP_OFFSET);
         Tax(cpu, 0x8f0c);
         LdaImm(cpu, 0x8f0d, 0x16);
         LdyImm(cpu, 0x8f10, 0x41);
         GUEST_CALL(JslGuest(cpu, 0x8f13, AT(KdcHlePaletteCopy)));
         LdyDp(cpu, 0x8f17, DP_TASK);
-        SetAbsY(cpu, 0x8f19, TASK_WORD_B, 0xf);
+        SetAbsY(cpu, 0x8f19, COLOR_COUNTDOWN, 0xf);
     }
     return Rtl(cpu, 0x8f1f);
 }
@@ -1236,7 +1266,7 @@ static RecompReturn CourseMapSceneryColors(CpuState *cpu) {
 /* $83:8F32: Task $9F: a medal won earlier beside its course. Its picture was set by the
  * creator. */
 static RecompReturn CourseMapMedalTask(CpuState *cpu) {
-    SetAbsY(cpu, 0x8f32, TASK_LAYOUTS, 0x8000);
+    SetAbsY(cpu, 0x8f32, TASK_LAYOUTS, LAYOUTS_MEDALS);
     SetAbsY(cpu, 0x8f38, TASK_SPRITE_BUCKET, 9);
     LdyDp(cpu, 0x8f3e, DP_TASK);
     SetAbsY(cpu, 0x8f40, TASK_DELAY, 0x7fff);
@@ -1244,7 +1274,7 @@ static RecompReturn CourseMapMedalTask(CpuState *cpu) {
     return Rtl(cpu, 0x8f52);
 }
 
-/* $83:8F53: Task $A0: the medal just won appears at its course. TASK_WORD_B = course. A
+/* $83:8F53: Task $A0: the medal just won appears at its course, NEW_MEDAL_COURSE. A
  * flash of four pictures, then task $A1 stays there. Nothing if no medal was won. */
 static RecompReturn CourseMapNewMedalTask(CpuState *cpu) {
     GUEST_RESUMABLE {
@@ -1253,7 +1283,7 @@ static RecompReturn CourseMapNewMedalTask(CpuState *cpu) {
         JmpAbs(cpu, 0x8f58);
     } else {
         /* The place of the medal is that of the course plus the middle of the screen. */
-        LdaAbsY(cpu, 0x8f5b, TASK_WORD_B);
+        LdaAbsY(cpu, 0x8f5b, NEW_MEDAL_COURSE);
         AndImm(cpu, 0x8f5e, 7);
         LdaWordTable(cpu, 0x8f61, COURSE_MAP_MEDAL_PLACES_X);
         AddImm(cpu, 0x8f67, 0x80);
@@ -1261,7 +1291,7 @@ static RecompReturn CourseMapNewMedalTask(CpuState *cpu) {
         LdaLongX(cpu, 0x8f6e, COURSE_MAP_MEDAL_PLACES_Y);
         AddImm(cpu, 0x8f72, 0x70);
         StaAbsY(cpu, 0x8f76, TASK_SCREEN_Y);
-        SetAbsY(cpu, 0x8f79, TASK_LAYOUTS, 0x8008);
+        SetAbsY(cpu, 0x8f79, TASK_LAYOUTS, LAYOUTS_MEDAL_FLASH);
         SetAbsY(cpu, 0x8f7f, TASK_SPRITE_BUCKET, 8);
         /* Wait half a second, then the flash. */
         SLEEP(0x8f85, 31);
@@ -1292,7 +1322,7 @@ static RecompReturn CourseMapNewMedalTask(CpuState *cpu) {
 
 /* $83:8FE1: Task $A1: the medal that has just appeared, in front of the others. */
 static RecompReturn CourseMapWonMedalTask(CpuState *cpu) {
-    SetAbsY(cpu, 0x8fe1, TASK_LAYOUTS, 0x8000);
+    SetAbsY(cpu, 0x8fe1, TASK_LAYOUTS, LAYOUTS_MEDALS);
     SetAbsY(cpu, 0x8fe7, TASK_SPRITE_BUCKET, 8);
     LdyDp(cpu, 0x8fed, DP_TASK);
     SetAbsY(cpu, 0x8fef, TASK_DELAY, 0x7fff);
@@ -1300,17 +1330,17 @@ static RecompReturn CourseMapWonMedalTask(CpuState *cpu) {
     return Rtl(cpu, 0x9001);
 }
 
-/* $83:9002: Task $9C: a puff of smoke where a course grows. TASK_WORD_B = 0-3 picks one of
+/* $83:9002: Task $9C: a puff of smoke where a course grows. PUFF_TIMING = 0-3 picks one of
  * four timings, so that puffs made together differ. */
 static RecompReturn CourseMapPuffTask(CpuState *cpu) {
-    SetAbsY(cpu, 0x9002, TASK_LAYOUTS, 0x8054);
+    SetAbsY(cpu, 0x9002, TASK_LAYOUTS, LAYOUTS_PUFF);
     SetAbsY(cpu, 0x9008, TASK_SPRITE_BUCKET, 3);
-    LdaAbsY(cpu, 0x900e, TASK_WORD_B);
+    LdaAbsY(cpu, 0x900e, PUFF_TIMING);
     CmpImm(cpu, 0x9011, 4);
     while (Bcs(cpu, 0x9014)) {}
     AslA(cpu, 0x9016);
     Tax(cpu, 0x9017);
-    return JmpTableAway(cpu, 0x9018, 0x901b);
+    return JmpTableAway(cpu, 0x9018, PUFF_TIMINGS);
 }
 
 /* $83:9023: First timing: starts at once. */
@@ -1394,7 +1424,7 @@ static RecompReturn CourseMapPuffFourth(CpuState *cpu) {
 static RecompReturn CourseMapHopStarTask(CpuState *cpu) {
     SetTaskDraw(cpu, 0x9159, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0x9165, TASK_SPRITE_BUCKET, 2);
-    SetAbsY(cpu, 0x916b, TASK_LAYOUTS, 0x8034);
+    SetAbsY(cpu, 0x916b, TASK_LAYOUTS, LAYOUTS_MAP_STARS);
     SetAbsY(cpu, 0x9171, TASK_ANIMATION, 0xa);
     GUEST_CALL(JslBody(cpu, 0x9177, TaskMotionClear));
     LdaAbsY(cpu, 0x917b, TASK_CLONE_NUMBER);
@@ -1402,7 +1432,7 @@ static RecompReturn CourseMapHopStarTask(CpuState *cpu) {
     while (Bcs(cpu, 0x9181)) {}
     AslA(cpu, 0x9183);
     Tax(cpu, 0x9184);
-    return JmpTableAway(cpu, 0x9185, 0x9188);
+    return JmpTableAway(cpu, 0x9185, HOP_STAR_DIRECTIONS);
 }
 
 /* $83:9194: Clone 4: from Kirby's place up to the left. */
@@ -1478,7 +1508,7 @@ static RecompReturn CourseMapBurstStart(CpuState *cpu) {
     LdyDp(cpu, 0x9213, DP_TASK);
     SetTaskDraw(cpu, 0x9215, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0x9221, TASK_SPRITE_BUCKET, 2);
-    SetAbsY(cpu, 0x9227, TASK_LAYOUTS, 0x8034);
+    SetAbsY(cpu, 0x9227, TASK_LAYOUTS, LAYOUTS_MAP_STARS);
     TASK_PLACE(0x922d, 0x80, 0x70);
     SetAbsY(cpu, 0x9234, TASK_ANIMATION, 0);
     GUEST_CALL(JslBody(cpu, 0x923a, TaskMotionClear));
@@ -1552,21 +1582,21 @@ static RecompReturn CourseMapTrailBlown(CpuState *cpu) {
 /* $83:92B9: A = kind of trail, 0, 2 or 4. Store it, make CourseMapTrailUpdate the update
  * routine and run it. */
 static RecompReturn CourseMapTrailStart(CpuState *cpu) {
-    StaAbsY(cpu, 0x92b9, TASK_WORD_I);
-    SetAbsY(cpu, 0x92bc, TASK_CALLBACK_PC, 0x92c5);
-    StzAbsX(cpu, 0x92c2, TASK_WORD_H);
+    StaAbsY(cpu, 0x92b9, TRAIL_KIND);
+    SetAbsY(cpu, 0x92bc, TASK_CALLBACK_PC, (uint16_t)AT(CourseMapTrailUpdate));
+    StzAbsX(cpu, 0x92c2, TRAIL_COUNTDOWN);
     return CourseMapTrailUpdate(cpu);
 }
 
 /* $83:92C5: Update routine: every few frames, by the kind of trail, make a star (task $A5)
  * at the place on the map where Kirby is. */
 static RecompReturn CourseMapTrailUpdate(CpuState *cpu) {
-    DecAbsX(cpu, 0x92c5, TASK_WORD_H);
+    DecAbsX(cpu, 0x92c5, TRAIL_COUNTDOWN);
     if (!Bpl(cpu, 0x92c8)) {
         /* One interval per kind of trail. */
-        LdxAbsY(cpu, 0x92ca, TASK_WORD_I);
+        LdxAbsY(cpu, 0x92ca, TRAIL_KIND);
         LdaLongX(cpu, 0x92cd, COURSE_MAP_TRAIL_DELAYS);
-        StaAbsY(cpu, 0x92d1, TASK_WORD_H);
+        StaAbsY(cpu, 0x92d1, TRAIL_COUNTDOWN);
         /* From the place on the screen to the place on the map. */
         LdaAbsY(cpu, 0x92d4, TASK_SCREEN_X);
         AddAbs(cpu, 0x92d7, COURSE_MAP_GOAL_X);
@@ -1578,30 +1608,30 @@ static RecompReturn CourseMapTrailUpdate(CpuState *cpu) {
         GUEST_CALL(JslGuest(cpu, 0x92e7, AT(KdcHleTaskCreateWorld)));
         /* The star looks up its maker's velocity later. */
         LdaDp(cpu, 0x92eb, DP_TASK);
-        StaAbsY(cpu, 0x92ed, TASK_WORD_B);
+        StaAbsY(cpu, 0x92ed, STAR_MAKER);
         Tax(cpu, 0x92f0);
-        LdaAbsX(cpu, 0x92f1, TASK_WORD_I);
-        StaAbsY(cpu, 0x92f4, TASK_WORD_A);
+        LdaAbsX(cpu, 0x92f1, TRAIL_KIND);
+        StaAbsY(cpu, 0x92f4, STAR_TRAIL_KIND);
     }
     return Rtl(cpu, 0x92f7);
 }
 
-/* $83:92FE: Task $A5: one star of a trail, eight lines above its maker. TASK_WORD_B = its
- * maker's task, TASK_WORD_A = kind of trail. */
+/* $83:92FE: Task $A5: one star of a trail, eight lines above its maker. STAR_MAKER = its
+ * maker's task, STAR_TRAIL_KIND = kind of trail. */
 static RecompReturn CourseMapTrailStarTask(CpuState *cpu) {
-    SetAbsY(cpu, 0x92fe, TASK_LAYOUTS, 0x8034);
+    SetAbsY(cpu, 0x92fe, TASK_LAYOUTS, LAYOUTS_MAP_STARS);
     SetAbsY(cpu, 0x9304, TASK_ANIMATION, 0xc);
     SetAbsY(cpu, 0x930a, TASK_SPRITE_BUCKET, 2);
     LdaAbsY(cpu, 0x9310, TASK_SCREEN_Y);
     SubImm(cpu, 0x9313, 8);
     StaAbsY(cpu, 0x9317, TASK_SCREEN_Y);
-    LdaAbsY(cpu, 0x931a, TASK_WORD_A);
+    LdaAbsY(cpu, 0x931a, STAR_TRAIL_KIND);
     LsrA(cpu, 0x931d);
     CmpImm(cpu, 0x931e, 3);
     while (Bcs(cpu, 0x9321)) {}
     AslA(cpu, 0x9323);
     Tax(cpu, 0x9324);
-    return JmpTableAway(cpu, 0x9325, 0x9328);
+    return JmpTableAway(cpu, 0x9325, TRAIL_STAR_KINDS);
 }
 
 /* $83:932E: Kind 0: goes on in $84:B0FC, which is shared with other stars. */
@@ -1633,7 +1663,7 @@ static RecompReturn CourseMapTrailStarRising(CpuState *cpu) {
     if (!Bpl(cpu, 0x935e)) OraImm(cpu, 0x9360, 0xff);
     Xba(cpu, 0x9363);
     StaAbsY(cpu, 0x9364, TASK_VELOCITY_X);
-    SetAbsY(cpu, 0x9367, TASK_VELOCITY_Y_FRACTION, 0x8000);
+    SetAbsY(cpu, 0x9367, TASK_VELOCITY_Y_FRACTION, LAYOUTS_MEDALS);
     SetAbsY(cpu, 0x936d, TASK_VELOCITY_Y, 0xfffe);
     SLEEP(0x9373, 39);
     LdyDp(cpu, 0x937a, DP_TASK);
@@ -1645,24 +1675,24 @@ static RecompReturn CourseMapTrailStarRising(CpuState *cpu) {
 static RecompReturn CourseMapTrailStarBlown(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Each axis on its own. */
-    LdxAbsY(cpu, 0x93a0, TASK_WORD_B);
+    LdxAbsY(cpu, 0x93a0, STAR_MAKER);
     LdaAbsX(cpu, 0x93a3, TASK_VELOCITY_X_FRACTION);
-    StaDp(cpu, 0x93a6, 0xb2);
+    StaDp(cpu, 0x93a6, REVERSED_FRACTION);
     LdaAbsX(cpu, 0x93a8, TASK_VELOCITY_X);
-    StaDp(cpu, 0x93ab, 0xb4);
+    StaDp(cpu, 0x93ab, REVERSED_WHOLE);
     GUEST_CALL(JsrBody(cpu, 0x93ad, CourseMapTrailReverse));
-    LdaDp(cpu, 0x93b0, 0xb2);
+    LdaDp(cpu, 0x93b0, REVERSED_FRACTION);
     StaAbsY(cpu, 0x93b2, TASK_VELOCITY_X_FRACTION);
-    LdaDp(cpu, 0x93b5, 0xb4);
+    LdaDp(cpu, 0x93b5, REVERSED_WHOLE);
     StaAbsY(cpu, 0x93b7, TASK_VELOCITY_X);
     LdaAbsX(cpu, 0x93ba, TASK_VELOCITY_Y_FRACTION);
-    StaDp(cpu, 0x93bd, 0xb2);
+    StaDp(cpu, 0x93bd, REVERSED_FRACTION);
     LdaAbsX(cpu, 0x93bf, TASK_VELOCITY_Y);
-    StaDp(cpu, 0x93c2, 0xb4);
+    StaDp(cpu, 0x93c2, REVERSED_WHOLE);
     GUEST_CALL(JsrBody(cpu, 0x93c4, CourseMapTrailReverse));
-    LdaDp(cpu, 0x93c7, 0xb2);
+    LdaDp(cpu, 0x93c7, REVERSED_FRACTION);
     StaAbsY(cpu, 0x93c9, TASK_VELOCITY_Y_FRACTION);
-    LdaDp(cpu, 0x93cc, 0xb4);
+    LdaDp(cpu, 0x93cc, REVERSED_WHOLE);
     StaAbsY(cpu, 0x93ce, TASK_VELOCITY_Y);
     LdyDp(cpu, 0x93d1, DP_TASK);
     SLEEP(0x93d3, 39);
@@ -1671,19 +1701,18 @@ static RecompReturn CourseMapTrailStarBlown(CpuState *cpu) {
     }
 }
 
-/* $83:93E0: $B2,$B4 = a velocity (fraction word, whole word). Turn it round and halve it
+/* $83:93E0: REVERSED_FRACTION and REVERSED_WHOLE = a velocity. Turn it round and halve it
  * until its size is below $30 (3/16 pixel a frame). */
 static RecompReturn CourseMapTrailReverse(CpuState *cpu) {
-    LdaDp(cpu, 0x93e0, 0xb2);
+    LdaDp(cpu, 0x93e0, REVERSED_FRACTION);
     EorImm(cpu, 0x93e2, 0xffff);
     IncA(cpu, 0x93e5);
-    StaDp(cpu, 0x93e6, 0xb2);
-    LdaDp(cpu, 0x93e8, 0xb4);
+    StaDp(cpu, 0x93e6, REVERSED_FRACTION);
+    LdaDp(cpu, 0x93e8, REVERSED_WHOLE);
     EorImm(cpu, 0x93ea, 0xffff);
     IncA(cpu, 0x93ed);
-    StaDp(cpu, 0x93ee, 0xb4);
-    /* $B3 is the velocity in 1/256 pixel. */
-    LdaDp(cpu, 0x93f0, 0xb3);
+    StaDp(cpu, 0x93ee, REVERSED_WHOLE);
+    LdaDp(cpu, 0x93f0, REVERSED_SPEED);
     Php(cpu, 0x93f2);
     if (!Bpl(cpu, 0x93f3)) {
         EorImm(cpu, 0x93f5, 0xffff);
@@ -1698,7 +1727,7 @@ static RecompReturn CourseMapTrailReverse(CpuState *cpu) {
         EorImm(cpu, 0x9402, 0xffff);
         IncA(cpu, 0x9405);
     }
-    StaDp(cpu, 0x9406, 0xb3);
+    StaDp(cpu, 0x9406, REVERSED_SPEED);
     return Rts(cpu, 0x9408);
 }
 

@@ -15,7 +15,12 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
+    /* Task words. */
+    LETTER_DELAY = TASK_WORD_A, LETTER_NUMBER = TASK_WORD_B, BOB_FRAMES = TASK_WORD_D,
+    BOB_PLACE = TASK_WORD_H, FIREWORK_DELAY = TASK_WORD_B,
+
+    /* Tables. */
+    FIREWORK_PART_ROUTINES = 0xbcb1,
     LETTER_VELOCITY_X = 0x84bc12, LETTER_VELOCITY_Y = 0x84bc24, HOLE_IN_ONE_BOB = 0x84bc60,
     ONE_UP_LAYOUTS = 0x84c305, ONE_UP_TIMES = 0x84c335, ONE_UP_PLACES = 0x84c3b1,
     ONE_UP_PLACES_Y = 0x84c3b2,
@@ -31,8 +36,8 @@ static RecompReturn FireworkCoreBurst(CpuState *cpu);
 static RecompReturn FireworkCoreFade(CpuState *cpu);
 static RecompReturn FireworkRayToCore(CpuState *cpu);
 
-/* $84:BB38: Task $63, one of the nine letters of HOLE IN ONE. TASK_WORD_B = its number and
- * picture, TASK_WORD_A = frames before it appears. It bobs in place until the three
+/* $84:BB38: Task $63, one of the nine letters of HOLE IN ONE. LETTER_NUMBER is also
+ * its picture. It bobs in place until the three
  * fireworks have burst, then falls off the screen in a direction of its own and counts
  * HOLE_IN_ONE_STEPS down. */
 static RecompReturn HoleInOneLetterTask(CpuState *cpu) {
@@ -41,17 +46,17 @@ static RecompReturn HoleInOneLetterTask(CpuState *cpu) {
     SetAbsY(cpu, 0xbb3e, TASK_SPRITE_BUCKET, 1);
     SetAbsY(cpu, 0xbb44, TASK_ANIMATION, PICTURE_NONE);
     /* Wait for its turn. */
-    LdaAbsY(cpu, 0xbb4a, TASK_WORD_A);
+    LdaAbsY(cpu, 0xbb4a, LETTER_DELAY);
     JSL_AWAY(0xbb4d, AT(TaskSleep));
-    SetAbsY(cpu, 0xbb51, TASK_WORD_D, 0);
-    StaAbsY(cpu, 0xbb57, TASK_WORD_H);
+    SetAbsY(cpu, 0xbb51, BOB_FRAMES, 0);
+    StaAbsY(cpu, 0xbb57, BOB_PLACE);
     SetTaskUpdate(cpu, 0xbb5a, AT(HoleInOneLetterBob));
     /* Two pictures of its appearance, then the letter. */
     SetAbsY(cpu, 0xbb66, TASK_ANIMATION, PICTURE_LETTER_APPEARS);
     SLEEP(0xbb6c, 3);
     IncTask(cpu, 0xbb73, TASK_ANIMATION);
     SLEEP(0xbb77, 3);
-    LdaAbsY(cpu, 0xbb7e, TASK_WORD_B);
+    LdaAbsY(cpu, 0xbb7e, LETTER_NUMBER);
     StaAbsY(cpu, 0xbb81, TASK_ANIMATION);
     do {
         /* Until all fireworks have burst. */
@@ -60,7 +65,7 @@ static RecompReturn HoleInOneLetterTask(CpuState *cpu) {
     } while (Bne(cpu, 0xbb8e));
     /* Fly off: the velocity by letter, as 8.8 fixed point, first X and then Y. */
     SetAbsY(cpu, 0xbb90, TASK_CALLBACK_PC, 0);
-    LdaAbsY(cpu, 0xbb96, TASK_WORD_B);
+    LdaAbsY(cpu, 0xbb96, LETTER_NUMBER);
     LdaWordTable(cpu, 0xbb99, LETTER_VELOCITY_X);
     Pha(cpu, 0xbb9f);
     AndImm(cpu, 0xbba0, 0xff);
@@ -116,17 +121,17 @@ static RecompReturn HoleInOneLetterTask(CpuState *cpu) {
 }
 
 /* $84:BC36: Update of a letter that has appeared: every 8 frames, move it a pixel up or down
- * by HOLE_IN_ONE_BOB. TASK_WORD_D counts the frames, TASK_WORD_H is the place in the table. */
+ * by HOLE_IN_ONE_BOB. */
 static RecompReturn HoleInOneLetterBob(CpuState *cpu) {
-    DecAbsX(cpu, 0xbc36, TASK_WORD_D);
+    DecAbsX(cpu, 0xbc36, BOB_FRAMES);
     if (!Bpl(cpu, 0xbc39)) {
         /* The next step. The entry $63 leads back to the start. */
-        SetAbsY(cpu, 0xbc3b, TASK_WORD_D, 7);
-        LdaAbsY(cpu, 0xbc41, TASK_WORD_H);
+        SetAbsY(cpu, 0xbc3b, BOB_FRAMES, 7);
+        LdaAbsY(cpu, 0xbc41, BOB_PLACE);
         IncA(cpu, 0xbc44);
         IncA(cpu, 0xbc45);
         for (;;) {
-            StaAbsY(cpu, 0xbc46, TASK_WORD_H);
+            StaAbsY(cpu, 0xbc46, BOB_PLACE);
             Tax(cpu, 0xbc49);
             LdaLongX(cpu, 0xbc4a, HOLE_IN_ONE_BOB);
             CmpImm(cpu, 0xbc4e, BOB_END);
@@ -163,17 +168,17 @@ static RecompReturn FireworkTask(CpuState *cpu) {
     while (Bcs(cpu, 0xbcaa)) {}
     AslA(cpu, 0xbcac);
     Tax(cpu, 0xbcad);
-    return JmpTableAway(cpu, 0xbcae, 0xbcb1);
+    return JmpTableAway(cpu, 0xbcae, FIREWORK_PART_ROUTINES);
 }
 
-/* $84:BCD9: Clone 0. Wait 80 frames and TASK_WORD_B more, start the first eight rays with a
+/* $84:BCD9: Clone 0. Wait 80 frames and FIREWORK_DELAY more, start the first eight rays with a
  * bang, count HOLE_IN_ONE_STEPS down, and go on as the core. */
 static RecompReturn FireworkCore(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Hidden until its time. */
     SetAbsY(cpu, 0xbcd9, TASK_ANIMATION, PICTURE_NONE);
     SLEEP(0xbcdf, 79);
-    LdaAbsY(cpu, 0xbce6, TASK_WORD_B);
+    LdaAbsY(cpu, 0xbce6, FIREWORK_DELAY);
     JSL_AWAY(0xbce9, AT(TaskSleep));
     /* The bang and the first eight rays. */
     GUEST_CALL(PlaySound(cpu, 0xbced, SOUND_FIREWORK));
@@ -724,6 +729,7 @@ static RecompReturn FireworkRayToCore(CpuState *cpu) {
 /* $84:C2A7: Task $67, created with the extra life for a hole in one: the word 1UP, drawn
  * with 24 small stars. Step through the pictures of the star, then end. */
 static RecompReturn OneUpSignTask(CpuState *cpu) {
+    enum { PICTURE_PLACE = TASK_WORD_B };
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0xc2a7, TASK_SCREEN_Y, 0);
     SetAbsY(cpu, 0xc2ad, TASK_SCREEN_X, 8);
@@ -733,15 +739,15 @@ static RecompReturn OneUpSignTask(CpuState *cpu) {
     StaAbsY(cpu, 0xc2cb, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0xc2ce, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0xc2d1, TASK_VELOCITY_Y_FRACTION);
-    SetAbsY(cpu, 0xc2d4, TASK_WORD_B, 0xfffe);
+    SetAbsY(cpu, 0xc2d4, PICTURE_PLACE, 0xfffe);
     GUEST_CALL(PlaySound(cpu, 0xc2da, SOUND_ONE_UP));
     /* The next layout and its frames, until the time is negative. */
     LdyDp(cpu, 0xc2e1, DP_TASK);
     for (;;) {
-        LdaAbsY(cpu, 0xc2e3, TASK_WORD_B);
+        LdaAbsY(cpu, 0xc2e3, PICTURE_PLACE);
         IncA(cpu, 0xc2e6);
         IncA(cpu, 0xc2e7);
-        StaAbsY(cpu, 0xc2e8, TASK_WORD_B);
+        StaAbsY(cpu, 0xc2e8, PICTURE_PLACE);
         Tax(cpu, 0xc2eb);
         LdaLongX(cpu, 0xc2ec, ONE_UP_LAYOUTS);
         StaAbsY(cpu, 0xc2f0, TASK_ANIMATION);
@@ -756,36 +762,37 @@ static RecompReturn OneUpSignTask(CpuState *cpu) {
 }
 
 /* $84:C367: Draw callback: the star layout in TASK_ANIMATION at all 24 places of
- * ONE_UP_PLACES, on the screen. TASK_WORD_A counts the places; layout 0 draws nothing. */
+ * ONE_UP_PLACES, on the screen. Layout 0 draws nothing. */
 static RecompReturn OneUpSignDraw(CpuState *cpu) {
+    enum { SIGN_X = 0x00, SIGN_Y = 0x02, DP_LAYOUT = 0xc0, PLACES_LEFT = TASK_WORD_A };
     GUEST_CALL(JslGuest(cpu, 0xc367, AT(KdcHleSpritePositionUpdate)));
     LdyDp(cpu, 0xc36b, DP_TASK);
     /* 24 places. */
-    SetAbsY(cpu, 0xc36d, TASK_WORD_A, ONE_UP_LAST_PLACE);
+    SetAbsY(cpu, 0xc36d, PLACES_LEFT, ONE_UP_LAST_PLACE);
     do {
         LdaAbsY(cpu, 0xc373, TASK_ANIMATION);
         if (Beq(cpu, 0xc376)) break;
-        StaDp(cpu, 0xc378, 0xc0);
+        StaDp(cpu, 0xc378, DP_LAYOUT);
         LdaAbsY(cpu, 0xc37a, TASK_SCREEN_X);
-        StaDp(cpu, 0xc37d, 0x00);
+        StaDp(cpu, 0xc37d, SIGN_X);
         LdaAbsY(cpu, 0xc37f, TASK_SCREEN_Y);
-        StaDp(cpu, 0xc382, 0x02);
+        StaDp(cpu, 0xc382, SIGN_Y);
         LdaAbsY(cpu, 0xc384, TASK_SPRITE_BUCKET);
         Pha(cpu, 0xc387);
-        LdaAbsY(cpu, 0xc388, TASK_WORD_A);
+        LdaAbsY(cpu, 0xc388, PLACES_LEFT);
         /* The place, as a byte for X and one for Y. */
         LdaWordTable(cpu, 0xc38b, ONE_UP_PLACES_Y);
         AndImm(cpu, 0xc391, 0xff);
-        AddDp(cpu, 0xc394, 0x02);
+        AddDp(cpu, 0xc394, SIGN_Y);
         Tay(cpu, 0xc397);
         LdaLongX(cpu, 0xc398, ONE_UP_PLACES);
         AndImm(cpu, 0xc39c, 0xff);
-        AddDp(cpu, 0xc39f, 0x00);
+        AddDp(cpu, 0xc39f, SIGN_X);
         Tax(cpu, 0xc3a2);
         Pla(cpu, 0xc3a3);
         GUEST_CALL(JslGuest(cpu, 0xc3a4, AT(KdcHleSpriteSubmitScreen)));
         LdyDp(cpu, 0xc3a8, DP_TASK);
-        DecTask(cpu, 0xc3aa, TASK_WORD_A);
+        DecTask(cpu, 0xc3aa, PLACES_LEFT);
     } while (Bpl(cpu, 0xc3ae));
     return Rtl(cpu, 0xc3b0);
 }

@@ -37,13 +37,15 @@ static unsigned Word(const uint8_t *bytes)
 const char *KdcEditorImportRomHole(const uint8_t *rom, size_t rom_size, unsigned map_id)
 {
     enum {
-        HEADER_TABLE = 0x88a770, SHAPE_TABLE = 0x88aa70, OBJECT_TABLE = 0x88ad70,
-        ELEVATION_TABLE = 0x88b070, EDGE_TABLE = 0x88b370
+        MAP_PARAMETERS = 0x88a770, MAP_SHAPE_STREAMS = 0x88aa70,
+        MAP_FLOOR_KIND_STREAMS = 0x88ad70, MAP_ELEVATION_STREAMS = 0x88b070,
+        MAP_FENCE_STREAMS = 0x88b370
     };
-    static const uint32_t tables[] = {SHAPE_TABLE, OBJECT_TABLE, ELEVATION_TABLE, EDGE_TABLE};
+    static const uint32_t tables[] = {MAP_SHAPE_STREAMS, MAP_FLOOR_KIND_STREAMS,
+                                      MAP_ELEVATION_STREAMS, MAP_FENCE_STREAMS};
     if (!rom || rom_size < 0x100000) return "That hole could not be read";
     size_t header_offset;
-    if (!TablePointer(rom, rom_size, HEADER_TABLE, map_id, &header_offset) ||
+    if (!TablePointer(rom, rom_size, MAP_PARAMETERS, map_id, &header_offset) ||
         header_offset + 32 > rom_size)
         return "That hole could not be read";
     const uint8_t *header = rom + header_offset;

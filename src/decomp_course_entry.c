@@ -10,10 +10,16 @@
 enum {
     DEMO_PADS = 0x00c0, DEMO = 0x00c2,           /* a recorded shot plays, or a lesson */
     DISPLAY = 0x007d,                            /* the display register; negative: blank */
-   FADE_REQUEST = 0x007f,  /* wanted direction and speed */
-   LESSON_TEXT_DUE = 0x699e,
+    FADE_REQUEST = 0x007f,  /* wanted direction and speed */
+    HOLE_OPENED = 0x699e,
     TASK_READY_SIGN = 0x68,
+
+    /* Where the two leftovers below join SandApply and CurrentForceAt. */
+    SAND_FRICTION_STORED = 0x8f5c, CURRENT_FRICTION_STORED = 0xa97c,
 };
+
+#define GROUND_TILES 0x7f3000u                   /* the two tile layers of a course */
+#define OVERLAY_TILES 0x7f9800u
 
 /* Tables of 24-bit stream addresses, three bytes a map: four layers of a course's picture. */
 #define LAYER_1_STREAMS 0x88b970u
@@ -29,7 +35,7 @@ enum {
  * reach it; docs/special-floors.md. */
 static RecompReturn SandClassLeftover(CpuState *cpu) {
     LsrA(cpu, 0x8f5b);
-    return JumpAway(cpu, 0x828f5c);
+    return JumpAway(cpu, WITHIN(SandClassLeftover, SAND_FRICTION_STORED));
 }
 
 /* $82:A3A5: the palettes of day or night, after the sun and moon switch has turned. */
@@ -50,7 +56,7 @@ static RecompReturn SkyPaletteLoad(CpuState *cpu) {
 /* $82:A979: a speed limit for currents that no jump reaches. */
 static RecompReturn CurrentCapLeftover(CpuState *cpu) {
     LdaImm(cpu, 0xa979, 0x70);
-    return JumpAway(cpu, 0x82a97c);
+    return JumpAway(cpu, WITHIN(CurrentCapLeftover, CURRENT_FRICTION_STORED));
 }
 
 /* $82:AC94: remember the task in Y and suspend it. $6A54 is the top of a stack of three; a
@@ -69,13 +75,14 @@ RecompReturn PausedTaskPush(CpuState *cpu) {
 /* $82:B0A4: the number of the current hole among all maps, eight to a course, with its double
  * and triple for word and long tables. */
 RecompReturn ComputeMapNumber(CpuState *cpu) {
+    enum { FIRST_MAP = 0xb0 };
     LdaAbs(cpu, 0xb0a4, COURSE);
     AslA(cpu, 0xb0a7);
     AslA(cpu, 0xb0a8);
     AslA(cpu, 0xb0a9);
-    StaDp(cpu, 0xb0aa, 0xb0);
+    StaDp(cpu, 0xb0aa, FIRST_MAP);
     LdaAbs(cpu, 0xb0ac, HOLE);
-    AddDp(cpu, 0xb0af, 0xb0);
+    AddDp(cpu, 0xb0af, FIRST_MAP);
     StaAbs(cpu, 0xb0b2, MAP_ID);
     AslA(cpu, 0xb0b5);
     StaAbs(cpu, 0xb0b6, MAP_WORD);
@@ -160,33 +167,33 @@ static RecompReturn CoursePictureDecode(CpuState *cpu) {
     Tay(cpu, 0xb176);
     LdaLongX(cpu, 0xb177, LAYER_1_BANKS);
     Tyx(cpu, 0xb17b);
-    LdyImm(cpu, 0xb17c, 0x9bb0);
+    LdyImm(cpu, 0xb17c, ROW_LAST);
     JSL_AWAY(0xb17f, AT(KdcHleCourseStreamDecode));
     LdxAbs(cpu, 0xb183, MAP_LONG);
     LdaLongX(cpu, 0xb186, LAYER_2_STREAMS);
     Tay(cpu, 0xb18a);
     LdaLongX(cpu, 0xb18b, LAYER_2_BANKS);
     Tyx(cpu, 0xb18f);
-    LdyImm(cpu, 0xb190, 0x8bb0);
+    LdyImm(cpu, 0xb190, ROW_OFFSET);
     JSL_AWAY(0xb193, AT(KdcHleCourseStreamDecode));
     Pea(cpu, 0xb197, 0x7f7f);
     Plb(cpu, 0xb19a);
     Plb(cpu, 0xb19b);
-    LdaLong(cpu, 0xb19c, 0x7e0000 + MAP_LONG);
+    LdaLong(cpu, 0xb19c, WORK_RAM + MAP_LONG);
     Tax(cpu, 0xb1a0);
     LdaLongX(cpu, 0xb1a1, LAYER_3_STREAMS);
     Tay(cpu, 0xb1a5);
     LdaLongX(cpu, 0xb1a6, LAYER_3_BANKS);
     Tyx(cpu, 0xb1aa);
-    LdyImm(cpu, 0xb1ab, 0x3000);
+    LdyImm(cpu, 0xb1ab, (uint16_t)GROUND_TILES);
     JSL_AWAY(0xb1ae, AT(KdcHleCourseStreamDecode));
-    LdaLong(cpu, 0xb1b2, 0x7e0000 + MAP_LONG);
+    LdaLong(cpu, 0xb1b2, WORK_RAM + MAP_LONG);
     Tax(cpu, 0xb1b6);
     LdaLongX(cpu, 0xb1b7, LAYER_4_STREAMS);
     Tay(cpu, 0xb1bb);
     LdaLongX(cpu, 0xb1bc, LAYER_4_BANKS);
     Tyx(cpu, 0xb1c0);
-    LdyImm(cpu, 0xb1c1, 0x9800);
+    LdyImm(cpu, 0xb1c1, (uint16_t)OVERLAY_TILES);
     JSL_AWAY(0xb1c4, AT(KdcHleCourseStreamDecode));
     Plb(cpu, 0xb1c8);
     return Rtl(cpu, 0xb1c9);
@@ -199,17 +206,17 @@ static RecompReturn FirstShotIntro(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdxImm(cpu, 0xb271, 0);
     LdaAbs(cpu, 0xb274, PLAYER_SHOT_NUMBER);
-    OraAbs(cpu, 0xb277, 0xd82c);
+    OraAbs(cpu, 0xb277, PLAYER_SHOT_NUMBER + PLAYER_2);
     DecA(cpu, 0xb27a);
     /* After the first shot of the hole only a player's own first shot gets the sign. */
     if (!Beq(cpu, 0xb27b)) {
         Inx(cpu, 0xb27d);
         LdaAbs(cpu, 0xb27e, SHOT_NUMBER);
         DecA(cpu, 0xb281);
-        if (Beq(cpu, 0xb282)) goto at_b287;
+        if (Beq(cpu, 0xb282)) goto show_sign;
         JmpAbs(cpu, 0xb284);
     } else {
-    at_b287:
+    show_sign:
         StxAbs(cpu, 0xb287, SIGN_VARIANT);
         do {
             LdaAbs(cpu, 0xb28a, BALL_PICTURE_X);
@@ -225,7 +232,7 @@ static RecompReturn FirstShotIntro(CpuState *cpu) {
         StzAbs(cpu, 0xb2ad, READY_SIGN_DONE);
         LdxImm(cpu, 0xb2b0, 8);
         LdyImm(cpu, 0xb2b3, 0);
-        LdaImm(cpu, 0xb2b6, 0x68);
+        LdaImm(cpu, 0xb2b6, TASK_READY_SIGN);
         GUEST_CALL(JslGuest(cpu, 0xb2b9, AT(KdcHleTaskCreateScreen)));
         do {
             JSL_AWAY(0xb2bd, AT(WaitForFrame));
@@ -237,7 +244,7 @@ static RecompReturn FirstShotIntro(CpuState *cpu) {
         if (!Beq(cpu, 0xb2d0)) {
             GUEST_CALL(PlaySound(cpu, 0xb2d2, 0x37));
         }
-        IncAbs(cpu, 0xb2d9, LESSON_TEXT_DUE);
+        IncAbs(cpu, 0xb2d9, HOLE_OPENED);
         /* A demonstration: the recorded pads take over from here. */
         LdaAbs(cpu, 0xb2dc, DEMO);
         if (!Beq(cpu, 0xb2df)) {

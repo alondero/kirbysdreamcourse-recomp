@@ -16,35 +16,39 @@
 
 enum {
     /* Memory and tables. */
-   ACTOR_NEW_Z = 0x0864, 
-   ACTOR_FIRST = 0x086c,
+    ACTOR_NEW_Z = 0x0864,
+    ACTOR_FIRST = 0x086c,
     ACTOR_FREE = 0x086e, ACTOR_THREAD_FREE = 0x0870, ACTOR_NEXT_TO_RUN = 0x0872,
     THREAD_NEXT_TO_RUN = 0x0874, ACTOR_CALL = 0x0876, ACTOR_CALL_BANK = 0x0878,
-   ACTOR_FRAME_CALLBACK = 0x087a, ACTOR_BACKGROUND_CALLBACK = 0x087c, 
-   ACTOR_NEXT = 0x089e, ACTOR_THREAD = 0x08be, 
-   ACTOR_Z = 0x095e, ACTOR_X_FRACTION = 0x097e,
+    ACTOR_FRAME_CALLBACK = 0x087a, ACTOR_BACKGROUND_CALLBACK = 0x087c,
+    ACTOR_NEXT = 0x089e, ACTOR_THREAD = 0x08be,
+    ACTOR_Z = 0x095e, ACTOR_X_FRACTION = 0x097e,
     ACTOR_Y_FRACTION = 0x099e, ACTOR_Z_FRACTION = 0x09be, ACTOR_VELOCITY_X = 0x09de,
     ACTOR_VELOCITY_Y = 0x09fe, ACTOR_VELOCITY_Z = 0x0a1e, ACTOR_VELOCITY_X_FRACTION = 0x0a3e,
     ACTOR_VELOCITY_Y_FRACTION = 0x0a5e, ACTOR_VELOCITY_Z_FRACTION = 0x0a7e,
     ACTOR_VARIABLE_A = 0x0a9e, ACTOR_UPDATE = 0x0b3e, ACTOR_UPDATE_BANK = 0x0b5e,
-   ACTOR_PLACE_CALLBACK = 0x0bde,
+    ACTOR_PLACE_CALLBACK = 0x0bde,
     ACTOR_DRAW_CALLBACK = 0x0bfe, ACTOR_MOVE_CALLBACK = 0x0c1e, THREAD_NEXT = 0x0c3e,
     THREAD_STACK_DEPTH = 0x0c7e, THREAD_DELAY = 0x0cbe, THREAD_SCRIPT = 0x0cfe,
-   THREAD_SCRIPT_BANK = 0x0d3e, THREAD_RESULT = 0x0d7e, 
-   ACTOR_BACKGROUND_X_FRACTION = 0x0fce,
+    THREAD_SCRIPT_BANK = 0x0d3e, THREAD_RESULT = 0x0d7e,
+    ACTOR_BACKGROUND_X_FRACTION = 0x0fce,
     ACTOR_BACKGROUND_Y_FRACTION = 0x0fd6, ACTOR_BACKGROUND_VELOCITY_X = 0x0fde,
     ACTOR_BACKGROUND_VELOCITY_Y = 0x0fe6, ACTOR_BACKGROUND_VELOCITY_X_FRACTION = 0x0fee,
     ACTOR_BACKGROUND_VELOCITY_Y_FRACTION = 0x0ff6, ACTOR_CURRENT = 0x1000,
+    ACTOR_OPCODES = 0x95b6, ACTOR_SHORT_OPCODES = 0x9630,
     ACTOR_OPERATORS = 0x809b10, ACTOR_VARIABLES = 0x809b4c, ACTOR_SCRIPTS = 0x809f0c,
     ACTOR_SCRIPT_BANKS = 0x809f0e,
 
     /* Direct page. */
-    SCRIPT_BASE = 0xd0, SCRIPT_BANK_HERE = 0xd2, THREAD_STACK = 0xd4, SCRIPT_ACTOR = 0xd8,
+    SCRIPT_BASE = 0xd0, SCRIPT_BANK_HERE = 0xd2, THREAD_STACK = 0xd4,
+    THREAD_STACK_BANK = 0xd6,               /* cleared, but the stack is read in the data bank */
+    SCRIPT_ACTOR = 0xd8,
     SCRIPT_THREAD = 0xda, SCRIPT_POINTER = 0xdc, SCRIPT_POINTER_BANK = 0xde,
     SCRIPT_OPERAND = 0xe0, SCRIPT_KEPT_PLACE = 0xe4, SEARCHED_ACTOR = 0xee,
     SEARCHED_THREAD = 0xf0,
 
     /* Values. */
+    LAST_ACTOR = 0x1e, LAST_THREAD = 0x3e,
     HELD_SLOTS = 0x14, ACTOR_SLOTS_END = 0x20, FIRST_SHORT_OPCODE = 0x70, POSE_HIDDEN = 0xff,
     THREAD_STACKS = 0xdbe, HALF_PIXEL = 0x8000, ACTOR_IDLE_RTL = 0x94c6,
     ACTOR_BACKGROUNDS_IDLE = 0x9da8, ACTOR_MOVE = 0x9e33, ACTOR_PLACE = 0x9e5c,
@@ -87,8 +91,8 @@ RecompReturn ActorsReset(CpuState *cpu) {
     } while (Bpl(cpu, 0x9352));
     LdxImm(cpu, 0x9354, ACTOR_NONE);
     StxAbs(cpu, 0x9357, ACTOR_FIRST);
-    StxAbs(cpu, 0x935a, 0x08bc);
-    StxAbs(cpu, 0x935d, 0x0c7c);
+    StxAbs(cpu, 0x935a, ACTOR_NEXT + LAST_ACTOR);
+    StxAbs(cpu, 0x935d, THREAD_NEXT + LAST_THREAD);
     /* Chain all actors into the free list, from slot 0 up. The last word is already the end
      * mark. */
     Inx(cpu, 0x9360);
@@ -150,7 +154,7 @@ static RecompReturn ActorCreateDefault(CpuState *cpu) {
     for (unsigned i = 0; i < 4; ++i)
         StzAbs(cpu, (uint16_t)(0x93c7 + 3 * i), (uint16_t)(ACTOR_NEW_VARIABLE_A + 2 * i));
     StzAbs(cpu, 0x93d3, ACTOR_NEW_BUCKET);
-    SetAbs(cpu, 0x93d6, ACTOR_SLOT_LIMIT, 0x20);
+    SetAbs(cpu, 0x93d6, ACTOR_SLOT_LIMIT, ACTOR_SLOTS_END);
     Pla(cpu, 0x93dc);
     return ActorCreate(cpu);
 }
@@ -213,7 +217,7 @@ static RecompReturn ActorScriptRestart(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0x9453, ActorThreadTake));
     Tya(cpu, 0x9456);
     StaAbsX(cpu, 0x9457, ACTOR_THREAD);
-    SetAbsY(cpu, 0x945a, THREAD_NEXT, 0xffff);
+    SetAbsY(cpu, 0x945a, THREAD_NEXT, ACTOR_NONE);
     Pla(cpu, 0x9460);
     return ActorScriptStart(cpu);
 }
@@ -257,7 +261,7 @@ static RecompReturn ActorScriptReplace(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0x949b, ActorThreadTake));
     Tya(cpu, 0x949e);
     StaAbsX(cpu, 0x949f, ACTOR_THREAD);
-    SetAbsY(cpu, 0x94a2, THREAD_NEXT, 0xffff);
+    SetAbsY(cpu, 0x94a2, THREAD_NEXT, ACTOR_NONE);
     Pla(cpu, 0x94a8);
     Ply(cpu, 0x94a9);
     return ActorThreadStart(cpu);
@@ -298,7 +302,7 @@ static RecompReturn ActorsRun(CpuState *cpu) {
     } else {
         /* First the scripts. The successor is kept, for a script may free its own actor. */
         StzDp(cpu, 0x94d3, SCRIPT_BASE);
-        StzDp(cpu, 0x94d5, 0xd6);
+        StzDp(cpu, 0x94d5, THREAD_STACK_BANK);
         do {
             StxDp(cpu, 0x94d7, SCRIPT_ACTOR);
             StxAbs(cpu, 0x94d9, ACTOR_CURRENT);
@@ -309,16 +313,16 @@ static RecompReturn ActorsRun(CpuState *cpu) {
         } while (Bpl(cpu, 0x94e8));
         /* The background callback, then the frame callback. */
         LdxImm(cpu, 0x94ea, 0);
-        JSR_TABLE_AWAY(0x94ed, 0x087c);
+        JSR_TABLE_AWAY(0x94ed, ACTOR_BACKGROUND_CALLBACK);
         LdxImm(cpu, 0x94f0, 0);
-        JSR_TABLE_AWAY(0x94f3, 0x087a);
+        JSR_TABLE_AWAY(0x94f3, ACTOR_FRAME_CALLBACK);
         /* Then move each actor and find its place on the screen. */
         LdxAbs(cpu, 0x94f6, ACTOR_FIRST);
         if (!Bmi(cpu, 0x94f9)) {
             for (;;) {
                 StxDp(cpu, 0x94fb, SCRIPT_ACTOR);
-                JSR_TABLE_AWAY(0x94fd, 0x0c1e);
-                JSR_TABLE_AWAY(0x9500, 0x0bde);
+                JSR_TABLE_AWAY(0x94fd, ACTOR_MOVE_CALLBACK);
+                JSR_TABLE_AWAY(0x9500, ACTOR_PLACE_CALLBACK);
                 LdxDp(cpu, 0x9503, SCRIPT_ACTOR);
                 StxAbs(cpu, 0x9505, ACTOR_CURRENT);
                 /* Its update callback, unless bit 15 of the bank turns it off. */
@@ -350,7 +354,7 @@ static RecompReturn ActorsRun(CpuState *cpu) {
                     StaDp(cpu, 0x9538, SCRIPT_POINTER);
                     LdaAbsX(cpu, 0x953a, ACTOR_POSE);
                     if (!Bmi(cpu, 0x953d)) {
-                        JSR_TABLE_AWAY(0x953f, 0x0bfe);
+                        JSR_TABLE_AWAY(0x953f, ACTOR_DRAW_CALLBACK);
                     }
                 }
                 LdxDp(cpu, 0x9542, SCRIPT_ACTOR);
@@ -410,7 +414,7 @@ static RecompReturn ActorThreadRun(CpuState *cpu) {
             if (!Bcs(cpu, 0x9585)) {
                 AslA(cpu, 0x9587);
                 Tax(cpu, 0x9588);
-                JSR_TABLE_AWAY(0x9589, 0x95b6);
+                JSR_TABLE_AWAY(0x9589, ACTOR_OPCODES);
                 Bra(cpu, 0x958c);
             } else {
                 /* From $70: bits 4-6 pick one of eight opcodes, bits 0-3 are the delay after
@@ -424,7 +428,7 @@ static RecompReturn ActorThreadRun(CpuState *cpu) {
                 LsrA(cpu, 0x959c);
                 LsrA(cpu, 0x959d);
                 Tax(cpu, 0x959e);
-                JSR_TABLE_AWAY(0x959f, 0x9630);
+                JSR_TABLE_AWAY(0x959f, ACTOR_SHORT_OPCODES);
             }
             /* Go on until something sets a delay, then keep the place. */
             LdxDp(cpu, 0x95a2, SCRIPT_THREAD);
@@ -1306,12 +1310,12 @@ static RecompReturn ActorOpChangeByte(CpuState *cpu) {
     LdaDpLongY(cpu, 0x9ac4, SCRIPT_BASE);
     StaDp(cpu, 0x9ac6, SCRIPT_OPERAND);
     Iny(cpu, 0x9ac8);
-    LdaAbsX(cpu, 0x9ac9, 0x9b10);
+    LdaAbsX(cpu, 0x9ac9, (uint16_t)ACTOR_OPERATORS);
     StaAbs(cpu, 0x9acc, ACTOR_CALL);
     /* The operators are written for words; with 8-bit A they change a byte. */
     LdxImm(cpu, 0x9acf, 0);
     Sep(cpu, 0x9ad2, 0x20);
-    JSR_TABLE_AWAY(0x9ad4, 0x0876);
+    JSR_TABLE_AWAY(0x9ad4, ACTOR_CALL);
     Rep(cpu, 0x9ad7, 0x20);
     return Rts(cpu, 0x9ad9);
     }
@@ -1585,7 +1589,7 @@ static RecompReturn ActorTake(CpuState *cpu) {
                 CpxAbs(cpu, 0x9c50, ACTOR_SLOT_FIRST);
                 if (!Bcc(cpu, 0x9c53)) {
                     CpxAbs(cpu, 0x9c55, ACTOR_SLOT_LIMIT);
-                    if (Bcc(cpu, 0x9c58)) goto at_9c62;
+                    if (Bcc(cpu, 0x9c58)) goto take_actor;
                 }
                 Txy(cpu, 0x9c5a);
                 LdaAbsX(cpu, 0x9c5b, ACTOR_NEXT);
@@ -1594,7 +1598,7 @@ static RecompReturn ActorTake(CpuState *cpu) {
     }
     Sec(cpu, 0x9c60);
     return Rts(cpu, 0x9c61);
-at_9c62:
+take_actor:
     /* Take it out of the free list, at the head or in the middle. */
     Tya(cpu, 0x9c62);
     if (!Bpl(cpu, 0x9c63)) {
@@ -1783,19 +1787,20 @@ static RecompReturn ActorThreadBefore(CpuState *cpu) {
 /* $80:9D5A: X = actor, Y = one of its threads. Returns A = its position in the actor's list,
  * from 0. No caller was found. */
 static RecompReturn ActorThreadNumber(CpuState *cpu) {
+    enum { THREADS_BEFORE = 0x00 };
     StyDp(cpu, 0x9d5a, SCRIPT_KEPT_PLACE);
-    StzDp(cpu, 0x9d5c, 0x00);
+    StzDp(cpu, 0x9d5c, THREADS_BEFORE);
     LdaAbsX(cpu, 0x9d5e, ACTOR_THREAD);
     CmpDp(cpu, 0x9d61, SCRIPT_KEPT_PLACE);
     if (!Beq(cpu, 0x9d63)) {
         do {
-            IncDp(cpu, 0x9d65, 0x00);
+            IncDp(cpu, 0x9d65, THREADS_BEFORE);
             Tay(cpu, 0x9d67);
             LdaAbsY(cpu, 0x9d68, THREAD_NEXT);
             CmpDp(cpu, 0x9d6b, SCRIPT_KEPT_PLACE);
         } while (Bne(cpu, 0x9d6d));
     }
-    LdaDp(cpu, 0x9d6f, 0x00);
+    LdaDp(cpu, 0x9d6f, THREADS_BEFORE);
     return Rts(cpu, 0x9d71);
 }
 
@@ -1869,9 +1874,12 @@ static RecompReturn ActorBackgroundsIdle(CpuState *cpu) {
 
 /* $80:9DA9: The background callback that the RTS of ActorBackgroundsIdle hides: add the
  * velocities to the four backgrounds and copy their places to the scroll shadows, with
- * interrupts off meanwhile. Does nothing while $0FFE is set. Nothing reaches it. */
+ * interrupts off meanwhile. Does nothing while BACKGROUNDS_HELD is set. Nothing reaches it. */
 static RecompReturn ActorBackgroundsMove(CpuState *cpu) {
-    LdaAbs(cpu, 0x9da9, 0x0ffe);
+    enum {
+        BACKGROUNDS_HELD = 0x0ffe, DISPLAY_SHADOW = 0x7d, BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88,
+    };
+    LdaAbs(cpu, 0x9da9, BACKGROUNDS_HELD);
     if (!Beq(cpu, 0x9dac)) {
         JmpAbs(cpu, 0x9dae);
     } else {
@@ -1896,26 +1904,26 @@ static RecompReturn ActorBackgroundsMove(CpuState *cpu) {
         Sep(cpu, 0x9dde, 0x20);
         /* NMI and pad reading off, so that the NMI never sees half of the scroll values. */
         Pha(cpu, 0x9de0);
-        LdaAbs(cpu, 0x9de1, 0x7d);
+        LdaAbs(cpu, 0x9de1, DISPLAY_SHADOW);
         AndImm(cpu, 0x9de4, 0x7f);
-        StaAbs(cpu, 0x9de6, 0x7d);
+        StaAbs(cpu, 0x9de6, DISPLAY_SHADOW);
         StaLong(cpu, 0x9de9, NMITIMEN);
         Pla(cpu, 0x9ded);
         Rep(cpu, 0x9dee, 0x20);
         for (unsigned i = 0; i < 4; ++i) {
             LdaAbs(cpu, (uint16_t)(0x9df0 + 6 * i), (uint16_t)(ACTOR_BACKGROUND_X + 2 * i));
-            StaAbs(cpu, (uint16_t)(0x9df3 + 6 * i), (uint16_t)(0x86 + 4 * i));
+            StaAbs(cpu, (uint16_t)(0x9df3 + 6 * i), (uint16_t)(BG_SCROLL_X + 4 * i));
         }
         for (unsigned i = 0; i < 4; ++i) {
             LdaAbs(cpu, (uint16_t)(0x9e08 + 6 * i), (uint16_t)(ACTOR_BACKGROUND_Y + 2 * i));
-            StaAbs(cpu, (uint16_t)(0x9e0b + 6 * i), (uint16_t)(0x88 + 4 * i));
+            StaAbs(cpu, (uint16_t)(0x9e0b + 6 * i), (uint16_t)(BG_SCROLL_Y + 4 * i));
         }
         Sep(cpu, 0x9e20, 0x20);
         /* NMI and pad reading on again. */
         Pha(cpu, 0x9e22);
-        LdaAbs(cpu, 0x9e23, 0x7d);
+        LdaAbs(cpu, 0x9e23, DISPLAY_SHADOW);
         OraImm(cpu, 0x9e26, 0x81);
-        StaAbs(cpu, 0x9e28, 0x7d);
+        StaAbs(cpu, 0x9e28, DISPLAY_SHADOW);
         StaLong(cpu, 0x9e2b, NMITIMEN);
         Pla(cpu, 0x9e2f);
         Rep(cpu, 0x9e30, 0x20);

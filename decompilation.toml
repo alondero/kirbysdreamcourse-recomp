@@ -6088,7 +6088,7 @@ documentation = "docs/graphics-sets.md"
 verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
 
 [[replacement]]
-symbol = "PaletteWaterSwitch"
+symbol = "PaletteDayRamp"
 label = "Palette water switch"
 unit = "palette-sets"
 status = "behavioral"
@@ -6214,7 +6214,7 @@ documentation = "docs/graphics-sets.md"
 verification = "python -m unittest tests.test_scene_lifter - independent interp816 oracle: from random machines at every entry and resume point, registers, flags, CPU cycles and master clocks before each instruction, memory and hardware writes at the end; every instruction reached."
 
 [[replacement]]
-symbol = "CardFileTiles"
+symbol = "CardFileTilemap"
 label = "Card file tiles"
 unit = "graphics-sets"
 status = "behavioral"

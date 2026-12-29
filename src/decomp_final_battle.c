@@ -16,15 +16,18 @@
  *
  * docs/final-battle.md. */
 #include "decomp_course_scenes.h"
+#include "decomp_player_state.h"
 #include "decomp_scene_memory.h"
 #include "decomp_scene_ops.h"
 
 enum {
     /* Memory and tables. */
-   TEE_COURSE_X = 0xed0d,
-   TEE_COURSE_Y = 0xed0f, 
-   BOSS_HIT_IN_STEP = 0xed45, 
-   VICTORY_SCROLL = 0xed59,
+    INSIDE_X = 0x14, INSIDE_Y = 0x18,       /* point for BattleInsideBoss: fraction and cell */
+    POINT_X = 0x40, POINT_Y = 0x44, POINT_Z = 0x48,     /* point to project, likewise */
+    DP_LAYOUT = 0xc0, FRAME_COUNTER = 0x4e, BG3_SCROLL_X = 0x8e, PALETTES_CHANGED = 0xa0,
+    NEVER_READ = 0xd83e,                    /* cleared before a hole too; no code reads it */
+    TEE_COURSE_X = 0xed0d, TEE_COURSE_Y = 0xed0f, BOSS_HIT_IN_STEP = 0xed45,
+    VICTORY_SCROLL = 0xed59,                /* fraction of BG3_SCROLL_X */
     BOSS_HEIGHT_FRACTION = 0x87eeea, BOSS_HEIGHT = 0x87eeec, HIT_HEIGHTS = 0x87ef88,
 
     /* Values. */
@@ -34,7 +37,28 @@ enum {
     SONG_BATTLE_WON = 0x9d, BATTLE_MAP = 0xb8, TASK_LAST_BREATH = 0xbe,
     TASK_BATTLE_DISPLAY = 0xde, TASK_BATTLE_ENTRANCE = 0xdf, TASK_BATTLE_KIRBY_HOP = 0xe1,
     TASK_ENDING_LOSER = 0xe2, TASK_ENDING_BURST = 0xe3, CONTEXT_MENU = 0x16d9,
+    BALL_SCRIPT_START = 0x9ad8, ALL_COLORS = 0x200,
+    VOLUME_BACK_TO_FULL = 0xfaff,           /* target $FF, step -6: full at once */
+
+    /* Compressed pictures. BATTLE_PICTURES also holds the parts of the machine. */
+    MAP_SPRITES_STREAM = 0x8edd91, BATTLE_PICTURES_STREAM = 0x8fa9b9,
+    VICTORY_TILEMAPS_STREAM = 0x908a80, VICTORY_TILES_STREAM = 0x91f829,
+    SKY_TILEMAP_STREAM = 0x93de9f, SKY_TILES_STREAM = 0x949ae4,
+    SKY_TILES = 0x0800, BATTLE_PICTURES = 0xac00,       /* places in $7F for two of them */
+    SKY_COLORS = 0xd770, VICTORY_COLORS = 0xad29,       /* in banks $98 and $94 */
+
+    /* Upload lists in bank $87. */
+    BATTLE_PICTURES_UPLOADS = 0xe662, SKY_TILES_UPLOAD = 0xe67b, SKY_TILEMAP_UPLOAD = 0xe684,
+    VICTORY_TILES_UPLOADS = 0xf0d5, VICTORY_SKY_UPLOAD = 0xf0e6, VICTORY_TILEMAPS_UPLOADS = 0xf0ef,
+    VICTORY_SPRITES_UPLOAD = 0xf108,
+
+    /* Work words of the tasks that this scene waits for or starts. */
+    BOSS_SIGNAL = TASK_WORD_B,              /* src/decomp_battle_boss.c */
+    LAST_BREATH_MOTION = TASK_WORD_B,       /* src/decomp_last_breath_and_bubbles.c */
 };
+
+#define STREAM_PLACE(stream) ((uint16_t)(stream))
+#define STREAM_BANK(stream) ((uint16_t)((uint32_t)(stream) >> 16))
 
 static RecompReturn BattleLifeLost(CpuState *cpu);
 
@@ -112,7 +136,7 @@ static RecompReturn BattleKirbyHopTask(CpuState *cpu) {
 static RecompReturn BattleKirbyHopUpdate(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0x932a, AT(KdcHleSpritePositionUpdate)));
     LdaAbsY(cpu, 0x932e, TASK_LAYOUTS);
-    StaDp(cpu, 0x9331, 0xc0);
+    StaDp(cpu, 0x9331, DP_LAYOUT);
     LdxAbsY(cpu, 0x9333, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x9336, TASK_SCREEN_Y);
     Tay(cpu, 0x9339);
@@ -123,6 +147,7 @@ static RecompReturn BattleKirbyHopUpdate(CpuState *cpu) {
 /* $87:E554: One player, map $B8. Load the map, graphics, colors and the sky, find the boss's
  * place on the map (floor kind $0D) and put him there. */
 static RecompReturn BattleLoad(CpuState *cpu) {
+    enum { FOUND_COLUMN = 0xbc, FOUND_ROW = 0xbe };
     GUEST_RESUMABLE {
     SetAbs(cpu, 0xe554, FINAL_BATTLE, 1);
     StzAbs(cpu, 0xe55a, TWO_PLAYER);
@@ -150,18 +175,18 @@ static RecompReturn BattleLoad(CpuState *cpu) {
     LdaImm(cpu, 0xe5a3, 0x1d);
     JSL_AWAY(0xe5a6, AT(PaletteLoad));
     /* The sky of the course map, without its panel. */
-    LdaImm(cpu, 0xe5aa, 0x94);
-    LdxImm(cpu, 0xe5ad, 0x9ae4);
-    LdyImm(cpu, 0xe5b0, 0x800);
+    LdaImm(cpu, 0xe5aa, STREAM_BANK(SKY_TILES_STREAM));
+    LdxImm(cpu, 0xe5ad, STREAM_PLACE(SKY_TILES_STREAM));
+    LdyImm(cpu, 0xe5b0, SKY_TILES);
     JSL_AWAY(0xe5b3, AT(GraphicsDecodeTo));
-    GUEST_CALL(QueueUpload(cpu, 0xe5b7, 0xe67b));
-    LdaImm(cpu, 0xe5be, 0x93);
-    LdxImm(cpu, 0xe5c1, 0xde9f);
+    GUEST_CALL(QueueUpload(cpu, 0xe5b7, SKY_TILES_UPLOAD));
+    LdaImm(cpu, 0xe5be, STREAM_BANK(SKY_TILEMAP_STREAM));
+    LdxImm(cpu, 0xe5c1, STREAM_PLACE(SKY_TILEMAP_STREAM));
     JSL_AWAY(0xe5c4, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xe5c8, 0xe684));
+    GUEST_CALL(QueueUpload(cpu, 0xe5c8, SKY_TILEMAP_UPLOAD));
     GUEST_CALL(JslBody(cpu, 0xe5cf, SkyScrollTableStart));
     /* The colors of the sky. */
-    GUEST_CALL(CopyPalette(cpu, 0xe5d3, 0x40, 0xd770, 0));
+    GUEST_CALL(CopyPalette(cpu, 0xe5d3, 0x40, SKY_COLORS, 0));
     GUEST_CALL(JslBody(cpu, 0xe5e0, WindowsForTitle));
     GUEST_CALL(JslBody(cpu, 0xe5e4, ColorMathForCourse));
     /* Window settings for the sprites and for color math. */
@@ -174,25 +199,25 @@ static RecompReturn BattleLoad(CpuState *cpu) {
     LdaImm(cpu, 0xe5f6, FLOOR_BOSS);
     GUEST_CALL(JslBody(cpu, 0xe5f9, FindFloorKind));
     Pha(cpu, 0xe5fd);
-    LdaDp(cpu, 0xe5fe, 0xbc);
+    LdaDp(cpu, 0xe5fe, FOUND_COLUMN);
     StaAbs(cpu, 0xe600, BOSS_X_CELL);
-    StaDp(cpu, 0xe603, 0x42);
-    LdaDp(cpu, 0xe605, 0xbe);
+    StaDp(cpu, 0xe603, POINT_X + 2);
+    LdaDp(cpu, 0xe605, FOUND_ROW);
     StaAbs(cpu, 0xe607, BOSS_Y_CELL);
-    StaDp(cpu, 0xe60a, 0x46);
+    StaDp(cpu, 0xe60a, POINT_Y + 2);
     SetAbs(cpu, 0xe60c, BOSS_X_FRACTION, 0x8000);
     StaAbs(cpu, 0xe612, BOSS_Y_FRACTION);
-    StaDp(cpu, 0xe615, 0x40);
-    StaDp(cpu, 0xe617, 0x44);
+    StaDp(cpu, 0xe615, POINT_X);
+    StaDp(cpu, 0xe617, POINT_Y);
     /* One level above that floor. */
     Pla(cpu, 0xe619);
     IncA(cpu, 0xe61a);
     LdaWordTable(cpu, 0xe61b, ELEVATION_FRACTIONS);
     StaAbs(cpu, 0xe621, BOSS_Z_FRACTION);
-    StaDp(cpu, 0xe624, 0x48);
+    StaDp(cpu, 0xe624, POINT_Z);
     LdaLongX(cpu, 0xe626, ELEVATION_LEVELS);
     StaAbs(cpu, 0xe62a, BOSS_Z_LEVEL);
-    StaDp(cpu, 0xe62d, 0x4a);
+    StaDp(cpu, 0xe62d, POINT_Z + 2);
     /* Where that is on the screen. */
     GUEST_CALL(JslGuest(cpu, 0xe62f, AT(KdcHleProjectPosition)));
     LdaAbs(cpu, 0xe633, WORLD_X);
@@ -204,11 +229,11 @@ static RecompReturn BattleLoad(CpuState *cpu) {
     JSL_AWAY(0xe642, AT(PaletteLoad));
     LdaImm(cpu, 0xe646, 0x16);
     JSL_AWAY(0xe649, AT(GraphicsLoad));
-    LdaImm(cpu, 0xe64d, 0x8f);
-    LdxImm(cpu, 0xe650, 0xa9b9);
-    LdyImm(cpu, 0xe653, 0xac00);
+    LdaImm(cpu, 0xe64d, STREAM_BANK(BATTLE_PICTURES_STREAM));
+    LdxImm(cpu, 0xe650, STREAM_PLACE(BATTLE_PICTURES_STREAM));
+    LdyImm(cpu, 0xe653, BATTLE_PICTURES);
     JSL_AWAY(0xe656, AT(GraphicsDecodeTo));
-    GUEST_CALL(QueueUpload(cpu, 0xe65a, 0xe662));
+    GUEST_CALL(QueueUpload(cpu, 0xe65a, BATTLE_PICTURES_UPLOADS));
     return Rts(cpu, 0xe661);
     }
 }
@@ -239,8 +264,8 @@ static RecompReturn BattleStateStart(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0xe6cc, HoleBallsPlace));
     SetAbs(cpu, 0xe6d0, PLAYER_AIM, 0xffff);
     StzAbs(cpu, 0xe6d6, SHOT_STARTED);
-    StzAbs(cpu, 0xe6d9, 0xd83e);
-    StzAbs(cpu, 0xe6dc, 0x4e);
+    StzAbs(cpu, 0xe6d9, NEVER_READ);
+    StzAbs(cpu, 0xe6dc, FRAME_COUNTER);
     JSL_AWAY(0xe6df, AT(KdcHleFrameWaitLong));
     /* Remember where the ball starts; the camera begins there. */
     LdaAbs(cpu, 0xe6e3, PLAYER_VIEW_X);
@@ -254,7 +279,7 @@ static RecompReturn BattleStateStart(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0xe6fd, AT(KdcHleTilemapDrawAll)));
     /* Start the script that poses the ball. */
     SetAbs(cpu, 0xe701, PLAYER_POSE, 0);
-    LdaImm(cpu, 0xe707, 0x9ad8);
+    LdaImm(cpu, 0xe707, BALL_SCRIPT_START);
     GUEST_CALL(JslGuest(cpu, 0xe70a, AT(KdcHleScriptStart)));
     StxAbs(cpu, 0xe70e, BALL_SCRIPT);
     LdaImm(cpu, 0xe711, 1);
@@ -326,7 +351,7 @@ static RecompReturn BattleRun(CpuState *cpu) {
             JSL_AWAY(0xe78e, AT(BossTurn));
             if (!Bcc(cpu, 0xe792)) {
                 JmpAbs(cpu, 0xe794);
-                goto at_e818;
+                goto ball_lost_before_shot;
             }
             GUEST_CALL(JslGuest(cpu, 0xe797, AT(KdcHleAimShotStart)));
             do {
@@ -337,16 +362,16 @@ static RecompReturn BattleRun(CpuState *cpu) {
                 OraAbs(cpu, 0xe7a5, BOSS_WON);
                 if (!Beq(cpu, 0xe7a8)) {
                     /* Remove what belongs to the shot. */
-                    SetAbs(cpu, 0xe7aa, VOLUME_FADE_TARGET, 0xfaff);
+                    SetAbs(cpu, 0xe7aa, VOLUME_FADE_TARGET, VOLUME_BACK_TO_FULL);
                     LdyAbs(cpu, 0xe7b0, SHOT_TASK);
                     GUEST_CALL(JslGuest(cpu, 0xe7b3, AT(KdcHleTaskFree)));
                     GUEST_CALL(JslGuest(cpu, 0xe7b7, AT(KdcHleAimShotTasksRemove)));
                     JmpAbs(cpu, 0xe7bb);
-                    goto at_e818;
+                    goto ball_lost_before_shot;
                 }
                 LdyAbs(cpu, 0xe7be, SHOT_TASK);
                 /* Zero: still choosing; negative: back to the aim. */
-                LdaAbsY(cpu, 0xe7c1, TASK_WORD_B);
+                LdaAbsY(cpu, 0xe7c1, TASK_SIGNAL);
             } while (Beq(cpu, 0xe7c4));
         } while (Bmi(cpu, 0xe7c6));
         /* Shoot, and wait for the end of the shot. */
@@ -369,7 +394,7 @@ static RecompReturn BattleRun(CpuState *cpu) {
             LdaAbs(cpu, 0xe7ed, BOSS_STRENGTH);
             if (!Bne(cpu, 0xe7f0)) {
                 JmpAbs(cpu, 0xe7f2);
-                goto at_e86d;
+                goto victory;
             }
             JSR_AWAY(0xe7f5, AT(BattleBallToTee));
             JmpAbs(cpu, 0xe7f8);
@@ -391,7 +416,7 @@ static RecompReturn BattleRun(CpuState *cpu) {
         JSR_AWAY(0xe812, AT(BattleBallToTee));
         JmpAbs(cpu, 0xe815);
         continue;
-    at_e818:
+    ball_lost_before_shot:
         /* The ball was lost before the shot. */
         IncAbs(cpu, 0xe818, SHOT_OVER);
         LdaAbs(cpu, 0xe81b, BOSS_WON);
@@ -431,7 +456,7 @@ static RecompReturn BattleRun(CpuState *cpu) {
     JSL_AWAY(0xe866, AT(CourseFadeOut));
     JmpAbs(cpu, 0xe86a);
     return Rtl(cpu, 0xe8c3);
-at_e86d:
+victory:
     /* Victory. Kirby hops, the camera moves to the boss. */
     JSR_AWAY(0xe86d, AT(BattleBallToTee));
     GUEST_CALL(CreateTask(cpu, 0xe870, TASK_BATTLE_KIRBY_HOP));
@@ -447,13 +472,13 @@ at_e86d:
     } while (Beq(cpu, 0xe891));
     /* Let the boss's task play its last scene. */
     LdxAbs(cpu, 0xe893, BOSS_TASK);
-    IncAbsX(cpu, 0xe896, TASK_WORD_B);
+    IncAbsX(cpu, 0xe896, BOSS_SIGNAL);
     GUEST_CALL(PlayMusic(cpu, 0xe899, SONG_BATTLE_WON));
     do {
         /* It counts the word up once more when Dedede is gone. */
         JSL_AWAY(0xe8a0, AT(WaitForFrame));
         LdyAbs(cpu, 0xe8a4, BOSS_TASK);
-        LdaAbsY(cpu, 0xe8a7, TASK_WORD_B);
+        LdaAbsY(cpu, 0xe8a7, BOSS_SIGNAL);
         CmpImm(cpu, 0xe8aa, 1);
     } while (Beq(cpu, 0xe8ad));
     /* The ending. The last screen never returns; the jump behind it would go to the menu. */
@@ -490,7 +515,7 @@ static RecompReturn BattleBallLost(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0xe8f0, AT(KdcHleTaskCreateWorld)));
     Tyx(cpu, 0xe8f4);
     StzAbsX(cpu, 0xe8f5, TASK_CLONE_NUMBER);
-    StzAbsX(cpu, 0xe8f8, TASK_WORD_B);
+    StzAbsX(cpu, 0xe8f8, LAST_BREATH_MOTION);
     /* In front of everything; the scene sets LIFE_SCENE_DONE. */
     SetAbsY(cpu, 0xe8fb, TASK_SPRITE_BUCKET, 0);
     do {
@@ -506,7 +531,8 @@ static RecompReturn BattleBallLost(CpuState *cpu) {
     }
 }
 
-/* $87:E918: The ball has come to rest on the course: let it vanish as in a warp (task $3F). */
+/* $87:E918: The ball has come to rest on the course: let it vanish as in a warp (task
+ * $3F). */
 static RecompReturn BattleBallVanish(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(PlaySound(cpu, 0xe918, SOUND_BALL_VANISHES));
@@ -515,7 +541,7 @@ static RecompReturn BattleBallVanish(CpuState *cpu) {
     /* The vanishing ball is a task; the ball's own sprite stays off. */
     LdaImm(cpu, 0xe926, TASK_WARP_VANISH);
     GUEST_CALL(JslGuest(cpu, 0xe929, AT(KdcHleTaskCreateWorld)));
-    SetAbsY(cpu, 0xe92d, TASK_WORD_H, 0);
+    SetAbsY(cpu, 0xe92d, TASK_PLAYER, 0);
     SetAbs(cpu, 0xe933, PLAYER_HIDDEN, 0xffff);
     do {
         SetAbs(cpu, 0xe939, ACTOR_POSE, 0xffff);
@@ -534,32 +560,32 @@ static RecompReturn BattleBallToTee(CpuState *cpu) {
     /* The middle of the tee's cell, on its floor. */
     LdaAbs(cpu, 0xe94c, TEE_X);
     StaAbs(cpu, 0xe94f, PLAYER_X_CELL);
-    StaDp(cpu, 0xe952, 0x42);
+    StaDp(cpu, 0xe952, POINT_X + 2);
     LdaAbs(cpu, 0xe954, TEE_Y);
     StaAbs(cpu, 0xe957, PLAYER_Y_CELL);
-    StaDp(cpu, 0xe95a, 0x46);
+    StaDp(cpu, 0xe95a, POINT_Y + 2);
     SetAbs(cpu, 0xe95c, PLAYER_X_FRACTION, 0x8000);
     StaAbs(cpu, 0xe962, PLAYER_Y_FRACTION);
-    StaDp(cpu, 0xe965, 0x40);
-    StaDp(cpu, 0xe967, 0x44);
+    StaDp(cpu, 0xe965, POINT_X);
+    StaDp(cpu, 0xe967, POINT_Y);
     LdaAbs(cpu, 0xe969, TEE_LEVEL);
     LdaWordTable(cpu, 0xe96c, ELEVATION_FRACTIONS);
     StaAbs(cpu, 0xe972, PLAYER_Z_FRACTION);
-    StaDp(cpu, 0xe975, 0x48);
+    StaDp(cpu, 0xe975, POINT_Z);
     LdaLongX(cpu, 0xe977, ELEVATION_LEVELS);
     StaAbs(cpu, 0xe97b, PLAYER_Z_LEVEL);
-    StaDp(cpu, 0xe97e, 0x4a);
+    StaDp(cpu, 0xe97e, POINT_Z + 2);
     GUEST_CALL(JslGuest(cpu, 0xe980, AT(KdcHleProjectPosition)));
     /* Ball, shadow and camera get the same place on the screen. */
     LdaAbs(cpu, 0xe984, WORLD_X);
     StaAbs(cpu, 0xe987, PLAYER_VIEW_X);
-    StaAbs(cpu, 0xe98a, 0xd982);
+    StaAbs(cpu, 0xe98a, PLAYER_OLD_VIEW_X);
     StaAbs(cpu, 0xe98d, SHADOW_X);
     StaAbs(cpu, 0xe990, BALL_SPRITE_X);
     StaAbs(cpu, 0xe993, SPRITE_X_B);
     LdaAbs(cpu, 0xe996, WORLD_Y);
     StaAbs(cpu, 0xe999, PLAYER_VIEW_Y);
-    StaAbs(cpu, 0xe99c, 0xd98a);
+    StaAbs(cpu, 0xe99c, PLAYER_OLD_VIEW_Y);
     StaAbs(cpu, 0xe99f, SHADOW_Y);
     LdaAbs(cpu, 0xe9a2, COURSE_PIXEL_HEIGHT);
     SubAbs(cpu, 0xe9a5, PLAYER_VIEW_Y);
@@ -567,17 +593,17 @@ static RecompReturn BattleBallToTee(CpuState *cpu) {
     StaAbs(cpu, 0xe9ac, SPRITE_Y_B);
     /* The fractions of that place. */
     LdaAbs(cpu, 0xe9af, WORLD_X_FRACTION);
-    StaAbs(cpu, 0xe9b2, 0xd96e);
-    StaAbs(cpu, 0xe9b5, 0xd97e);
+    StaAbs(cpu, 0xe9b2, PLAYER_VIEW_X_FRACTION);
+    StaAbs(cpu, 0xe9b5, PLAYER_OLD_VIEW_X_FRACTION);
     LdaAbs(cpu, 0xe9b8, WORLD_Y_FRACTION);
-    StaAbs(cpu, 0xe9bb, 0xd976);
-    StaAbs(cpu, 0xe9be, 0xd986);
+    StaAbs(cpu, 0xe9bb, PLAYER_VIEW_Y_FRACTION);
+    StaAbs(cpu, 0xe9be, PLAYER_OLD_VIEW_Y_FRACTION);
     for (unsigned i = 0; i < 4; ++i)
-        StzAbs(cpu, (uint16_t)(0xe9c1 + 3 * i), (uint16_t)(0x38c2 + 2 * i));
+        StzAbs(cpu, (uint16_t)(0xe9c1 + 3 * i), (uint16_t)(CAMERA_TRAIL_X + 2 * i));
     /* A task shows how it appears; then the ball itself is drawn again. */
     LdaImm(cpu, 0xe9cd, TASK_WARP_APPEAR);
     GUEST_CALL(JslGuest(cpu, 0xe9d0, AT(KdcHleTaskCreateWorld)));
-    SetAbsY(cpu, 0xe9d4, TASK_WORD_H, 0);
+    SetAbsY(cpu, 0xe9d4, TASK_PLAYER, 0);
     GUEST_CALL(PlaySound(cpu, 0xe9da, SOUND_BALL_APPEARS));
     LdaImm(cpu, 0xe9e1, 0x10);
     JSL_AWAY(0xe9e4, AT(WaitFrames));
@@ -592,33 +618,34 @@ static RecompReturn BattleBallToTee(CpuState *cpu) {
  * force, end spin and shot, and put the ball back to the place before the step. Else carry
  * clear. Does nothing outside the battle. */
 RecompReturn BattleBallHitsBoss(CpuState *cpu) {
+    enum { BOSS_TOP = 0x30, ABOVE_FLOOR = 0xb2 };
     /* Only the battle's map uses the buckets of the boss. */
     LdaAbs(cpu, 0xeeee, FINAL_BATTLE);
-    if (Bne(cpu, 0xeef1)) goto at_eef8;
+    if (Bne(cpu, 0xeef1)) goto test_place;
     for (;;) {
         StzAbs(cpu, 0xeef3, BOSS_HIT_IN_STEP);
         Clc(cpu, 0xeef6);
         return Rtl(cpu, 0xeef7);
-    at_eef8:
+    test_place:
         /* Is the ball inside, seen from above? */
         for (unsigned i = 0; i < 4; ++i) {
             LdaAbs(cpu, (uint16_t)(0xeef8 + 5 * i), (uint16_t)(X_FRACTION + 2 * i));
-            StaDp(cpu, (uint16_t)(0xeefb + 5 * i), (uint16_t)(0x14 + 2 * i));
+            StaDp(cpu, (uint16_t)(0xeefb + 5 * i), (uint16_t)(INSIDE_X + 2 * i));
         }
         GUEST_CALL(JslBody(cpu, 0xef0c, BattleInsideBoss));
         if (!Bcc(cpu, 0xef10)) {
             /* And below his top? */
             LdaAbs(cpu, 0xef12, BOSS_Z_FRACTION);
             AddLong(cpu, 0xef15, BOSS_HEIGHT_FRACTION);
-            StaDp(cpu, 0xef1a, 0x30);
+            StaDp(cpu, 0xef1a, BOSS_TOP);
             LdaAbs(cpu, 0xef1c, BOSS_Z_LEVEL);
             AdcLong(cpu, 0xef1f, BOSS_HEIGHT);
-            StaDp(cpu, 0xef23, 0x32);
+            StaDp(cpu, 0xef23, BOSS_TOP + 2);
             LdaAbs(cpu, 0xef25, Z_LEVEL);
-            CmpDp(cpu, 0xef28, 0x32);
+            CmpDp(cpu, 0xef28, BOSS_TOP + 2);
             if (!Bne(cpu, 0xef2a)) {
                 LdaAbs(cpu, 0xef2c, Z_FRACTION);
-                CmpDp(cpu, 0xef2f, 0x30);
+                CmpDp(cpu, 0xef2f, BOSS_TOP);
             }
             if (Bcc(cpu, 0xef31)) break;
             JmpAbs(cpu, 0xef33);
@@ -627,17 +654,17 @@ RecompReturn BattleBallHitsBoss(CpuState *cpu) {
     /* Height of the ball above the floor. */
     LdaAbs(cpu, 0xef36, Z_FRACTION);
     SubAbs(cpu, 0xef39, FLOOR_FRACTION);
-    StaDp(cpu, 0xef3d, 0xb2);
+    StaDp(cpu, 0xef3d, ABOVE_FLOOR);
     LdaAbs(cpu, 0xef3f, Z_LEVEL);
     SbcAbs(cpu, 0xef42, FLOOR_LEVEL);
-    StaDp(cpu, 0xef45, 0xb4);
+    StaDp(cpu, 0xef45, ABOVE_FLOOR + 2);
     /* Four steps of height: a ball on the ground does nothing, a high one takes six points. */
     LdxImm(cpu, 0xef47, 0);
     for (;;) {
-        LdaDp(cpu, 0xef4a, 0xb4);
-        CmpLongX(cpu, 0xef4c, 0x87ef8a);
+        LdaDp(cpu, 0xef4a, ABOVE_FLOOR + 2);
+        CmpLongX(cpu, 0xef4c, HIT_HEIGHTS + 2);
         if (!Bne(cpu, 0xef50)) {
-            LdaDp(cpu, 0xef52, 0xb2);
+            LdaDp(cpu, 0xef52, ABOVE_FLOOR);
             CmpLongX(cpu, 0xef54, HIT_HEIGHTS);
         }
         if (Bcc(cpu, 0xef58)) break;
@@ -661,49 +688,50 @@ RecompReturn BattleBallHitsBoss(CpuState *cpu) {
     return JmlBody(cpu, 0xef84, KdcHleObstaclePositionRestore);
 }
 
-/* $87:EF98: $14,$16 = X and $18,$1A = Y of a point. Carry set and A = 1 if it is inside the
+/* $87:EF98: INSIDE_X and INSIDE_Y = a point. Carry set and A = 1 if it is inside the
  * box of the boss, seen from above. */
 RecompReturn BattleInsideBoss(CpuState *cpu) {
+    enum { BACK_EDGE = 0x20, FRONT_EDGE = 0x24, RIGHT_EDGE = 0x28, LEFT_EDGE = 0x2c };
     /* The front edge. */
     LdaAbs(cpu, 0xef98, BOSS_Y_FRACTION);
     SubLong(cpu, 0xef9b, BOSS_DEPTH_FRONT);
-    StaDp(cpu, 0xefa0, 0x24);
+    StaDp(cpu, 0xefa0, FRONT_EDGE);
     LdaAbs(cpu, 0xefa2, BOSS_Y_CELL);
     SbcImm(cpu, 0xefa5, 0);
-    StaDp(cpu, 0xefa8, 0x26);
-    LdaDp(cpu, 0xefaa, 0x1a);
-    CmpDp(cpu, 0xefac, 0x26);
+    StaDp(cpu, 0xefa8, FRONT_EDGE + 2);
+    LdaDp(cpu, 0xefaa, INSIDE_Y + 2);
+    CmpDp(cpu, 0xefac, FRONT_EDGE + 2);
     if (!Bne(cpu, 0xefae)) {
-        LdaDp(cpu, 0xefb0, 0x18);
-        CmpDp(cpu, 0xefb2, 0x24);
+        LdaDp(cpu, 0xefb0, INSIDE_Y);
+        CmpDp(cpu, 0xefb2, FRONT_EDGE);
     }
     if (!Bcc(cpu, 0xefb4)) {
         /* The back edge. */
         LdaAbs(cpu, 0xefb6, BOSS_Y_FRACTION);
         AddLong(cpu, 0xefb9, BOSS_DEPTH_BACK);
-        StaDp(cpu, 0xefbe, 0x20);
+        StaDp(cpu, 0xefbe, BACK_EDGE);
         LdaAbs(cpu, 0xefc0, BOSS_Y_CELL);
         AdcImm(cpu, 0xefc3, 0);
-        StaDp(cpu, 0xefc6, 0x22);
-        LdaDp(cpu, 0xefc8, 0x1a);
-        CmpDp(cpu, 0xefca, 0x22);
+        StaDp(cpu, 0xefc6, BACK_EDGE + 2);
+        LdaDp(cpu, 0xefc8, INSIDE_Y + 2);
+        CmpDp(cpu, 0xefca, BACK_EDGE + 2);
         if (!Bne(cpu, 0xefcc)) {
-            LdaDp(cpu, 0xefce, 0x18);
-            CmpDp(cpu, 0xefd0, 0x20);
+            LdaDp(cpu, 0xefce, INSIDE_Y);
+            CmpDp(cpu, 0xefd0, BACK_EDGE);
         }
         if (!Bcs(cpu, 0xefd2)) {
             /* His left side. */
             LdaAbs(cpu, 0xefd4, BOSS_X_FRACTION);
             SubLong(cpu, 0xefd7, BOSS_HALF_WIDTH);
-            StaDp(cpu, 0xefdc, 0x2c);
+            StaDp(cpu, 0xefdc, LEFT_EDGE);
             LdaAbs(cpu, 0xefde, BOSS_X_CELL);
             SbcImm(cpu, 0xefe1, 0);
-            StaDp(cpu, 0xefe4, 0x2e);
-            LdaDp(cpu, 0xefe6, 0x16);
-            CmpDp(cpu, 0xefe8, 0x2e);
+            StaDp(cpu, 0xefe4, LEFT_EDGE + 2);
+            LdaDp(cpu, 0xefe6, INSIDE_X + 2);
+            CmpDp(cpu, 0xefe8, LEFT_EDGE + 2);
             if (!Bne(cpu, 0xefea)) {
-                LdaDp(cpu, 0xefec, 0x14);
-                CmpDp(cpu, 0xefee, 0x2c);
+                LdaDp(cpu, 0xefec, INSIDE_X);
+                CmpDp(cpu, 0xefee, LEFT_EDGE);
             }
             if (!Bcs(cpu, 0xeff0)) {
                 JmpAbs(cpu, 0xeff2);
@@ -711,15 +739,15 @@ RecompReturn BattleInsideBoss(CpuState *cpu) {
                 /* His right side. */
                 LdaAbs(cpu, 0xeff5, BOSS_X_FRACTION);
                 AddLong(cpu, 0xeff8, BOSS_HALF_WIDTH);
-                StaDp(cpu, 0xeffd, 0x28);
+                StaDp(cpu, 0xeffd, RIGHT_EDGE);
                 LdaAbs(cpu, 0xefff, BOSS_X_CELL);
                 AdcImm(cpu, 0xf002, 0);
-                StaDp(cpu, 0xf005, 0x2a);
-                LdaDp(cpu, 0xf007, 0x16);
-                CmpDp(cpu, 0xf009, 0x2a);
+                StaDp(cpu, 0xf005, RIGHT_EDGE + 2);
+                LdaDp(cpu, 0xf007, INSIDE_X + 2);
+                CmpDp(cpu, 0xf009, RIGHT_EDGE + 2);
                 if (!Bne(cpu, 0xf00b)) {
-                    LdaDp(cpu, 0xf00d, 0x14);
-                    CmpDp(cpu, 0xf00f, 0x28);
+                    LdaDp(cpu, 0xf00d, INSIDE_X);
+                    CmpDp(cpu, 0xf00f, RIGHT_EDGE);
                 }
                 if (!Bcc(cpu, 0xf011)) {
                     JmpAbs(cpu, 0xf013);
@@ -746,30 +774,30 @@ static RecompReturn BattleVictoryScene(CpuState *cpu) {
     JSL_AWAY(0xf024, AT(KdcHleBlankWaitLong));
     LdaImm(cpu, 0xf028, 0x12);
     GUEST_CALL(JslBody(cpu, 0xf02b, DisplayLayoutLoad));
-    LdaImm(cpu, 0xf02f, 0x91);
-    LdxImm(cpu, 0xf032, 0xf829);
+    LdaImm(cpu, 0xf02f, STREAM_BANK(VICTORY_TILES_STREAM));
+    LdxImm(cpu, 0xf032, STREAM_PLACE(VICTORY_TILES_STREAM));
     JSL_AWAY(0xf035, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xf039, 0xf0d5));
-    LdaImm(cpu, 0xf040, 0x94);
-    LdxImm(cpu, 0xf043, 0x9ae4);
+    GUEST_CALL(QueueUpload(cpu, 0xf039, VICTORY_TILES_UPLOADS));
+    LdaImm(cpu, 0xf040, STREAM_BANK(SKY_TILES_STREAM));
+    LdxImm(cpu, 0xf043, STREAM_PLACE(SKY_TILES_STREAM));
     JSL_AWAY(0xf046, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xf04a, 0xf0e6));
-    LdaImm(cpu, 0xf051, 0x90);
-    LdxImm(cpu, 0xf054, 0x8a80);
+    GUEST_CALL(QueueUpload(cpu, 0xf04a, VICTORY_SKY_UPLOAD));
+    LdaImm(cpu, 0xf051, STREAM_BANK(VICTORY_TILEMAPS_STREAM));
+    LdxImm(cpu, 0xf054, STREAM_PLACE(VICTORY_TILEMAPS_STREAM));
     JSL_AWAY(0xf057, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xf05b, 0xf0ef));
-    LdaImm(cpu, 0xf062, 0x8e);
-    LdxImm(cpu, 0xf065, 0xdd91);
+    GUEST_CALL(QueueUpload(cpu, 0xf05b, VICTORY_TILEMAPS_UPLOADS));
+    LdaImm(cpu, 0xf062, STREAM_BANK(MAP_SPRITES_STREAM));
+    LdxImm(cpu, 0xf065, STREAM_PLACE(MAP_SPRITES_STREAM));
     JSL_AWAY(0xf068, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xf06c, 0xf108));
+    GUEST_CALL(QueueUpload(cpu, 0xf06c, VICTORY_SPRITES_UPLOAD));
     /* All colors at once. */
-    LdaImm(cpu, 0xf073, 0x200);
-    LdxImm(cpu, 0xf076, 0xad29);
-    LdyImm(cpu, 0xf079, 0x400);
+    LdaImm(cpu, 0xf073, ALL_COLORS);
+    LdxImm(cpu, 0xf076, VICTORY_COLORS);
+    LdyImm(cpu, 0xf079, PALETTE);
     Phb(cpu, 0xf07c);
     Mvn(cpu, 0xf07d, 0x94, 0x00);
     Plb(cpu, 0xf080);
-    SetAbs(cpu, 0xf081, 0xa0, 3);
+    SetAbs(cpu, 0xf081, PALETTES_CHANGED, 3);
     /* Layers and color math of the light effect. */
     LdaImm(cpu, 0xf087, 0x214);
     StaLong(cpu, 0xf08a, TM);
@@ -780,7 +808,7 @@ static RecompReturn BattleVictoryScene(CpuState *cpu) {
     GUEST_CALL(CreateTask(cpu, 0xf098, TASK_ENDING_LOSER));
     JSL_AWAY(0xf09f, AT(ScreenFadeIn));
     GUEST_CALL(CreateTask(cpu, 0xf0a3, TASK_ENDING_BURST));
-    SetAbsY(cpu, 0xf0aa, TASK_WORD_B, 1);
+    SetAbsY(cpu, 0xf0aa, TASK_SIGNAL, 1);
     do {
         /* The background moves one pixel in 64 frames. */
         Phy(cpu, 0xf0b0);
@@ -788,9 +816,9 @@ static RecompReturn BattleVictoryScene(CpuState *cpu) {
         LdaImm(cpu, 0xf0b5, 0x400);
         AddAbs(cpu, 0xf0b8, VICTORY_SCROLL);
         StaAbs(cpu, 0xf0bc, VICTORY_SCROLL);
-        if (!Bcc(cpu, 0xf0bf)) IncAbs(cpu, 0xf0c1, 0x8e);
+        if (!Bcc(cpu, 0xf0bf)) IncAbs(cpu, 0xf0c1, BG3_SCROLL_X);
         Ply(cpu, 0xf0c4);
-        LdaAbsY(cpu, 0xf0c5, TASK_WORD_B);
+        LdaAbsY(cpu, 0xf0c5, TASK_SIGNAL);
     } while (Bne(cpu, 0xf0c8));
     JSL_AWAY(0xf0ca, AT(ScreenFadeOut));
     LdaImm(cpu, 0xf0ce, 0x3c);

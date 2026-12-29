@@ -22,6 +22,8 @@ static RecompReturn BallReturnOrderArguments(CpuState *cpu);
  * its last place, or at the place of the camera's goal if that place was in the cup. A
  * single player pays with a life ($80:F8C5). Returns when Kirby has landed. */
 static RecompReturn BallReturnRun(CpuState *cpu) {
+    enum { FOLLOWED_TASK = TASK_WORD_B };        /* of Kirby, see decomp_fall_return.c */
+
     GUEST_RESUMABLE {
     StaAbs(cpu, 0x9589, RETURN_PLAYER);
     StzAbs(cpu, 0x958c, RETURN_DONE);
@@ -74,7 +76,7 @@ static RecompReturn BallReturnRun(CpuState *cpu) {
     Phy(cpu, 0x960b);
     GUEST_CALL(CreateTask(cpu, 0x960c, TASK_RETURN_KIRBY));
     Pla(cpu, 0x9613);
-    StaAbsY(cpu, 0x9614, TASK_WORD_B);
+    StaAbsY(cpu, 0x9614, FOLLOWED_TASK);
     do {
         /* The scene counts RETURN_DONE up when he has landed. */
         JSL_AWAY(0x9617, AT(WaitForFrame));
@@ -106,17 +108,20 @@ RecompReturn BallReturnOrderSet(CpuState *cpu) {
     return Rtl(cpu, 0x9652);
 }
 
-/* $83:9653: Load the arguments of the draw order: $40-$46 = place on the course, $48,$4A =
- * height, X, Y = place on the screen. */
+/* $83:9653: Load the arguments of the draw order: place on the course, height, and X, Y =
+ * place on the screen. */
 static RecompReturn BallReturnOrderArguments(CpuState *cpu) {
+    enum { ORDER_X = 0x40, ORDER_HEIGHT = 0x48 };      /* each a fraction and a whole word */
+
     LdxAbs(cpu, 0x9653, RETURN_PLAYER);
     LdaAbsX(cpu, 0x9656, PLAYER_Z_FRACTION);
-    StaDp(cpu, 0x9659, 0x48);
+    StaDp(cpu, 0x9659, ORDER_HEIGHT);
     LdaAbsX(cpu, 0x965b, PLAYER_Z_LEVEL);
-    StaDp(cpu, 0x965e, 0x4a);
+    StaDp(cpu, 0x965e, ORDER_HEIGHT + 2);
+    /* X fraction and cell, Y fraction and cell. */
     for (unsigned i = 0; i < 4; ++i) {
-        LdaAbsX(cpu, (uint16_t)(0x9660 + 5 * i), (uint16_t)(0xd8aa + 4 * i));
-        StaDp(cpu, (uint16_t)(0x9663 + 5 * i), (uint16_t)(0x40 + 2 * i));
+        LdaAbsX(cpu, (uint16_t)(0x9660 + 5 * i), (uint16_t)(PLAYER_X_FRACTION + 4 * i));
+        StaDp(cpu, (uint16_t)(0x9663 + 5 * i), (uint16_t)(ORDER_X + 2 * i));
     }
     LdaAbsX(cpu, 0x9674, BALL_SPRITE_Y);
     Tay(cpu, 0x9677);

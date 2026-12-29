@@ -2,6 +2,7 @@
  * guest owned; see docs/practice.md and docs/cpu-opponent.md for the
  * observed entry points. */
 #include "practice.h"
+#include "decomp_scene_memory.h"
 #include "replay.h"
 #include "hole_editor.h"
 #include "editor_course.h"
@@ -34,6 +35,17 @@ static bool editor_music_active;
 static bool custom_2p_boot, custom_2p_committed;
 static KdcEditorInput editor_input = {.frame_width = 256};
 extern Snes *g_snes;
+/* The menus of decomp_mode_menu.c. */
+enum {
+    ENTRY_COUNT = 0x4a,              /* direct page, while a menu is built */
+    ENTRY_Y = 0xea97, ENTRY_RESULT = 0xeaa0,
+    STACK_TOP = 0x1fff,
+    /* Return addresses on the stack, as JSR pushes them, all in bank $83. */
+    MENU_RETURN = 0xbb46,            /* RunMenu called MenuBuild */
+    ROOT_MENU_RETURN = 0xb744,       /* RebuildMenuWithoutUnlocks called RunMenu */
+    TWO_PLAYER_MENU_RETURN = 0xb835, /* TwoPlayerMenu called RunMenu */
+    COURSE_SELECT_LEAVES = 0x83d6d6, /* the RTL of MatchCourseSelect */
+};
 static const char *const modes[] = {"normal", "extra", "multi", "multi-extra"};
 /* Root-menu and 2P-submenu return values this extension adds. */
 enum {
@@ -198,7 +210,7 @@ static void Label(uint8_t *ram, unsigned x, unsigned y, const char *text, unsign
     size_t length = strlen(text);
     for (unsigned i = 0; i < width && x + i < 32; ++i) {
         unsigned glyph = i < length ? KdcPracticeGuestGlyph(text[i]) : 31u;
-        unsigned at = 0x39da + 2 * (y * 32 + x + i);
+        unsigned at = TEXT_TILEMAP + 2 * (y * 32 + x + i);
         ram[at] = (uint8_t)(glyph == KDC_PRACTICE_NO_GLYPH ? 31u : glyph);
         ram[at + 1] = 0x20;
     }
@@ -285,7 +297,7 @@ static unsigned MenuLabelWidth(const uint8_t *ram, unsigned x, unsigned y)
     unsigned limit = x < 32 ? 32 - x : 0;
     unsigned width = 0;
     if (limit > MENU_TEXT_MAX) limit = MENU_TEXT_MAX;
-    while (width < limit && ram[0x39da + 2 * (y * 32 + x + width)])
+    while (width < limit && ram[TEXT_TILEMAP + 2 * (y * 32 + x + width)])
         ++width;
     return width;
 }
@@ -294,7 +306,7 @@ static unsigned MenuLabelWidth(const uint8_t *ram, unsigned x, unsigned y)
 static void MenuClearLabel(uint8_t *ram, unsigned x, unsigned y, unsigned width)
 {
     for (unsigned i = 0; i < width && x + i < 32; ++i) {
-        unsigned at = 0x39da + 2 * (y * 32 + x + i);
+        unsigned at = TEXT_TILEMAP + 2 * (y * 32 + x + i);
         ram[at] = 0;
         ram[at + 1] = 0;
     }
@@ -318,12 +330,12 @@ static void RootMenuOrder(uint8_t *ram, unsigned n, unsigned count_address)
     unsigned guest_count = 0;
     for (unsigned i = 0; i < n && guest_count < MENU_ROWS_MAX; ++i) {
         MenuEntry *entry = &guest[guest_count++];
-        entry->x = ram[0xea8e + i];
-        entry->y = ram[0xea97 + i];
-        entry->result = ram[0xeaa0 + i];
+        entry->x = ram[ENTRY_X + i];
+        entry->y = ram[ENTRY_Y + i];
+        entry->result = ram[ENTRY_RESULT + i];
         entry->width = MenuLabelWidth(ram, entry->x, entry->y);
         for (unsigned c = 0; c < entry->width; ++c) {
-            unsigned at = 0x39da + 2 * (entry->y * 32 + entry->x + c);
+            unsigned at = TEXT_TILEMAP + 2 * (entry->y * 32 + entry->x + c);
             entry->glyph[c] = ram[at];
             entry->attr[c] = ram[at + 1];
         }
@@ -367,7 +379,7 @@ static void RootMenuOrder(uint8_t *ram, unsigned n, unsigned count_address)
         }
         slots[j] = value;
     }
-    unsigned extension_y = ram[0xea97 + n - 1] + 2;
+    unsigned extension_y = ram[ENTRY_Y + n - 1] + 2;
     for (unsigned i = 0; i < EXT_COUNT; ++i) slots[slot_count++] = extension_y + 2 * i;
 
     /* Blank the guest's labels, then draw every entry in its new row. */
@@ -375,14 +387,14 @@ static void RootMenuOrder(uint8_t *ram, unsigned n, unsigned count_address)
         MenuClearLabel(ram, guest[i].x, guest[i].y, guest[i].width);
     for (unsigned k = 0; k < order_count; ++k) {
         int item = order[k];
-        unsigned row_x = ram[0xea8e], row_y = slots[k];
+        unsigned row_x = ram[ENTRY_X], row_y = slots[k];
         uint8_t result;
         if (item >= 0) {
             const MenuEntry *entry = &guest[item];
             row_x = entry->x;
             result = entry->result;
             for (unsigned c = 0; c < entry->width && row_x + c < 32; ++c) {
-                unsigned at = 0x39da + 2 * (row_y * 32 + row_x + c);
+                unsigned at = TEXT_TILEMAP + 2 * (row_y * 32 + row_x + c);
                 ram[at] = entry->glyph[c];
                 ram[at + 1] = entry->attr[c];
             }
@@ -392,9 +404,9 @@ static void RootMenuOrder(uint8_t *ram, unsigned n, unsigned count_address)
             Label(ram, row_x, row_y, extension_labels[which],
                   (unsigned)strlen(extension_labels[which]));
         }
-        ram[0xea8e + k] = (uint8_t)row_x;
-        ram[0xea97 + k] = (uint8_t)row_y;
-        ram[0xeaa0 + k] = result;
+        ram[ENTRY_X + k] = (uint8_t)row_x;
+        ram[ENTRY_Y + k] = (uint8_t)row_y;
+        ram[ENTRY_RESULT + k] = result;
     }
     ram[count_address] = (uint8_t)order_count;
 }
@@ -404,18 +416,18 @@ static void RootMenuOrder(uint8_t *ram, unsigned n, unsigned count_address)
  * 1P VS CPU) turn the same menu into the difficulty choice. */
 static void RootMenu(CpuState *cpu, uint8_t *ram)
 {
-    unsigned count_address = (cpu->D + 0x4a) & 0xffff;
+    unsigned count_address = (cpu->D + ENTRY_COUNT) & 0xffff;
     unsigned n = Word(ram, count_address);
     if (n < 3 || n > 6) return;
-    unsigned x = ram[0xea8e], y = ram[0xea97 + n - 1] + 2;
+    unsigned x = ram[ENTRY_X], y = ram[ENTRY_Y + n - 1] + 2;
     if (x > 23 || y > 21) return;
     if (choosing) {
         static const char *const names[] = {"EASY", "MEDIUM", "HARD"};
         for (unsigned i = 0; i < n; ++i)
-            Label(ram, ram[0xea8e + i], ram[0xea97 + i], i < 3 ? names[i] : "", 12);
-        for (unsigned i = 0; i < 3; ++i) ram[0xeaa0 + i] = (uint8_t)(RESULT_EASY + i);
+            Label(ram, ram[ENTRY_X + i], ram[ENTRY_Y + i], i < 3 ? names[i] : "", 12);
+        for (unsigned i = 0; i < 3; ++i) ram[ENTRY_RESULT + i] = (uint8_t)(RESULT_EASY + i);
         ram[count_address] = 3;
-        ram[0xea8a] = 1; /* Let B cancel, as the guest's submenus do. */
+        ram[MENU_CAN_CANCEL] = 1; /* Let B cancel, as the guest's submenus do. */
         return;
     }
     if ((view.cpu || view.custom_match) && !view.title_background) {
@@ -440,14 +452,14 @@ static void RootMenu(CpuState *cpu, uint8_t *ram)
 static void TwoPlayerSubmenu(CpuState *cpu, uint8_t *ram)
 {
     if (KdcNetplayGated() || !KdcCoursePacksMenuEnabled() || !KdcCoursePackCount()) return;
-    unsigned count_address = (cpu->D + 0x4a) & 0xffff;
+    unsigned count_address = (cpu->D + ENTRY_COUNT) & 0xffff;
     unsigned n = Word(ram, count_address);
     if (n < 1 || n > 4) return;
-    unsigned x = ram[0xea8e], y = ram[0xea97 + n - 1] + 2;
+    unsigned x = ram[ENTRY_X], y = ram[ENTRY_Y + n - 1] + 2;
     if (x > 20 || y > 21) return;
-    ram[0xea8e + n] = (uint8_t)x;
-    ram[0xea97 + n] = (uint8_t)y;
-    ram[0xeaa0 + n] = RESULT_MORE_COURSES;
+    ram[ENTRY_X + n] = (uint8_t)x;
+    ram[ENTRY_Y + n] = (uint8_t)y;
+    ram[ENTRY_RESULT + n] = RESULT_MORE_COURSES;
     Label(ram, x, y, "MORE COURSES", 12);
     ram[count_address] = (uint8_t)(n + 1);
     view.title = true;
@@ -465,44 +477,44 @@ static void EditorMusic(CpuState *cpu)
     }
     if (!music) return;
     /* $80:B4AC records the accepted music ID at $1004 before uploading it. */
-    if (Word(cpu->ram, 0x1004) == music) {
+    if (Word(cpu->ram, CURRENT_SONG) == music) {
         if (!editing) editor_music_active = false;
         return;
     }
     /* Borrow the input-update call boundary: resume at $80:8F5B when the
      * music routine consumes this temporary far-return frame. */
     cpu->S = (uint16_t)(cpu->S - 3);
-    WriteWord(cpu->ram, (uint16_t)(cpu->S + 1), 0x8f5a);
-    cpu->ram[(uint16_t)(cpu->S + 3)] = 0x80;
+    WriteWord(cpu->ram, (uint16_t)(cpu->S + 1), (uint16_t)(AT(KdcFlowFrameStep) - 1));
+    cpu->ram[(uint16_t)(cpu->S + 3)] = (uint8_t)(AT(KdcFlowFrameStep) >> 16);
     cpu->A = music;
-    KdcFlowRedirect(0x80b4ac);
+    KdcFlowRedirect(AT(KdcHleMusicPlay));
 }
 
 static void Observe(CpuState *cpu, uint32_t pc)
 {
     uint8_t *ram = cpu->ram;
     switch (pc & 0x7fffff) {
-    case 0x008f5b:
+    case KDC_SITE(KdcFlowFrameStep):
         EditorMusic(cpu);
         break;
-    case 0x00f0ff:
+    case KDC_SITE(KdcFlowBootReady):
         if (!custom_2p_boot) return;
         custom_2p_boot = false;
-        WriteWord(ram, 0x17ff, 1u);
-        WriteWord(ram, 0xeab9, 0u);
-        KdcFlowRedirect(0x80f1db);
+        WriteWord(ram, TWO_PLAYER, 1u);
+        WriteWord(ram, EXTRA_COURSES, 0u);
+        KdcFlowRedirect(AT(GameStart));
         break;
-    case 0x00f266:
+    case KDC_SITE(KdcFlowHoleLoaded):
         in_hole = true;
         /* The loader has cleared abilities; seed both players before C342
          * creates their objects and the conditions portraits. */
         if (ability_pending) {
-            ram[0xd852] = ram[0xd854] = (uint8_t)view.ability;
-            ram[0xd853] = ram[0xd855] = 0;
+            ram[PLAYER_ABILITY] = ram[PLAYER_2_ABILITY] = (uint8_t)view.ability;
+            ram[PLAYER_ABILITY + 1] = ram[PLAYER_2_ABILITY + 1] = 0;
             ability_pending = false;
         }
         break;
-    case 0x00f48c:
+    case KDC_SITE(KdcFlowHoleFinished):
         in_hole = false;
         /* Both modes finish here, before score screens and hole progression.
          * F120 is the ordinary title entry on this same main-loop stack. CPU
@@ -515,25 +527,25 @@ static void Observe(CpuState *cpu, uint32_t pc)
         view.error = NULL;
         swallowed |= previous;
         KdcDevSelect(NULL);
-        KdcFlowRedirect(0x80f120);
+        KdcFlowRedirect(AT(KdcFlowEnterTitle));
         fputs(kdc_editor_playing ? "Practice: hole finished, returned to editor\n" :
               "Practice: hole finished, returned to picker\n", stderr);
         break;
-    case 0x03b64b:
+    case KDC_SITE(KdcFlowTitlePoll):
         /* Returning from a hole needs no second press of title-screen Start. */
-        if (view.title_background) KdcFlowRedirect(0x83b675);
+        if (view.title_background) KdcFlowRedirect(AT(KdcFlowTitleAccepted));
         break;
-    case 0x03bbd8:
+    case KDC_SITE(KdcFlowMenuLaidOut):
         /* BB4A's caller is BB44, whose caller identifies the specific menu:
          * B744 is the root mode menu; B835 is the 2P PLAY/EXTRA submenu. */
-        if (cpu->S > 0x1ffb || Word(ram, cpu->S + 1) != 0xbb46) return;
-        if (Word(ram, cpu->S + 3) == 0xb744) {
+        if (cpu->S > STACK_TOP - 4 || Word(ram, cpu->S + 1) != MENU_RETURN) return;
+        if (Word(ram, cpu->S + 3) == ROOT_MENU_RETURN) {
             RootMenu(cpu, ram);
-        } else if (Word(ram, cpu->S + 3) == 0xb835) {
+        } else if (Word(ram, cpu->S + 3) == TWO_PLAYER_MENU_RETURN) {
             TwoPlayerSubmenu(cpu, ram);
         }
         break;
-    case 0x03b74e:
+    case KDC_SITE(KdcFlowRootMenuResult):
         view.title = false;
         if (choosing) {
             choosing = false;
@@ -546,7 +558,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
                 fprintf(stderr, "CPU match: %s\n", KdcCpuName((unsigned)view.cpu));
             } else {
                 /* B: rebuild the ordinary title menu. */
-                KdcFlowRedirect(0x83b720);
+                KdcFlowRedirect(AT(RebuildMenuWithoutUnlocks));
             }
             return;
         }
@@ -554,8 +566,8 @@ static void Observe(CpuState *cpu, uint32_t pc)
             /* Rebuild the root menu on its original stack as the choice of
              * CPU difficulty, with the cursor on the first entry. */
             choosing = true;
-            ram[0xea86] = ram[0xea87] = 0;
-            KdcFlowRedirect(0x83b720);
+            ram[MENU_CURSOR] = ram[MENU_CURSOR + 1] = 0;
+            KdcFlowRedirect(AT(RebuildMenuWithoutUnlocks));
             return;
         }
         if (cpu->A != RESULT_PRACTICE && cpu->A != RESULT_EDITOR) return;
@@ -570,23 +582,23 @@ static void Observe(CpuState *cpu, uint32_t pc)
         view.error = NULL;
         /* Rebuild the root menu on its original stack. Run it without guest
          * input underneath the picker, preserving animation and music. */
-        KdcFlowRedirect(0x83b720);
+        KdcFlowRedirect(AT(RebuildMenuWithoutUnlocks));
         break;
-    case 0x03b836:
+    case KDC_SITE(KdcFlowTwoPlayerMenuResult):
         if (cpu->A == RESULT_MORE_COURSES) {
             ClampPackSelection();
             view.screen = 3;
             view.row = 0;
             view.title_background = true;
             view.error = NULL;
-            KdcFlowRedirect(0x83b824);
+            KdcFlowRedirect(AT(TwoPlayerMenu));
             return;
         }
         /* Regular PLAY COURSE (0), EXTRA COURSE (1), or B (< 0). */
         KdcCoursePackClearActive();
         view.custom_match = false;
         break;
-    case 0x03b83e:
+    case KDC_SITE(KdcFlowTwoPlayerChosen):
         /* The 2P menu has committed to a match ($17FF := 1). A CPU match
          * keeps its records in its own save from here on. */
         if (!view.cpu || view.active) return;
@@ -595,18 +607,18 @@ static void Observe(CpuState *cpu, uint32_t pc)
         else
             fprintf(stderr, "CPU match: %s; results will use the ordinary save\n", view.error);
         break;
-    case 0x03d518:
+    case KDC_SITE(KdcFlowCourseSelect):
         /* Two-player course select screen entry. */
         if (!view.custom_match || !KdcCoursePackHasActive()) return;
         if (custom_2p_committed) {
             custom_2p_committed = false;
-            WriteWord(ram, 0xd7a4, 2u);
-            WriteWord(ram, 0xd852, 0u);
-            WriteWord(ram, 0xd854, 0u);
-            WriteWord(ram, 0x6a5a, 16u);
-            WriteWord(ram, 0x6a5c, 32u);
-            WriteWord(ram, 0xd7a2, 0u);
-            KdcFlowRedirect(0x83d6d6);
+            WriteWord(ram, IN_COURSE_SELECT, 2u);
+            WriteWord(ram, PLAYER_ABILITY, 0u);
+            WriteWord(ram, PLAYER_2_ABILITY, 0u);
+            WriteWord(ram, COURSE, 16u);
+            WriteWord(ram, COURSE_WORD, 32u);
+            WriteWord(ram, COURSE_NOT_CHOSEN, 0u);
+            KdcFlowRedirect(COURSE_SELECT_LEAVES);
             return;
         }
         /* Returned here after Hole 8 finale or pressing B on Handicap Grid:
@@ -618,7 +630,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
         view.title_background = true;
         view.error = NULL;
         swallowed |= previous;
-        KdcFlowRedirect(0x80f120);
+        KdcFlowRedirect(AT(KdcFlowEnterTitle));
         fputs("Custom 2P: returned to course picker\n", stderr);
         break;
     }
@@ -627,8 +639,9 @@ static void Observe(CpuState *cpu, uint32_t pc)
 void KdcPracticeInitialize(void)
 {
     static const uint32_t sites[] = {
-        0x80f0ff, 0x83bbd8, 0x83b74e, 0x83b836, 0x83b83e, 0x83d518,
-        0x80f266, 0x80f48c, 0x83b64b, 0x808f5b,
+        AT(KdcFlowBootReady), AT(KdcFlowMenuLaidOut), AT(KdcFlowRootMenuResult),
+        AT(KdcFlowTwoPlayerMenuResult), AT(KdcFlowTwoPlayerChosen), AT(KdcFlowCourseSelect),
+        AT(KdcFlowHoleLoaded), AT(KdcFlowHoleFinished), AT(KdcFlowTitlePoll), AT(KdcFlowFrameStep),
     };
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i)
         if (!KdcFlowOn(sites[i], Observe)) {

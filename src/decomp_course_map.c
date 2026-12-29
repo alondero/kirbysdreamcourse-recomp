@@ -22,9 +22,43 @@
 
 enum {
     /* Memory and tables. */
-    BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, SKY_SCROLL_TABLE = 0x120f,
-   COURSE_MAP_SKY_FRACTION = 0x167d, COURSE_MAP_SKY_Y = 0x167f, 
-   COURSE_MAP_REQUEST_TARGET = 0x39e0, 
+    HDMA_ENABLED = 0x16, VBLANK_CALLBACK = 0x20, PAD_NOW = 0x4f, FADE_REQUEST = 0x7f,
+    BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, BG2_SCROLL_X = 0x8a, BG2_SCROLL_Y = 0x8c,
+    BG3_SCROLL_X = 0x8e, BG3_SCROLL_Y = 0x90,
+    COURSE_MAP_SKY_FRACTION = 0x167d, COURSE_MAP_SKY_Y = 0x167f, PICTURE_ADDRESS = 0xeabb,
+
+    /* Vertical scroll of background 3: an HDMA table with a count and a word for each line, its
+     * original, and in line 175 the long entry of the panel. */
+    SKY_SCROLL_TABLE = 0x120f, SKY_SCROLL_ROM = 0x83a75c, PANEL_SCROLL_ENTRY = 0x83aa01,
+    PANEL_LINE = 3 * 175, SKY_HDMA = 0xa757, PANEL_HDMA = 0xa745,
+
+    /* The buffer of the rows and columns to copy, as offsets from MAP_UPLOADS: an upload request
+     * for a column and one for each half of a row, then the tiles of the column and the row. All
+     * of it follows for the second layer. */
+    MAP_UPLOADS = 0x39da, COLUMN_REQUEST = 0, ROW_REQUEST = 0x10, HALF_ROW_REQUEST = 0x10,
+    COLUMN_TILES = 0x40, ROW_TILES = 0x80, SECOND_LAYER = 0x100,
+    /* The fields of a request. The kind of upload comes first. */
+    REQUEST_SIZE = MAP_UPLOADS + 1, REQUEST_SOURCE = MAP_UPLOADS + 3,
+    REQUEST_SOURCE_BANK = MAP_UPLOADS + 5, COURSE_MAP_REQUEST_TARGET = MAP_UPLOADS + 6,
+    REQUEST_LIST_END = MAP_UPLOADS + 8,
+    /* The front layer of the map in bank $7F, and both tilemaps in video memory. */
+    FRONT_LAYER = 0x5000, BACK_LAYER_VRAM = 0x5000, FRONT_LAYER_VRAM = 0x5800,
+
+    /* Upload lists. */
+    SKY_AND_PANEL_TILES_UPLOAD = 0x97e4, SKY_TILEMAP_UPLOAD = 0x97ed, PANEL_UPLOAD = 0x9b31,
+    PANEL_TEXT_UPLOAD = 0x9b3a,
+    /* Compressed graphics and tilemaps. */
+    PANEL_TILES = 0xef0a,                   /* bank $92 */
+    SKY_TILES = 0x9ae4,                     /* bank $94 */
+    SKY_TILES_EXTRA = 0xd1d5, SKY_TILEMAP = 0xde9f, SKY_TILEMAP_EXTRA = 0xbd99, /* bank $93 */
+    BACK_LAYER_MAP = 0xd59c,                /* bank $90 */
+    FRONT_LAYER_MAP = 0x8800,               /* bank $93 */
+    PANEL_TILEMAP = 0xe0b8,                 /* bank $94 */
+    /* Tiles of the names, of the number of the course and of the lives, by rows. */
+    COURSE_NAME_TILES = 0x94f07c, COURSE_DIGITS = 0x94f348, COURSE_DIGITS_MIDDLE = 0x94f368,
+    COURSE_DIGITS_LOWER = 0x94f388, LIFE_DIGITS = 0x94f496, LIFE_DIGITS_MIDDLE = 0x94f4aa,
+    LIFE_DIGITS_LOWER = 0x94f4be, PANEL_NUMBER = SCREEN_TILES + 0x5e6,
+    SAVED_MEMBER_PICTURES = 0x81cfaa,
     COURSE_MAP_TILES_AT = 0xd7a6, COURSE_MAP_REQUEST_AT = 0xd7a8, COURSE_MAP_COLUMN = 0xd7aa,
     COURSE_MAP_ROW = 0xd7ac, COURSE_MAP_COLUMN_DRAWN = 0xd7ae, COURSE_MAP_ROW_DRAWN = 0xd7b0,
     COURSE_MAP_FIRST_COLUMN = 0xd7b2, COURSE_MAP_FIRST_ROW = 0xd7b4, COURSE_MAP_SCENERY = 0xd7b8,
@@ -33,7 +67,30 @@ enum {
     COURSE_MAP_SCENERY_GROWTH = 0x839d24, COURSE_MAP_SCENERY_UPLOADS = 0x839e93,
     COURSE_MAP_SCENERY_BANKS = 0x83a244, COURSE_MAP_SCENERY_PICTURES = 0x83a256,
 
+    /* Direct page: arguments of PictureExpand and PictureToFourColors. */
+    PICTURE_SOURCE = 0x20, PICTURE_SOURCE_BANK = 0x22, PICTURE_TARGET = 0x24,
+    PICTURE_TARGET_BANK = 0x26,
+    TENS = 0x43, ONES = 0x44,               /* digits of NumberToDigits */
+    MAP_SEEN_BIT = 0xb8,                    /* of this map in SAVED_FLAGS */
+    PUFF_LIST = 0xbc, PUFF_LIST_BANK = 0xbe,
+    /* Direct page: a tile of the map, its page, its place in the page and its address. */
+    TILE_COLUMN = 0x00, TILE_ROW = 0x02, LAST_PAGE = 0x04, PAGE_COLUMN = 0x06, PAGE_ROW = 0x08,
+    COLUMN_IN_PAGE = 0x0a, ROW_IN_PAGE = 0x0c, PAGE_OFFSET = 0x0e, TILE = 0x12, TILE_BANK = 0x14,
+    OTHER_LAYER_TILE = 0x16, OTHER_LAYER_TILE_BANK = 0x18, LAYER = 0x34,
+    /* Direct page: copying a row or column to video memory. */
+    TILEMAP_VRAM = 0x36, TILES_LEFT = 0x60, ROWS_LEFT = 0x62,
+    /* Direct page: the list of a course's scenery and the block that it covers. */
+    SCENERY_LIST = 0x50, SCENERY_LIST_BANK = 0x52, LIST_OFFSET = 0x4c, SCENERY_PICTURE = 0x1a,
+    SCENERY_PICTURE_BANK = 0x1c, BLOCK_WIDTH = 0x54, BLOCK_HEIGHT = 0x56, BLOCK_ROWS_LEFT = 0x58,
+    BLOCK_COLUMN = 0x5a, BLOCK_ROW = 0x5c,
+
+    /* Task words: of Kirby, the task that moves the map, and 1 until he has landed; the course
+     * of a new medal; the timing of a puff. */
+    KIRBY_JOURNEY = TASK_WORD_A, KIRBY_TRAVELS = TASK_WORD_B, NEW_MEDAL_COURSE = TASK_WORD_B,
+    PUFF_TIMING = TASK_WORD_B,
+
     /* Values. */
+    FADE_IN = 0x101, FADE_OUT = 0xff01,
     RESULT_MEDAL = 1, RESULT_NEXT_OPENED = 2, RESULT_LAST_OPENED = 4, LAST_COURSE = 8,
     TASK_COURSE_MAP_SCENERY = 0x9b, TASK_COURSE_MAP_PUFF = 0x9c, TASK_COURSE_MAP_LAST = 0x9e,
     TASK_COURSE_MAP_MEDAL = 0x9f, TASK_COURSE_MAP_NEW_MEDAL = 0xa0, TASK_COURSE_MAP_KIRBY = 0xa2,
@@ -86,14 +143,14 @@ static RecompReturn CourseMapSetup(CpuState *cpu) {
     LdaLongX(cpu, 0x96af, COURSE_MAP_PLACES_X);
     StaAbs(cpu, 0x96b3, COURSE_MAP_GOAL_X);
     StaAbs(cpu, 0x96b6, BG_SCROLL_X);
-    StaAbs(cpu, 0x96b9, 0x8a);
+    StaAbs(cpu, 0x96b9, BG2_SCROLL_X);
     LdaLongX(cpu, 0x96bc, COURSE_MAP_PLACES_Y);
     StaAbs(cpu, 0x96c0, COURSE_MAP_GOAL_Y);
     StaAbs(cpu, 0x96c3, BG_SCROLL_Y);
-    StaAbs(cpu, 0x96c6, 0x8c);
-    StzAbs(cpu, 0x96c9, 0x90);
-    StzAbs(cpu, 0x96cc, 0x8e);
-    /* The graphics, the palettes, and the back layer of the map. */
+    StaAbs(cpu, 0x96c6, BG2_SCROLL_Y);
+    StzAbs(cpu, 0x96c9, BG3_SCROLL_Y);
+    StzAbs(cpu, 0x96cc, BG3_SCROLL_X);
+    /* The graphics, the palettes, and the tiles of the panel. */
     LdaImm(cpu, 0x96cf, 5);
     JSL_AWAY(0x96d2, AT(ReloadScenery));
     LdaImm(cpu, 0x96d6, 0);
@@ -105,67 +162,67 @@ static RecompReturn CourseMapSetup(CpuState *cpu) {
     LdaImm(cpu, 0x96eb, 0x16);
     JSL_AWAY(0x96ee, AT(PaletteLoad));
     LdaImm(cpu, 0x96f2, 0x92);
-    LdxImm(cpu, 0x96f5, 0xef0a);
+    LdxImm(cpu, 0x96f5, PANEL_TILES);
     LdyImm(cpu, 0x96f8, 0x1000);
     JSL_AWAY(0x96fb, AT(GraphicsDecodeTo));
     GUEST_CALL(PlayMusic(cpu, 0x96ff, 0x95));
     /* The player's name from the save, drawn as tiles for the panel. */
     LdaAbs(cpu, 0x9706, SAVE_MEMBER);
-    LdaWordTable(cpu, 0x9709, 0x81cfaa);
-    StaDp(cpu, 0x970f, 0x20);
-    SetDp(cpu, 0x9711, 0x22, 0x70);
-    SetDp(cpu, 0x9716, 0x24, 0xeabb);
-    SetDp(cpu, 0x971b, 0x26, 0x7e);
+    LdaWordTable(cpu, 0x9709, SAVED_MEMBER_PICTURES);
+    StaDp(cpu, 0x970f, PICTURE_SOURCE);
+    SetDp(cpu, 0x9711, PICTURE_SOURCE_BANK, 0x70);
+    SetDp(cpu, 0x9716, PICTURE_TARGET, PICTURE_ADDRESS);
+    SetDp(cpu, 0x971b, PICTURE_TARGET_BANK, 0x7e);
     LdaImm(cpu, 0x9720, 3);
     LdxImm(cpu, 0x9723, 1);
     LdyImm(cpu, 0x9726, 2);
     GUEST_CALL(JslBody(cpu, 0x9729, PictureExpand));
-    SetDp(cpu, 0x972d, 0x20, 0xeabb);
-    SetDp(cpu, 0x9732, 0x22, 0x7e);
-    SetDp(cpu, 0x9737, 0x24, 0x1000);
-    SetDp(cpu, 0x973c, 0x26, 0x7f);
+    SetDp(cpu, 0x972d, PICTURE_SOURCE, PICTURE_ADDRESS);
+    SetDp(cpu, 0x9732, PICTURE_SOURCE_BANK, 0x7e);
+    SetDp(cpu, 0x9737, PICTURE_TARGET, 0x1000);
+    SetDp(cpu, 0x973c, PICTURE_TARGET_BANK, 0x7f);
     GUEST_CALL(JslBody(cpu, 0x9741, PictureToFourColors));
-    /* Tiles and front layer: one set for the normal courses, one for the extra courses. */
+    /* The tiles of the sky: one set for the normal courses, one for the extra courses. */
     LdaImm(cpu, 0x9745, 0x94);
-    LdxImm(cpu, 0x9748, 0x9ae4);
+    LdxImm(cpu, 0x9748, SKY_TILES);
     LdyAbs(cpu, 0x974b, EXTRA_COURSES);
     if (!Beq(cpu, 0x974e)) {
         LdaImm(cpu, 0x9750, 0x93);
-        LdxImm(cpu, 0x9753, 0xd1d5);
+        LdxImm(cpu, 0x9753, SKY_TILES_EXTRA);
     }
     LdyImm(cpu, 0x9756, 0x800);
     JSL_AWAY(0x9759, AT(GraphicsDecodeTo));
-    GUEST_CALL(QueueUpload(cpu, 0x975d, 0x97e4));
-    /* The second set of tiles in the same way. */
+    GUEST_CALL(QueueUpload(cpu, 0x975d, SKY_AND_PANEL_TILES_UPLOAD));
+    /* The tilemap of the sky in the same way. */
     LdaImm(cpu, 0x9764, 0x93);
-    LdxImm(cpu, 0x9767, 0xde9f);
+    LdxImm(cpu, 0x9767, SKY_TILEMAP);
     LdyAbs(cpu, 0x976a, EXTRA_COURSES);
     if (!Beq(cpu, 0x976d)) {
         LdaImm(cpu, 0x976f, 0x93);
-        LdxImm(cpu, 0x9772, 0xbd99);
+        LdxImm(cpu, 0x9772, SKY_TILEMAP_EXTRA);
     }
     JSL_AWAY(0x9775, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0x9779, 0x97ed));
+    GUEST_CALL(QueueUpload(cpu, 0x9779, SKY_TILEMAP_UPLOAD));
     JSR_AWAY(0x9780, AT(CourseMapPanelOpen));
     GUEST_CALL(JsrBody(cpu, 0x9783, CourseMapUploadsPrepare));
     /* Both layers of the map. */
     LdaImm(cpu, 0x9786, 0x90);
-    LdxImm(cpu, 0x9789, 0xd59c);
+    LdxImm(cpu, 0x9789, BACK_LAYER_MAP);
     JSL_AWAY(0x978c, AT(GraphicsDecode));
     LdaImm(cpu, 0x9790, 0x93);
-    LdxImm(cpu, 0x9793, 0x8800);
-    LdyImm(cpu, 0x9796, 0x5000);
+    LdxImm(cpu, 0x9793, FRONT_LAYER_MAP);
+    LdyImm(cpu, 0x9796, FRONT_LAYER);
     JSL_AWAY(0x9799, AT(GraphicsDecodeTo));
     /* Put the open courses into the map, then show it. */
     JSR_AWAY(0x979d, AT(CourseMapSceneryAll));
     GUEST_CALL(JsrBody(cpu, 0x97a0, CourseMapDrawAll));
     GUEST_CALL(JsrBody(cpu, 0x97a3, CourseMapSkyStart));
-    /* Clear the state. B may leave at once: COURSE_MAP_LEAVE starts at 1. */
+    /* Clear the state. B may leave at once: COURSE_NOT_CHOSEN starts at 1. */
     StzAbs(cpu, 0x97a6, COURSE_MAP_TILES_AT);
     StzAbs(cpu, 0x97a9, COURSE_MAP_REQUEST_AT);
     StzAbs(cpu, 0x97ac, COURSE_MAP_BUSY);
     StzAbs(cpu, 0x97af, COURSE_MAP_CHOSEN);
-    SetAbs(cpu, 0x97b2, COURSE_MAP_LEAVE, 1);
+    SetAbs(cpu, 0x97b2, COURSE_NOT_CHOSEN, 1);
     /* All around the screen is drawn; remember for which tile. */
     LdaAbs(cpu, 0x97b8, BG_SCROLL_X);
     LsrA(cpu, 0x97bb);
@@ -233,17 +290,17 @@ static RecompReturn CourseMapFirstVisit(CpuState *cpu) {
     LdaImm(cpu, 0x9835, 1);
     LdxAbs(cpu, 0x9838, EXTRA_COURSES);
     if (!Beq(cpu, 0x983b)) LdaImm(cpu, 0x983d, 2);
-    StaDp(cpu, 0x9840, 0xb8);
+    StaDp(cpu, 0x9840, MAP_SEEN_BIT);
     LdaAbs(cpu, 0x9842, SAVE_MEMBER);
     LdaWordTable(cpu, 0x9845, SAVED_FLAGS);
-    AndDp(cpu, 0x984b, 0xb8);
+    AndDp(cpu, 0x984b, MAP_SEEN_BIT);
     if (!Beq(cpu, 0x984d)) {
         Clc(cpu, 0x984f);
         return Rts(cpu, 0x9850);
     }
     /* Mark it, and correct the checksum of the save. */
     LdaLongX(cpu, 0x9851, SAVED_FLAGS);
-    OraDp(cpu, 0x9855, 0xb8);
+    OraDp(cpu, 0x9855, MAP_SEEN_BIT);
     StaLongX(cpu, 0x9857, SAVED_FLAGS);
     Phx(cpu, 0x985b);
     LdaAbs(cpu, 0x985c, SAVE_MEMBER);
@@ -253,7 +310,7 @@ static RecompReturn CourseMapFirstVisit(CpuState *cpu) {
     /* Kirby flies in while the picture gets bright; then course 1 grows. */
     GUEST_CALL(CreateTask(cpu, 0x9868, TASK_COURSE_MAP_KIRBY));
     SetAbsY(cpu, 0x986f, TASK_CLONE_NUMBER, 2);
-    SetAbs(cpu, 0x9875, 0x7f, 0x101);
+    SetAbs(cpu, 0x9875, FADE_REQUEST, FADE_IN);
     JSR_AWAY(0x987b, AT(CourseMapWait));
     JSL_AWAY(0x987e, AT(CourseMapCourseGrow));
     Sec(cpu, 0x9882);
@@ -265,7 +322,7 @@ static RecompReturn CourseMapFirstVisit(CpuState *cpu) {
  * carry set. Otherwise carry clear, with the last course standing on the map if it is open. */
 static RecompReturn CourseMapLastOpened(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbs(cpu, 0x9884, NEW_MEDAL);
+    LdaAbs(cpu, 0x9884, COURSE_NEWS);
     AndImm(cpu, 0x9887, RESULT_LAST_OPENED);
     if (!Bne(cpu, 0x988a)) {
         /* Opened before: it just stands there. */
@@ -281,7 +338,7 @@ static RecompReturn CourseMapLastOpened(CpuState *cpu) {
     /* Kirby hops, watches, and jumps there. */
     GUEST_CALL(CreateTask(cpu, 0x989d, TASK_COURSE_MAP_KIRBY));
     SetAbsY(cpu, 0x98a4, TASK_CLONE_NUMBER, 3);
-    SetAbs(cpu, 0x98aa, 0x7f, 0x101);
+    SetAbs(cpu, 0x98aa, FADE_REQUEST, FADE_IN);
     JSR_AWAY(0x98b0, AT(CourseMapWait));
     /* The furthest course is now the last one. */
     GUEST_CALL(JslBody(cpu, 0x98b3, SaveCourseLoad));
@@ -296,7 +353,7 @@ static RecompReturn CourseMapLastOpened(CpuState *cpu) {
 static RecompReturn CourseMapNextOpened(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JslBody(cpu, 0x98bc, SaveCourseLoad));
-    SetAbs(cpu, 0x98c0, 0x7f, 0x101);
+    SetAbs(cpu, 0x98c0, FADE_REQUEST, FADE_IN);
     /* The journey task moves the map, Kirby's task starts it when he jumps. */
     GUEST_CALL(CreateTask(cpu, 0x98c6, TASK_COURSE_MAP_JOURNEY));
     SetAbsY(cpu, 0x98cd, TASK_CLONE_NUMBER, 0);
@@ -304,14 +361,14 @@ static RecompReturn CourseMapNextOpened(CpuState *cpu) {
     GUEST_CALL(CreateTask(cpu, 0x98d4, TASK_COURSE_MAP_KIRBY));
     SetAbsY(cpu, 0x98db, TASK_CLONE_NUMBER, 0);
     Pla(cpu, 0x98e1);
-    StaAbsY(cpu, 0x98e2, TASK_WORD_A);
+    StaAbsY(cpu, 0x98e2, KIRBY_JOURNEY);
     /* Kirby's task clears the word when he has landed. */
-    SetAbsY(cpu, 0x98e5, TASK_WORD_B, 1);
+    SetAbsY(cpu, 0x98e5, KIRBY_TRAVELS, 1);
     do {
         Phy(cpu, 0x98eb);
         JSR_AWAY(0x98ec, AT(CourseMapFrame));
         Ply(cpu, 0x98ef);
-        LdaAbsY(cpu, 0x98f0, TASK_WORD_B);
+        LdaAbsY(cpu, 0x98f0, KIRBY_TRAVELS);
     } while (Bne(cpu, 0x98f3));
     /* The new course grows around him. */
     GUEST_CALL(PlaySound(cpu, 0x98f5, 0x4d));
@@ -326,7 +383,7 @@ static RecompReturn CourseMapArrive(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(CreateTask(cpu, 0x9904, TASK_COURSE_MAP_KIRBY));
     SetAbsY(cpu, 0x990b, TASK_CLONE_NUMBER, 1);
-    SetAbs(cpu, 0x9911, 0x7f, 0x101);
+    SetAbs(cpu, 0x9911, FADE_REQUEST, FADE_IN);
     JSR_AWAY(0x9917, AT(CourseMapWait));
     JSR_AWAY(0x991a, AT(CourseMapFrame));
     JmpAbs(cpu, 0x991d);
@@ -334,7 +391,7 @@ static RecompReturn CourseMapArrive(CpuState *cpu) {
     }
 }
 
-/* $83:9920: The whole screen. Returns COURSE and COURSE_WORD, and COURSE_MAP_LEAVE = 0 to
+/* $83:9920: The whole screen. Returns COURSE and COURSE_WORD, and COURSE_NOT_CHOSEN = 0 to
  * play the course or 1 to go back to the menu. Reached by a jump from the course select
  * state ($83:D518). */
 static RecompReturn CourseMapRun(CpuState *cpu) {
@@ -346,18 +403,18 @@ static RecompReturn CourseMapRun(CpuState *cpu) {
         GUEST_CALL(JsrBody(cpu, 0x9928, CourseMapMedalsShow));
         GUEST_CALL(JslBody(cpu, 0x992b, SavedMedalsLoad));
         /* A medal flashes up beside the course that was played. */
-        LdaAbs(cpu, 0x992f, NEW_MEDAL);
+        LdaAbs(cpu, 0x992f, COURSE_NEWS);
         AndImm(cpu, 0x9932, RESULT_MEDAL);
         if (!Beq(cpu, 0x9935)) {
             LdaImm(cpu, 0x9937, TASK_COURSE_MAP_NEW_MEDAL);
             GUEST_CALL(JslGuest(cpu, 0x993a, AT(KdcHleTaskCreateWorld)));
             LdaAbs(cpu, 0x993e, COURSE);
-            StaAbsY(cpu, 0x9941, TASK_WORD_B);
+            StaAbsY(cpu, 0x9941, NEW_MEDAL_COURSE);
         }
         /* The last course, the next course, or nothing. */
         JSR_AWAY(0x9944, AT(CourseMapLastOpened));
         if (!Bcs(cpu, 0x9947)) {
-            LdaAbs(cpu, 0x9949, NEW_MEDAL);
+            LdaAbs(cpu, 0x9949, COURSE_NEWS);
             AndImm(cpu, 0x994c, RESULT_NEXT_OPENED);
             if (!Beq(cpu, 0x994f)) {
                 JSR_AWAY(0x9951, AT(CourseMapNextOpened));
@@ -368,10 +425,10 @@ static RecompReturn CourseMapRun(CpuState *cpu) {
         }
     }
     /* The results have been shown. From here on the player chooses. */
-    StzAbs(cpu, 0x9959, NEW_MEDAL);
+    StzAbs(cpu, 0x9959, COURSE_NEWS);
     for (;;) {
         JSR_AWAY(0x995c, AT(CourseMapFrame));
-        LdaAbs(cpu, 0x995f, 0x4f);
+        LdaAbs(cpu, 0x995f, PAD_NOW);
         Tay(cpu, 0x9962);
         AndImm(cpu, 0x9963, BUTTON_UP);
         if (!Beq(cpu, 0x9966)) {
@@ -381,9 +438,9 @@ static RecompReturn CourseMapRun(CpuState *cpu) {
             AndImm(cpu, 0x996c, BUTTON_DOWN);
             if (!Beq(cpu, 0x996f)) {
                 JmpAbs(cpu, 0x9971);
-                goto at_99ed;
+                goto previous_course;
             }
-            LdaAbs(cpu, 0x9974, 0x5f);
+            LdaAbs(cpu, 0x9974, PAD_BUTTONS);
             Tay(cpu, 0x9977);
             AndImm(cpu, 0x9978, BUTTON_B);
             if (!Beq(cpu, 0x997b)) {
@@ -405,10 +462,10 @@ static RecompReturn CourseMapRun(CpuState *cpu) {
                 JSR_AWAY(0x999e, AT(CourseMapWait));
                 LdaImm(cpu, 0x99a1, 0xa);
                 JSR_AWAY(0x99a4, AT(CourseMapFrames));
-                StzAbs(cpu, 0x99a7, COURSE_MAP_LEAVE);
+                StzAbs(cpu, 0x99a7, COURSE_NOT_CHOSEN);
             }
             /* Fade out. */
-            SetAbs(cpu, 0x99aa, 0x7f, 0xff01);
+            SetAbs(cpu, 0x99aa, FADE_REQUEST, FADE_OUT);
             LdaImm(cpu, 0x99b0, 0x10);
             JSR_AWAY(0x99b3, AT(CourseMapFrames));
             /* The extra courses are 8 to 15 (16 for the last one). */
@@ -433,8 +490,8 @@ static RecompReturn CourseMapRun(CpuState *cpu) {
         JSR_AWAY(0x99e5, AT(CourseMapWait));
         IncAbs(cpu, 0x99e8, COURSE_MAP_COURSE);
         Bra(cpu, 0x99eb);
-        goto at_9a08;
-    at_99ed:
+        goto settle;
+    previous_course:
         /* Down: not below the first course. */
         LdaAbs(cpu, 0x99ed, COURSE_MAP_COURSE);
         if (!Bne(cpu, 0x99f0)) {
@@ -445,7 +502,7 @@ static RecompReturn CourseMapRun(CpuState *cpu) {
         SetAbsY(cpu, 0x99fc, TASK_CLONE_NUMBER, 2);
         JSR_AWAY(0x9a02, AT(CourseMapWait));
         DecAbs(cpu, 0x9a05, COURSE_MAP_COURSE);
-    at_9a08:
+    settle:
         /* Settle exactly on the place of the course and show its name. */
         LdaAbs(cpu, 0x9a08, COURSE_MAP_COURSE);
         AslA(cpu, 0x9a0b);
@@ -466,10 +523,10 @@ static RecompReturn CourseMapRun(CpuState *cpu) {
 static RecompReturn CourseMapPanelOpen(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0x9a48, 0x94);
-    LdxImm(cpu, 0x9a4b, 0xe0b8);
-    LdyImm(cpu, 0x9a4e, 0xdadc);
+    LdxImm(cpu, 0x9a4b, PANEL_TILEMAP);
+    LdyImm(cpu, 0x9a4e, SCREEN_TILES);
     JSL_AWAY(0x9a51, AT(KdcHleCourseStreamDecode));
-    GUEST_CALL(QueueUpload(cpu, 0x9a55, 0x9b31));
+    GUEST_CALL(QueueUpload(cpu, 0x9a55, PANEL_UPLOAD));
     return CourseMapPanelDraw(cpu);
     }
 }
@@ -493,7 +550,7 @@ static RecompReturn CourseMapPanelDraw(CpuState *cpu) {
             LdaImm(cpu, 0x9a75, 0xb);
             do {
                 Pha(cpu, 0x9a78);
-                LdaLongX(cpu, 0x9a79, 0x94f07c);
+                LdaLongX(cpu, 0x9a79, COURSE_NAME_TILES);
                 StaAbsY(cpu, 0x9a7d, SCREEN_TILES);
                 Inx(cpu, 0x9a80);
                 Inx(cpu, 0x9a81);
@@ -509,7 +566,7 @@ static RecompReturn CourseMapPanelDraw(CpuState *cpu) {
             DecA(cpu, 0x9a8f);
         } while (Bne(cpu, 0x9a90));
         JmpAbs(cpu, 0x9a92);
-        goto at_9af7;
+        goto draw_lives;
     }
     /* Three rows of nine tiles, one set for the extra courses. */
     LdxImm(cpu, 0x9a95, 0);
@@ -523,7 +580,7 @@ static RecompReturn CourseMapPanelDraw(CpuState *cpu) {
         LdaImm(cpu, 0x9aa8, 9);
         do {
             Pha(cpu, 0x9aab);
-            LdaLongX(cpu, 0x9aac, 0x94f07c);
+            LdaLongX(cpu, 0x9aac, COURSE_NAME_TILES);
             StaAbsY(cpu, 0x9ab0, SCREEN_TILES);
             Inx(cpu, 0x9ab3);
             Inx(cpu, 0x9ab4);
@@ -541,41 +598,41 @@ static RecompReturn CourseMapPanelDraw(CpuState *cpu) {
     /* The number of the course: two by three tiles. */
     LdaAbs(cpu, 0x9ac5, COURSE_MAP_COURSE_WORD);
     AndImm(cpu, 0x9ac8, 0xf);
-    LdaWordTable(cpu, 0x9acb, 0x94f348);
-    StaAbs(cpu, 0x9ad1, 0xe0c2);
-    LdaLongX(cpu, 0x9ad4, 0x94f34a);
-    StaAbs(cpu, 0x9ad8, 0xe0c4);
-    LdaLongX(cpu, 0x9adb, 0x94f368);
-    StaAbs(cpu, 0x9adf, 0xe102);
-    LdaLongX(cpu, 0x9ae2, 0x94f36a);
-    StaAbs(cpu, 0x9ae6, 0xe104);
-    LdaLongX(cpu, 0x9ae9, 0x94f388);
-    StaAbs(cpu, 0x9aed, 0xe142);
-    LdaLongX(cpu, 0x9af0, 0x94f38a);
-    StaAbs(cpu, 0x9af4, 0xe144);
-at_9af7:
+    LdaWordTable(cpu, 0x9acb, COURSE_DIGITS);
+    StaAbs(cpu, 0x9ad1, PANEL_NUMBER);
+    LdaLongX(cpu, 0x9ad4, COURSE_DIGITS + 2);
+    StaAbs(cpu, 0x9ad8, PANEL_NUMBER + 2);
+    LdaLongX(cpu, 0x9adb, COURSE_DIGITS_MIDDLE);
+    StaAbs(cpu, 0x9adf, PANEL_NUMBER + 0x40);
+    LdaLongX(cpu, 0x9ae2, COURSE_DIGITS_MIDDLE + 2);
+    StaAbs(cpu, 0x9ae6, PANEL_NUMBER + 0x42);
+    LdaLongX(cpu, 0x9ae9, COURSE_DIGITS_LOWER);
+    StaAbs(cpu, 0x9aed, PANEL_NUMBER + 0x80);
+    LdaLongX(cpu, 0x9af0, COURSE_DIGITS_LOWER + 2);
+    StaAbs(cpu, 0x9af4, PANEL_NUMBER + 0x82);
+draw_lives:
     /* The lives in two digits. */
     LdaAbs(cpu, 0x9af7, LIVES);
     GUEST_CALL(JslBody(cpu, 0x9afa, NumberToDigits));
-    LdaDp(cpu, 0x9afe, 0x44);
+    LdaDp(cpu, 0x9afe, ONES);
     LdyImm(cpu, 0x9b00, 0x5f4);
     GUEST_CALL(JsrBody(cpu, 0x9b03, CourseMapDigitDraw));
-    LdaDp(cpu, 0x9b06, 0x43);
+    LdaDp(cpu, 0x9b06, TENS);
     LdyImm(cpu, 0x9b08, 0x5f2);
     GUEST_CALL(JsrBody(cpu, 0x9b0b, CourseMapDigitDraw));
-    GUEST_CALL(QueueUpload(cpu, 0x9b0e, 0x9b3a));
+    GUEST_CALL(QueueUpload(cpu, 0x9b0e, PANEL_TEXT_UPLOAD));
     return Rts(cpu, 0x9b15);
 }
 
 /* $83:9B16: A = digit, Y = place in SCREEN_TILES. Draw a digit three tiles high. */
 static RecompReturn CourseMapDigitDraw(CpuState *cpu) {
     AndImm(cpu, 0x9b16, 0xff);
-    LdaWordTable(cpu, 0x9b19, 0x94f496);
+    LdaWordTable(cpu, 0x9b19, LIFE_DIGITS);
     StaAbsY(cpu, 0x9b1f, SCREEN_TILES);
-    LdaLongX(cpu, 0x9b22, 0x94f4aa);
-    StaAbsY(cpu, 0x9b26, TALLY_TILES_LOWER);
-    LdaLongX(cpu, 0x9b29, 0x94f4be);
-    StaAbsY(cpu, 0x9b2d, 0xdb5c);
+    LdaLongX(cpu, 0x9b22, LIFE_DIGITS_MIDDLE);
+    StaAbsY(cpu, 0x9b26, SCREEN_TILES + 0x40);
+    LdaLongX(cpu, 0x9b29, LIFE_DIGITS_LOWER);
+    StaAbsY(cpu, 0x9b2d, SCREEN_TILES + 0x80);
     return Rts(cpu, 0x9b30);
 }
 
@@ -589,10 +646,10 @@ static RecompReturn CourseMapSceneryAll(CpuState *cpu) {
         LdaImm(cpu, 0x9b48, 1);
         LdxAbs(cpu, 0x9b4b, EXTRA_COURSES);
         if (!Beq(cpu, 0x9b4e)) LdaImm(cpu, 0x9b50, 2);
-        StaDp(cpu, 0x9b53, 0xb8);
+        StaDp(cpu, 0x9b53, MAP_SEEN_BIT);
         LdaAbs(cpu, 0x9b55, SAVE_MEMBER);
         LdaWordTable(cpu, 0x9b58, SAVED_FLAGS);
-        AndDp(cpu, 0x9b5e, 0xb8);
+        AndDp(cpu, 0x9b5e, MAP_SEEN_BIT);
         if (!Bne(cpu, 0x9b60)) return Rts(cpu, 0x9b62);
     }
     LdaAbs(cpu, 0x9b63, COURSE_MAP_FURTHEST);
@@ -603,8 +660,8 @@ static RecompReturn CourseMapSceneryAll(CpuState *cpu) {
         Phx(cpu, 0x9b68);
         StxAbs(cpu, 0x9b69, COURSE_MAP_SCENERY);
         LdaLongX(cpu, 0x9b6c, COURSE_MAP_SCENERY_FINISHED);
-        StaDp(cpu, 0x9b70, 0x50);
-        SetDp(cpu, 0x9b72, 0x52, 0x83);
+        StaDp(cpu, 0x9b70, SCENERY_LIST);
+        SetDp(cpu, 0x9b72, SCENERY_LIST_BANK, 0x83);
         JSR_AWAY(0x9b77, AT(CourseMapSceneryRun));
         Plx(cpu, 0x9b7a);
         Dex(cpu, 0x9b7b);
@@ -622,27 +679,27 @@ static RecompReturn CourseMapCourseGrow(CpuState *cpu) {
     AndImm(cpu, 0x9bf5, 0xf);
     Tax(cpu, 0x9bf8);
     LdaLongX(cpu, 0x9bf9, COURSE_MAP_PUFF_LISTS);
-    StaDp(cpu, 0x9bfd, 0xbc);
-    SetDp(cpu, 0x9bff, 0xbe, 0x83);
+    StaDp(cpu, 0x9bfd, PUFF_LIST);
+    SetDp(cpu, 0x9bff, PUFF_LIST_BANK, 0x83);
     LdyImm(cpu, 0x9c04, 0);
     for (;;) {
         /* Three words per puff: X, Y and timing. */
-        LdaDpLong(cpu, 0x9c07, 0xbc);
-        IncDp(cpu, 0x9c09, 0xbc);
-        IncDp(cpu, 0x9c0b, 0xbc);
+        LdaDpLong(cpu, 0x9c07, PUFF_LIST);
+        IncDp(cpu, 0x9c09, PUFF_LIST);
+        IncDp(cpu, 0x9c0b, PUFF_LIST);
         CmpImm(cpu, 0x9c0d, LIST_END);
         if (Beq(cpu, 0x9c10)) break;
         Tax(cpu, 0x9c12);
-        LdaDpLong(cpu, 0x9c13, 0xbc);
-        IncDp(cpu, 0x9c15, 0xbc);
-        IncDp(cpu, 0x9c17, 0xbc);
+        LdaDpLong(cpu, 0x9c13, PUFF_LIST);
+        IncDp(cpu, 0x9c15, PUFF_LIST);
+        IncDp(cpu, 0x9c17, PUFF_LIST);
         Tay(cpu, 0x9c19);
         LdaImm(cpu, 0x9c1a, TASK_COURSE_MAP_PUFF);
         GUEST_CALL(JslGuest(cpu, 0x9c1d, AT(KdcHleTaskCreateScreen)));
-        LdaDpLong(cpu, 0x9c21, 0xbc);
-        IncDp(cpu, 0x9c23, 0xbc);
-        IncDp(cpu, 0x9c25, 0xbc);
-        StaAbsY(cpu, 0x9c27, TASK_WORD_B);
+        LdaDpLong(cpu, 0x9c21, PUFF_LIST);
+        IncDp(cpu, 0x9c23, PUFF_LIST);
+        IncDp(cpu, 0x9c25, PUFF_LIST);
+        StaAbsY(cpu, 0x9c27, PUFF_TIMING);
         Bra(cpu, 0x9c2a);
     }
     /* The growing scenery itself. */
@@ -650,41 +707,41 @@ static RecompReturn CourseMapCourseGrow(CpuState *cpu) {
     StaAbs(cpu, 0x9c2f, COURSE_MAP_SCENERY);
     Tax(cpu, 0x9c32);
     LdaLongX(cpu, 0x9c33, COURSE_MAP_SCENERY_GROWTH);
-    StaDp(cpu, 0x9c37, 0x50);
-    SetDp(cpu, 0x9c39, 0x52, 0x83);
+    StaDp(cpu, 0x9c37, SCENERY_LIST);
+    SetDp(cpu, 0x9c39, SCENERY_LIST_BANK, 0x83);
     JSR_AWAY(0x9c3e, AT(CourseMapSceneryRun));
     return Rtl(cpu, 0x9c41);
     }
 }
 
-/* $83:9E30: $50 = list of steps in bank $83, COURSE_MAP_SCENERY = word offset of the course.
- * The list starts with column, row, width and height in tiles; then follow pairs of a
+/* $83:9E30: SCENERY_LIST = list of steps in bank $83, COURSE_MAP_SCENERY = word offset of the
+ * course. The list starts with column, row, width and height in tiles; then follow pairs of a
  * picture at $7F:A000 (0 clears the block) and a number of frames. A picture or a time of
  * $0FFF, or a time of zero, ends it. */
 static RecompReturn CourseMapSceneryRun(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetDp(cpu, 0x9e30, 0x4c, 8);
+    SetDp(cpu, 0x9e30, LIST_OFFSET, 8);
     JSR_AWAY(0x9e35, AT(CourseMapSceneryDecode));
     LdyImm(cpu, 0x9e38, 0);
     /* The block that the pictures cover. */
-    LdaDpLongY(cpu, 0x9e3b, 0x50);
-    StaDp(cpu, 0x9e3d, 0x5a);
+    LdaDpLongY(cpu, 0x9e3b, SCENERY_LIST);
+    StaDp(cpu, 0x9e3d, BLOCK_COLUMN);
     Iny(cpu, 0x9e3f);
     Iny(cpu, 0x9e40);
-    LdaDpLongY(cpu, 0x9e41, 0x50);
-    StaDp(cpu, 0x9e43, 0x5c);
+    LdaDpLongY(cpu, 0x9e41, SCENERY_LIST);
+    StaDp(cpu, 0x9e43, BLOCK_ROW);
     Iny(cpu, 0x9e45);
     Iny(cpu, 0x9e46);
-    LdaDpLongY(cpu, 0x9e47, 0x50);
-    StaDp(cpu, 0x9e49, 0x54);
+    LdaDpLongY(cpu, 0x9e47, SCENERY_LIST);
+    StaDp(cpu, 0x9e49, BLOCK_WIDTH);
     Iny(cpu, 0x9e4b);
     Iny(cpu, 0x9e4c);
-    LdaDpLongY(cpu, 0x9e4d, 0x50);
-    StaDp(cpu, 0x9e4f, 0x56);
+    LdaDpLongY(cpu, 0x9e4d, SCENERY_LIST);
+    StaDp(cpu, 0x9e4f, BLOCK_HEIGHT);
     for (;;) {
-        LdyDp(cpu, 0x9e51, 0x4c);
+        LdyDp(cpu, 0x9e51, LIST_OFFSET);
         /* One step: clear the block, or put a picture there. */
-        LdaDpLongY(cpu, 0x9e53, 0x50);
+        LdaDpLongY(cpu, 0x9e53, SCENERY_LIST);
         if (!Bne(cpu, 0x9e55)) {
             GUEST_CALL(JsrBody(cpu, 0x9e57, CourseMapBlockClear));
             Bra(cpu, 0x9e5a);
@@ -694,47 +751,46 @@ static RecompReturn CourseMapSceneryRun(CpuState *cpu) {
                 JmpAbs(cpu, 0x9e61);
                 break;
             }
-            StaDp(cpu, 0x9e64, 0x1a);
-            SetDp(cpu, 0x9e66, 0x1c, 0x7f);
+            StaDp(cpu, 0x9e64, SCENERY_PICTURE);
+            SetDp(cpu, 0x9e66, SCENERY_PICTURE_BANK, 0x7f);
             GUEST_CALL(JsrBody(cpu, 0x9e6b, CourseMapBlockCopy));
         }
         /* Send the changed part to video memory and wait. */
-        IncDp(cpu, 0x9e6e, 0x4c);
-        IncDp(cpu, 0x9e70, 0x4c);
+        IncDp(cpu, 0x9e6e, LIST_OFFSET);
+        IncDp(cpu, 0x9e70, LIST_OFFSET);
         LdxAbs(cpu, 0x9e72, COURSE_MAP_SCENERY);
         LdaLongX(cpu, 0x9e75, COURSE_MAP_SCENERY_UPLOADS);
         GUEST_CALL(JslGuest(cpu, 0x9e79, AT(KdcHleUploadListQueue)));
-        LdyDp(cpu, 0x9e7d, 0x4c);
-        LdaDpLongY(cpu, 0x9e7f, 0x50);
+        LdyDp(cpu, 0x9e7d, LIST_OFFSET);
+        LdaDpLongY(cpu, 0x9e7f, SCENERY_LIST);
         if (Beq(cpu, 0x9e81)) break;
         CmpImm(cpu, 0x9e83, SCENERY_END);
         if (Beq(cpu, 0x9e86)) break;
         JSR_AWAY(0x9e88, AT(CourseMapFrames));
-        IncDp(cpu, 0x9e8b, 0x4c);
-        IncDp(cpu, 0x9e8d, 0x4c);
+        IncDp(cpu, 0x9e8b, LIST_OFFSET);
+        IncDp(cpu, 0x9e8d, LIST_OFFSET);
         JmpAbs(cpu, 0x9e8f);
     }
     return Rts(cpu, 0x9e92);
     }
 }
 
-/* $83:9EA5: $1A = tiles, $5A,$5C = column and row, $54,$56 = width and height. Copy a block
- * of tiles to the front layer of the map. */
+/* $83:9EA5: Copy the tiles at SCENERY_PICTURE to a block of the front layer of the map: its
+ * place is BLOCK_COLUMN and BLOCK_ROW, its size BLOCK_WIDTH and BLOCK_HEIGHT. */
 static RecompReturn CourseMapBlockCopy(CpuState *cpu) {
-    SetDp(cpu, 0x9ea5, 0x14, 0x7f);
+    SetDp(cpu, 0x9ea5, TILE_BANK, 0x7f);
     LdyImm(cpu, 0x9eaa, 0);
-    LdaDp(cpu, 0x9ead, 0x5c);
-    StaDp(cpu, 0x9eaf, 0x02);
-    LdaDp(cpu, 0x9eb1, 0x56);
-    StaDp(cpu, 0x9eb3, 0x58);
-    /* $34 = $5000 picks the front layer. */
-    SetDp(cpu, 0x9eb5, 0x34, 0x5000);
+    LdaDp(cpu, 0x9ead, BLOCK_ROW);
+    StaDp(cpu, 0x9eaf, TILE_ROW);
+    LdaDp(cpu, 0x9eb1, BLOCK_HEIGHT);
+    StaDp(cpu, 0x9eb3, BLOCK_ROWS_LEFT);
+    SetDp(cpu, 0x9eb5, LAYER, FRONT_LAYER);
     do {
-        LdaDp(cpu, 0x9eba, 0x5a);
-        StaDp(cpu, 0x9ebc, 0x00);
+        LdaDp(cpu, 0x9eba, BLOCK_COLUMN);
+        StaDp(cpu, 0x9ebc, TILE_COLUMN);
         /* No page yet, so that the address is worked out. */
-        SetDp(cpu, 0x9ebe, 0x04, 0xffff);
-        LdxDp(cpu, 0x9ec3, 0x54);
+        SetDp(cpu, 0x9ebe, LAST_PAGE, 0xffff);
+        LdxDp(cpu, 0x9ec3, BLOCK_WIDTH);
         do {
             Phx(cpu, 0x9ec5);
             Phy(cpu, 0x9ec6);
@@ -742,50 +798,48 @@ static RecompReturn CourseMapBlockCopy(CpuState *cpu) {
             GUEST_CALL(JsrBody(cpu, 0x9eca, CourseMapPageCheck));
             Ply(cpu, 0x9ecd);
             Plx(cpu, 0x9ece);
-            LdaDpLongY(cpu, 0x9ecf, 0x1a);
-            StaDpLong(cpu, 0x9ed1, 0x12);
+            LdaDpLongY(cpu, 0x9ecf, SCENERY_PICTURE);
+            StaDpLong(cpu, 0x9ed1, TILE);
             Iny(cpu, 0x9ed3);
             Iny(cpu, 0x9ed4);
-            IncDp(cpu, 0x9ed5, 0x00);
-            IncDp(cpu, 0x9ed7, 0x12);
-            IncDp(cpu, 0x9ed9, 0x12);
+            IncDp(cpu, 0x9ed5, TILE_COLUMN);
+            IncDp(cpu, 0x9ed7, TILE);
+            IncDp(cpu, 0x9ed9, TILE);
             Dex(cpu, 0x9edb);
         } while (Bne(cpu, 0x9edc));
-        IncDp(cpu, 0x9ede, 0x02);
-        DecDp(cpu, 0x9ee0, 0x58);
+        IncDp(cpu, 0x9ede, TILE_ROW);
+        DecDp(cpu, 0x9ee0, BLOCK_ROWS_LEFT);
     } while (Bne(cpu, 0x9ee2));
     return Rts(cpu, 0x9ee4);
 }
 
-/* $83:9EE5: $5A,$5C = column and row, $54,$56 = width and height. Clear a block of the front
- * layer of the map. */
+/* $83:9EE5: Clear a block of the front layer of the map, given in the same way. */
 static RecompReturn CourseMapBlockClear(CpuState *cpu) {
-    SetDp(cpu, 0x9ee5, 0x14, 0x7f);
-    LdaDp(cpu, 0x9eea, 0x5c);
-    StaDp(cpu, 0x9eec, 0x02);
-    LdaDp(cpu, 0x9eee, 0x56);
-    StaDp(cpu, 0x9ef0, 0x58);
-    /* The front layer. */
-    SetDp(cpu, 0x9ef2, 0x34, 0x5000);
+    SetDp(cpu, 0x9ee5, TILE_BANK, 0x7f);
+    LdaDp(cpu, 0x9eea, BLOCK_ROW);
+    StaDp(cpu, 0x9eec, TILE_ROW);
+    LdaDp(cpu, 0x9eee, BLOCK_HEIGHT);
+    StaDp(cpu, 0x9ef0, BLOCK_ROWS_LEFT);
+    SetDp(cpu, 0x9ef2, LAYER, FRONT_LAYER);
     do {
-        LdaDp(cpu, 0x9ef7, 0x5a);
-        StaDp(cpu, 0x9ef9, 0x00);
-        SetDp(cpu, 0x9efb, 0x04, 0xffff);
-        LdxDp(cpu, 0x9f00, 0x54);
+        LdaDp(cpu, 0x9ef7, BLOCK_COLUMN);
+        StaDp(cpu, 0x9ef9, TILE_COLUMN);
+        SetDp(cpu, 0x9efb, LAST_PAGE, 0xffff);
+        LdxDp(cpu, 0x9f00, BLOCK_WIDTH);
         do {
             Phx(cpu, 0x9f02);
             LdaImm(cpu, 0x9f03, 0);
             GUEST_CALL(JsrBody(cpu, 0x9f06, CourseMapPageCheck));
             Plx(cpu, 0x9f09);
             LdaImm(cpu, 0x9f0a, 0);
-            StaDpLong(cpu, 0x9f0d, 0x12);
-            IncDp(cpu, 0x9f0f, 0x00);
-            IncDp(cpu, 0x9f11, 0x12);
-            IncDp(cpu, 0x9f13, 0x12);
+            StaDpLong(cpu, 0x9f0d, TILE);
+            IncDp(cpu, 0x9f0f, TILE_COLUMN);
+            IncDp(cpu, 0x9f11, TILE);
+            IncDp(cpu, 0x9f13, TILE);
             Dex(cpu, 0x9f15);
         } while (Bne(cpu, 0x9f16));
-        IncDp(cpu, 0x9f18, 0x02);
-        DecDp(cpu, 0x9f1a, 0x58);
+        IncDp(cpu, 0x9f18, TILE_ROW);
+        DecDp(cpu, 0x9f1a, BLOCK_ROWS_LEFT);
     } while (Bne(cpu, 0x9f1c));
     return Rts(cpu, 0x9f1e);
 }
@@ -807,52 +861,52 @@ static RecompReturn CourseMapSceneryDecode(CpuState *cpu) {
 
 /* $83:A268: Copy the 32 rows around the screen, both layers, to video memory. */
 static RecompReturn CourseMapDrawAll(CpuState *cpu) {
-    SetDp(cpu, 0xa268, 0x62, 0x20);
+    SetDp(cpu, 0xa268, ROWS_LEFT, 0x20);
     /* Start one pixel early to the left, as rows do when scrolling. */
     LdxAbs(cpu, 0xa26d, BG_SCROLL_X);
     if (!Beq(cpu, 0xa270)) Dex(cpu, 0xa272);
     LdaAbs(cpu, 0xa273, BG_SCROLL_Y);
     GUEST_CALL(JsrBody(cpu, 0xa276, CourseMapTileFind));
     for (;;) {
-        /* The back layer's half, overwritten by the next two calls. */
+        /* Background 2's half, overwritten by the next two calls. */
         GUEST_CALL(JsrBody(cpu, 0xa279, CourseMapRowBeginBack));
         GUEST_CALL(JsrBody(cpu, 0xa27c, CourseMapRowTarget));
         GUEST_CALL(JsrBody(cpu, 0xa27f, CourseMapRowBegin));
         GUEST_CALL(JsrBody(cpu, 0xa282, CourseMapRowTarget));
         /* One row: two requests per layer. */
         GUEST_CALL(JsrBody(cpu, 0xa285, CourseMapRowCopy));
-        GUEST_CALL(QueueUpload(cpu, 0xa288, 0x39ea));
-        LdaImm(cpu, 0xa28f, 0x39ea);
-        AddImm(cpu, 0xa292, 0x10);
+        GUEST_CALL(QueueUpload(cpu, 0xa288, MAP_UPLOADS + ROW_REQUEST));
+        LdaImm(cpu, 0xa28f, MAP_UPLOADS + ROW_REQUEST);
+        AddImm(cpu, 0xa292, HALF_ROW_REQUEST);
         GUEST_CALL(JslGuest(cpu, 0xa296, AT(KdcHleUploadListQueue)));
-        GUEST_CALL(QueueUpload(cpu, 0xa29a, 0x3aea));
-        LdaImm(cpu, 0xa2a1, 0x3aea);
-        AddImm(cpu, 0xa2a4, 0x10);
+        GUEST_CALL(QueueUpload(cpu, 0xa29a, MAP_UPLOADS + SECOND_LAYER + ROW_REQUEST));
+        LdaImm(cpu, 0xa2a1, MAP_UPLOADS + SECOND_LAYER + ROW_REQUEST);
+        AddImm(cpu, 0xa2a4, HALF_ROW_REQUEST);
         GUEST_CALL(JslGuest(cpu, 0xa2a8, AT(KdcHleUploadListQueue)));
         LdaAbs(cpu, 0xa2ac, COURSE_MAP_FIRST_COLUMN);
-        StaDp(cpu, 0xa2af, 0x00);
-        IncDp(cpu, 0xa2b1, 0x02);
-        DecDp(cpu, 0xa2b3, 0x62);
-        LdaDp(cpu, 0xa2b5, 0x62);
+        StaDp(cpu, 0xa2af, TILE_COLUMN);
+        IncDp(cpu, 0xa2b1, TILE_ROW);
+        DecDp(cpu, 0xa2b3, ROWS_LEFT);
+        LdaDp(cpu, 0xa2b5, ROWS_LEFT);
         if (Beq(cpu, 0xa2b7)) break;
         JmpAbs(cpu, 0xa2b9);
     }
     return Rts(cpu, 0xa2bc);
 }
 
-/* $83:A2BD: X, A = place in the map in pixels. $00 = column, $02 = row; also kept for the
+/* $83:A2BD: X, A = place in the map in pixels. Return TILE_COLUMN and TILE_ROW, also kept for the
  * next row. */
 static RecompReturn CourseMapTileFind(CpuState *cpu) {
     LsrA(cpu, 0xa2bd);
     LsrA(cpu, 0xa2be);
     LsrA(cpu, 0xa2bf);
-    StaDp(cpu, 0xa2c0, 0x02);
+    StaDp(cpu, 0xa2c0, TILE_ROW);
     StaAbs(cpu, 0xa2c2, COURSE_MAP_FIRST_ROW);
     Txa(cpu, 0xa2c5);
     LsrA(cpu, 0xa2c6);
     LsrA(cpu, 0xa2c7);
     LsrA(cpu, 0xa2c8);
-    StaDp(cpu, 0xa2c9, 0x00);
+    StaDp(cpu, 0xa2c9, TILE_COLUMN);
     StaAbs(cpu, 0xa2cb, COURSE_MAP_FIRST_COLUMN);
     return Rts(cpu, 0xa2ce);
 }
@@ -889,8 +943,8 @@ static RecompReturn CourseMapScrollDraw(CpuState *cpu) {
             GUEST_CALL(JsrBody(cpu, 0xa300, CourseMapColumnBegin));
             GUEST_CALL(JsrBody(cpu, 0xa303, CourseMapColumnTarget));
             GUEST_CALL(JsrBody(cpu, 0xa306, CourseMapColumnCopy));
-            GUEST_CALL(QueueUpload(cpu, 0xa309, 0x39da));
-            GUEST_CALL(QueueUpload(cpu, 0xa310, 0x3ada));
+            GUEST_CALL(QueueUpload(cpu, 0xa309, MAP_UPLOADS + COLUMN_REQUEST));
+            GUEST_CALL(QueueUpload(cpu, 0xa310, MAP_UPLOADS + SECOND_LAYER + COLUMN_REQUEST));
             /* One column per round until the screen is reached. */
             IncAbs(cpu, 0xa317, COURSE_MAP_COLUMN);
             JmpAbs(cpu, 0xa31a);
@@ -906,8 +960,8 @@ static RecompReturn CourseMapScrollDraw(CpuState *cpu) {
         GUEST_CALL(JsrBody(cpu, 0xa32e, CourseMapColumnBegin));
         GUEST_CALL(JsrBody(cpu, 0xa331, CourseMapColumnTarget));
         GUEST_CALL(JsrBody(cpu, 0xa334, CourseMapColumnCopy));
-        GUEST_CALL(QueueUpload(cpu, 0xa337, 0x39da));
-        GUEST_CALL(QueueUpload(cpu, 0xa33e, 0x3ada));
+        GUEST_CALL(QueueUpload(cpu, 0xa337, MAP_UPLOADS + COLUMN_REQUEST));
+        GUEST_CALL(QueueUpload(cpu, 0xa33e, MAP_UPLOADS + SECOND_LAYER + COLUMN_REQUEST));
         DecAbs(cpu, 0xa345, COURSE_MAP_COLUMN);
         JmpAbs(cpu, 0xa348);
     }
@@ -940,13 +994,13 @@ static RecompReturn CourseMapScrollDraw(CpuState *cpu) {
             GUEST_CALL(JsrBody(cpu, 0xa37a, CourseMapRowBegin));
             GUEST_CALL(JsrBody(cpu, 0xa37d, CourseMapRowTarget));
             GUEST_CALL(JsrBody(cpu, 0xa380, CourseMapRowCopy));
-            GUEST_CALL(QueueUpload(cpu, 0xa383, 0x39ea));
-            LdaImm(cpu, 0xa38a, 0x39ea);
-            AddImm(cpu, 0xa38d, 0x10);
+            GUEST_CALL(QueueUpload(cpu, 0xa383, MAP_UPLOADS + ROW_REQUEST));
+            LdaImm(cpu, 0xa38a, MAP_UPLOADS + ROW_REQUEST);
+            AddImm(cpu, 0xa38d, HALF_ROW_REQUEST);
             GUEST_CALL(JslGuest(cpu, 0xa391, AT(KdcHleUploadListQueue)));
-            GUEST_CALL(QueueUpload(cpu, 0xa395, 0x3aea));
-            LdaImm(cpu, 0xa39c, 0x3aea);
-            AddImm(cpu, 0xa39f, 0x10);
+            GUEST_CALL(QueueUpload(cpu, 0xa395, MAP_UPLOADS + SECOND_LAYER + ROW_REQUEST));
+            LdaImm(cpu, 0xa39c, MAP_UPLOADS + SECOND_LAYER + ROW_REQUEST);
+            AddImm(cpu, 0xa39f, HALF_ROW_REQUEST);
             GUEST_CALL(JslGuest(cpu, 0xa3a3, AT(KdcHleUploadListQueue)));
             IncAbs(cpu, 0xa3a7, COURSE_MAP_ROW);
             JmpAbs(cpu, 0xa3aa);
@@ -961,13 +1015,13 @@ static RecompReturn CourseMapScrollDraw(CpuState *cpu) {
         GUEST_CALL(JsrBody(cpu, 0xa3bd, CourseMapRowBegin));
         GUEST_CALL(JsrBody(cpu, 0xa3c0, CourseMapRowTarget));
         GUEST_CALL(JsrBody(cpu, 0xa3c3, CourseMapRowCopy));
-        GUEST_CALL(QueueUpload(cpu, 0xa3c6, 0x39ea));
-        LdaImm(cpu, 0xa3cd, 0x39ea);
-        AddImm(cpu, 0xa3d0, 0x10);
+        GUEST_CALL(QueueUpload(cpu, 0xa3c6, MAP_UPLOADS + ROW_REQUEST));
+        LdaImm(cpu, 0xa3cd, MAP_UPLOADS + ROW_REQUEST);
+        AddImm(cpu, 0xa3d0, HALF_ROW_REQUEST);
         GUEST_CALL(JslGuest(cpu, 0xa3d4, AT(KdcHleUploadListQueue)));
-        GUEST_CALL(QueueUpload(cpu, 0xa3d8, 0x3aea));
-        LdaImm(cpu, 0xa3df, 0x3aea);
-        AddImm(cpu, 0xa3e2, 0x10);
+        GUEST_CALL(QueueUpload(cpu, 0xa3d8, MAP_UPLOADS + SECOND_LAYER + ROW_REQUEST));
+        LdaImm(cpu, 0xa3df, MAP_UPLOADS + SECOND_LAYER + ROW_REQUEST);
+        AddImm(cpu, 0xa3e2, HALF_ROW_REQUEST);
         GUEST_CALL(JslGuest(cpu, 0xa3e6, AT(KdcHleUploadListQueue)));
         DecAbs(cpu, 0xa3ea, COURSE_MAP_ROW);
         JmpAbs(cpu, 0xa3ed);
@@ -982,87 +1036,87 @@ static RecompReturn CourseMapUploadsPrepare(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xa3f6, CourseMapTileFind));
     /* A row of the first layer, in two halves of 64 bytes. */
     LdaImm(cpu, 0xa3f9, 0);
-    LdxImm(cpu, 0xa3fc, 0x10);
-    LdyImm(cpu, 0xa3ff, 0x3a5a);
+    LdxImm(cpu, 0xa3fc, ROW_REQUEST);
+    LdyImm(cpu, 0xa3ff, MAP_UPLOADS + ROW_TILES);
     GUEST_CALL(JsrBody(cpu, 0xa402, CourseMapUploadWrite));
-    LdaImm(cpu, 0xa405, 0x10);
-    AddImm(cpu, 0xa408, 0x10);
+    LdaImm(cpu, 0xa405, ROW_REQUEST);
+    AddImm(cpu, 0xa408, HALF_ROW_REQUEST);
     Tax(cpu, 0xa40c);
-    LdaImm(cpu, 0xa40d, 0x3a5a);
+    LdaImm(cpu, 0xa40d, MAP_UPLOADS + ROW_TILES);
     AddImm(cpu, 0xa410, 0x40);
     Tay(cpu, 0xa414);
     LdaImm(cpu, 0xa415, 0);
     GUEST_CALL(JsrBody(cpu, 0xa418, CourseMapUploadWrite));
     /* A row of the second layer. */
     LdaImm(cpu, 0xa41b, 0);
-    LdxImm(cpu, 0xa41e, 0x110);
-    LdyImm(cpu, 0xa421, 0x3b5a);
+    LdxImm(cpu, 0xa41e, SECOND_LAYER + ROW_REQUEST);
+    LdyImm(cpu, 0xa421, MAP_UPLOADS + SECOND_LAYER + ROW_TILES);
     GUEST_CALL(JsrBody(cpu, 0xa424, CourseMapUploadWrite));
-    LdaImm(cpu, 0xa427, 0x110);
-    AddImm(cpu, 0xa42a, 0x10);
+    LdaImm(cpu, 0xa427, SECOND_LAYER + ROW_REQUEST);
+    AddImm(cpu, 0xa42a, HALF_ROW_REQUEST);
     Tax(cpu, 0xa42e);
-    LdaImm(cpu, 0xa42f, 0x3b5a);
+    LdaImm(cpu, 0xa42f, MAP_UPLOADS + SECOND_LAYER + ROW_TILES);
     AddImm(cpu, 0xa432, 0x40);
     Tay(cpu, 0xa436);
     LdaImm(cpu, 0xa437, 0);
     GUEST_CALL(JsrBody(cpu, 0xa43a, CourseMapUploadWrite));
     /* A column of each layer; kind $1B steps down in video memory. */
     LdaImm(cpu, 0xa43d, 0x1b);
-    LdxImm(cpu, 0xa440, 0);
-    LdyImm(cpu, 0xa443, 0x3a1a);
+    LdxImm(cpu, 0xa440, COLUMN_REQUEST);
+    LdyImm(cpu, 0xa443, MAP_UPLOADS + COLUMN_TILES);
     GUEST_CALL(JsrBody(cpu, 0xa446, CourseMapUploadWrite));
     LdaImm(cpu, 0xa449, 0x1b);
-    LdxImm(cpu, 0xa44c, 0x100);
-    LdyImm(cpu, 0xa44f, 0x3b1a);
+    LdxImm(cpu, 0xa44c, SECOND_LAYER + COLUMN_REQUEST);
+    LdyImm(cpu, 0xa44f, MAP_UPLOADS + SECOND_LAYER + COLUMN_TILES);
     GUEST_CALL(JsrBody(cpu, 0xa452, CourseMapUploadWrite));
     return Rts(cpu, 0xa455);
 }
 
 /* $83:A456: Set up the copy of a column: 32 tiles. */
 static RecompReturn CourseMapColumnBegin(CpuState *cpu) {
-    SetDp(cpu, 0xa456, 0x60, 0x20);
-    SetDp(cpu, 0xa45b, 0x36, 0x5000);
-    SetAbs(cpu, 0xa460, COURSE_MAP_REQUEST_AT, 0);
-    SetAbs(cpu, 0xa466, COURSE_MAP_TILES_AT, 0x40);
-    StzDp(cpu, 0xa46c, 0x34);
+    SetDp(cpu, 0xa456, TILES_LEFT, 0x20);
+    SetDp(cpu, 0xa45b, TILEMAP_VRAM, BACK_LAYER_VRAM);
+    SetAbs(cpu, 0xa460, COURSE_MAP_REQUEST_AT, COLUMN_REQUEST);
+    SetAbs(cpu, 0xa466, COURSE_MAP_TILES_AT, COLUMN_TILES);
+    StzDp(cpu, 0xa46c, LAYER);
     return Rts(cpu, 0xa46e);
 }
 
 /* $83:A46F: Set up the copy of a second column of tiles, at the other half of the requests.
  * Nothing is known to call it. */
 static RecompReturn CourseMapColumnSecondBegin(CpuState *cpu) {
-    SetDp(cpu, 0xa46f, 0x36, 0x5800);
-    SetAbs(cpu, 0xa474, COURSE_MAP_REQUEST_AT, 0x100);
-    SetAbs(cpu, 0xa47a, COURSE_MAP_TILES_AT, 0x140);
+    SetDp(cpu, 0xa46f, TILEMAP_VRAM, FRONT_LAYER_VRAM);
+    SetAbs(cpu, 0xa474, COURSE_MAP_REQUEST_AT, SECOND_LAYER + COLUMN_REQUEST);
+    SetAbs(cpu, 0xa47a, COURSE_MAP_TILES_AT, SECOND_LAYER + COLUMN_TILES);
     return Rts(cpu, 0xa480);
 }
 
 /* $83:A481: Set up the copy of a row: 34 tiles, one more than fit on the screen. */
 static RecompReturn CourseMapRowBegin(CpuState *cpu) {
-    SetDp(cpu, 0xa481, 0x60, 0x22);
-    SetDp(cpu, 0xa486, 0x36, 0x5000);
-    SetAbs(cpu, 0xa48b, COURSE_MAP_REQUEST_AT, 0x10);
-    SetAbs(cpu, 0xa491, COURSE_MAP_TILES_AT, 0x80);
-    StzDp(cpu, 0xa497, 0x34);
+    SetDp(cpu, 0xa481, TILES_LEFT, 0x22);
+    SetDp(cpu, 0xa486, TILEMAP_VRAM, BACK_LAYER_VRAM);
+    SetAbs(cpu, 0xa48b, COURSE_MAP_REQUEST_AT, ROW_REQUEST);
+    SetAbs(cpu, 0xa491, COURSE_MAP_TILES_AT, ROW_TILES);
+    StzDp(cpu, 0xa497, LAYER);
     return Rts(cpu, 0xa499);
 }
 
-/* $83:A49A: Aim at the request for a row of the back layer. The only caller sets up the
- * front layer after it, which fills in both, so this has no lasting effect. */
+/* $83:A49A: Aim at the request for a row of background 2. The only caller sets up background 1
+ * after it, which fills in both, so this has no lasting effect. */
 static RecompReturn CourseMapRowBeginBack(CpuState *cpu) {
-    SetDp(cpu, 0xa49a, 0x36, 0x5800);
-    SetAbs(cpu, 0xa49f, COURSE_MAP_REQUEST_AT, 0x110);
-    SetAbs(cpu, 0xa4a5, COURSE_MAP_TILES_AT, 0x180);
+    SetDp(cpu, 0xa49a, TILEMAP_VRAM, FRONT_LAYER_VRAM);
+    SetAbs(cpu, 0xa49f, COURSE_MAP_REQUEST_AT, SECOND_LAYER + ROW_REQUEST);
+    SetAbs(cpu, 0xa4a5, COURSE_MAP_TILES_AT, SECOND_LAYER + ROW_TILES);
     return Rts(cpu, 0xa4ab);
 }
 
-/* $83:A4AC: $00 = column. Write its address in video memory into the requests of both
+/* $83:A4AC: TILE_COLUMN = column. Write its address in video memory into the requests of both
  * layers. */
 static RecompReturn CourseMapColumnTarget(CpuState *cpu) {
-    LdyDp(cpu, 0xa4ac, 0x36);
+    LdyDp(cpu, 0xa4ac, TILEMAP_VRAM);
     LdxAbs(cpu, 0xa4ae, COURSE_MAP_REQUEST_AT);
     /* Every second page of 32 columns is $400 words further. */
-    LdaDp(cpu, 0xa4b1, 0x00);
+    LdaDp(cpu, 0xa4b1, TILE_COLUMN);
     AslA(cpu, 0xa4b3);
     AslA(cpu, 0xa4b4);
     AslA(cpu, 0xa4b5);
@@ -1074,78 +1128,78 @@ static RecompReturn CourseMapColumnTarget(CpuState *cpu) {
         Tay(cpu, 0xa4c1);
     }
     Tya(cpu, 0xa4c2);
-    AddDp(cpu, 0xa4c3, 0x00);
+    AddDp(cpu, 0xa4c3, TILE_COLUMN);
     AndImm(cpu, 0xa4c6, 0xff1f);
     StaAbsX(cpu, 0xa4c9, COURSE_MAP_REQUEST_TARGET);
     /* The other layer: $800 words further, its request $100 bytes further. */
     AddImm(cpu, 0xa4cc, 0x800);
     Tay(cpu, 0xa4d0);
     Txa(cpu, 0xa4d1);
-    AddImm(cpu, 0xa4d2, 0x100);
+    AddImm(cpu, 0xa4d2, SECOND_LAYER);
     Tax(cpu, 0xa4d6);
     Tya(cpu, 0xa4d7);
     StaAbsX(cpu, 0xa4d8, COURSE_MAP_REQUEST_TARGET);
     return Rts(cpu, 0xa4db);
 }
 
-/* $83:A4DC: $00,$02 = first tile, $60 = number of tiles. Copy a column of both layers from
- * the map to the upload buffer, in the order of video memory. */
+/* $83:A4DC: TILE_COLUMN, TILE_ROW = first tile, TILES_LEFT = number of tiles. Copy a column
+ * of both layers from the map to the upload buffer, in the order of video memory. */
 static RecompReturn CourseMapColumnCopy(CpuState *cpu) {
-    SetDp(cpu, 0xa4dc, 0x14, 0x7f);
-    StaDp(cpu, 0xa4e1, 0x18);
-    SetDp(cpu, 0xa4e3, 0x04, 0xffff);
+    SetDp(cpu, 0xa4dc, TILE_BANK, 0x7f);
+    StaDp(cpu, 0xa4e1, OTHER_LAYER_TILE_BANK);
+    SetDp(cpu, 0xa4e3, LAST_PAGE, 0xffff);
     do {
         LdaImm(cpu, 0xa4e8, 1);
         GUEST_CALL(JsrBody(cpu, 0xa4eb, CourseMapPageCheck));
         /* Rows wrap around after 32, as in video memory. */
-        LdaDp(cpu, 0xa4ee, 0x02);
+        LdaDp(cpu, 0xa4ee, TILE_ROW);
         AndImm(cpu, 0xa4f0, 0x1f);
         AslA(cpu, 0xa4f3);
         AddAbs(cpu, 0xa4f4, COURSE_MAP_TILES_AT);
         Tax(cpu, 0xa4f8);
-        LdaDpLong(cpu, 0xa4f9, 0x12);
-        StaAbsX(cpu, 0xa4fb, POINT_SCREEN_X);
+        LdaDpLong(cpu, 0xa4f9, TILE);
+        StaAbsX(cpu, 0xa4fb, MAP_UPLOADS);
         /* The same tile of the other layer. */
-        LdaDp(cpu, 0xa4fe, 0x12);
-        AddImm(cpu, 0xa500, 0x5000);
-        StaDp(cpu, 0xa504, 0x16);
+        LdaDp(cpu, 0xa4fe, TILE);
+        AddImm(cpu, 0xa500, FRONT_LAYER);
+        StaDp(cpu, 0xa504, OTHER_LAYER_TILE);
         Txa(cpu, 0xa506);
-        AddImm(cpu, 0xa507, 0x100);
+        AddImm(cpu, 0xa507, SECOND_LAYER);
         Tax(cpu, 0xa50b);
-        LdaDpLong(cpu, 0xa50c, 0x16);
-        StaAbsX(cpu, 0xa50e, POINT_SCREEN_X);
-        IncDp(cpu, 0xa511, 0x02);
-        LdaDp(cpu, 0xa513, 0x12);
+        LdaDpLong(cpu, 0xa50c, OTHER_LAYER_TILE);
+        StaAbsX(cpu, 0xa50e, MAP_UPLOADS);
+        IncDp(cpu, 0xa511, TILE_ROW);
+        LdaDp(cpu, 0xa513, TILE);
         AddImm(cpu, 0xa515, 0x40);
-        StaDp(cpu, 0xa519, 0x12);
-        DecDp(cpu, 0xa51b, 0x60);
+        StaDp(cpu, 0xa519, TILE);
+        DecDp(cpu, 0xa51b, TILES_LEFT);
     } while (Bne(cpu, 0xa51d));
     return Rts(cpu, 0xa51f);
 }
 
-/* $83:A520: $02 = row. Write its address in video memory into the requests: two halves, two
+/* $83:A520: TILE_ROW = row. Write its address in video memory into the requests: two halves, two
  * layers. */
 static RecompReturn CourseMapRowTarget(CpuState *cpu) {
     LdxAbs(cpu, 0xa520, COURSE_MAP_REQUEST_AT);
-    LdaDp(cpu, 0xa523, 0x02);
+    LdaDp(cpu, 0xa523, TILE_ROW);
     AndImm(cpu, 0xa525, 0x1f);
     Xba(cpu, 0xa528);
     LsrA(cpu, 0xa529);
     LsrA(cpu, 0xa52a);
     LsrA(cpu, 0xa52b);
-    AddDp(cpu, 0xa52c, 0x36);
+    AddDp(cpu, 0xa52c, TILEMAP_VRAM);
     StaAbsX(cpu, 0xa52f, COURSE_MAP_REQUEST_TARGET);
     /* The other layer, then the right half of both. */
     AddImm(cpu, 0xa532, 0x800);
     Tay(cpu, 0xa536);
     Txa(cpu, 0xa537);
-    AddImm(cpu, 0xa538, 0x100);
+    AddImm(cpu, 0xa538, SECOND_LAYER);
     Tax(cpu, 0xa53c);
     Tya(cpu, 0xa53d);
     StaAbsX(cpu, 0xa53e, COURSE_MAP_REQUEST_TARGET);
     LdaAbs(cpu, 0xa541, COURSE_MAP_REQUEST_AT);
     Tay(cpu, 0xa544);
-    AddImm(cpu, 0xa545, 0x10);
+    AddImm(cpu, 0xa545, HALF_ROW_REQUEST);
     Tax(cpu, 0xa549);
     LdaAbsY(cpu, 0xa54a, COURSE_MAP_REQUEST_TARGET);
     AddImm(cpu, 0xa54d, 0x400);
@@ -1153,54 +1207,54 @@ static RecompReturn CourseMapRowTarget(CpuState *cpu) {
     AddImm(cpu, 0xa554, 0x800);
     Tay(cpu, 0xa558);
     Txa(cpu, 0xa559);
-    AddImm(cpu, 0xa55a, 0x100);
+    AddImm(cpu, 0xa55a, SECOND_LAYER);
     Tax(cpu, 0xa55e);
     Tya(cpu, 0xa55f);
     StaAbsX(cpu, 0xa560, COURSE_MAP_REQUEST_TARGET);
     return Rts(cpu, 0xa563);
 }
 
-/* $83:A564: $00,$02 = first tile, $60 = number of tiles. Copy a row of both layers from the
- * map to the upload buffer, in the order of video memory. */
+/* $83:A564: TILE_COLUMN, TILE_ROW = first tile, TILES_LEFT = number of tiles. Copy a row of
+ * both layers from the map to the upload buffer, in the order of video memory. */
 static RecompReturn CourseMapRowCopy(CpuState *cpu) {
-    SetDp(cpu, 0xa564, 0x14, 0x7f);
-    StaDp(cpu, 0xa569, 0x18);
-    SetDp(cpu, 0xa56b, 0x04, 0xffff);
+    SetDp(cpu, 0xa564, TILE_BANK, 0x7f);
+    StaDp(cpu, 0xa569, OTHER_LAYER_TILE_BANK);
+    SetDp(cpu, 0xa56b, LAST_PAGE, 0xffff);
     do {
         LdaImm(cpu, 0xa570, 0);
         GUEST_CALL(JsrBody(cpu, 0xa573, CourseMapPageCheck));
         /* Columns wrap around after 64, as in video memory. */
-        LdaDp(cpu, 0xa576, 0x00);
+        LdaDp(cpu, 0xa576, TILE_COLUMN);
         AndImm(cpu, 0xa578, 0x3f);
         AslA(cpu, 0xa57b);
         AddAbs(cpu, 0xa57c, COURSE_MAP_TILES_AT);
         Tax(cpu, 0xa580);
-        LdaDpLong(cpu, 0xa581, 0x12);
-        StaAbsX(cpu, 0xa583, POINT_SCREEN_X);
+        LdaDpLong(cpu, 0xa581, TILE);
+        StaAbsX(cpu, 0xa583, MAP_UPLOADS);
         /* The same tile of the other layer. */
-        LdaDp(cpu, 0xa586, 0x12);
-        AddImm(cpu, 0xa588, 0x5000);
-        StaDp(cpu, 0xa58c, 0x16);
+        LdaDp(cpu, 0xa586, TILE);
+        AddImm(cpu, 0xa588, FRONT_LAYER);
+        StaDp(cpu, 0xa58c, OTHER_LAYER_TILE);
         Txa(cpu, 0xa58e);
-        AddImm(cpu, 0xa58f, 0x100);
+        AddImm(cpu, 0xa58f, SECOND_LAYER);
         Tax(cpu, 0xa593);
-        LdaDpLong(cpu, 0xa594, 0x16);
-        StaAbsX(cpu, 0xa596, POINT_SCREEN_X);
-        IncDp(cpu, 0xa599, 0x00);
-        IncDp(cpu, 0xa59b, 0x12);
-        IncDp(cpu, 0xa59d, 0x12);
-        DecDp(cpu, 0xa59f, 0x60);
+        LdaDpLong(cpu, 0xa594, OTHER_LAYER_TILE);
+        StaAbsX(cpu, 0xa596, MAP_UPLOADS);
+        IncDp(cpu, 0xa599, TILE_COLUMN);
+        IncDp(cpu, 0xa59b, TILE);
+        IncDp(cpu, 0xa59d, TILE);
+        DecDp(cpu, 0xa59f, TILES_LEFT);
     } while (Bne(cpu, 0xa5a1));
     return Rts(cpu, 0xa5a3);
 }
 
-/* $83:A5A4: $00,$02 = column and row, $34 = layer. $12 = address of the tile in bank $7F.
+/* $83:A5A4: Set TILE to the address of the tile at TILE_COLUMN and TILE_ROW in LAYER, bank $7F.
  * The map is made of pages of 32 by 32 tiles, three pages to a row. */
 static RecompReturn CourseMapTileAddress(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xa5a4, CourseMapTileSplit));
     /* Three pages of $800 bytes to a row of pages. */
     LdaImm(cpu, 0xa5a7, 0);
-    LdxDp(cpu, 0xa5aa, 0x08);
+    LdxDp(cpu, 0xa5aa, PAGE_ROW);
     if (!Beq(cpu, 0xa5ac)) {
         LdaImm(cpu, 0xa5ae, 0x1800);
         for (;;) {
@@ -1210,83 +1264,83 @@ static RecompReturn CourseMapTileAddress(CpuState *cpu) {
             Bra(cpu, 0xa5b5);
         }
     }
-    StaDp(cpu, 0xa5b7, 0x0e);
-    LdaDp(cpu, 0xa5b9, 0x06);
+    StaDp(cpu, 0xa5b7, PAGE_OFFSET);
+    LdaDp(cpu, 0xa5b9, PAGE_COLUMN);
     Xba(cpu, 0xa5bb);
     AslA(cpu, 0xa5bc);
     AslA(cpu, 0xa5bd);
     AslA(cpu, 0xa5be);
-    AddDp(cpu, 0xa5bf, 0x0e);
-    StaDp(cpu, 0xa5c2, 0x0e);
+    AddDp(cpu, 0xa5bf, PAGE_OFFSET);
+    StaDp(cpu, 0xa5c2, PAGE_OFFSET);
     /* In the page: 64 bytes to a row of tiles. */
-    LdaDp(cpu, 0xa5c4, 0x0a);
+    LdaDp(cpu, 0xa5c4, COLUMN_IN_PAGE);
     AslA(cpu, 0xa5c6);
-    StaDp(cpu, 0xa5c7, 0x12);
-    LdaDp(cpu, 0xa5c9, 0x0c);
+    StaDp(cpu, 0xa5c7, TILE);
+    LdaDp(cpu, 0xa5c9, ROW_IN_PAGE);
     Xba(cpu, 0xa5cb);
     OraImm(cpu, 0xa5cc, 0x40);
     StaLong(cpu, 0xa5cf, WRMPYA);
-    LdaDp(cpu, 0xa5d3, 0x12);
+    LdaDp(cpu, 0xa5d3, TILE);
     AddLong(cpu, 0xa5d5, RDMPYL);
-    AddDp(cpu, 0xa5da, 0x0e);
-    AddDp(cpu, 0xa5dd, 0x34);
-    StaDp(cpu, 0xa5e0, 0x12);
+    AddDp(cpu, 0xa5da, PAGE_OFFSET);
+    AddDp(cpu, 0xa5dd, LAYER);
+    StaDp(cpu, 0xa5e0, TILE);
     return Rts(cpu, 0xa5e2);
 }
 
 /* $83:A5E3: A = kind of upload, X = place of the request in the buffer, Y = tiles in bank
  * $7E. Write a request for 64 bytes and the end mark. */
 static RecompReturn CourseMapUploadWrite(CpuState *cpu) {
-    StaAbsX(cpu, 0xa5e3, POINT_SCREEN_X);
-    SetAbsX(cpu, 0xa5e6, 0x39db, 0x40);
+    StaAbsX(cpu, 0xa5e3, MAP_UPLOADS);
+    SetAbsX(cpu, 0xa5e6, REQUEST_SIZE, 0x40);
     Tya(cpu, 0xa5ec);
-    StaAbsX(cpu, 0xa5ed, 0x39dd);
-    SetAbsX(cpu, 0xa5f0, 0x39df, 0x7e);
-    SetAbsX(cpu, 0xa5f6, 0x39e2, 0xff);
+    StaAbsX(cpu, 0xa5ed, REQUEST_SOURCE);
+    SetAbsX(cpu, 0xa5f0, REQUEST_SOURCE_BANK, 0x7e);
+    SetAbsX(cpu, 0xa5f6, REQUEST_LIST_END, 0xff);
     return Rts(cpu, 0xa5fc);
 }
 
-/* $83:A5FD: $00,$02 = column and row. $06,$08 = page; $0A,$0C = column and row in the page. */
+/* $83:A5FD: Split TILE_COLUMN and TILE_ROW into the page and the place in the page. */
 static RecompReturn CourseMapTileSplit(CpuState *cpu) {
-    LdaDp(cpu, 0xa5fd, 0x00);
+    LdaDp(cpu, 0xa5fd, TILE_COLUMN);
     for (unsigned i = 0; i < 5; ++i)
         LsrA(cpu, (uint16_t)(0xa5ff + i));
-    StaDp(cpu, 0xa604, 0x06);
+    StaDp(cpu, 0xa604, PAGE_COLUMN);
     Xba(cpu, 0xa606);
     LsrA(cpu, 0xa607);
     LsrA(cpu, 0xa608);
     LsrA(cpu, 0xa609);
-    StaDp(cpu, 0xa60a, 0x0a);
+    StaDp(cpu, 0xa60a, COLUMN_IN_PAGE);
     /* What is left inside the page. */
-    LdaDp(cpu, 0xa60c, 0x00);
-    SubDp(cpu, 0xa60e, 0x0a);
-    StaDp(cpu, 0xa611, 0x0a);
-    LdaDp(cpu, 0xa613, 0x02);
+    LdaDp(cpu, 0xa60c, TILE_COLUMN);
+    SubDp(cpu, 0xa60e, COLUMN_IN_PAGE);
+    StaDp(cpu, 0xa611, COLUMN_IN_PAGE);
+    LdaDp(cpu, 0xa613, TILE_ROW);
     for (unsigned i = 0; i < 5; ++i)
         LsrA(cpu, (uint16_t)(0xa615 + i));
-    StaDp(cpu, 0xa61a, 0x08);
+    StaDp(cpu, 0xa61a, PAGE_ROW);
     Xba(cpu, 0xa61c);
     LsrA(cpu, 0xa61d);
     LsrA(cpu, 0xa61e);
     LsrA(cpu, 0xa61f);
-    StaDp(cpu, 0xa620, 0x0c);
-    LdaDp(cpu, 0xa622, 0x02);
-    SubDp(cpu, 0xa624, 0x0c);
-    StaDp(cpu, 0xa627, 0x0c);
+    StaDp(cpu, 0xa620, ROW_IN_PAGE);
+    LdaDp(cpu, 0xa622, TILE_ROW);
+    SubDp(cpu, 0xa624, ROW_IN_PAGE);
+    StaDp(cpu, 0xa627, ROW_IN_PAGE);
     return Rts(cpu, 0xa629);
 }
 
-/* $83:A62A: A = 0 along a row, 1 along a column. Work the address in $12 out again if the
- * tile is on another page than the last one ($04). */
+/* $83:A62A: A = 0 along a row, 1 along a column. Work the address in TILE out again if the
+ * tile is on another page than the last one (LAST_PAGE). */
 static RecompReturn CourseMapPageCheck(CpuState *cpu) {
     AslA(cpu, 0xa62a);
     Tax(cpu, 0xa62b);
-    LdaDpX(cpu, 0xa62c, 0x00);
+    LdaDpX(cpu, 0xa62c, TILE_COLUMN);
     for (unsigned i = 0; i < 5; ++i)
         LsrA(cpu, (uint16_t)(0xa62e + i));
-    CmpDp(cpu, 0xa633, 0x04);
+    CmpDp(cpu, 0xa633, LAST_PAGE);
     if (!Beq(cpu, 0xa635)) {
-        StaDp(cpu, 0xa637, 0x04);
+        StaDp(cpu, 0xa637, LAST_PAGE);
         GUEST_CALL(JsrBody(cpu, 0xa639, CourseMapTileAddress));
     }
     return Rts(cpu, 0xa63c);
@@ -1297,13 +1351,13 @@ static RecompReturn CourseMapPageCheck(CpuState *cpu) {
 static RecompReturn CourseMapFrame(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The callback for the blank, then scroll. */
-    SetAbs(cpu, 0xa63d, 0x20, 0xf92f);
+    SetAbs(cpu, 0xa63d, VBLANK_CALLBACK, (uint16_t)AT(CourseMapVblank));
     LdaAbs(cpu, 0xa643, COURSE_MAP_GOAL_X);
     StaAbs(cpu, 0xa646, BG_SCROLL_X);
-    StaAbs(cpu, 0xa649, 0x8a);
+    StaAbs(cpu, 0xa649, BG2_SCROLL_X);
     LdaAbs(cpu, 0xa64c, COURSE_MAP_GOAL_Y);
     StaAbs(cpu, 0xa64f, BG_SCROLL_Y);
-    StaAbs(cpu, 0xa652, 0x8c);
+    StaAbs(cpu, 0xa652, BG2_SCROLL_Y);
     GUEST_CALL(JslBody(cpu, 0xa655, CourseMapScrollDraw));
     JSL_AWAY(0xa659, AT(KdcFlowFrameStep));
     GUEST_CALL(JsrBody(cpu, 0xa65d, CourseMapSkyScroll));
@@ -1342,24 +1396,24 @@ static RecompReturn CourseMapWait(CpuState *cpu) {
 static RecompReturn CourseMapSkyStart(CpuState *cpu) {
     Phb(cpu, 0xa678);
     LdaImm(cpu, 0xa679, 0x2a3);
-    LdxImm(cpu, 0xa67c, 0xa75c);
-    LdyImm(cpu, 0xa67f, 0x120f);
+    LdxImm(cpu, 0xa67c, (uint16_t)SKY_SCROLL_ROM);
+    LdyImm(cpu, 0xa67f, SKY_SCROLL_TABLE);
     /* 224 entries of one line each. */
     Mvn(cpu, 0xa682, 0x83, 0x00);
     Plb(cpu, 0xa685);
     /* From line 175 on the panel: 72 lines without scroll. */
-    LdyImm(cpu, 0xa686, 0x20d);
-    LdaLong(cpu, 0xa689, 0x83aa01);
+    LdyImm(cpu, 0xa686, PANEL_LINE);
+    LdaLong(cpu, 0xa689, PANEL_SCROLL_ENTRY);
     StaAbsY(cpu, 0xa68d, SKY_SCROLL_TABLE);
-    LdaLong(cpu, 0xa690, 0x83aa03);
-    StaAbsY(cpu, 0xa694, 0x1211);
+    LdaLong(cpu, 0xa690, PANEL_SCROLL_ENTRY + 2);
+    StaAbsY(cpu, 0xa694, SKY_SCROLL_TABLE + 2);
     SetAbs(cpu, 0xa697, COURSE_MAP_PANEL, 1);
     LdaImm(cpu, 0xa69d, 3);
-    LdxImm(cpu, 0xa6a0, 0xa757);
+    LdxImm(cpu, 0xa6a0, SKY_HDMA);
     GUEST_CALL(JslGuest(cpu, 0xa6a3, AT(KdcHleHdmaChannelStageLong)));
     GUEST_CALL(JslGuest(cpu, 0xa6a7, AT(KdcHleHdmaChannelCommitLong)));
     LdaImm(cpu, 0xa6ab, 5);
-    LdxImm(cpu, 0xa6ae, 0xa745);
+    LdxImm(cpu, 0xa6ae, PANEL_HDMA);
     GUEST_CALL(JslGuest(cpu, 0xa6b1, AT(KdcHleHdmaChannelStageLong)));
     return Rts(cpu, 0xa6b5);
 }
@@ -1369,12 +1423,12 @@ static RecompReturn CourseMapSkyStart(CpuState *cpu) {
 RecompReturn SkyScrollTableStart(CpuState *cpu) {
     Phb(cpu, 0xa6b6);
     LdaImm(cpu, 0xa6b7, 0x2a3);
-    LdxImm(cpu, 0xa6ba, 0xa75c);
-    LdyImm(cpu, 0xa6bd, 0x120f);
+    LdxImm(cpu, 0xa6ba, (uint16_t)SKY_SCROLL_ROM);
+    LdyImm(cpu, 0xa6bd, SKY_SCROLL_TABLE);
     Mvn(cpu, 0xa6c0, 0x83, 0x00);
     Plb(cpu, 0xa6c3);
     LdaImm(cpu, 0xa6c4, 3);
-    LdxImm(cpu, 0xa6c7, 0xa757);
+    LdxImm(cpu, 0xa6c7, SKY_HDMA);
     GUEST_CALL(JslGuest(cpu, 0xa6ca, AT(KdcHleHdmaChannelStageLong)));
     return Rtl(cpu, 0xa6ce);
 }
@@ -1385,28 +1439,28 @@ RecompReturn SkyScrollTableStart(CpuState *cpu) {
 RecompReturn CourseMapSkyCommit(CpuState *cpu) {
     LdaAbs(cpu, 0xa6cf, COURSE_MAP_PANEL);
     if (!Beq(cpu, 0xa6d2)) {
-        LdyImm(cpu, 0xa6d4, 0x20d);
-        LdaLong(cpu, 0xa6d7, 0x83aa01);
+        LdyImm(cpu, 0xa6d4, PANEL_LINE);
+        LdaLong(cpu, 0xa6d7, PANEL_SCROLL_ENTRY);
         StaAbsY(cpu, 0xa6db, SKY_SCROLL_TABLE);
-        LdaLong(cpu, 0xa6de, 0x83aa03);
-        StaAbsY(cpu, 0xa6e2, 0x1211);
+        LdaLong(cpu, 0xa6de, PANEL_SCROLL_ENTRY + 2);
+        StaAbsY(cpu, 0xa6e2, SKY_SCROLL_TABLE + 2);
         GUEST_CALL(JslGuest(cpu, 0xa6e5, AT(KdcHleHdmaChannelCommitLong)));
         LdaImm(cpu, 0xa6e9, 5);
-        LdxImm(cpu, 0xa6ec, 0xa745);
+        LdxImm(cpu, 0xa6ec, PANEL_HDMA);
         GUEST_CALL(JslGuest(cpu, 0xa6ef, AT(KdcHleHdmaChannelStageLong)));
         return Rtl(cpu, 0xa6f3);
     }
     /* No panel: the entry of the sky itself, with its scroll. */
-    LdyImm(cpu, 0xa6f4, 0x20d);
-    LdaLong(cpu, 0xa6f7, 0x83a969);
+    LdyImm(cpu, 0xa6f4, PANEL_LINE);
+    LdaLong(cpu, 0xa6f7, SKY_SCROLL_ROM + PANEL_LINE);
     StaAbsY(cpu, 0xa6fb, SKY_SCROLL_TABLE);
-    LdaLong(cpu, 0xa6fe, 0x83a96b);
-    StaAbsY(cpu, 0xa702, 0x1211);
+    LdaLong(cpu, 0xa6fe, SKY_SCROLL_ROM + PANEL_LINE + 2);
+    StaAbsY(cpu, 0xa702, SKY_SCROLL_TABLE + 2);
     LdaAbsY(cpu, 0xa705, SKY_SCROLL_VALUES);
     SubAbs(cpu, 0xa708, COURSE_MAP_SKY_Y);
     StaAbsY(cpu, 0xa70c, SKY_SCROLL_VALUES);
     LdaImm(cpu, 0xa70f, 0x20);
-    TrbAbs(cpu, 0xa712, 0x16);
+    TrbAbs(cpu, 0xa712, HDMA_ENABLED);
     return Rtl(cpu, 0xa715);
 }
 
@@ -1421,10 +1475,10 @@ static RecompReturn CourseMapSkyScroll(CpuState *cpu) {
     LdxImm(cpu, 0xa729, 0);
     for (;;) {
         /* One entry per line; a count of zero ends the table. */
-        LdaAbsX(cpu, 0xa72c, 0x1212);
+        LdaAbsX(cpu, 0xa72c, SKY_SCROLL_TABLE + 3);
         AndImm(cpu, 0xa72f, 0xff);
         if (Beq(cpu, 0xa732)) break;
-        LdaLongX(cpu, 0xa734, 0x83a75d);
+        LdaLongX(cpu, 0xa734, SKY_SCROLL_ROM + 1);
         SubAbs(cpu, 0xa738, COURSE_MAP_SKY_Y);
         StaAbsX(cpu, 0xa73c, SKY_SCROLL_VALUES);
         Inx(cpu, 0xa73f);

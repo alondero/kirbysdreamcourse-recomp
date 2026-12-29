@@ -1,4 +1,5 @@
 #include "decomp_aiming.h"
+#include "decomp_routines.h"
 #include "decomp_scene_memory.h"
 #include "course_collision.h"
 
@@ -9,13 +10,46 @@
 #include <stdlib.h>
 #endif
 
-#define KDC_AIMING_HORIZON_TABLE 0x81AA3Eu
-#define KDC_AIMING_AIR_TILES     0x81AD75u
-#define KDC_AIMING_GROUND_TILES  0x81AD7Du
-#define KDC_AIMING_SURFACE_TILES 0x81AD85u
-#define KDC_TRIG_SINE_TABLE       0x80A5A2u
-#define KDC_TRIG_COSINE_TABLE     0x80A656u
+/* The names of decomp_aim_preview.c, which covers the same routines. */
+#define SLOPE_PULL_X 0x819e85u
+#define SLOPE_PULL_Y 0x819e97u
 
+enum { THIS_BANK = 0x810000 };              /* where the recovered routines are */
+
+enum {
+    PRODUCT = 0x389e, PRODUCT_HIGH = 0x38a0, GRAVITY = 0xda38,
+    POINT_X = 0xbb46, POINT_Y = 0xc346, POINT_Z = 0xcb46,
+
+    /* Sprite lists of the points and markers. */
+    ART_POINT_AIR_WET = 0x8f39, ART_POINT_GROUND_WET = 0x8f52, ART_BALL = 0x8f57,
+    ART_BALL_ALTERNATE = 0x8f61, ART_IN_WATER = 0x8f6b, ART_EDGE = 0x8f75,
+
+    MAX_STEP_UP = 0x2d41,                   /* the ball climbs an edge lower than this */
+
+    /* STEP_EVENT: what happened in a step. */
+    EVENT_BOUNCE = 1, EVENT_WALL = 2, EVENT_EDGE = 3, EVENT_DROP = 4,
+
+    /* PREVIEW_KIND */
+    PATH_ROLLS = 0, PATH_FLIES = 1, PATH_BOUNCES = 2,
+};
+
+enum {                                      /* direct page */
+    /* The course position to project. */
+    PLACE_X_FRACTION = 0x40, PLACE_X_CELL = 0x42, PLACE_Y_FRACTION = 0x44,
+    PLACE_Y_CELL = 0x46, PLACE_Z_FRACTION = 0x48, PLACE_Z_LEVEL = 0x4a,
+    /* Launch. */
+    LAUNCH_LOFT = 0x00, GROUND_SPEED = 0x02, STRENGTH = 0x04,
+    /* Spin: a part of it, the speed that a lofted ball curls with, and the two choices. */
+    CURL = 0x00, CURL_SPEED = 0x02, SIDE_CHOICE = 0x04, AHEAD_CHOICE = 0x06,
+    /* One step. */
+    SURFACE_INDEX = 0x80, RISE_X = 0x82, RISE_Y = 0x84, CLIMB_X = 0x86, DRAG_X = 0x88,
+    DRAG_Y = 0x8a, SCALED = 0x90, SCALED_HIGH = 0x92, TEMP = 0xb0,
+    /* Points and markers: the word offset in their arrays, and the sprite list. */
+    ART = 0x10, POINT_INDEX = 0x14, MARKER_INDEX = 0x14,
+    /* Where the ball crossed the border of the course. */
+    BORDER_X_FRACTION = 0xb0, BORDER_X_CELL = 0xb2, BORDER_Y_FRACTION = 0xb4,
+    BORDER_Y_CELL = 0xb6,
+};
 
 static void aiming_charge_access(CpuState *cpu, uint8_t bank, uint16_t addr) {
     uint32_t speed = cpu_region_speed(((uint32_t)bank << 16) | addr);
@@ -217,7 +251,7 @@ static void finish_long_call(CpuState *cpu) {
  * identity passed to the seam is the exact resumption point in that bank. */
 static void call_original(CpuState *cpu, uint32_t target, uint16_t return_minus_one,
                           uint8_t frame_size) {
-    uint32_t source = 0x810000u | (uint16_t)(return_minus_one + 1u);
+    uint32_t source = THIS_BANK | (uint16_t)(return_minus_one + 1u);
     KdcAimingOriginalCall(cpu, target, source, return_minus_one, frame_size);
 }
 
@@ -225,7 +259,7 @@ static void call_original(CpuState *cpu, uint32_t target, uint16_t return_minus_
  * cover.  The caller's long frame is already on the stack, exactly as the
  * original $81:A9B8 entry expects, so the seam is told not to push another. */
 static RecompReturn run_original_preview(CpuState *cpu) {
-    KdcAimingOriginalCall(cpu, 0x81a9b8u, 0x81a9b8u, 0, 0);
+    KdcAimingOriginalCall(cpu, AT(KdcHleAimPath), AT(KdcHleAimPath), 0, 0);
     return RECOMP_RETURN_NORMAL;
 }
 
@@ -240,9 +274,9 @@ static void call_owned_surface_query(CpuState *cpu, uint16_t return_minus_one) {
 }
 
 static uint32_t read_mode7_product24(CpuState *cpu) {
-    uint32_t lo = cpu_read8(cpu, 0, 0x2134);
-    uint32_t mid = cpu_read8(cpu, 0, 0x2135);
-    uint32_t hi = cpu_read8(cpu, 0, 0x2136);
+    uint32_t lo = cpu_read8(cpu, 0, MPYL);
+    uint32_t mid = cpu_read8(cpu, 0, MPYM);
+    uint32_t hi = cpu_read8(cpu, 0, MPYL + 2);
     uint32_t product = lo | (mid << 8) | (hi << 16);
     return (product & 0x800000u) ? product | 0xff000000u : product;
 }
@@ -254,15 +288,15 @@ static void multiply_signed16x8(CpuState *cpu) {
     uint8_t high;
     uint16_t low;
 
-    cpu_write8(cpu, 0, 0x211b, (uint8_t)multiplicand);
-    cpu_write8(cpu, 0, 0x211b, (uint8_t)(multiplicand >> 8));
-    cpu_write8(cpu, 0, 0x211c, multiplier);
-    cpu_write8(cpu, 0, 0x211c, multiplier);
+    cpu_write8(cpu, 0, M7A, (uint8_t)multiplicand);
+    cpu_write8(cpu, 0, M7A, (uint8_t)(multiplicand >> 8));
+    cpu_write8(cpu, 0, M7B, multiplier);
+    cpu_write8(cpu, 0, M7B, multiplier);
 
-    high = cpu_read8(cpu, 0, 0x2136);
-    write_abs8(cpu, 0x38a0, high);
-    low = cpu_read16(cpu, 0, 0x2134);
-    write_abs16(cpu, 0x389e, low);
+    high = cpu_read8(cpu, 0, MPYL + 2);
+    write_abs8(cpu, PRODUCT_HIGH, high);
+    low = cpu_read16(cpu, 0, MPYL);
+    write_abs16(cpu, PRODUCT, low);
     lda16(cpu, low);
     charge_cycles(cpu, 57);
 }
@@ -292,27 +326,27 @@ static void multiply_signed16(CpuState *cpu) {
     cpu->Y = multiplicand;
     set_nz16(cpu, cpu->Y);
 
-    cpu_write8(cpu, 0, 0x211b, (uint8_t)multiplicand);
-    cpu_write8(cpu, 0, 0x211b, (uint8_t)(multiplicand >> 8));
-    cpu_write8(cpu, 0, 0x211c, (uint8_t)multiplier);
+    cpu_write8(cpu, 0, M7A, (uint8_t)multiplicand);
+    cpu_write8(cpu, 0, M7A, (uint8_t)(multiplicand >> 8));
+    cpu_write8(cpu, 0, M7B, (uint8_t)multiplier);
     low_product = read_mode7_product24(cpu);
     if (low_product & 0x800000u) cycles += 2;
 
     low_word = (uint16_t)low_product;
     high_word = (uint16_t)((low_product >> 16) & 0xffffu);
-    write_abs16(cpu, 0x389e, low_word);
-    write_abs16(cpu, 0x38a0, high_word);
+    write_abs16(cpu, PRODUCT, low_word);
+    write_abs16(cpu, PRODUCT_HIGH, high_word);
 
-    cpu_write8(cpu, 0, 0x211c, (uint8_t)(multiplier >> 8));
+    cpu_write8(cpu, 0, M7B, (uint8_t)(multiplier >> 8));
     high_product = read_mode7_product24(cpu);
 
     cpu->_flag_C = 0;
     addend = (uint16_t)((high_product & 0xffu) << 8);
     adc16_with_carry(cpu, &low_word, addend);
-    write_abs16(cpu, 0x389e, low_word);
+    write_abs16(cpu, PRODUCT, low_word);
 
     adc16_with_carry(cpu, &high_word, (uint16_t)((high_product >> 8) & 0xffffu));
-    write_abs16(cpu, 0x38a0, high_word);
+    write_abs16(cpu, PRODUCT_HIGH, high_word);
 
     if (multiplier & 0x80u) {
         middle = read_abs16(cpu, PRODUCT_MID);
@@ -380,7 +414,7 @@ static void prepare_speed_coefficient(CpuState *cpu) {
     lda16(cpu, read_long16(cpu, SHOT_SPEED_UNIT, 0));
     multiply_signed16(cpu);
 
-    lda16(cpu, read_abs16(cpu, 0x38a0));
+    lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
     rol_abs16(cpu, 0x389e);
     cpu->A = rol16_value(cpu, cpu->A);
     rol_abs16(cpu, 0x389e);
@@ -420,11 +454,11 @@ static void scale_horizontal_component(CpuState *cpu) {
     uint8_t pushed_p;
     unsigned negative;
 
-    cpu->X = read_dp16(cpu, 0x02);
+    cpu->X = read_dp16(cpu, GROUND_SPEED);
     set_nz16(cpu, cpu->X);
     multiply_signed16(cpu);
 
-    lda16(cpu, read_abs16(cpu, 0x38a0));
+    lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
     negative = cpu->_flag_N != 0;
     cpu_mirrors_to_p(cpu);
     pushed_p = cpu->P;
@@ -432,10 +466,10 @@ static void scale_horizontal_component(CpuState *cpu) {
     cpu->S = (uint16_t)(cpu->S - 1);
 
     if (cpu->_flag_N) {
-        lda16(cpu, read_abs16(cpu, 0x389e));
+        lda16(cpu, read_abs16(cpu, PRODUCT));
         eor16(cpu, 0xffffu);
-        write_abs16(cpu, 0x389e, cpu->A);
-        lda16(cpu, read_abs16(cpu, 0x38a0));
+        write_abs16(cpu, PRODUCT, cpu->A);
+        lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
         eor16(cpu, 0xffffu);
     }
 
@@ -455,7 +489,7 @@ static void scale_horizontal_component(CpuState *cpu) {
 }
 
 static void store_spin_output(CpuState *cpu) {
-    ldx16(cpu, read_abs16(cpu, 0x1803));
+    ldx16(cpu, read_abs16(cpu, TURN_PLAYER));
     lda16(cpu, read_abs16(cpu, SPIN_Y));
     write_absx16(cpu, PLAYER_SPIN_Y, cpu->A);
     lda16(cpu, read_abs16(cpu, SPIN_X));
@@ -468,15 +502,15 @@ static void store_spin_output(CpuState *cpu) {
     write_absx16(cpu, PLAYER_SPINNING, 0);
 }
 
-static void scaled_spin_component(CpuState *cpu, uint32_t trig_table, unsigned use_dp0) {
+static void scaled_spin_component(CpuState *cpu, uint32_t trig_table, unsigned use_kept_curl) {
     lda16(cpu, read_abs16(cpu, AIM_ANGLE));
     lookup_trig(cpu, trig_table);
     xba16(cpu);
     cpu->X = cpu->A;
     set_nz16(cpu, cpu->X);
-    if (use_dp0) lda16(cpu, read_dp16(cpu, 0x00));
+    if (use_kept_curl) lda16(cpu, read_dp16(cpu, CURL));
     else lda16(cpu, read_abs16(cpu, PRODUCT_MID));
-    write_dp16(cpu, 0x00, cpu->A);
+    write_dp16(cpu, CURL, cpu->A);
     multiply_signed16x8(cpu);
     lda16(cpu, read_abs16(cpu, PRODUCT_MID));
 }
@@ -487,9 +521,9 @@ static void prepare_spin_effects(CpuState *cpu) {
     unsigned y_effect = 0;
     unsigned x_effect = 0;
     lda16(cpu, read_abs16(cpu, SPIN_SIDE));
-    write_dp16(cpu, 0x04, cpu->A);
+    write_dp16(cpu, SIDE_CHOICE, cpu->A);
     lda16(cpu, read_abs16(cpu, SPIN_AHEAD));
-    write_dp16(cpu, 0x06, cpu->A);
+    write_dp16(cpu, AHEAD_CHOICE, cpu->A);
     write_abs16(cpu, SPIN_X, 0);
     write_abs16(cpu, SPIN_Y, 0);
     write_abs16(cpu, SPINNING, 0);
@@ -497,7 +531,7 @@ static void prepare_spin_effects(CpuState *cpu) {
     lda16(cpu, read_abs16(cpu, LOFT));
     airborne = !cpu->_flag_Z;
     if (cpu->_flag_Z) {
-        ldx16(cpu, read_dp16(cpu, 0x04));
+        ldx16(cpu, read_dp16(cpu, SIDE_CHOICE));
         lda16(cpu, read_long16(cpu, ROLL_SPIN_SIDE, cpu->X));
         and16(cpu, 0x00ffu);
         cpu->X = cpu->A;
@@ -507,7 +541,7 @@ static void prepare_spin_effects(CpuState *cpu) {
         lda16(cpu, read_abs16(cpu, PRODUCT_MID));
         write_abs16(cpu, SPIN_X, cpu->A);
 
-        ldx16(cpu, read_dp16(cpu, 0x06));
+        ldx16(cpu, read_dp16(cpu, AHEAD_CHOICE));
         lda16(cpu, read_long16(cpu, ROLL_SPIN_AHEAD, cpu->X));
         and16(cpu, 0x00ffu);
         cpu->X = cpu->A;
@@ -526,48 +560,48 @@ static void prepare_spin_effects(CpuState *cpu) {
 
     lda16(cpu, read_abs16(cpu, SHOT_SPEED));
     lsr16(cpu);
-    write_dp16(cpu, 0x02, cpu->A);
+    write_dp16(cpu, CURL_SPEED, cpu->A);
     lsr16(cpu);
     cpu->_flag_C = 0;
-    adc16(cpu, read_dp16(cpu, 0x02));
+    adc16(cpu, read_dp16(cpu, CURL_SPEED));
     adc16(cpu, read_long16(cpu, CURL_SPEED_BASE, 0));
     cpu->A = asl16_value(cpu, cpu->A);
-    write_dp16(cpu, 0x02, cpu->A);
+    write_dp16(cpu, CURL_SPEED, cpu->A);
 
-    lda16(cpu, read_dp16(cpu, 0x06));
+    lda16(cpu, read_dp16(cpu, AHEAD_CHOICE));
     cpu->A = asl16_value(cpu, cpu->A);
     cpu->X = cpu->A;
     set_nz16(cpu, cpu->X);
     lda16(cpu, read_long16(cpu, CURL_AHEAD, cpu->X));
     y_effect = !cpu->_flag_Z;
     if (y_effect) {
-        ldx16(cpu, read_dp16(cpu, 0x02));
+        ldx16(cpu, read_dp16(cpu, CURL_SPEED));
         multiply_signed16(cpu);
-        scaled_spin_component(cpu, KDC_TRIG_COSINE_TABLE, 0);
+        scaled_spin_component(cpu, COSINE_TABLE, 0);
         write_abs16(cpu, SPIN_X, cpu->A);
 
-        scaled_spin_component(cpu, KDC_TRIG_SINE_TABLE, 1);
+        scaled_spin_component(cpu, SINE_TABLE, 1);
         write_abs16(cpu, SPIN_Y, cpu->A);
         inc_abs16(cpu, SPINNING);
     }
 
-    ldx16(cpu, read_dp16(cpu, 0x04));
+    ldx16(cpu, read_dp16(cpu, SIDE_CHOICE));
     lda16(cpu, read_long16(cpu, CURL_SIDE, cpu->X));
     and16(cpu, 0x00ffu);
     x_effect = !cpu->_flag_Z;
     if (x_effect) {
         cpu->X = cpu->A;
         set_nz16(cpu, cpu->X);
-        lda16(cpu, read_dp16(cpu, 0x02));
+        lda16(cpu, read_dp16(cpu, CURL_SPEED));
         multiply_signed16x8(cpu);
 
         lda16(cpu, read_abs16(cpu, AIM_ANGLE));
-        lookup_trig(cpu, KDC_TRIG_SINE_TABLE);
+        lookup_trig(cpu, SINE_TABLE);
         xba16(cpu);
         cpu->X = cpu->A;
         set_nz16(cpu, cpu->X);
         lda16(cpu, read_abs16(cpu, PRODUCT_MID));
-        write_dp16(cpu, 0x00, cpu->A);
+        write_dp16(cpu, CURL, cpu->A);
         multiply_signed16x8(cpu);
         lda16(cpu, read_abs16(cpu, PRODUCT_MID));
         cpu->_flag_C = 0;
@@ -575,13 +609,13 @@ static void prepare_spin_effects(CpuState *cpu) {
         write_abs16(cpu, SPIN_X, cpu->A);
 
         lda16(cpu, read_abs16(cpu, AIM_ANGLE));
-        lookup_trig(cpu, KDC_TRIG_COSINE_TABLE);
+        lookup_trig(cpu, COSINE_TABLE);
         eor16(cpu, 0xffffu);
         cpu->A = inc16(cpu, cpu->A);
         xba16(cpu);
         cpu->X = cpu->A;
         set_nz16(cpu, cpu->X);
-        lda16(cpu, read_dp16(cpu, 0x00));
+        lda16(cpu, read_dp16(cpu, CURL));
         multiply_signed16x8(cpu);
         lda16(cpu, read_abs16(cpu, PRODUCT_MID));
         cpu->_flag_C = 0;
@@ -602,44 +636,44 @@ static void prepare_initial_velocities(CpuState *cpu) {
     unsigned airborne_loft;
 
     lda16(cpu, read_abs16(cpu, SHOT_SPEED));
-    write_dp16(cpu, 0x04, cpu->A);
+    write_dp16(cpu, STRENGTH, cpu->A);
 
     lda16(cpu, read_abs16(cpu, LOFT));
     ldx16(cpu, read_abs16(cpu, SHOT_ROLLS));
     airborne_loft = cpu->_flag_Z != 0;
     if (!cpu->_flag_Z) lda16(cpu, 0);
-    write_dp16(cpu, 0x00, cpu->A);
+    write_dp16(cpu, LAUNCH_LOFT, cpu->A);
 
-    lookup_trig(cpu, KDC_TRIG_SINE_TABLE);
+    lookup_trig(cpu, SINE_TABLE);
     trig = cpu->A;
     cpu->X = trig;
     set_nz16(cpu, cpu->X);
-    lda16(cpu, read_dp16(cpu, 0x04));
+    lda16(cpu, read_dp16(cpu, STRENGTH));
     multiply_signed16(cpu);
-    lda16(cpu, read_abs16(cpu, 0x38a0));
+    lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
     asl_abs16(cpu, 0x389e);
     cpu->A = rol16_value(cpu, cpu->A);
     write_abs16(cpu, VELOCITY_Z, cpu->A);
 
-    lda16(cpu, read_dp16(cpu, 0x00));
-    lookup_trig(cpu, KDC_TRIG_COSINE_TABLE);
+    lda16(cpu, read_dp16(cpu, LAUNCH_LOFT));
+    lookup_trig(cpu, COSINE_TABLE);
     trig = cpu->A;
     cpu->X = trig;
     set_nz16(cpu, cpu->X);
-    lda16(cpu, read_dp16(cpu, 0x04));
+    lda16(cpu, read_dp16(cpu, STRENGTH));
     multiply_signed16(cpu);
-    lda16(cpu, read_abs16(cpu, 0x38a0));
+    lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
     asl_abs16(cpu, 0x389e);
     cpu->A = rol16_value(cpu, cpu->A);
-    write_dp16(cpu, 0x02, cpu->A);
+    write_dp16(cpu, GROUND_SPEED, cpu->A);
 
     lda16(cpu, read_abs16(cpu, AIM_ANGLE));
-    lookup_trig(cpu, KDC_TRIG_COSINE_TABLE);
+    lookup_trig(cpu, COSINE_TABLE);
     scale_horizontal_component(cpu);
     write_abs16(cpu, VELOCITY_X, cpu->A);
 
     lda16(cpu, read_abs16(cpu, AIM_ANGLE));
-    lookup_trig(cpu, KDC_TRIG_SINE_TABLE);
+    lookup_trig(cpu, SINE_TABLE);
     scale_horizontal_component(cpu);
     write_abs16(cpu, VELOCITY_Y, cpu->A);
     charge_cycles(cpu, airborne_loft ? 167 : 169);
@@ -676,34 +710,31 @@ static void snapshot_motion_state(CpuState *cpu) {
     charge_cycles(cpu, 166);
     cpu->master_cycles += 12;
     static const uint16_t source[] = {
-        0xd9ec, 0xd9ee, 0xd9f0, 0xd9f2, 0xd9f4, 0xd9f6, 0xd9f8, 0xd9fa,
-        0xd9fc, 0xd9fe, 0xda00, 0xda02, 0xda04, 0xda06, 0xda08, 0xda0a,
+        AIRBORNE, IN_WATER, X_FRACTION, X_CELL, Y_FRACTION, Y_CELL, Z_FRACTION, Z_LEVEL,
+        CELL, SHAPE, ELEVATION, ORIENTATION, SURFACE, FLOOR_FRACTION, FLOOR_LEVEL, FLOOR_KIND,
     };
     for (unsigned i = 0; i < sizeof(source) / sizeof(source[0]); ++i) {
         lda16(cpu, read_abs16(cpu, source[i]));
-        write_abs16(cpu, (uint16_t)(0xda0c + i * 2), cpu->A);
+        write_abs16(cpu, (uint16_t)(OLD_AIRBORNE + i * 2), cpu->A);
     }
 }
 
 static void project_and_record(CpuState *cpu) {
-    call_original(cpu, 0x81a4c6u, 0xad14, 3);
-    call_original(cpu, 0x81bb62u, 0xad17, 2);
-    ldx16(cpu, read_dp16(cpu, 0x14));
+    call_original(cpu, AT(KdcHleProjectPosition), 0xad14, 3);
+    call_original(cpu, AT(KdcHleAimPointPriority), 0xad17, 2);
+    ldx16(cpu, read_dp16(cpu, POINT_INDEX));
     write_absx16(cpu, POINT_PRIORITY, cpu->A);
     lda16(cpu, read_abs16(cpu, WORLD_X));
     write_absx16(cpu, POINT_SCREEN_X, cpu->A);
     lda16(cpu, read_abs16(cpu, WORLD_Y));
     write_absx16(cpu, POINT_SCREEN_Y, cpu->A);
-    lda16(cpu, read_dp16(cpu, 0x10));
+    lda16(cpu, read_dp16(cpu, ART));
     write_absx16(cpu, POINT_ART, cpu->A);
 }
 
-
-
-
 /* Airborne object-contact maintenance at $81:87FB. */
 static void maintain_airborne_object_contact(CpuState *cpu) {
-    call_original(cpu, 0x82c85fu, 0x87fe, 3);
+    call_original(cpu, AT(KdcHleFloorOverWater), 0x87fe, 3);
     if (!cpu->_flag_C) write_abs16(cpu, IN_WATER, 0);
 }
 
@@ -714,7 +745,7 @@ static void transfer_loft_spin(CpuState *cpu) {
     lda16(cpu, read_abs16(cpu, SPINNING));
     if (cpu->_flag_Z) return;
     lda16(cpu, read_abs16(cpu, SHOT_STARTED));
-    if (!cpu->_flag_Z) call_original(cpu, 0x819b61u, 0x8cf3, 2);
+    if (!cpu->_flag_Z) call_original(cpu, AT(KdcHleBallSpinMarksSpawn), 0x8cf3, 2);
     lda16(cpu, read_abs16(cpu, LOFT));
     if (cpu->_flag_Z) return;
     lda16(cpu, read_abs16(cpu, SPIN_X));
@@ -738,7 +769,7 @@ static void update_ground_direction(CpuState *cpu) {
     else {
         ldx16(cpu, read_abs16(cpu, VELOCITY_Y));
         lda16(cpu, read_abs16(cpu, VELOCITY_X));
-        call_original(cpu, 0x80a4c1u, 0x8e76, 3);
+        call_original(cpu, AT(KdcHleDirection), 0x8e76, 3);
     }
     write_abs16(cpu, HEADING, cpu->A);
     ldx16(cpu, cpu->A);
@@ -764,42 +795,42 @@ static void multiply_scaled_signed16(CpuState *cpu) {
 
     cpu->Y = multiplicand;
     set_nz16(cpu, cpu->Y);
-    cpu_write8(cpu, 0, 0x211b, (uint8_t)multiplicand);
-    cpu_write8(cpu, 0, 0x211b, (uint8_t)(multiplicand >> 8));
-    cpu_write8(cpu, 0, 0x211c, (uint8_t)multiplier);
-    low_product = (uint16_t)cpu_read16(cpu, 0, 0x2134);
-    write_dp16(cpu, 0x90, low_product);
-    lda16(cpu, cpu_read16(cpu, 0, 0x2135));
+    cpu_write8(cpu, 0, M7A, (uint8_t)multiplicand);
+    cpu_write8(cpu, 0, M7A, (uint8_t)(multiplicand >> 8));
+    cpu_write8(cpu, 0, M7B, (uint8_t)multiplier);
+    low_product = (uint16_t)cpu_read16(cpu, 0, MPYL);
+    write_dp16(cpu, SCALED, low_product);
+    lda16(cpu, cpu_read16(cpu, 0, MPYM));
     and16(cpu, 0xff00u);
     if (cpu->_flag_N) ora16(cpu, 0x00ffu);
     xba16(cpu);
-    write_dp16(cpu, 0x92, cpu->A);
+    write_dp16(cpu, SCALED_HIGH, cpu->A);
 
-    cpu_write8(cpu, 0, 0x211c, (uint8_t)(multiplier >> 8));
-    low_product = (uint16_t)cpu_read16(cpu, 0, 0x2134);
+    cpu_write8(cpu, 0, M7B, (uint8_t)(multiplier >> 8));
+    low_product = (uint16_t)cpu_read16(cpu, 0, MPYL);
     lda16(cpu, low_product);
     and16(cpu, 0x00ffu);
     xba16(cpu);
     cpu->_flag_C = 0;
-    adc16(cpu, read_dp16(cpu, 0x90));
-    write_dp16(cpu, 0x90, cpu->A);
-    lda16(cpu, cpu_read16(cpu, 0, 0x2135));
-    adc16(cpu, read_dp16(cpu, 0x92));
-    write_dp16(cpu, 0x92, cpu->A);
+    adc16(cpu, read_dp16(cpu, SCALED));
+    write_dp16(cpu, SCALED, cpu->A);
+    lda16(cpu, cpu_read16(cpu, 0, MPYM));
+    adc16(cpu, read_dp16(cpu, SCALED_HIGH));
+    write_dp16(cpu, SCALED_HIGH, cpu->A);
 
     lda16(cpu, multiplier);
     and16(cpu, 0x0080u);
     if (!cpu->_flag_Z) {
         lda16(cpu, cpu->Y);
         cpu->_flag_C = 0;
-        adc16(cpu, read_dp16(cpu, 0x91));
-        write_dp16(cpu, 0x91, cpu->A);
-        if (cpu->_flag_C) write_dp16(cpu, 0x93, inc16(cpu, read_dp16(cpu, 0x93)));
+        adc16(cpu, read_dp16(cpu, SCALED + 1));
+        write_dp16(cpu, SCALED + 1, cpu->A);
+        if (cpu->_flag_C) write_dp16(cpu, SCALED_HIGH + 1, inc16(cpu, read_dp16(cpu, SCALED_HIGH + 1)));
         lda16(cpu, cpu->Y);
-        if (cpu->_flag_N) write_dp16(cpu, 0x93, dec16(cpu, read_dp16(cpu, 0x93)));
+        if (cpu->_flag_N) write_dp16(cpu, SCALED_HIGH + 1, dec16(cpu, read_dp16(cpu, SCALED_HIGH + 1)));
     }
-    write_dp16(cpu, 0x90, asl16_value(cpu, read_dp16(cpu, 0x90)));
-    lda16(cpu, read_dp16(cpu, 0x92));
+    write_dp16(cpu, SCALED, asl16_value(cpu, read_dp16(cpu, SCALED)));
+    lda16(cpu, read_dp16(cpu, SCALED_HIGH));
     cpu->A = rol16_value(cpu, cpu->A);
 }
 
@@ -822,14 +853,14 @@ static void multiply_scaled_abs_signed16(CpuState *cpu) {
  * ground-to-air transition logic are owned here. */
 static void integrate_airborne_coordinate(CpuState *cpu, uint16_t velocity_addr,
                                           uint16_t fraction_addr, uint16_t position_addr) {
-    write_dp16(cpu, 0xb0, 0);
+    write_dp16(cpu, TEMP, 0);
     lda16(cpu, read_abs16(cpu, velocity_addr));
-    if (cpu->_flag_N) write_dp16(cpu, 0xb0, dec16(cpu, read_dp16(cpu, 0xb0)));
+    if (cpu->_flag_N) write_dp16(cpu, TEMP, dec16(cpu, read_dp16(cpu, TEMP)));
     cpu->_flag_C = 0;
     adc16(cpu, read_abs16(cpu, fraction_addr));
     write_abs16(cpu, fraction_addr, cpu->A);
     lda16(cpu, read_abs16(cpu, position_addr));
-    adc16(cpu, read_dp16(cpu, 0xb0));
+    adc16(cpu, read_dp16(cpu, TEMP));
     write_abs16(cpu, position_addr, cpu->A);
 }
 
@@ -867,17 +898,17 @@ static void apply_airborne_drag(CpuState *cpu, uint16_t velocity_addr) {
         adc16(cpu, 0x0080u);
         xba16(cpu);
         and16(cpu, 0x00ffu);
-        write_dp16(cpu, 0xb0, cpu->A);
+        write_dp16(cpu, TEMP, cpu->A);
         lda16(cpu, original);
         cpu->_flag_C = 1;
-        sbc16(cpu, read_dp16(cpu, 0xb0));
+        sbc16(cpu, read_dp16(cpu, TEMP));
     }
     write_abs16(cpu, velocity_addr, cpu->A);
 }
 
 static uint16_t rounded_friction_product(CpuState *cpu, unsigned negative) {
     asl_abs16(cpu, 0x389e);
-    lda16(cpu, read_abs16(cpu, 0x38a0));
+    lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
     cpu->A = rol16_value(cpu, cpu->A);
     cpu->_flag_C = 0;
     adc16(cpu, negative ? 0xff80u : 0x0080u);
@@ -947,7 +978,7 @@ static void apply_slope_acceleration(CpuState *cpu, uint16_t velocity_addr,
 }
 
 static void add_gravity_and_return(CpuState *cpu) {
-    lda16(cpu, read_abs16(cpu, 0xda38));
+    lda16(cpu, read_abs16(cpu, GRAVITY));
     cpu->_flag_C = 0;
     adc16(cpu, read_abs16(cpu, VELOCITY_Z));
     write_abs16(cpu, VELOCITY_Z, cpu->A);
@@ -966,11 +997,11 @@ static void physics_preview_step(CpuState *cpu) {
     goto ground_path;
 
 airborne_path:
-    integrate_airborne_coordinate(cpu, 0xd9d4, 0xd9f0, 0xd9f2);
-    integrate_airborne_coordinate(cpu, 0xd9d6, 0xd9f4, 0xd9f6);
-    integrate_airborne_coordinate(cpu, 0xd9d8, 0xd9f8, 0xd9fa);
-    apply_airborne_drag(cpu, 0xd9d4);
-    apply_airborne_drag(cpu, 0xd9d6);
+    integrate_airborne_coordinate(cpu, VELOCITY_X, X_FRACTION, X_CELL);
+    integrate_airborne_coordinate(cpu, VELOCITY_Y, Y_FRACTION, Y_CELL);
+    integrate_airborne_coordinate(cpu, VELOCITY_Z, Z_FRACTION, Z_LEVEL);
+    apply_airborne_drag(cpu, VELOCITY_X);
+    apply_airborne_drag(cpu, VELOCITY_Y);
     inc_abs16(cpu, AIR_STEPS);
     call_owned_surface_query(cpu, 0xb037);
     maintain_airborne_object_contact(cpu);
@@ -980,7 +1011,7 @@ airborne_path:
     write_abs16(cpu, BOUNCE_HEIGHT, cpu->A);
     lda16(cpu, read_abs16(cpu, Z_LEVEL));
     if (cpu->_flag_N) return;
-    call_original(cpu, 0x819001u, 0xb051, 3);
+    call_original(cpu, AT(KdcHleBallCellCrossing), 0xb051, 3);
     ldx16(cpu, cpu->A);
     lda16(cpu, read_abs16(cpu, EDGE_SIDE));
     if (cpu->_flag_N) goto airborne_contact_test;
@@ -992,7 +1023,7 @@ airborne_path:
     sbc16(cpu, read_abs16(cpu, OLD_FLOOR_LEVEL));
     if (!cpu->_flag_C) goto airborne_contact3;
     if (!cpu->_flag_Z) goto airborne_contact_test;
-    cmp16(cpu, cpu->Y, 0x2d41u);
+    cmp16(cpu, cpu->Y, MAX_STEP_UP);
     if (!cpu->_flag_C) goto airborne_contact3;
 
 airborne_contact_test:
@@ -1005,9 +1036,9 @@ airborne_contact_test:
     cmp16(cpu, cpu->A, read_abs16(cpu, FLOOR_FRACTION));
 airborne_height_compare_done:
     if (cpu->_flag_C) goto airborne_object_dispatch;
-    lda16(cpu, 2);
+    lda16(cpu, EVENT_WALL);
     write_abs16(cpu, STEP_EVENT, cpu->A);
-    call_original(cpu, 0x8193d1u, 0xb08d, 3);
+    call_original(cpu, AT(KdcHleBallWallBounce), 0xb08d, 3);
     write_abs16(cpu, SPIN_X, 0);
     write_abs16(cpu, SPIN_Y, 0);
     write_abs16(cpu, SPINNING, 0);
@@ -1015,14 +1046,14 @@ airborne_height_compare_done:
     ldx16(cpu, read_abs16(cpu, WALL_RESTITUTION_Z));
     multiply_scaled_abs_signed16(cpu);
     cpu->_flag_C = 0;
-    adc16(cpu, read_abs16(cpu, 0xda38));
+    adc16(cpu, read_abs16(cpu, GRAVITY));
     write_abs16(cpu, VELOCITY_Z, cpu->A);
     return;
 
 airborne_contact3:
-    lda16(cpu, 3);
+    lda16(cpu, EVENT_EDGE);
     write_abs16(cpu, STEP_EVENT, cpu->A);
-    call_original(cpu, 0x819390u, 0xb0b2, 3);
+    call_original(cpu, AT(KdcHleBallEdgeBounce), 0xb0b2, 3);
     add_gravity_and_return(cpu);
     return;
 
@@ -1035,9 +1066,9 @@ airborne_object_dispatch:
     if (cpu->_flag_Z) goto airborne_object_type1;
     lda16(cpu, read_abs16(cpu, WATER_OFF));
     if (!cpu->_flag_Z) goto airborne_height_logic;
-    call_original(cpu, 0x8283ddu, 0xb0db, 3);
+    call_original(cpu, AT(KdcHleFloorWaterDepth), 0xb0db, 3);
     if (cpu->_flag_Z) goto airborne_height_logic;
-    call_original(cpu, 0x8283b9u, 0xb0e1, 3);
+    call_original(cpu, AT(KdcHleFloorWaterHeight), 0xb0e1, 3);
     lda16(cpu, read_abs16(cpu, IN_WATER));
     if (cpu->_flag_Z) goto airborne_height_logic;
     lda16(cpu, read_abs16(cpu, Z_LEVEL));
@@ -1047,7 +1078,7 @@ airborne_object_dispatch:
     cmp16(cpu, cpu->A, read_abs16(cpu, WATER_FRACTION));
 airborne_object_height_done:
     if (cpu->_flag_C) write_abs16(cpu, IN_WATER, 0);
-    else call_original(cpu, 0x82836eu, 0xb0fa, 3);
+    else call_original(cpu, AT(KdcHleFloorWaterDragSinking), 0xb0fa, 3);
     goto airborne_height_logic;
 
 airborne_object_type1:
@@ -1059,14 +1090,14 @@ airborne_object_type1:
     sbc16(cpu, read_abs16(cpu, FLOOR_LEVEL));
     if (!cpu->_flag_C) goto airborne_object_probe;
     if (!cpu->_flag_Z) goto airborne_height_logic;
-    cmp16(cpu, cpu->X, 0x2d41u);
+    cmp16(cpu, cpu->X, MAX_STEP_UP);
     if (cpu->_flag_C) goto airborne_height_logic;
 airborne_object_probe:
     write_abs16(cpu, HIT_EDGE, 0);
-    call_original(cpu, 0x829019u, 0xb11f, 3);
+    call_original(cpu, AT(KdcHleFloorBumperTest), 0xb11f, 3);
     lda16(cpu, read_abs16(cpu, HIT_EDGE));
     if (cpu->_flag_Z) goto airborne_height_logic;
-    lda16(cpu, 3);
+    lda16(cpu, EVENT_EDGE);
     write_abs16(cpu, STEP_EVENT, cpu->A);
     goto airborne_gravity_return;
 
@@ -1121,8 +1152,8 @@ airborne_clamp_surface:
     lda16(cpu, read_abs16(cpu, SURFACE));
 
 airborne_landing:
-    call_original(cpu, 0x819444u, 0xb19f, 3);
-    lda16(cpu, 1);
+    call_original(cpu, AT(KdcHleBallSurfaceReflect), 0xb19f, 3);
+    lda16(cpu, EVENT_BOUNCE);
     write_abs16(cpu, STEP_EVENT, cpu->A);
     transfer_loft_spin(cpu);
     write_abs16(cpu, SPINNING, 0);
@@ -1149,8 +1180,8 @@ airborne_landing:
     goto airborne_gravity_return;
 
 ground_path:
-    integrate_ground_coordinate(cpu, 0xd9d4, 0xd9f0, 0xd9f2);
-    integrate_ground_coordinate(cpu, 0xd9d6, 0xd9f4, 0xd9f6);
+    integrate_ground_coordinate(cpu, VELOCITY_X, X_FRACTION, X_CELL);
+    integrate_ground_coordinate(cpu, VELOCITY_Y, Y_FRACTION, Y_CELL);
     lda16(cpu, read_abs16(cpu, FLOOR_FRACTION));
     write_abs16(cpu, Z_FRACTION, cpu->A);
     lda16(cpu, read_abs16(cpu, FLOOR_LEVEL));
@@ -1163,31 +1194,31 @@ ground_path:
     write_abs16(cpu, FRICTION_RECORD, cpu->X);
     lda16(cpu, read_long16(cpu, FRICTIONS, cpu->X));
     write_abs16(cpu, FRICTION, cpu->A);
-    call_original(cpu, 0x819001u, 0xb252, 3);
+    call_original(cpu, AT(KdcHleBallCellCrossing), 0xb252, 3);
     value = cpu->A;
     ldx16(cpu, read_abs16(cpu, EDGE_SIDE));
     if (!cpu->_flag_N) goto ground_contact3;
     ldx16(cpu, value);
     if (cpu->_flag_Z) goto ground_object_dispatch;
     if (cpu->_flag_N) goto ground_contact4;
-    lda16(cpu, 2);
+    lda16(cpu, EVENT_WALL);
     write_abs16(cpu, STEP_EVENT, cpu->A);
-    call_original(cpu, 0x8193d1u, 0xb266, 3);
+    call_original(cpu, AT(KdcHleBallWallBounce), 0xb266, 3);
     write_abs16(cpu, SPIN_X, 0);
     write_abs16(cpu, SPIN_Y, 0);
     write_abs16(cpu, SPINNING, 0);
     return;
 
 ground_contact4:
-    lda16(cpu, 4);
+    lda16(cpu, EVENT_DROP);
     write_abs16(cpu, STEP_EVENT, cpu->A);
     lda16(cpu, read_abs16(cpu, OLD_SURFACE));
     goto become_airborne;
 
 ground_contact3:
-    lda16(cpu, 3);
+    lda16(cpu, EVENT_EDGE);
     write_abs16(cpu, STEP_EVENT, cpu->A);
-    call_original(cpu, 0x819390u, 0xb283, 3);
+    call_original(cpu, AT(KdcHleBallEdgeBounce), 0xb283, 3);
     return;
 
 ground_object_dispatch:
@@ -1199,8 +1230,8 @@ ground_object_dispatch:
     if (cpu->_flag_Z) goto ground_object_type1;
     lda16(cpu, read_abs16(cpu, WATER_OFF));
     if (!cpu->_flag_Z) goto ground_friction;
-    call_original(cpu, 0x8283b9u, 0xb29c, 3);
-    ldx16(cpu, read_abs16(cpu, 0x1803));
+    call_original(cpu, AT(KdcHleFloorWaterHeight), 0xb29c, 3);
+    ldx16(cpu, read_abs16(cpu, TURN_PLAYER));
     lda16(cpu, read_absx16(cpu, PLAYER_IN_WATER));
     if (!cpu->_flag_Z) goto ground_object_check;
     lda16(cpu, read_abs16(cpu, WATER_LEVEL));
@@ -1210,9 +1241,9 @@ ground_object_dispatch:
     write_abs16(cpu, SURFACE, 0);
     goto ground_object_clear;
 ground_object_check:
-    call_original(cpu, 0x8283ddu, 0xb2a8, 3);
+    call_original(cpu, AT(KdcHleFloorWaterDepth), 0xb2a8, 3);
     if (cpu->_flag_Z) goto ground_object_clear;
-    call_original(cpu, 0x828344u, 0xb2ae, 3);
+    call_original(cpu, AT(KdcHleFloorWaterDragUnder), 0xb2ae, 3);
     lda16(cpu, 1);
     write_abs16(cpu, IN_WATER, cpu->A);
     goto ground_friction;
@@ -1222,35 +1253,35 @@ ground_object_clear:
 
 ground_object_type1:
     write_abs16(cpu, HIT_EDGE, 0);
-    call_original(cpu, 0x829019u, 0xb2d1, 3);
+    call_original(cpu, AT(KdcHleFloorBumperTest), 0xb2d1, 3);
     lda16(cpu, read_abs16(cpu, HIT_EDGE));
     if (cpu->_flag_Z) goto ground_friction;
-    lda16(cpu, 3);
+    lda16(cpu, EVENT_EDGE);
     write_abs16(cpu, STEP_EVENT, cpu->A);
     return;
 
 ground_friction:
-    call_original(cpu, 0x81980bu, 0xb2e1, 3);
+    call_original(cpu, AT(KdcHleBallSeamTest), 0xb2e1, 3);
     if (cpu->_flag_C) goto become_airborne;
 
-    value = ground_friction_amount(cpu, KDC_TRIG_COSINE_TABLE);
-    write_dp16(cpu, 0x88, value);
-    subtract_ground_drag(cpu, 0xd9d4, value);
+    value = ground_friction_amount(cpu, COSINE_TABLE);
+    write_dp16(cpu, DRAG_X, value);
+    subtract_ground_drag(cpu, VELOCITY_X, value);
 
     lda16(cpu, read_abs16(cpu, SURFACE));
     cpu->A = asl16_value(cpu, cpu->A);
     ldx16(cpu, cpu->A);
-    write_dp16(cpu, 0x80, cpu->A);
+    write_dp16(cpu, SURFACE_INDEX, cpu->A);
     coefficient_index = cpu->A;
-    apply_slope_acceleration(cpu, 0xd9d4, 0x819e85u, coefficient_index, 0xb356);
+    apply_slope_acceleration(cpu, VELOCITY_X, SLOPE_PULL_X, coefficient_index, 0xb356);
 
-    value = ground_friction_amount(cpu, KDC_TRIG_SINE_TABLE);
-    write_dp16(cpu, 0x8a, value);
-    subtract_ground_drag(cpu, 0xd9d6, value);
+    value = ground_friction_amount(cpu, SINE_TABLE);
+    write_dp16(cpu, DRAG_Y, value);
+    subtract_ground_drag(cpu, VELOCITY_Y, value);
 
-    ldx16(cpu, read_dp16(cpu, 0x80));
+    ldx16(cpu, read_dp16(cpu, SURFACE_INDEX));
     coefficient_index = cpu->X;
-    apply_slope_acceleration(cpu, 0xd9d6, 0x819e97u, coefficient_index, 0xb3c8);
+    apply_slope_acceleration(cpu, VELOCITY_Y, SLOPE_PULL_Y, coefficient_index, 0xb3c8);
 
     lda16(cpu, read_abs16(cpu, SPINNING));
     if (cpu->_flag_Z) return;
@@ -1260,14 +1291,14 @@ ground_friction:
     eor16(cpu, 0xffffu);
     ldx16(cpu, read_abs16(cpu, VELOCITY_Y));
     multiply_signed16(cpu);
-    lda16(cpu, read_abs16(cpu, 0x38a0));
+    lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
     cpu->_flag_C = 0;
     adc16(cpu, read_abs16(cpu, VELOCITY_X));
     write_abs16(cpu, VELOCITY_X, cpu->A);
     lda16(cpu, read_abs16(cpu, SPIN_X));
     ldx16(cpu, read_abs16(cpu, VELOCITY_X));
     multiply_signed16(cpu);
-    lda16(cpu, read_abs16(cpu, 0x38a0));
+    lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
     cpu->_flag_C = 0;
     adc16(cpu, read_abs16(cpu, VELOCITY_Y));
     write_abs16(cpu, VELOCITY_Y, cpu->A);
@@ -1277,20 +1308,20 @@ become_airborne:
     cpu->A = asl16_value(cpu, cpu->A);
     ldx16(cpu, cpu->A);
     lda16(cpu, read_long16(cpu, SURFACE_RISE_X, cpu->X));
-    write_dp16(cpu, 0x82, cpu->A);
+    write_dp16(cpu, RISE_X, cpu->A);
     lda16(cpu, read_long16(cpu, SURFACE_RISE_Y, cpu->X));
-    write_dp16(cpu, 0x84, cpu->A);
+    write_dp16(cpu, RISE_Y, cpu->A);
     lda16(cpu, read_abs16(cpu, VELOCITY_X));
-    ldx16(cpu, read_dp16(cpu, 0x82));
+    ldx16(cpu, read_dp16(cpu, RISE_X));
     multiply_signed16(cpu);
-    lda16(cpu, read_abs16(cpu, 0x38a0));
-    write_dp16(cpu, 0x86, cpu->A);
+    lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
+    write_dp16(cpu, CLIMB_X, cpu->A);
     lda16(cpu, read_abs16(cpu, VELOCITY_Y));
-    ldx16(cpu, read_dp16(cpu, 0x84));
+    ldx16(cpu, read_dp16(cpu, RISE_Y));
     multiply_signed16(cpu);
-    lda16(cpu, read_abs16(cpu, 0x38a0));
+    lda16(cpu, read_abs16(cpu, PRODUCT_HIGH));
     cpu->_flag_C = 0;
-    adc16(cpu, read_dp16(cpu, 0x86));
+    adc16(cpu, read_dp16(cpu, CLIMB_X));
     write_abs16(cpu, VELOCITY_Z, cpu->A);
     lda16(cpu, read_abs16(cpu, SURFACE));
     if (!cpu->_flag_Z) {
@@ -1309,7 +1340,6 @@ become_airborne:
     write_abs16(cpu, AIRBORNE, cpu->A);
 }
 
-
 #ifdef KDC_AIMING_TEST_TRACE
 static void trace_physics_core(CpuState *cpu) {
     if (!getenv("KDC_AIMING_TRACE_CORE")) return;
@@ -1320,7 +1350,7 @@ static void trace_physics_core(CpuState *cpu) {
            read_abs16(cpu, SPIN_X), read_abs16(cpu, SPIN_Y), read_abs16(cpu, SPINNING),
            read_abs16(cpu, AIRBORNE), read_abs16(cpu, SURFACE), read_abs16(cpu, FLOOR_FRACTION),
            read_abs16(cpu, FLOOR_LEVEL), read_abs16(cpu, FLOOR_KIND), read_abs16(cpu, OLD_SURFACE),
-           read_abs16(cpu, 0xda38));
+           read_abs16(cpu, GRAVITY));
 }
 #else
 static void trace_physics_core(CpuState *cpu) { (void)cpu; }
@@ -1333,26 +1363,26 @@ static void record_sample(CpuState *cpu) {
     cpu->A = (uint16_t)(cpu->A + cpu->A);
     set_nz16(cpu, cpu->A);
     ldx16(cpu, cpu->A);
-    write_dp16(cpu, 0x14, cpu->X);
+    write_dp16(cpu, POINT_INDEX, cpu->X);
 
     lda16(cpu, read_abs16(cpu, X_FRACTION));
-    write_dp16(cpu, 0x40, cpu->A);
+    write_dp16(cpu, PLACE_X_FRACTION, cpu->A);
     write_absx16(cpu, POINT_X_FRACTION, cpu->A);
     lda16(cpu, read_abs16(cpu, X_CELL));
-    write_dp16(cpu, 0x42, cpu->A);
-    write_absx16(cpu, 0xbb46, cpu->A);
+    write_dp16(cpu, PLACE_X_CELL, cpu->A);
+    write_absx16(cpu, POINT_X, cpu->A);
     lda16(cpu, read_abs16(cpu, Y_FRACTION));
-    write_dp16(cpu, 0x44, cpu->A);
+    write_dp16(cpu, PLACE_Y_FRACTION, cpu->A);
     write_absx16(cpu, POINT_Y_FRACTION, cpu->A);
     lda16(cpu, read_abs16(cpu, Y_CELL));
-    write_dp16(cpu, 0x46, cpu->A);
-    write_absx16(cpu, 0xc346, cpu->A);
+    write_dp16(cpu, PLACE_Y_CELL, cpu->A);
+    write_absx16(cpu, POINT_Y, cpu->A);
     lda16(cpu, read_abs16(cpu, Z_FRACTION));
-    write_dp16(cpu, 0x48, cpu->A);
+    write_dp16(cpu, PLACE_Z_FRACTION, cpu->A);
     write_absx16(cpu, POINT_Z_FRACTION, cpu->A);
     lda16(cpu, read_abs16(cpu, Z_LEVEL));
-    write_dp16(cpu, 0x4a, cpu->A);
-    write_absx16(cpu, 0xcb46, cpu->A);
+    write_dp16(cpu, PLACE_Z_LEVEL, cpu->A);
+    write_absx16(cpu, POINT_Z, cpu->A);
     lda16(cpu, read_abs16(cpu, FLOOR_FRACTION));
     write_absx16(cpu, POINT_FLOOR_FRACTION, cpu->A);
     lda16(cpu, read_abs16(cpu, FLOOR_LEVEL));
@@ -1362,7 +1392,7 @@ static void record_sample(CpuState *cpu) {
     unsigned airborne = read_abs16(cpu, AIRBORNE) != 0;
     charge_cycles(cpu, airborne ? 2 : 3);
     if (airborne) {
-        tile = 0x8f39;
+        tile = ART_POINT_AIR_WET;
         ldx16(cpu, read_abs16(cpu, IN_WATER));
         charge_cycles(cpu, cpu->X == 0 ? 34 : 11);
         if (cpu->X == 0) {
@@ -1372,10 +1402,10 @@ static void record_sample(CpuState *cpu) {
             cpu->A = (uint16_t)(cpu->A + cpu->A);
             set_nz16(cpu, cpu->A);
             ldx16(cpu, cpu->A);
-            tile = read_long16(cpu, KDC_AIMING_AIR_TILES, cpu->X);
+            tile = read_long16(cpu, POINT_ART_AIR, cpu->X);
         }
     } else {
-        tile = 0x8f52;
+        tile = ART_POINT_GROUND_WET;
         ldx16(cpu, read_abs16(cpu, IN_WATER));
         charge_cycles(cpu, cpu->X == 0 ? 31 : 11);
         if (cpu->X == 0) {
@@ -1385,11 +1415,11 @@ static void record_sample(CpuState *cpu) {
             cpu->A = (uint16_t)(cpu->A + cpu->A);
             set_nz16(cpu, cpu->A);
             ldx16(cpu, cpu->A);
-            tile = read_long16(cpu, KDC_AIMING_GROUND_TILES, cpu->X);
+            tile = read_long16(cpu, POINT_ART_GROUND, cpu->X);
         }
     }
     lda16(cpu, tile);
-    write_dp16(cpu, 0x10, cpu->A);
+    write_dp16(cpu, ART, cpu->A);
     charge_cycles(cpu, 65);
     project_and_record(cpu);
 
@@ -1400,18 +1430,18 @@ static void record_sample(CpuState *cpu) {
     }
     if (read_abs16(cpu, AIRBORNE) == 0 || surface_or == 0) {
         if (airborne) charge_cycles(cpu, 15);
-        ldx16(cpu, read_dp16(cpu, 0x14));
+        ldx16(cpu, read_dp16(cpu, POINT_INDEX));
         write_absx16(cpu, SHADOW_ART, 0);
         if (!airborne) charge_cycles(cpu, 15);
     } else {
         charge_cycles(cpu, 76);
         lda16(cpu, read_abs16(cpu, FLOOR_FRACTION));
-       
-        write_dp16(cpu, 0x48, cpu->A);
+
+        write_dp16(cpu, PLACE_Z_FRACTION, cpu->A);
         lda16(cpu, read_abs16(cpu, FLOOR_LEVEL));
-        write_dp16(cpu, 0x4a, cpu->A);
-        call_original(cpu, 0x81a4c6u, 0xad56, 3);
-        ldy16(cpu, read_dp16(cpu, 0x14));
+        write_dp16(cpu, PLACE_Z_LEVEL, cpu->A);
+        call_original(cpu, AT(KdcHleProjectPosition), 0xad56, 3);
+        ldy16(cpu, read_dp16(cpu, POINT_INDEX));
         lda16(cpu, read_abs16(cpu, WORLD_X));
         cpu->X = cpu->Y;
         write_absx16(cpu, SHADOW_SCREEN_X, cpu->A);
@@ -1421,7 +1451,7 @@ static void record_sample(CpuState *cpu) {
         cpu->A = (uint16_t)(cpu->A + cpu->A);
         set_nz16(cpu, cpu->A);
         ldx16(cpu, cpu->A);
-        lda16(cpu, read_long16(cpu, KDC_AIMING_SURFACE_TILES, cpu->X));
+        lda16(cpu, read_long16(cpu, SHADOW_ARTS, cpu->X));
         cpu->X = cpu->Y;
         write_absx16(cpu, SHADOW_ART, cpu->A);
     }
@@ -1436,60 +1466,60 @@ static void finish_marker(CpuState *cpu) {
     cpu->A = (uint16_t)(cpu->A + cpu->A);
     set_nz16(cpu, cpu->A);
     ldx16(cpu, cpu->A);
-    write_dp16(cpu, 0x14, cpu->X);
+    write_dp16(cpu, MARKER_INDEX, cpu->X);
 
     if (end_marked != 0) {
         lda16(cpu, read_abs16(cpu, POINTS_BEFORE_EDGE));
         write_abs16(cpu, POINT_COUNT, cpu->A);
         lda16(cpu, read_absx16(cpu, MARKER_X_FRACTION));
-        write_dp16(cpu, 0x40, cpu->A);
+        write_dp16(cpu, PLACE_X_FRACTION, cpu->A);
         lda16(cpu, read_absx16(cpu, MARKER_X));
-        write_dp16(cpu, 0x42, cpu->A);
+        write_dp16(cpu, PLACE_X_CELL, cpu->A);
         lda16(cpu, read_absx16(cpu, MARKER_Y_FRACTION));
-        write_dp16(cpu, 0x44, cpu->A);
+        write_dp16(cpu, PLACE_Y_FRACTION, cpu->A);
         lda16(cpu, read_absx16(cpu, MARKER_Y));
-        write_dp16(cpu, 0x46, cpu->A);
+        write_dp16(cpu, PLACE_Y_CELL, cpu->A);
         lda16(cpu, read_absx16(cpu, MARKER_Z_FRACTION));
-        write_dp16(cpu, 0x48, cpu->A);
+        write_dp16(cpu, PLACE_Z_FRACTION, cpu->A);
         lda16(cpu, read_absx16(cpu, MARKER_Z));
-        write_dp16(cpu, 0x4a, cpu->A);
+        write_dp16(cpu, PLACE_Z_LEVEL, cpu->A);
         lda16(cpu, read_absx16(cpu, MARKER_ART));
     } else {
         lda16(cpu, read_abs16(cpu, X_FRACTION));
-        write_dp16(cpu, 0x40, cpu->A);
+        write_dp16(cpu, PLACE_X_FRACTION, cpu->A);
         write_absx16(cpu, MARKER_X_FRACTION, cpu->A);
         lda16(cpu, read_abs16(cpu, X_CELL));
-        write_dp16(cpu, 0x42, cpu->A);
+        write_dp16(cpu, PLACE_X_CELL, cpu->A);
         write_absx16(cpu, MARKER_X, cpu->A);
         lda16(cpu, read_abs16(cpu, Y_FRACTION));
-        write_dp16(cpu, 0x44, cpu->A);
+        write_dp16(cpu, PLACE_Y_FRACTION, cpu->A);
         write_absx16(cpu, MARKER_Y_FRACTION, cpu->A);
         lda16(cpu, read_abs16(cpu, Y_CELL));
-        write_dp16(cpu, 0x46, cpu->A);
+        write_dp16(cpu, PLACE_Y_CELL, cpu->A);
         write_absx16(cpu, MARKER_Y, cpu->A);
         lda16(cpu, read_abs16(cpu, Z_FRACTION));
-        write_dp16(cpu, 0x48, cpu->A);
+        write_dp16(cpu, PLACE_Z_FRACTION, cpu->A);
         lda16(cpu, read_abs16(cpu, Z_LEVEL));
-        write_dp16(cpu, 0x4a, cpu->A);
-        lda16(cpu, 0x8f6b);
+        write_dp16(cpu, PLACE_Z_LEVEL, cpu->A);
+        lda16(cpu, ART_IN_WATER);
         ldy16(cpu, read_abs16(cpu, IN_WATER));
         if (cpu->Y == 0) {
-            lda16(cpu, 0x8f57);
+            lda16(cpu, ART_BALL);
             ldy16(cpu, read_abs16(cpu, TURN));
             charge_cycles(cpu, cpu->Y != 0 ? 12 : 10);
-            if (cpu->Y != 0) lda16(cpu, 0x8f61);
+            if (cpu->Y != 0) lda16(cpu, ART_BALL_ALTERNATE);
         }
     }
 
     write_absx16(cpu, MARKER_ART, cpu->A);
-    call_original(cpu, 0x81a4c6u, 0xae0f, 3);
-    ldx16(cpu, read_dp16(cpu, 0x14));
+    call_original(cpu, AT(KdcHleProjectPosition), 0xae0f, 3);
+    ldx16(cpu, read_dp16(cpu, MARKER_INDEX));
     lda16(cpu, read_abs16(cpu, WORLD_X));
     write_absx16(cpu, MARKER_SCREEN_X, cpu->A);
     lda16(cpu, read_abs16(cpu, WORLD_Y));
     write_absx16(cpu, MARKER_SCREEN_Y, cpu->A);
-    call_original(cpu, 0x81bb62u, 0xae20, 2);
-    ldx16(cpu, read_dp16(cpu, 0x14));
+    call_original(cpu, AT(KdcHleAimPointPriority), 0xae20, 2);
+    ldx16(cpu, read_dp16(cpu, MARKER_INDEX));
     write_absx16(cpu, MARKER_PRIORITY, cpu->A);
     lda16(cpu, read_abs16(cpu, MARKER_SCREEN_X));
     write_abs16(cpu, FIRST_MARKER_SCREEN_X, cpu->A);
@@ -1529,7 +1559,6 @@ static unsigned finish_ground_transition(CpuState *cpu) {
     write_abs16(cpu, SHAPE, cpu->A);
     return restore_edge_cell(cpu);
 }
-
 
 static int check_preview_end(CpuState *cpu) {
     cpu->master_cycles += 8;
@@ -1571,7 +1600,7 @@ static int check_preview_end(CpuState *cpu) {
         write_absx16(cpu, MARKER_Z_FRACTION, cpu->A);
         lda16(cpu, read_abs16(cpu, OLD_FLOOR_LEVEL));
         write_absx16(cpu, MARKER_Z, cpu->A);
-        lda16(cpu, 0x8f75);
+        lda16(cpu, ART_EDGE);
         write_absx16(cpu, MARKER_ART, cpu->A);
         cpu->_flag_C = 0;
         return 0;
@@ -1586,21 +1615,21 @@ static int check_preview_end(CpuState *cpu) {
 }
 
 static void copy_loft_impact_cell(CpuState *cpu) {
-    write_dp16(cpu, 0xb0, read_abs16(cpu, X_FRACTION));
-    write_dp16(cpu, 0xb2, read_abs16(cpu, X_CELL));
-    write_dp16(cpu, 0xb4, read_abs16(cpu, Y_FRACTION));
-    write_dp16(cpu, 0xb6, read_abs16(cpu, Y_CELL));
+    write_dp16(cpu, BORDER_X_FRACTION, read_abs16(cpu, X_FRACTION));
+    write_dp16(cpu, BORDER_X_CELL, read_abs16(cpu, X_CELL));
+    write_dp16(cpu, BORDER_Y_FRACTION, read_abs16(cpu, Y_FRACTION));
+    write_dp16(cpu, BORDER_Y_CELL, read_abs16(cpu, Y_CELL));
     unsigned direction = read_abs16(cpu, WALL_SIDE) & 3;
     if (direction == 0) {
-        write_dp16(cpu, 0xb4, 0);
+        write_dp16(cpu, BORDER_Y_FRACTION, 0);
     } else if (direction == 1) {
-        write_dp16(cpu, 0xb2, inc16(cpu, read_dp16(cpu, 0xb2)));
-        write_dp16(cpu, 0xb0, 0);
+        write_dp16(cpu, BORDER_X_CELL, inc16(cpu, read_dp16(cpu, BORDER_X_CELL)));
+        write_dp16(cpu, BORDER_X_FRACTION, 0);
     } else if (direction == 2) {
-        write_dp16(cpu, 0xb6, inc16(cpu, read_dp16(cpu, 0xb6)));
-        write_dp16(cpu, 0xb4, 0);
+        write_dp16(cpu, BORDER_Y_CELL, inc16(cpu, read_dp16(cpu, BORDER_Y_CELL)));
+        write_dp16(cpu, BORDER_Y_FRACTION, 0);
     } else {
-        write_dp16(cpu, 0xb0, 0);
+        write_dp16(cpu, BORDER_X_FRACTION, 0);
     }
 }
 
@@ -1617,21 +1646,21 @@ static void record_loft_impact(CpuState *cpu) {
     cpu->A = (uint16_t)(cpu->A + cpu->A);
     set_nz16(cpu, cpu->A);
     ldx16(cpu, cpu->A);
-    lda16(cpu, read_dp16(cpu, 0xb0));
+    lda16(cpu, read_dp16(cpu, BORDER_X_FRACTION));
     write_absx16(cpu, MARKER_X_FRACTION, cpu->A);
-    lda16(cpu, read_dp16(cpu, 0xb2));
+    lda16(cpu, read_dp16(cpu, BORDER_X_CELL));
     write_absx16(cpu, MARKER_X, cpu->A);
-    lda16(cpu, read_dp16(cpu, 0xb4));
+    lda16(cpu, read_dp16(cpu, BORDER_Y_FRACTION));
     write_absx16(cpu, MARKER_Y_FRACTION, cpu->A);
-    lda16(cpu, read_dp16(cpu, 0xb6));
+    lda16(cpu, read_dp16(cpu, BORDER_Y_CELL));
     write_absx16(cpu, MARKER_Y, cpu->A);
     lda16(cpu, read_abs16(cpu, OLD_FLOOR_FRACTION));
     write_absx16(cpu, MARKER_Z_FRACTION, cpu->A);
     lda16(cpu, read_abs16(cpu, OLD_FLOOR_LEVEL));
     write_absx16(cpu, MARKER_Z, cpu->A);
-    lda16(cpu, 0x8f57);
+    lda16(cpu, ART_BALL);
     ldy16(cpu, read_abs16(cpu, TURN));
-    if (cpu->Y != 0) lda16(cpu, 0x8f61);
+    if (cpu->Y != 0) lda16(cpu, ART_BALL_ALTERNATE);
     write_absx16(cpu, MARKER_ART, cpu->A);
 }
 
@@ -1640,11 +1669,11 @@ static void ground_preview_loop(CpuState *cpu);
 /* Returns nonzero when the contact-1 endpoint limit already used the
  * stacked root return; in that case AD97 is not run a second time. */
 static int type1_contact_action(CpuState *cpu, unsigned contact) {
-    if (contact == 1) {
+    if (contact == EVENT_BOUNCE) {
         finish_marker(cpu);
         return 2;
     }
-    if (contact == 2 || contact == 3)
+    if (contact == EVENT_WALL || contact == EVENT_EDGE)
         inc_abs16(cpu, LEG);
     return 0;
 }
@@ -1700,7 +1729,7 @@ static void type1_preview_loop(CpuState *cpu) {
                 charge_cycles(cpu, 3);
                 return;
             }
-            if (contact == 2 || contact == 3)
+            if (contact == EVENT_WALL || contact == EVENT_EDGE)
                 charge_cycles(cpu, 8);
         }
 
@@ -1745,7 +1774,7 @@ static void type2_preview_loop(CpuState *cpu) {
         charge_cycles(cpu, changed ? 3 : 2);
         if (changed) {
             charge_cycles(cpu, 29);
-            lda16(cpu, read_long16(cpu, KDC_AIMING_HORIZON_TABLE, 0));
+            lda16(cpu, read_long16(cpu, STEP_LIMITS, 0));
             cpu->_flag_C = 0;
             adc16(cpu, read_abs16(cpu, PREVIEW_STEPS));
             write_abs16(cpu, STEP_LIMIT, cpu->A);
@@ -1766,7 +1795,7 @@ static void type2_preview_loop(CpuState *cpu) {
             charge_cycles(cpu, 3);
         } else {
             charge_cycles(cpu, 17);
-            if (contact == 1) {
+            if (contact == EVENT_BOUNCE) {
                 charge_cycles(cpu, 6);
                 cpu->master_cycles += 8;
                 finish_marker(cpu);
@@ -1777,7 +1806,7 @@ static void type2_preview_loop(CpuState *cpu) {
                 charge_cycles(cpu, cpu->_flag_C ? 8 : 3);
                 if (cpu->_flag_C)
                     return;
-            } else if (contact == 2 || contact == 3) {
+            } else if (contact == EVENT_WALL || contact == EVENT_EDGE) {
                 charge_cycles(cpu, 8);
                 inc_abs16(cpu, LEG);
             }
@@ -1842,11 +1871,11 @@ static void ground_preview_loop(CpuState *cpu) {
             charge_cycles(cpu, 3);
         } else {
             charge_cycles(cpu, 17);
-            if (contact == 1) {
+            if (contact == EVENT_BOUNCE) {
                 charge_cycles(cpu, 3);
                 break;
             }
-            if (contact == 2 || contact == 3) {
+            if (contact == EVENT_WALL || contact == EVENT_EDGE) {
                 charge_cycles(cpu, 8);
                 inc_abs16(cpu, LEG);
             }
@@ -1895,7 +1924,7 @@ RecompReturn KdcHleAimingPreview(CpuState *cpu) {
     write_abs16(cpu, STEPS_TO_POINT, cpu->A);
     write_abs16(cpu, POINT_COUNT, 0);
     write_abs16(cpu, AIR_STEPS, 0);
-    ldx16(cpu, read_abs16(cpu, 0x1803));
+    ldx16(cpu, read_abs16(cpu, TURN_PLAYER));
     lda16(cpu, read_absx16(cpu, PLAYER_IN_WATER));
     write_abs16(cpu, IN_WATER, cpu->A);
     write_abs16(cpu, SEAM_STEPS, 0);
@@ -1914,7 +1943,7 @@ RecompReturn KdcHleAimingPreview(CpuState *cpu) {
     cpu->A = (uint16_t)(cpu->A + cpu->A);
     set_nz16(cpu, cpu->A);
     ldx16(cpu, cpu->A);
-    lda16(cpu, read_long16(cpu, KDC_AIMING_HORIZON_TABLE, cpu->X));
+    lda16(cpu, read_long16(cpu, STEP_LIMITS, cpu->X));
     write_abs16(cpu, STEP_LIMIT, cpu->A);
     lda16(cpu, read_abs16(cpu, SHOT_ROLLS) ^ 1);
     write_abs16(cpu, AIRBORNE, cpu->A);
@@ -1925,11 +1954,11 @@ RecompReturn KdcHleAimingPreview(CpuState *cpu) {
     cpu->master_cycles += 8;
     lda16(cpu, read_abs16(cpu, PREVIEW_KIND));
     uint16_t dispatch_type = cpu->A;
-    if (dispatch_type == 0) {
+    if (dispatch_type == PATH_ROLLS) {
         ground_preview_loop(cpu);
-    } else if (dispatch_type == 1) {
+    } else if (dispatch_type == PATH_FLIES) {
         type1_preview_loop(cpu);
-    } else if (dispatch_type == 2) {
+    } else if (dispatch_type == PATH_BOUNCES) {
         type2_preview_loop(cpu);
     }
     charge_cycles(cpu, 11);

@@ -1,5 +1,6 @@
 #include "course_hud.h"
 #include "course_view.h"
+#include "decomp_scene_memory.h"
 #include "snes/ppu.h"
 #include <string.h>
 
@@ -156,7 +157,7 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
     PpuSetBackgroundSample(ppu, NULL, NULL);
     hud.active = false;
     if (!Signature(ppu)) return;
-    unsigned mode = KdcReadWord(hud.ram, 0x17ff);
+    unsigned mode = KdcReadWord(hud.ram, TWO_PLAYER);
     if (mode > 1) return;
     hud.multi = mode != 0;
     /* The full and energy-only panels have independent live signatures.
@@ -174,7 +175,7 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
     hud.shift[0] = left - (hud.multi ? 16 : 20);
     hud.shift[1] = right - 208;
     hud.portraits = Portraits(ppu);
-    bool hole_scored = hud.multi && KdcReadWord(hud.ram, 0x6b84) != 0xffff;
+    bool hole_scored = hud.multi && KdcReadWord(hud.ram, HOLE_WINNER) != 0xffff;
     hud.active = hud.portraits == (hud.multi ? 3u : 1u) || (hole_scored && hud.portraits != 0);
     if (hud.active) {
         for (unsigned player = 0; player < (hud.multi ? 2u : 1u); ++player) {
@@ -207,7 +208,8 @@ static uint16_t Clean(int x, int y, int *px, int *py)
     bool flip;
     unsigned column = KdcReflectedColumn(x, 0, &flip) & 31;
     *px = x & 7; *py = y & 7;
-    return KdcReadWord(hud.ram, 0xdadc + 2 * (((y >> 3) & 31) * 32 + column)) ^ (flip ? 0x4000 : 0);
+    return KdcReadWord(hud.ram, KDC_SCENERY_TILES + 2 * (((y >> 3) & 31) * 32 + column)) ^
+           (flip ? 0x4000 : 0);
 }
 
 /* The straight top border has a transparent interior row. Reuse that
@@ -295,7 +297,7 @@ bool KdcHudSample(const Ppu *ppu, unsigned layer, int x, int y,
         if (star_x >= 0) {
             uint16_t source = Map(ppu, star_x >> 3, y >> 3);
             uint16_t clean = KdcReadWord(hud.ram,
-                0xdadc + 2 * ((y >> 3) * 32 + (star_x >> 3)));
+                KDC_SCENERY_TILES + 2 * ((y >> 3) * 32 + (star_x >> 3)));
             if (source != clean) { *tile = source; *px = star_x & 7; *py = y & 7; }
         }
         return true;
@@ -371,7 +373,7 @@ bool KdcHudSample(const Ppu *ppu, unsigned layer, int x, int y,
     }
     if (sx >= 0) {
         uint16_t source = Map(ppu, sx >> 3, sy >> 3);
-        uint16_t clean = KdcReadWord(hud.ram, 0xdadc + 2 * ((sy >> 3) * 32 + (sx >> 3)));
+        uint16_t clean = KdcReadWord(hud.ram, KDC_SCENERY_TILES + 2 * ((sy >> 3) * 32 + (sx >> 3)));
         if (source != clean) { *tile = source; *px = sx & 7; *py = sy & 7; }
     }
     return true;
@@ -414,7 +416,8 @@ bool KdcHudOverlayPixel(const Ppu *ppu, int x, int y)
             (hud.expanded && y >= (hud.multi ? 168 : 176) && y < kKdcHudCardY1))
             return false;
         uint16_t tile = Map(ppu, x >> 3, y >> 3);
-        uint16_t clean = KdcReadWord(hud.ram, 0xdadc + 2 * (((y >> 3) & 31) * 32 + (x >> 3)));
+        uint16_t clean = KdcReadWord(hud.ram,
+                                     KDC_SCENERY_TILES + 2 * (((y >> 3) & 31) * 32 + (x >> 3)));
         if (tile == clean) return false;
         int px = (tile & 0x4000) ? ((x & 7) ^ 7) : (x & 7);
         int py = (tile & 0x8000) ? ((y & 7) ^ 7) : (y & 7);

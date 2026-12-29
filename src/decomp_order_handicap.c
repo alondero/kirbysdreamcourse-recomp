@@ -14,15 +14,23 @@
 
 enum {
     /* Memory and tables. */
-   FRAME_COUNTER = 0x4e, PAD_PRESSED = 0x6b,
-   DISPLAY_SHADOW = 0x7d, FADE_REQUEST = 0x7f, BG2_SCROLL_X = 0x8a,
-   BG2_SCROLL_Y = 0x8c, PALETTES_CHANGED = 0xa0, RANDOM_ORDER = 0x4dda, 
-   DRIFT_X_FRACTION = 0xecef, DRIFT_Y_FRACTION = 0xecf1,
-   DIE_FACES = 0x83dcbc,
+    FRAME_COUNTER = 0x4e, DISPLAY_SHADOW = 0x7d, FADE_REQUEST = 0x7f,
+    BG2_SCROLL_X = 0x8a, BG2_SCROLL_Y = 0x8c, PALETTES_CHANGED = 0xa0, RANDOM_ORDER = 0x4dda,
+    DRIFT_X_FRACTION = 0xecef, DRIFT_Y_FRACTION = 0xecf1, DIE_FACES = 0x83dcbc,
     DIE_TIME_VALUES = 0x83dcc2, HANDICAP_ADDRESSES = 0x83de42, HANDICAP_ROW_TILES = 0x83df06,
+
+    /* Data without a bank: lists for the video memory and the window in $83, the tiles in
+     * $8F, the tilemaps in $92, the palette in $98. */
+    ORDER_TILES = 0x8000, ORDER_TILEMAPS = 0xbd26, ORDER_COLORS = 0xf2da,
+    ORDER_TILE_UPLOADS = 0xdc82, ORDER_TILEMAP_UPLOADS = 0xdca3, GRID_AND_NAMES_UPLOAD = 0xdedf,
+    GRID_UPLOAD = 0xdee7, ORDER_WINDOW_TABLE = 0xdfeb,
 
     /* Direct page. */
     CURSOR_ROW = 0x40, OLD_ROW = 0x42, STARTER_WORD = 0x44, GRID_CHANGED = 0x46,
+    GRID_KEEP = 0xb8, TIMES_PLACED = 0xba,
+
+    /* Task words. */
+    DIE_PLAYER = TASK_WORD_B,       /* 0 or 2 */
 
     /* Values. */
     DICE = 2, ROW_EXIT = 3, HANDICAP_LEVELS = 3, HANDICAP_ROWS = 4, DIE_TIME_COUNT = 8,
@@ -31,6 +39,7 @@ enum {
     SOUND_CHOOSE = 0x34, FRAMES_AFTER_ORDER = 0x3c, SOUND_LEVEL = 0x46, FRAMES_AFTER_TIE = 0xb4,
     FADE_IN = 0x101, BUTTON_LEFT = 0x200, BUTTONS_LEFT_RIGHT = 0x300, BUTTON_UP = 0x800,
     PALETTE_PLAIN = 0xc00, BUTTON_START = 0x1000, BUTTONS_CONFIRM = 0x1080, PALETTE_LIT = 0x1c00,
+    PALETTE_BITS_OFF = 0xe3ff,
     DRIFT_SPEED = 0x6000, BUTTON_BACK = 0x8000, BUTTONS_CONFIRM_OR_BACK = 0x9080,
     BUTTONS_CURSOR_OR_LEAVE = 0x9c80, FADE_OUT = 0xff01, NOT_YET = 0xffff,
 };
@@ -49,22 +58,22 @@ static RecompReturn OrderAndHandicapScreen(CpuState *cpu) {
     LdaImm(cpu, 0xdb45, ORDER_LAYOUT);
     GUEST_CALL(JslBody(cpu, 0xdb48, DisplayLayoutLoad));
     LdaImm(cpu, 0xdb4c, 0x8f);
-    LdxImm(cpu, 0xdb4f, 0x8000);
+    LdxImm(cpu, 0xdb4f, ORDER_TILES);
     JSL_AWAY(0xdb52, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xdb56, 0xdc82));
+    GUEST_CALL(QueueUpload(cpu, 0xdb56, ORDER_TILE_UPLOADS));
     LdaImm(cpu, 0xdb5d, 0x92);
-    LdxImm(cpu, 0xdb60, 0xbd26);
+    LdxImm(cpu, 0xdb60, ORDER_TILEMAPS);
     JSL_AWAY(0xdb63, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xdb67, 0xdca3));
+    GUEST_CALL(QueueUpload(cpu, 0xdb67, ORDER_TILEMAP_UPLOADS));
     LdaImm(cpu, 0xdb6e, 0x160);
-    LdxImm(cpu, 0xdb71, 0xf2da);
-    LdyImm(cpu, 0xdb74, 0x400);
+    LdxImm(cpu, 0xdb71, ORDER_COLORS);
+    LdyImm(cpu, 0xdb74, PALETTE);
     Phb(cpu, 0xdb77);
     Mvn(cpu, 0xdb78, 0x98, 0x00);
     Plb(cpu, 0xdb7b);
     SetAbs(cpu, 0xdb7c, PALETTES_CHANGED, 3);
     /* A window from HDMA, and color math for the layer that drifts. */
-    LdaImm(cpu, 0xdb82, 0xdfeb);
+    LdaImm(cpu, 0xdb82, ORDER_WINDOW_TABLE);
     GUEST_CALL(JslGuest(cpu, 0xdb85, AT(KdcHleHdmaStageWindow1)));
     Sep(cpu, 0xdb89, 0x20);
     LdaImm(cpu, 0xdb8b, 0x17);
@@ -79,8 +88,8 @@ static RecompReturn OrderAndHandicapScreen(CpuState *cpu) {
     /* Shuffle eight times for the dice into RANDOM_ORDER. */
     SetAbs(cpu, 0xdba5, RANDOM_ORDER, 0xffff);
     for (unsigned i = 0; i < 7; ++i)
-        StaAbs(cpu, (uint16_t)(0xdbab + 3 * i), (uint16_t)(0x4ddc + 2 * i));
-    StzDp(cpu, 0xdbc0, 0xba);
+        StaAbs(cpu, (uint16_t)(0xdbab + 3 * i), (uint16_t)(RANDOM_ORDER + 2 + 2 * i));
+    StzDp(cpu, 0xdbc0, TIMES_PLACED);
     /* Some random numbers are skipped, by the frame counter. */
     LdaAbs(cpu, 0xdbc2, FRAME_COUNTER);
     AndImm(cpu, 0xdbc5, 0xf);
@@ -98,13 +107,13 @@ static RecompReturn OrderAndHandicapScreen(CpuState *cpu) {
         Tay(cpu, 0xdbd9);
         LdaAbsY(cpu, 0xdbda, RANDOM_ORDER);
         if (!Bpl(cpu, 0xdbdd)) {
-            LdxDp(cpu, 0xdbdf, 0xba);
+            LdxDp(cpu, 0xdbdf, TIMES_PLACED);
             LdaLongX(cpu, 0xdbe1, DIE_TIME_VALUES);
             AndImm(cpu, 0xdbe5, 0xff);
             StaAbsY(cpu, 0xdbe8, RANDOM_ORDER);
-            LdaDp(cpu, 0xdbeb, 0xba);
+            LdaDp(cpu, 0xdbeb, TIMES_PLACED);
             IncA(cpu, 0xdbed);
-            StaDp(cpu, 0xdbee, 0xba);
+            StaDp(cpu, 0xdbee, TIMES_PLACED);
             CmpImm(cpu, 0xdbf0, DIE_TIME_COUNT);
             if (!Bcc(cpu, 0xdbf3)) break;
         }
@@ -120,12 +129,12 @@ static RecompReturn OrderAndHandicapScreen(CpuState *cpu) {
     GUEST_CALL(CreateTask(cpu, 0xdc07, TASK_ORDER_RESULT));
     LdaImm(cpu, 0xdc0e, TASK_ORDER_DIE);
     GUEST_CALL(JslGuest(cpu, 0xdc11, AT(KdcHleTaskCreateScreen)));
-    SetAbsY(cpu, 0xdc15, TASK_WORD_B, 0);
+    SetAbsY(cpu, 0xdc15, DIE_PLAYER, 0);
     LdaAbs(cpu, 0xdc1b, DIE_RESULT);
     StaAbsY(cpu, 0xdc1e, TASK_ANIMATION);
     LdaImm(cpu, 0xdc21, TASK_ORDER_DIE);
     GUEST_CALL(JslGuest(cpu, 0xdc24, AT(KdcHleTaskCreateScreen)));
-    SetAbsY(cpu, 0xdc28, TASK_WORD_B, 2);
+    SetAbsY(cpu, 0xdc28, DIE_PLAYER, PLAYER_2);
     LdaAbs(cpu, 0xdc2e, DIE_RESULT);
     StaAbsY(cpu, 0xdc31, TASK_ANIMATION);
     /* Both dice still roll; there is no result yet. */
@@ -181,7 +190,7 @@ static RecompReturn OrderRoll(CpuState *cpu) {
             JSR_AWAY(0xdcdd, AT(OrderScreenFrame));
             LdaAbs(cpu, 0xdce0, PAD_PRESSED);
             AndImm(cpu, 0xdce3, BUTTON_BACK);
-            if (Bne(cpu, 0xdce6)) goto at_dd19;
+            if (Bne(cpu, 0xdce6)) goto back;
             LdaAbs(cpu, 0xdce8, DICE_ROLLING);
         } while (Bne(cpu, 0xdceb));
         /* The higher number starts: 0 = player 1. */
@@ -202,7 +211,7 @@ static RecompReturn OrderRoll(CpuState *cpu) {
         SetAbs(cpu, 0xdd11, DICE_ROLLING, DICE);
         Bra(cpu, 0xdd17);
     }
-at_dd19:
+back:
     GUEST_CALL(PlaySound(cpu, 0xdd19, SOUND_BACK));
     Sec(cpu, 0xdd20);
     return Rts(cpu, 0xdd21);
@@ -250,7 +259,7 @@ static RecompReturn HandicapMenu(CpuState *cpu) {
             /* Upload the grid once if anything changed. */
             LdaDp(cpu, 0xddae, GRID_CHANGED);
             if (Beq(cpu, 0xddb0)) continue;
-            GUEST_CALL(QueueUpload(cpu, 0xddb2, 0xdee7));
+            GUEST_CALL(QueueUpload(cpu, 0xddb2, GRID_UPLOAD));
             Bra(cpu, 0xddb9);
             continue;
         }
@@ -280,7 +289,7 @@ static RecompReturn HandicapMenu(CpuState *cpu) {
         }
         /* START always ends; A only on EXIT. */
         AndImm(cpu, 0xddea, BUTTONS_CONFIRM);
-        if (Beq(cpu, 0xdded)) goto at_de07;
+        if (Beq(cpu, 0xdded)) goto back;
         AndImm(cpu, 0xddef, BUTTON_START);
         if (Bne(cpu, 0xddf2)) break;
         LdaDp(cpu, 0xddf4, CURSOR_ROW);
@@ -291,7 +300,7 @@ static RecompReturn HandicapMenu(CpuState *cpu) {
     GUEST_CALL(PlaySound(cpu, 0xddfe, SOUND_CHOOSE));
     Clc(cpu, 0xde05);
     return Rts(cpu, 0xde06);
-at_de07:
+back:
     GUEST_CALL(PlaySound(cpu, 0xde07, SOUND_BACK));
     Sec(cpu, 0xde0e);
     return Rts(cpu, 0xde0f);
@@ -301,23 +310,24 @@ at_de07:
 /* $83:DE10: X = player as a word offset, Y = 1 or -1. Change the player's level in the
  * cursor's row, if it stays between 0 and 2; draw it, play the sound and set GRID_CHANGED. */
 static RecompReturn HandicapLevelChange(CpuState *cpu) {
-    StxDp(cpu, 0xde10, 0x00);
-    StyDp(cpu, 0xde12, 0xb0);
+    enum { LEVEL_PLAYER = 0x00, LEVEL_CHANGE = 0xb0, LEVELS = 0xbc };
+    StxDp(cpu, 0xde10, LEVEL_PLAYER);
+    StyDp(cpu, 0xde12, LEVEL_CHANGE);
     /* Pointer to the pair of levels of this row. */
-    SetDp(cpu, 0xde14, 0xbe, 0x7e);
+    SetDp(cpu, 0xde14, LEVELS + 2, 0x7e);
     LdaDp(cpu, 0xde19, CURSOR_ROW);
     LdaWordTable(cpu, 0xde1b, HANDICAP_ADDRESSES);
-    StaDp(cpu, 0xde21, 0xbc);
+    StaDp(cpu, 0xde21, LEVELS);
     /* The new level, unless it leaves 0-2. */
-    LdyDp(cpu, 0xde23, 0x00);
-    LdaDpLongY(cpu, 0xde25, 0xbc);
-    AddDp(cpu, 0xde27, 0xb0);
+    LdyDp(cpu, 0xde23, LEVEL_PLAYER);
+    LdaDpLongY(cpu, 0xde25, LEVELS);
+    AddDp(cpu, 0xde27, LEVEL_CHANGE);
     if (!Bmi(cpu, 0xde2a)) {
         CmpImm(cpu, 0xde2c, HANDICAP_LEVELS);
         if (!Bcs(cpu, 0xde2f)) {
             /* Store and draw it. */
-            StaDpLongY(cpu, 0xde31, 0xbc);
-            LdxDp(cpu, 0xde33, 0x00);
+            StaDpLongY(cpu, 0xde31, LEVELS);
+            LdxDp(cpu, 0xde33, LEVEL_PLAYER);
             GUEST_CALL(JsrGuest(cpu, 0xde35, AT(KdcHleGridSetting)));
             IncDp(cpu, 0xde38, GRID_CHANGED);
             GUEST_CALL(PlaySound(cpu, 0xde3a, SOUND_LEVEL));
@@ -342,17 +352,18 @@ static RecompReturn HandicapRowHighlight(CpuState *cpu) {
     LdaDp(cpu, 0xdecf, CURSOR_ROW);
     LdxImm(cpu, 0xded1, 0);
     GUEST_CALL(JsrGuest(cpu, 0xded4, AT(KdcHleGridMark)));
-    GUEST_CALL(QueueUpload(cpu, 0xded7, 0xdedf));
+    GUEST_CALL(QueueUpload(cpu, 0xded7, GRID_AND_NAMES_UPLOAD));
     return Rts(cpu, 0xdede);
 }
 
 /* $83:DEF0: A = row, X = palette bits. Give the six tiles of a row's name that palette. */
 static RecompReturn HandicapRowPaint(CpuState *cpu) {
-    StxDp(cpu, 0xdef0, 0x00);
+    enum { ROW_PALETTE = 0x00 };
+    StxDp(cpu, 0xdef0, ROW_PALETTE);
     LdaWordTable(cpu, 0xdef2, HANDICAP_ROW_TILES);
     Tay(cpu, 0xdef8);
-    SetDp(cpu, 0xdef9, 0xb8, 0xe3ff);
-    LdxDp(cpu, 0xdefe, 0x00);
+    SetDp(cpu, 0xdef9, GRID_KEEP, PALETTE_BITS_OFF);
+    LdxDp(cpu, 0xdefe, ROW_PALETTE);
     LdaImm(cpu, 0xdf00, 6);
     JmpAbs(cpu, 0xdf03);
     return KdcHleGridPaint(cpu);
@@ -375,6 +386,7 @@ static RecompReturn OrderScreenWait(CpuState *cpu) {
 /* $83:DF77: One frame of the screen: let background 2 drift by 3/8 of a pixel to the left
  * and down, and run the menu frame. */
 static RecompReturn OrderScreenFrame(CpuState *cpu) {
+    enum { DRIFT_PIXELS = 0xb0 };
     GUEST_RESUMABLE {
     /* X grows by 3/8 of a pixel. */
     LdaImm(cpu, 0xdf77, DRIFT_SPEED);
@@ -389,9 +401,9 @@ static RecompReturn OrderScreenFrame(CpuState *cpu) {
     StaAbs(cpu, 0xdf91, DRIFT_Y_FRACTION);
     LdaImm(cpu, 0xdf94, 0);
     AdcImm(cpu, 0xdf97, 0);
-    StaDp(cpu, 0xdf9a, 0xb0);
+    StaDp(cpu, 0xdf9a, DRIFT_PIXELS);
     LdaAbs(cpu, 0xdf9c, BG2_SCROLL_Y);
-    SubDp(cpu, 0xdf9f, 0xb0);
+    SubDp(cpu, 0xdf9f, DRIFT_PIXELS);
     StaAbs(cpu, 0xdfa2, BG2_SCROLL_Y);
     JSL_AWAY(0xdfa5, AT(KdcFlowFrameStep));
     return Rts(cpu, 0xdfa9);
@@ -402,7 +414,7 @@ static RecompReturn OrderScreenFrame(CpuState *cpu) {
 static RecompReturn HandicapClear(CpuState *cpu) {
     SetAbs(cpu, 0xdfaa, POWER_LEVEL, 0);
     for (unsigned i = 0; i < 5; ++i)
-        StaAbs(cpu, (uint16_t)(0xdfb0 + 3 * i), (uint16_t)(0xecfd + 2 * i));
+        StaAbs(cpu, (uint16_t)(0xdfb0 + 3 * i), (uint16_t)(POWER_LEVEL + 2 + 2 * i));
     return Rtl(cpu, 0xdfbf);
 }
 

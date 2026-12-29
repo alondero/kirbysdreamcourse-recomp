@@ -8,19 +8,82 @@
 #include "decomp_course_scenes.h"
 #include "decomp_scene_memory.h"
 #include "decomp_scene_ops.h"
+#include "decomp_intro_pictures.h"
 
 enum {
+    /* Direct page. */
+    STEP_TIMES_TWO = 0x00,
+    UNREAD_WORD = 0x80,                     /* nothing reads this place */
+    SPARK_OFFSET_X = 0xbc, SPARK_OFFSET_Y = 0xbe, LAYER_TABLE = 0xbc,   /* three bytes */
+    DP_LAYOUT = 0xc0, DP_SCREEN_X = 0xc2, LAYOUT_ENTRY = 0xde, LAYOUT_ENTRY_BANK = 0xe0,
+    DP_TASK_ENTRY = 0xde, DP_TASK_ENTRY_BANK = 0xe0,
+
     /* Memory and tables. */
-    BOSS_LAYER_A = 0xed11, BOSS_LAYER_B = 0xed13, BOSS_LAYER_C = 0xed15, BOSS_ORDER_BC = 0xed19,
-   BOSS_ORDER_A = 0xed1b, 
+    LAYOUT_BANK = 0x9e, BOSS_LAYER_A = 0xed11, BOSS_LAYER_B = 0xed13, BOSS_LAYER_C = 0xed15,
+    BOSS_ORDER_BC = 0xed19, BOSS_ORDER_A = 0xed1b,
+    GORDO_PATHS = 0x89c4,                   /* the seven routines */
+    GORDO_BOB_STEPS = 0x84de0f, SPARK_SCATTER_Y = 0x8588ac, FOE_UPDATES = 0x859238,
+    CUP_LAYOUTS = 0x859268, FOE_STAR_LAYOUTS = 0x85987a,
+    FOE_CUP_SHAPES = 0x8681c8,              /* by the variant of the foe */
+    WHISPY_STEPS = 0x8688b2,                /* picture, frames, next step */
+    SPECK_PATHS = 0x868e1a,                 /* X and Y of 12 points for each of three places */
+
+    /* Words of a foe and of the star that it becomes (src/decomp_course_foes.c). */
+    FOE_HIT_BY = TASK_WORD_A, FOE_WAS_HIT = TASK_WORD_E, FOE_TIME_LEFT = TASK_WORD_C,
+    FOE_STEP = TASK_WORD_H, FOE_STEP_TIME = TASK_WORD_D, FOE_LAYOUT = TASK_WORD_I,
+    STAR_LEVEL = TASK_WORD_F, STAR_LEVEL_TIME = TASK_WORD_J, STAR_PICTURE_TIME = TASK_WORD_G,
+    STAR_SPIN = TASK_CLONE_PARENT,
+    FLASH_STEPS_LEFT = TASK_WORD_A, FLASH_HEIGHT = TASK_WORD_B, FLASH_END_Y = TASK_WORD_C,
+    FLASH_PICTURE_TIME = TASK_WORD_D,
+
+    /* Words of a Kirby that the other tasks look at. */
+    SCREEN_MOTION = TASK_WORD_H, KRACKO_SIGNAL = TASK_WORD_D, DIZZY_STARS_END = TASK_WORD_H,
+    FLAMES_END = TASK_WORD_D,
+
+    /* The scroller: speed, and the fractions of the place of the screen. */
+    SCROLL_X_FRACTION = TASK_WORD_A, SCROLL_X = TASK_WORD_D, SCROLL_Y_FRACTION = TASK_WORD_C,
+    SCROLL_Y = TASK_WORD_H, SCROLL_OWNER = TASK_WORD_B, LEFT_FRACTION = TASK_WORD_I,
+    TOP_FRACTION = TASK_WORD_E,
+
+    /* Kracko and his lightning (src/decomp_kracko.c). */
+    KRACKO_OWNER = TASK_WORD_B, KRACKO_STATE = TASK_WORD_D, KRACKO_SHADOW_SHOWN = TASK_WORD_H,
+    KRACKO_SPARES_PLAYER_1 = TASK_WORD_I, KRACKO_SPARES_PLAYER_2 = TASK_WORD_E,
+    KRACKO_DESTROYED = TASK_WORD_G, ITS_KRACKO = TASK_WORD_G,
+    LIGHTNING_STEP_A = TASK_WORD_B, LIGHTNING_TIME_A = TASK_WORD_A,
+    LIGHTNING_LAYOUT_A = TASK_WORD_C, LIGHTNING_STEP_B = TASK_WORD_H,
+    LIGHTNING_TIME_B = TASK_WORD_I, LIGHTNING_LAYOUT_B = TASK_WORD_E,
+    LIGHTNING_SOUND_TIME = TASK_CLONE_PARENT,
+
+    /* Whispy Woods. */
+    WHISPY_REACTION = TASK_WORD_A, WHISPY_REACTION_DELAY = TASK_WORD_C,
+    WHISPY_FACE = TASK_WORD_I, WHISPY_FACE_TIME = TASK_WORD_D, WHISPY_NEXT_STEP = TASK_WORD_H,
+    WHISPY_VANISHES = TASK_WORD_B,
+
+    /* The Gordos. */
+    GORDO_FRAMES_LEFT = TASK_WORD_A, GORDO_PATH = TASK_WORD_A, GORDO_STEP = TASK_WORD_H,
+    GORDO_DIRECTION = TASK_WORD_D, GORDO_SHADOW = TASK_WORD_I,
+
+    /* The others. */
+    KIRBY_TASK = TASK_WORD_B, SPECK_POINT = TASK_WORD_B, SPECK_PATH_END = TASK_WORD_A,
+    SWINGS_LEFT = TASK_WORD_B, FLAME_DELAY = TASK_WORD_B, FLAME_KIRBY = TASK_WORD_H,
+    FLAME_ON_BALL = TASK_WORD_I, FLAME_PLAYER = TASK_WORD_D,
 
     /* Values. */
-    TASK_SMALL_SPARK = 0x27, TASK_PUFF_BURST = 0x3b, TASK_CUP_RIM = 0x4a, TASK_CUP_PART = 0x4b,
+    TASK_SPARK_BIT = 0x27, TASK_PUFF_BURST = 0x3b, TASK_CUP_RIM = 0x4a, TASK_CUP_PART = 0x4b,
     TASK_CUP_MAKER = 0x4e, TASK_CUP_COVER = 0x4f, TASK_SPARK_UP = 0x55, TASK_SPARK_UP_LEFT = 0x56,
     TASK_SPARK_UP_RIGHT = 0x57, TASK_SPARK_LEFT = 0x58, TASK_SPARK_RIGHT = 0x59,
     TASK_SPARK_DOWN_LEFT = 0x5a, TASK_SPARK_DOWN_RIGHT = 0x5b, TASK_LAST_FOE_FALLS = 0x5c,
     TASK_ENEMY_PUFF = 0x5f, TASK_CUP_GLOW = 0x6e, TASK_INTRO_LIGHTNING = 0xcc,
-    TASK_INTRO_GORDO = 0xd0, TASK_INTRO_SPECK = 0xd3,
+    TASK_INTRO_GORDO = 0xd0, TASK_INTRO_SPECK = 0xd3, SLEEP_LONG = 0x7fff, BULB_COLOR = 0xb2,
+    AIMING_COLORS = 0xd3d6,
+    PARASOL_TILES_AGAIN = 0x8410,           /* upload list: the same as PARASOL_OPEN_TILES */
+    LAYOUTS_DEDEDE_BANK = 0x89,
+    LAYOUTS_BULB = 0x8d19,                  /* 0 the speck, 1 the bulb */
+    LAYOUT_GAME_LOGO = 0x90ba, LAYOUTS_PARASOL_GONE = 0x9381, LAYOUTS_FLAME = 0x93e9,
+    LAYOUTS_DIZZY = 0x9445, LAYOUTS_LANDING_DUST = 0x9475, LAYOUT_PARASOL_OPEN = 0xa144,
+    LAYOUTS_DEDEDE = 0xb34b, LAYOUT_TOP_BLOCK = 0xc3fb, LAYOUTS_FOES = 0xc833,
+    LAYOUTS_WHISPY_BURST = 0xcc27, LAYOUTS_GORDO_LEFT = 0xcca7, LAYOUTS_GORDO_RIGHT = 0xccab,
+    LAYOUTS_GORDO_SHADOW = 0xccb7, LAYOUTS_KRACKO = 0xccd3,
 };
 
 static RecompReturn IntroCupFoeDrop(CpuState *cpu);
@@ -29,13 +92,13 @@ static RecompReturn IntroSpeckNextPoint(CpuState *cpu);
 static RecompReturn IntroDededeLayerDraw(CpuState *cpu);
 
 /* $86:8046: Task type $C3, made by IntroFoesBuild: a foe of the scene. TASK_DRIFT_X = its
- * picture, TASK_DRIFT_Y = its variant, TASK_SPEED = height, TASK_WORD_C = frames it acts.
- * Kirby hits it by setting TASK_WORD_E, and it turns into the cup. If its time runs out
+ * picture, TASK_DRIFT_Y = its variant, TASK_SPEED = height, FOE_TIME_LEFT = frames it
+ * acts. Kirby hits it by setting FOE_WAS_HIT, and it turns into the cup. If its time runs out
  * first it is knocked away. */
 static RecompReturn IntroFoeTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Place the foe: its height moves it up on the screen. */
-    SetAbsY(cpu, 0x8046, TASK_LAYOUTS, 0xc833);
+    SetAbsY(cpu, 0x8046, TASK_LAYOUTS, LAYOUTS_FOES);
     SetAbsY(cpu, 0x804c, TASK_SPRITE_BUCKET, 4);
     LdaAbsY(cpu, 0x8052, TASK_SCREEN_Y);
     StaAbsY(cpu, 0x8055, TASK_VELOCITY_Y_FRACTION);
@@ -63,32 +126,32 @@ static RecompReturn IntroFoeTask(CpuState *cpu) {
     AndImm(cpu, 0x8091, 0xff);
     JSL_AWAY(0x8094, AT(TaskSleep));
     /* Clear its state and start its movement script. */
-    SetAbsY(cpu, 0x8098, TASK_WORD_E, 0);
-    StaAbsY(cpu, 0x809e, TASK_WORD_H);
-    StaAbsY(cpu, 0x80a1, TASK_WORD_I);
+    SetAbsY(cpu, 0x8098, FOE_WAS_HIT, 0);
+    StaAbsY(cpu, 0x809e, FOE_STEP);
+    StaAbsY(cpu, 0x80a1, FOE_LAYOUT);
     IncA(cpu, 0x80a4);
-    StaAbsY(cpu, 0x80a5, TASK_WORD_D);
+    StaAbsY(cpu, 0x80a5, FOE_STEP_TIME);
     LdaAbsY(cpu, 0x80a8, TASK_DRIFT_X);
-    LdaWordTable(cpu, 0x80ab, 0x859238);
+    LdaWordTable(cpu, 0x80ab, FOE_UPDATES);
     StaAbsY(cpu, 0x80b1, TASK_CALLBACK_PC);
     SetAbsY(cpu, 0x80b4, TASK_CALLBACK_BANK, 0x85);
     do {
         /* Act until Kirby hits it or its time is over. */
         SLEEP(0x80ba, 0);
         Tyx(cpu, 0x80c1);
-        LdaAbsY(cpu, 0x80c2, TASK_WORD_E);
-        if (Bne(cpu, 0x80c5)) goto at_80cf;
-        DecAbsX(cpu, 0x80c7, TASK_WORD_C);
+        LdaAbsY(cpu, 0x80c2, FOE_WAS_HIT);
+        if (Bne(cpu, 0x80c5)) goto hit;
+        DecAbsX(cpu, 0x80c7, FOE_TIME_LEFT);
     } while (Bne(cpu, 0x80ca));
     JmpAbs(cpu, 0x80cc);
-    goto at_8162;
-at_80cf:
+    goto time_over;
+hit:
     /* Hit: load the cup pictures for its slope and let it fall. */
     LdaImm(cpu, 0x80cf, 0xe);
     JSL_AWAY(0x80d2, AT(GraphicsLoad));
     LdyDp(cpu, 0x80d6, DP_TASK);
     LdaAbsY(cpu, 0x80d8, TASK_DRIFT_Y);
-    LdaWordTable(cpu, 0x80db, 0x8681c8);
+    LdaWordTable(cpu, 0x80db, FOE_CUP_SHAPES);
     StaAbs(cpu, 0x80e1, CUP_SHAPE);
     LdaImm(cpu, 0x80e4, 0);
     JSL_AWAY(0x80e7, AT(BackdropDecodeStart));
@@ -105,7 +168,7 @@ at_80cf:
     /* Open the cup there. This task draws the cup from now on. */
     JSR_AWAY(0x8108, AT(IntroCupAppear));
     LdaAbs(cpu, 0x810b, CUP_SHAPE);
-    LdaWordTable(cpu, 0x810e, 0x859268);
+    LdaWordTable(cpu, 0x810e, CUP_LAYOUTS);
     StaAbsY(cpu, 0x8114, TASK_LAYOUTS);
     SetAbsY(cpu, 0x8117, TASK_SPRITE_BUCKET, 9);
     SetAbsY(cpu, 0x811d, TASK_ANIMATION, 0);
@@ -123,10 +186,10 @@ at_80cf:
     StaAbsY(cpu, 0x8147, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0x814a, TASK_VELOCITY_Y_FRACTION);
     LdyDp(cpu, 0x814d, DP_TASK);
-    SetAbsY(cpu, 0x814f, TASK_DELAY, 0x7fff);
+    SetAbsY(cpu, 0x814f, TASK_DELAY, SLEEP_LONG);
     SetTaskResumeHere(cpu, 0x8155, IntroFoeTask);
     return Rtl(cpu, 0x8161);
-at_8162:
+time_over:
     /* Time is over: a puff, and it flies off. */
     SetAbsY(cpu, 0x8162, TASK_ANIMATION, 0);
     LdaAbsY(cpu, 0x8168, TASK_SCREEN_X);
@@ -136,14 +199,14 @@ at_8162:
     LdaImm(cpu, 0x8170, TASK_ENEMY_PUFF);
     GUEST_CALL(JslGuest(cpu, 0x8173, AT(KdcHleTaskCreateWorld)));
     LdyDp(cpu, 0x8177, DP_TASK);
-    LdaAbsY(cpu, 0x8179, TASK_WORD_A);
-    LdaWordTable(cpu, 0x817c, 0x85987a);
+    LdaAbsY(cpu, 0x8179, FOE_HIT_BY);
+    LdaWordTable(cpu, 0x817c, FOE_STAR_LAYOUTS);
     StaAbsY(cpu, 0x8182, TASK_LAYOUTS);
-    SetAbsY(cpu, 0x8185, TASK_WORD_F, 0);
+    SetAbsY(cpu, 0x8185, STAR_LEVEL, 0);
     IncA(cpu, 0x818b);
-    StaAbsY(cpu, 0x818c, TASK_WORD_J);
-    StaAbsY(cpu, 0x818f, TASK_WORD_G);
-    SetAbsY(cpu, 0x8192, TASK_CLONE_PARENT, 0xffff);
+    StaAbsY(cpu, 0x818c, STAR_LEVEL_TIME);
+    StaAbsY(cpu, 0x818f, STAR_PICTURE_TIME);
+    SetAbsY(cpu, 0x8192, STAR_SPIN, 0xffff);
     SetAbsY(cpu, 0x8198, TASK_VELOCITY_X, 0);
     StaAbsY(cpu, 0x819e, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0x81a1, TASK_VELOCITY_X_FRACTION);
@@ -151,7 +214,7 @@ at_8162:
     /* The knocked foe moves by itself. */
     SetTaskUpdate(cpu, 0x81a7, AT(FoeStarUpdate));
     LdyDp(cpu, 0x81b3, DP_TASK);
-    SetAbsY(cpu, 0x81b5, TASK_DELAY, 0x7fff);
+    SetAbsY(cpu, 0x81b5, TASK_DELAY, SLEEP_LONG);
     SetTaskResumeHere(cpu, 0x81bb, IntroFoeTask);
     return Rtl(cpu, 0x81c7);
     }
@@ -178,7 +241,7 @@ static RecompReturn IntroCupFoeDrop(CpuState *cpu) {
     LdaAbsX(cpu, 0x81f6, TASK_SCREEN_Y);
     StaAbsY(cpu, 0x81f9, TASK_SCREEN_Y);
     LdaAbsX(cpu, 0x81fc, TASK_SPEED);
-    StaAbsY(cpu, 0x81ff, TASK_WORD_B);
+    StaAbsY(cpu, 0x81ff, FLASH_HEIGHT);
     Xba(cpu, 0x8202);
     Sep(cpu, 0x8203, 0x20);
     /* Its height in pixels, 16 for each level. */
@@ -187,14 +250,14 @@ static RecompReturn IntroCupFoeDrop(CpuState *cpu) {
     StaLong(cpu, 0x8209, WRMPYA);
     LdaAbsX(cpu, 0x820d, TASK_SCREEN_Y);
     AddLong(cpu, 0x8210, RDMPYL);
-    StaAbsY(cpu, 0x8215, TASK_WORD_C);
-    LdaAbsY(cpu, 0x8218, TASK_WORD_B);
+    StaAbsY(cpu, 0x8215, FLASH_END_Y);
+    LdaAbsY(cpu, 0x8218, FLASH_HEIGHT);
     Tax(cpu, 0x821b);
     LdaLongX(cpu, 0x821c, CUP_FLASH_FRAMES);
     AndImm(cpu, 0x8220, 0xff);
-    StaAbsY(cpu, 0x8223, TASK_WORD_A);
+    StaAbsY(cpu, 0x8223, FLASH_STEPS_LEFT);
     /* Hide the foe itself. */
-    SetAbsY(cpu, 0x8226, TASK_WORD_D, 0);
+    SetAbsY(cpu, 0x8226, FLASH_PICTURE_TIME, 0);
     LdxAbs(cpu, 0x822c, FOE_OBJECTS);
     SetAbsX(cpu, 0x822f, TASK_ANIMATION, 0xffff);
     LdxAbs(cpu, 0x8235, FOE_OBJECTS);
@@ -251,33 +314,33 @@ static RecompReturn IntroCupAppear(CpuState *cpu) {
     }
 }
 
-/* $86:82B2: Task type $CA. Scrolls the screen by TASK_WORD_D:TASK_WORD_A and
- * TASK_WORD_H:TASK_WORD_C pixels per frame. The task in TASK_WORD_B controls it with its
- * TASK_WORD_H: 0 ends it, 1 pauses it, 2 scrolls. */
+/* $86:82B2: Task type $CA. Scrolls the screen by SCROLL_X and SCROLL_Y pixels per frame,
+ * each with a fraction. The task in SCROLL_OWNER controls it with its SCREEN_MOTION: 0 ends
+ * it, 1 pauses it, 2 scrolls. */
 static RecompReturn IntroScrollerTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0x82b2, TASK_WORD_I, 0);
-    StaAbsY(cpu, 0x82b8, TASK_WORD_E);
+    SetAbsY(cpu, 0x82b2, LEFT_FRACTION, 0);
+    StaAbsY(cpu, 0x82b8, TOP_FRACTION);
     for (;;) {
         /* What does the owner want? */
-        LdxAbsY(cpu, 0x82bb, TASK_WORD_B);
-        LdaAbsX(cpu, 0x82be, TASK_WORD_H);
+        LdxAbsY(cpu, 0x82bb, SCROLL_OWNER);
+        LdaAbsX(cpu, 0x82be, SCREEN_MOTION);
         if (Beq(cpu, 0x82c1)) break;
         CmpImm(cpu, 0x82c3, 1);
         if (!Beq(cpu, 0x82c6)) {
             /* Move both layers of the screen. */
-            LdaAbsY(cpu, 0x82c8, TASK_WORD_I);
-            SubAbsY(cpu, 0x82cb, TASK_WORD_A);
-            StaAbsY(cpu, 0x82cf, TASK_WORD_I);
-            LdaAbs(cpu, 0x82d2, 0x86);
-            SbcAbsY(cpu, 0x82d5, TASK_WORD_D);
-            StaAbs(cpu, 0x82d8, 0x86);
-            LdaAbsY(cpu, 0x82db, TASK_WORD_E);
-            SubAbsY(cpu, 0x82de, TASK_WORD_C);
-            StaAbsY(cpu, 0x82e2, TASK_WORD_E);
-            LdaAbs(cpu, 0x82e5, 0x88);
-            SbcAbsY(cpu, 0x82e8, TASK_WORD_H);
-            StaAbs(cpu, 0x82eb, 0x88);
+            LdaAbsY(cpu, 0x82c8, LEFT_FRACTION);
+            SubAbsY(cpu, 0x82cb, SCROLL_X_FRACTION);
+            StaAbsY(cpu, 0x82cf, LEFT_FRACTION);
+            LdaAbs(cpu, 0x82d2, SCREEN_LEFT);
+            SbcAbsY(cpu, 0x82d5, SCROLL_X);
+            StaAbs(cpu, 0x82d8, SCREEN_LEFT);
+            LdaAbsY(cpu, 0x82db, TOP_FRACTION);
+            SubAbsY(cpu, 0x82de, SCROLL_Y_FRACTION);
+            StaAbsY(cpu, 0x82e2, TOP_FRACTION);
+            LdaAbs(cpu, 0x82e5, SCREEN_TOP);
+            SbcAbsY(cpu, 0x82e8, SCROLL_Y);
+            StaAbs(cpu, 0x82eb, SCREEN_TOP);
         }
         SLEEP(0x82ee, 0);
         Bra(cpu, 0x82f5);
@@ -287,12 +350,12 @@ static RecompReturn IntroScrollerTask(CpuState *cpu) {
     }
 }
 
-/* $86:82FD: Task type $C4. Draws one fixed picture at the lower right of the screen for the
- * whole scene. What it shows is unknown. */
+/* $86:82FD: Task type $C4. Draws the logo of the game, "Kirby's Dream Course", at the lower
+ * right of the screen for the whole scene. */
 static RecompReturn IntroPictureTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     for (;;) {
-        SetDp(cpu, 0x82fd, 0xc0, 0x90ba);
+        SetDp(cpu, 0x82fd, DP_LAYOUT, LAYOUT_GAME_LOGO);
         LdaImm(cpu, 0x8302, 0);
         LdxImm(cpu, 0x8305, 0xd8);
         LdyImm(cpu, 0x8308, 0xc2);
@@ -315,19 +378,19 @@ static RecompReturn IntroSparksTask(CpuState *cpu) {
             GUEST_CALL(JslGuest(cpu, 0x832c, AT(KdcHleRandom)));
             /* One of 16 places around the ball. */
             AndImm(cpu, 0x8330, 0xf);
-            LdaWordTable(cpu, 0x8333, 0x8588ac);
-            StaDp(cpu, 0x8339, 0xbe);
+            LdaWordTable(cpu, 0x8333, SPARK_SCATTER_Y);
+            StaDp(cpu, 0x8339, SPARK_OFFSET_Y);
             LdaLongX(cpu, 0x833b, SPARK_SCATTER_X);
-            StaDp(cpu, 0x833f, 0xbc);
+            StaDp(cpu, 0x833f, SPARK_OFFSET_X);
             LdxAbs(cpu, 0x8341, TURN_PLAYER);
             LdaAbsX(cpu, 0x8344, BALL_SPRITE_Y);
             SubImm(cpu, 0x8347, 6);
-            AddDp(cpu, 0x834b, 0xbe);
+            AddDp(cpu, 0x834b, SPARK_OFFSET_Y);
             Tay(cpu, 0x834e);
             LdaAbsX(cpu, 0x834f, BALL_SPRITE_X);
-            AddDp(cpu, 0x8352, 0xbc);
+            AddDp(cpu, 0x8352, SPARK_OFFSET_X);
             Tax(cpu, 0x8355);
-            LdaImm(cpu, 0x8356, TASK_SMALL_SPARK);
+            LdaImm(cpu, 0x8356, TASK_SPARK_BIT);
             GUEST_CALL(JslGuest(cpu, 0x8359, AT(KdcHleTaskCreateScreen)));
             LdyDp(cpu, 0x835d, DP_TASK);
             DecTask(cpu, 0x835f, TASK_LOOPS);
@@ -356,12 +419,12 @@ static RecompReturn IntroParasolClosesTask(CpuState *cpu) {
     LdaAbsY(cpu, 0x838a, TASK_SCREEN_Y);
     AddImm(cpu, 0x838d, 0xffec);
     StaAbsY(cpu, 0x8391, TASK_SCREEN_Y);
-    GUEST_CALL(QueueUpload(cpu, 0x8394, 0x8410));
+    GUEST_CALL(QueueUpload(cpu, 0x8394, PARASOL_TILES_AGAIN));
     LdyDp(cpu, 0x839b, DP_TASK);
     /* For the first picture the parasol is still drawn. */
     SetTaskUpdate(cpu, 0x839d, AT(KdcHleSpriteDrawScreen));
     SetTaskDraw(cpu, 0x83a9, AT(IntroParasolDraw));
-    SetAbsY(cpu, 0x83b5, TASK_LAYOUTS, 0x9381);
+    SetAbsY(cpu, 0x83b5, TASK_LAYOUTS, LAYOUTS_PARASOL_GONE);
     SetAbsY(cpu, 0x83bb, TASK_ANIMATION, 0);
     SLEEP(0x83c1, 3);
     /* Now only the stars. */
@@ -380,7 +443,7 @@ static RecompReturn IntroParasolClosesTask(CpuState *cpu) {
 
 /* $86:83FB: Y = task, a draw routine. Draws the open parasol at the place of the task. */
 static RecompReturn IntroParasolDraw(CpuState *cpu) {
-    SetDp(cpu, 0x83fb, 0xc0, 0xa144);
+    SetDp(cpu, 0x83fb, DP_LAYOUT, LAYOUT_PARASOL_OPEN);
     LdaAbsY(cpu, 0x8400, TASK_SPRITE_BUCKET);
     Pha(cpu, 0x8403);
     LdxAbsY(cpu, 0x8404, TASK_SCREEN_X);
@@ -393,38 +456,38 @@ static RecompReturn IntroParasolDraw(CpuState *cpu) {
 /* $86:8421: Y = task. Sets the pictures of Kracko and clears the state of his script. */
 static RecompReturn IntroKrackoInit(CpuState *cpu) {
     SetTaskDraw(cpu, 0x8421, AT(KrackoDraw));
-    SetAbsY(cpu, 0x842d, TASK_LAYOUTS, 0xccd3);
-    SetAbsY(cpu, 0x8433, TASK_WORD_H, 1);
-    SetAbsY(cpu, 0x8439, TASK_WORD_D, 0);
-    StaAbsY(cpu, 0x843f, TASK_WORD_I);
-    StaAbsY(cpu, 0x8442, TASK_WORD_E);
+    SetAbsY(cpu, 0x842d, TASK_LAYOUTS, LAYOUTS_KRACKO);
+    SetAbsY(cpu, 0x8433, KRACKO_SHADOW_SHOWN, 1);
+    SetAbsY(cpu, 0x8439, KRACKO_STATE, 0);
+    StaAbsY(cpu, 0x843f, KRACKO_SPARES_PLAYER_1);
+    StaAbsY(cpu, 0x8442, KRACKO_SPARES_PLAYER_2);
     StaAbsY(cpu, 0x8445, TASK_ANIMATION);
-    StaAbsY(cpu, 0x8448, TASK_WORD_G);
+    StaAbsY(cpu, 0x8448, KRACKO_DESTROYED);
     return Rts(cpu, 0x844b);
 }
 
 /* $86:844C: Y = task. Draw callback: the picture TASK_ANIMATION of the list in TASK_LAYOUTS,
- * and a second fixed layout under it if TASK_WORD_H is not zero. Nothing is known to call
+ * and a second fixed layout under it if KRACKO_SHADOW_SHOWN is not zero. Nothing is known to call
  * it. */
 static RecompReturn IntroDrawWithShade(CpuState *cpu) {
     LdaAbsY(cpu, 0x844c, TASK_ANIMATION);
     AslA(cpu, 0x844f);
     AddAbsY(cpu, 0x8450, TASK_LAYOUTS);
-    StaDp(cpu, 0x8454, 0xde);
-    LdaAbs(cpu, 0x8456, 0x9e);
-    StaDp(cpu, 0x8459, 0xe0);
-    LdaDpLong(cpu, 0x845b, 0xde);
-    StaDp(cpu, 0x845d, 0xc0);
+    StaDp(cpu, 0x8454, LAYOUT_ENTRY);
+    LdaAbs(cpu, 0x8456, LAYOUT_BANK);
+    StaDp(cpu, 0x8459, LAYOUT_ENTRY_BANK);
+    LdaDpLong(cpu, 0x845b, LAYOUT_ENTRY);
+    StaDp(cpu, 0x845d, DP_LAYOUT);
     LdxAbsY(cpu, 0x845f, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8462, TASK_SCREEN_Y);
     Tay(cpu, 0x8465);
     LdaImm(cpu, 0x8466, 4);
     GUEST_CALL(JslGuest(cpu, 0x8469, AT(KdcHleSpriteSubmitWorld)));
     LdyDp(cpu, 0x846d, DP_TASK);
-    LdaAbsY(cpu, 0x846f, TASK_WORD_H);
+    LdaAbsY(cpu, 0x846f, KRACKO_SHADOW_SHOWN);
     if (!Bne(cpu, 0x8472)) return Rtl(cpu, 0x8474);
     LdaLong(cpu, 0x8475, KRACKO_SHADOW_LAYOUT);
-    StaDp(cpu, 0x8479, 0xc0);
+    StaDp(cpu, 0x8479, DP_LAYOUT);
     LdxAbsY(cpu, 0x847b, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x847e, TASK_SCREEN_Y);
     Tay(cpu, 0x8481);
@@ -432,8 +495,8 @@ static RecompReturn IntroDrawWithShade(CpuState *cpu) {
     return JmlBody(cpu, 0x8485, KdcHleSpriteSubmitWorld);
 }
 
-/* $86:8489: Task type $CB: Kracko. He moves his eye until the task in TASK_WORD_B sets its
- * TASK_WORD_D; then he throws lightning and clears that word again. */
+/* $86:8489: Task type $CB: Kracko. He moves his eye until the task in KRACKO_OWNER sets its
+ * KRACKO_SIGNAL; then he throws lightning and clears that word again. */
 static RecompReturn IntroKrackoTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0x8489, IntroKrackoInit));
@@ -443,8 +506,8 @@ static RecompReturn IntroKrackoTask(CpuState *cpu) {
         SLEEP(0x8492, 5);
         SetAbsY(cpu, 0x8499, TASK_ANIMATION, 1);
         SLEEP(0x849f, 5);
-        LdxAbsY(cpu, 0x84a6, TASK_WORD_B);
-        LdaAbsX(cpu, 0x84a9, TASK_WORD_D);
+        LdxAbsY(cpu, 0x84a6, KRACKO_OWNER);
+        LdaAbsX(cpu, 0x84a9, KRACKO_SIGNAL);
         if (!Beq(cpu, 0x84ac)) {
             JmpAbs(cpu, 0x84ae);
         } else {
@@ -452,8 +515,8 @@ static RecompReturn IntroKrackoTask(CpuState *cpu) {
             SLEEP(0x84b7, 5);
             SetAbsY(cpu, 0x84be, TASK_ANIMATION, 1);
             SLEEP(0x84c4, 5);
-            LdxAbsY(cpu, 0x84cb, TASK_WORD_B);
-            LdaAbsX(cpu, 0x84ce, TASK_WORD_D);
+            LdxAbsY(cpu, 0x84cb, KRACKO_OWNER);
+            LdaAbsX(cpu, 0x84ce, KRACKO_SIGNAL);
             if (!Bne(cpu, 0x84d1)) {
                 JmpAbs(cpu, 0x84d3);
                 continue;
@@ -481,23 +544,23 @@ static RecompReturn IntroKrackoTask(CpuState *cpu) {
     LdaAbsX(cpu, 0x8519, TASK_SCREEN_Y);
     StaAbsY(cpu, 0x851c, TASK_SCREEN_Y);
     Txa(cpu, 0x851f);
-    StaAbsY(cpu, 0x8520, TASK_WORD_G);
+    StaAbsY(cpu, 0x8520, ITS_KRACKO);
     Txy(cpu, 0x8523);
     SetAbsY(cpu, 0x8524, TASK_LOOPS, 0xc);
     for (;;) {
         /* Thirteen flashes between two pictures. */
-        SetAbsY(cpu, 0x852a, TASK_WORD_H, 1);
+        SetAbsY(cpu, 0x852a, KRACKO_SHADOW_SHOWN, 1);
         SetAbsY(cpu, 0x8530, TASK_ANIMATION, 0);
         SLEEP(0x8536, 0);
-        SetAbsY(cpu, 0x853d, TASK_WORD_H, 0);
+        SetAbsY(cpu, 0x853d, KRACKO_SHADOW_SHOWN, 0);
         SetAbsY(cpu, 0x8543, TASK_ANIMATION, 0);
         SLEEP(0x8549, 0);
         SetAbsY(cpu, 0x8550, TASK_ANIMATION, 3);
         SLEEP(0x8556, 1);
-        SetAbsY(cpu, 0x855d, TASK_WORD_H, 1);
+        SetAbsY(cpu, 0x855d, KRACKO_SHADOW_SHOWN, 1);
         SetAbsY(cpu, 0x8563, TASK_ANIMATION, 2);
         SLEEP(0x8569, 0);
-        SetAbsY(cpu, 0x8570, TASK_WORD_H, 0);
+        SetAbsY(cpu, 0x8570, KRACKO_SHADOW_SHOWN, 0);
         SetAbsY(cpu, 0x8576, TASK_ANIMATION, 2);
         SLEEP(0x857c, 0);
         SetAbsY(cpu, 0x8583, TASK_ANIMATION, 3);
@@ -507,13 +570,13 @@ static RecompReturn IntroKrackoTask(CpuState *cpu) {
         JmpAbs(cpu, 0x8596);
     }
     /* Done: tell the owner and go back to looking around. */
-    SetAbsY(cpu, 0x8599, TASK_WORD_H, 1);
-    LdxAbsY(cpu, 0x859f, TASK_WORD_B);
-    SetAbsX(cpu, 0x85a2, TASK_WORD_D, 0);
+    SetAbsY(cpu, 0x8599, KRACKO_SHADOW_SHOWN, 1);
+    LdxAbsY(cpu, 0x859f, KRACKO_OWNER);
+    SetAbsX(cpu, 0x85a2, KRACKO_SIGNAL, 0);
     LdaAbsY(cpu, 0x85a8, TASK_RETURN_PC);
-    StaDp(cpu, 0x85ab, 0xde);
+    StaDp(cpu, 0x85ab, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x85ad, TASK_RETURN_BANK);
-    StaDp(cpu, 0x85b0, 0xe0);
+    StaDp(cpu, 0x85b0, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x85b2, TASK_ENTRY);
     }
 }
@@ -524,13 +587,13 @@ static RecompReturn IntroLightningTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Both lists start at their first step. */
     SetTaskDraw(cpu, 0x85b5, AT(IntroLightningDraw));
-    SetAbsX(cpu, 0x85c1, TASK_WORD_B, 0xffff);
-    StaAbsX(cpu, 0x85c7, TASK_WORD_H);
-    SetAbsX(cpu, 0x85ca, TASK_WORD_A, 1);
-    StaAbsX(cpu, 0x85d0, TASK_WORD_I);
-    StaAbsX(cpu, 0x85d3, TASK_CLONE_PARENT);
-    StzAbsX(cpu, 0x85d6, TASK_WORD_C);
-    StzAbsX(cpu, 0x85d9, TASK_WORD_E);
+    SetAbsX(cpu, 0x85c1, LIGHTNING_STEP_A, 0xffff);
+    StaAbsX(cpu, 0x85c7, LIGHTNING_STEP_B);
+    SetAbsX(cpu, 0x85ca, LIGHTNING_TIME_A, 1);
+    StaAbsX(cpu, 0x85d0, LIGHTNING_TIME_B);
+    StaAbsX(cpu, 0x85d3, LIGHTNING_SOUND_TIME);
+    StzAbsX(cpu, 0x85d6, LIGHTNING_LAYOUT_A);
+    StzAbsX(cpu, 0x85d9, LIGHTNING_LAYOUT_B);
     LdyDp(cpu, 0x85dc, DP_TASK);
     /* The seven sparks, all at the same place and with the same owner. */
     LdxAbsY(cpu, 0x85de, TASK_SCREEN_X);
@@ -539,8 +602,8 @@ static RecompReturn IntroLightningTask(CpuState *cpu) {
     LdaImm(cpu, 0x85e5, TASK_SPARK_UP);
     GUEST_CALL(JslGuest(cpu, 0x85e8, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0x85ec, DP_TASK);
-    LdaAbsX(cpu, 0x85ee, TASK_WORD_G);
-    StaAbsY(cpu, 0x85f1, TASK_WORD_G);
+    LdaAbsX(cpu, 0x85ee, ITS_KRACKO);
+    StaAbsY(cpu, 0x85f1, ITS_KRACKO);
     LdyDp(cpu, 0x85f4, DP_TASK);
     LdxAbsY(cpu, 0x85f6, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x85f9, TASK_SCREEN_Y);
@@ -548,8 +611,8 @@ static RecompReturn IntroLightningTask(CpuState *cpu) {
     LdaImm(cpu, 0x85fd, TASK_SPARK_UP_LEFT);
     GUEST_CALL(JslGuest(cpu, 0x8600, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0x8604, DP_TASK);
-    LdaAbsX(cpu, 0x8606, TASK_WORD_G);
-    StaAbsY(cpu, 0x8609, TASK_WORD_G);
+    LdaAbsX(cpu, 0x8606, ITS_KRACKO);
+    StaAbsY(cpu, 0x8609, ITS_KRACKO);
     LdyDp(cpu, 0x860c, DP_TASK);
     LdxAbsY(cpu, 0x860e, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8611, TASK_SCREEN_Y);
@@ -557,8 +620,8 @@ static RecompReturn IntroLightningTask(CpuState *cpu) {
     LdaImm(cpu, 0x8615, TASK_SPARK_UP_RIGHT);
     GUEST_CALL(JslGuest(cpu, 0x8618, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0x861c, DP_TASK);
-    LdaAbsX(cpu, 0x861e, TASK_WORD_G);
-    StaAbsY(cpu, 0x8621, TASK_WORD_G);
+    LdaAbsX(cpu, 0x861e, ITS_KRACKO);
+    StaAbsY(cpu, 0x8621, ITS_KRACKO);
     LdyDp(cpu, 0x8624, DP_TASK);
     LdxAbsY(cpu, 0x8626, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8629, TASK_SCREEN_Y);
@@ -566,8 +629,8 @@ static RecompReturn IntroLightningTask(CpuState *cpu) {
     LdaImm(cpu, 0x862d, TASK_SPARK_LEFT);
     GUEST_CALL(JslGuest(cpu, 0x8630, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0x8634, DP_TASK);
-    LdaAbsX(cpu, 0x8636, TASK_WORD_G);
-    StaAbsY(cpu, 0x8639, TASK_WORD_G);
+    LdaAbsX(cpu, 0x8636, ITS_KRACKO);
+    StaAbsY(cpu, 0x8639, ITS_KRACKO);
     LdyDp(cpu, 0x863c, DP_TASK);
     LdxAbsY(cpu, 0x863e, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8641, TASK_SCREEN_Y);
@@ -575,8 +638,8 @@ static RecompReturn IntroLightningTask(CpuState *cpu) {
     LdaImm(cpu, 0x8645, TASK_SPARK_RIGHT);
     GUEST_CALL(JslGuest(cpu, 0x8648, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0x864c, DP_TASK);
-    LdaAbsX(cpu, 0x864e, TASK_WORD_G);
-    StaAbsY(cpu, 0x8651, TASK_WORD_G);
+    LdaAbsX(cpu, 0x864e, ITS_KRACKO);
+    StaAbsY(cpu, 0x8651, ITS_KRACKO);
     LdyDp(cpu, 0x8654, DP_TASK);
     LdxAbsY(cpu, 0x8656, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8659, TASK_SCREEN_Y);
@@ -584,8 +647,8 @@ static RecompReturn IntroLightningTask(CpuState *cpu) {
     LdaImm(cpu, 0x865d, TASK_SPARK_DOWN_LEFT);
     GUEST_CALL(JslGuest(cpu, 0x8660, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0x8664, DP_TASK);
-    LdaAbsX(cpu, 0x8666, TASK_WORD_G);
-    StaAbsY(cpu, 0x8669, TASK_WORD_G);
+    LdaAbsX(cpu, 0x8666, ITS_KRACKO);
+    StaAbsY(cpu, 0x8669, ITS_KRACKO);
     LdyDp(cpu, 0x866c, DP_TASK);
     LdxAbsY(cpu, 0x866e, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8671, TASK_SCREEN_Y);
@@ -593,8 +656,8 @@ static RecompReturn IntroLightningTask(CpuState *cpu) {
     LdaImm(cpu, 0x8675, TASK_SPARK_DOWN_RIGHT);
     GUEST_CALL(JslGuest(cpu, 0x8678, AT(KdcHleTaskCreateWorld)));
     LdxDp(cpu, 0x867c, DP_TASK);
-    LdaAbsX(cpu, 0x867e, TASK_WORD_G);
-    StaAbsY(cpu, 0x8681, TASK_WORD_G);
+    LdaAbsX(cpu, 0x867e, ITS_KRACKO);
+    StaAbsY(cpu, 0x8681, ITS_KRACKO);
     /* It ends after this time. */
     SLEEP(0x8684, 95);
     LdyDp(cpu, 0x868b, DP_TASK);
@@ -602,14 +665,14 @@ static RecompReturn IntroLightningTask(CpuState *cpu) {
     }
 }
 
-/* $86:8691: X = task, a draw routine. Steps two endless lists of picture and time, at
- * $84:E7DF and $84:E801, and draws the current picture of both. */
+/* $86:8691: X = task, a draw routine. Steps two endless lists of picture and time,
+ * LIGHTNING_LAYOUTS_A and LIGHTNING_LAYOUTS_B, and draws the current picture of both. */
 static RecompReturn IntroLightningDraw(CpuState *cpu) {
     /* The first list: next step when its time is over. */
-    DecTask(cpu, 0x8691, TASK_WORD_A);
+    DecTask(cpu, 0x8691, LIGHTNING_TIME_A);
     if (!Bne(cpu, 0x8695)) {
-        IncAbsX(cpu, 0x8697, TASK_WORD_B);
-        LdaAbsX(cpu, 0x869a, TASK_WORD_B);
+        IncAbsX(cpu, 0x8697, LIGHTNING_STEP_A);
+        LdaAbsX(cpu, 0x869a, LIGHTNING_STEP_A);
         AslA(cpu, 0x869d);
         AslA(cpu, 0x869e);
         Tax(cpu, 0x869f);
@@ -617,20 +680,20 @@ static RecompReturn IntroLightningDraw(CpuState *cpu) {
             LdaLongX(cpu, 0x86a0, LIGHTNING_LAYOUTS_A);
             CmpImm(cpu, 0x86a4, 0xffff);
             if (Bne(cpu, 0x86a7)) break;
-            SetAbsY(cpu, 0x86a9, TASK_WORD_B, 0);
+            SetAbsY(cpu, 0x86a9, LIGHTNING_STEP_A, 0);
             Tax(cpu, 0x86af);
             Bra(cpu, 0x86b0);
         }
-        StaAbsY(cpu, 0x86b2, TASK_WORD_C);
+        StaAbsY(cpu, 0x86b2, LIGHTNING_LAYOUT_A);
         LdaLongX(cpu, 0x86b5, LIGHTNING_TIMES_A);
-        StaAbsY(cpu, 0x86b9, TASK_WORD_A);
+        StaAbsY(cpu, 0x86b9, LIGHTNING_TIME_A);
     }
     /* The second list, the same way. */
     LdxDp(cpu, 0x86bc, DP_TASK);
-    DecAbsX(cpu, 0x86be, TASK_WORD_I);
+    DecAbsX(cpu, 0x86be, LIGHTNING_TIME_B);
     if (!Bne(cpu, 0x86c1)) {
-        IncAbsX(cpu, 0x86c3, TASK_WORD_H);
-        LdaAbsX(cpu, 0x86c6, TASK_WORD_H);
+        IncAbsX(cpu, 0x86c3, LIGHTNING_STEP_B);
+        LdaAbsX(cpu, 0x86c6, LIGHTNING_STEP_B);
         AslA(cpu, 0x86c9);
         AslA(cpu, 0x86ca);
         Tax(cpu, 0x86cb);
@@ -638,18 +701,18 @@ static RecompReturn IntroLightningDraw(CpuState *cpu) {
             LdaLongX(cpu, 0x86cc, LIGHTNING_LAYOUTS_B);
             CmpImm(cpu, 0x86d0, 0xffff);
             if (Bne(cpu, 0x86d3)) break;
-            SetAbsY(cpu, 0x86d5, TASK_WORD_H, 0);
+            SetAbsY(cpu, 0x86d5, LIGHTNING_STEP_B, 0);
             Tax(cpu, 0x86db);
             Bra(cpu, 0x86dc);
         }
-        StaAbsY(cpu, 0x86de, TASK_WORD_E);
+        StaAbsY(cpu, 0x86de, LIGHTNING_LAYOUT_B);
         LdaLongX(cpu, 0x86e1, LIGHTNING_TIMES_B);
-        StaAbsY(cpu, 0x86e5, TASK_WORD_I);
+        StaAbsY(cpu, 0x86e5, LIGHTNING_TIME_B);
     }
     /* Draw the first picture if there is one, then the second. */
-    LdaAbsY(cpu, 0x86e8, TASK_WORD_C);
+    LdaAbsY(cpu, 0x86e8, LIGHTNING_LAYOUT_A);
     if (!Beq(cpu, 0x86eb)) {
-        StaDp(cpu, 0x86ed, 0xc0);
+        StaDp(cpu, 0x86ed, DP_LAYOUT);
         LdxAbsY(cpu, 0x86ef, TASK_SCREEN_X);
         LdaAbsY(cpu, 0x86f2, TASK_SCREEN_Y);
         Tay(cpu, 0x86f5);
@@ -657,8 +720,8 @@ static RecompReturn IntroLightningDraw(CpuState *cpu) {
         GUEST_CALL(JslGuest(cpu, 0x86f9, AT(KdcHleSpriteSubmitWorld)));
     }
     LdyDp(cpu, 0x86fd, DP_TASK);
-    LdaAbsY(cpu, 0x86ff, TASK_WORD_E);
-    StaDp(cpu, 0x8702, 0xc0);
+    LdaAbsY(cpu, 0x86ff, LIGHTNING_LAYOUT_B);
+    StaDp(cpu, 0x8702, DP_LAYOUT);
     LdxAbsY(cpu, 0x8704, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8707, TASK_SCREEN_Y);
     Tay(cpu, 0x870a);
@@ -666,21 +729,21 @@ static RecompReturn IntroLightningDraw(CpuState *cpu) {
     return JmlBody(cpu, 0x870e, KdcHleSpriteSubmitWorld);
 }
 
-/* $86:8712: Task type $CD: a Gordo that turns on the spot, by the list at $84:DE0F.
- * TASK_WORD_H = first step, TASK_LAYOUTS = side it faces, TASK_WORD_A = frames to live or
- * negative. Stands still while $6A26 is set. */
+/* $86:8712: Task type $CD: a Gordo that turns on the spot, by the list GORDO_BOB_STEPS.
+ * GORDO_STEP = first step, TASK_LAYOUTS = side it faces, GORDO_FRAMES_LEFT = frames to live
+ * or negative. Stands still while GORDOS_STOPPED is set. */
 static RecompReturn IntroTurningGordoTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0x8712, TASK_WORD_D, 0);
+    SetAbsY(cpu, 0x8712, GORDO_DIRECTION, 0);
     SetTaskDraw(cpu, 0x8718, AT(IntroTurningGordoDraw));
     do {
         /* Next step of the turn; the list ends with a negative word. */
-        LdaAbsY(cpu, 0x8724, TASK_WORD_H);
+        LdaAbsY(cpu, 0x8724, GORDO_STEP);
         IncA(cpu, 0x8727);
         for (;;) {
-            StaAbsY(cpu, 0x8728, TASK_WORD_H);
+            StaAbsY(cpu, 0x8728, GORDO_STEP);
             AslA(cpu, 0x872b);
-            LdaWordTable(cpu, 0x872c, 0x84de0f);
+            LdaWordTable(cpu, 0x872c, GORDO_BOB_STEPS);
             if (Bpl(cpu, 0x8732)) break;
             LdaImm(cpu, 0x8734, 0);
             Bra(cpu, 0x8737);
@@ -690,28 +753,28 @@ static RecompReturn IntroTurningGordoTask(CpuState *cpu) {
         /* Size of the shadow, its next height and the time. */
         LdaLongX(cpu, 0x873f, GORDO_BOB_SHADOWS);
         AndImm(cpu, 0x8743, 0xff);
-        StaAbsY(cpu, 0x8746, TASK_WORD_I);
+        StaAbsY(cpu, 0x8746, GORDO_SHADOW);
         LdaLongX(cpu, 0x8749, GORDO_BOB_WAYS);
         AndImm(cpu, 0x874d, 0xff);
-        StaAbsY(cpu, 0x8750, TASK_WORD_D);
+        StaAbsY(cpu, 0x8750, GORDO_DIRECTION);
         LdaLongX(cpu, 0x8753, GORDO_BOB_TIMES);
         AndImm(cpu, 0x8757, 0xff);
         JSL_AWAY(0x875a, AT(TaskSleep));
-    at_875e:
+    hold_the_pose:
         /* Hold the pose while the Gordos are stopped. */
         LdaAbs(cpu, 0x875e, GORDOS_STOPPED);
     } while (Beq(cpu, 0x8761));
     SLEEP(0x8763, 1);
     Bra(cpu, 0x876a);
-    goto at_875e;
+    goto hold_the_pose;
     }
 }
 
-/* $86:876C: Y = task, a draw routine. Counts TASK_WORD_A down and bursts into a puff at its
+/* $86:876C: Y = task, a draw routine. Counts GORDO_FRAMES_LEFT down and bursts into a puff at its
  * end. Otherwise draws the Gordo and its shadow. */
 static RecompReturn IntroTurningGordoDraw(CpuState *cpu) {
     /* A negative count never ends. */
-    LdaAbsY(cpu, 0x876c, TASK_WORD_A);
+    LdaAbsY(cpu, 0x876c, GORDO_FRAMES_LEFT);
     if (!Bmi(cpu, 0x876f)) {
         DecA(cpu, 0x8771);
         if (!Bne(cpu, 0x8772)) {
@@ -725,16 +788,16 @@ static RecompReturn IntroTurningGordoDraw(CpuState *cpu) {
             return JmlBody(cpu, 0x8784, KdcHleTaskFree);
         }
     }
-    StaAbsY(cpu, 0x8788, TASK_WORD_A);
+    StaAbsY(cpu, 0x8788, GORDO_FRAMES_LEFT);
     /* Draw the Gordo; the shadow follows. */
     LdaAbsY(cpu, 0x878b, TASK_ANIMATION);
     AslA(cpu, 0x878e);
     AddAbsY(cpu, 0x878f, TASK_LAYOUTS);
-    StaDp(cpu, 0x8793, 0xde);
-    LdaAbs(cpu, 0x8795, 0x9e);
-    StaDp(cpu, 0x8798, 0xe0);
-    LdaDpLong(cpu, 0x879a, 0xde);
-    StaDp(cpu, 0x879c, 0xc0);
+    StaDp(cpu, 0x8793, LAYOUT_ENTRY);
+    LdaAbs(cpu, 0x8795, LAYOUT_BANK);
+    StaDp(cpu, 0x8798, LAYOUT_ENTRY_BANK);
+    LdaDpLong(cpu, 0x879a, LAYOUT_ENTRY);
+    StaDp(cpu, 0x879c, DP_LAYOUT);
     LdxAbsY(cpu, 0x879e, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x87a1, TASK_SCREEN_Y);
     Tay(cpu, 0x87a4);
@@ -744,17 +807,17 @@ static RecompReturn IntroTurningGordoDraw(CpuState *cpu) {
     return IntroGordoShadowDraw(cpu);
 }
 
-/* $86:87AE: Y = task, a draw routine. TASK_CLONE_PARENT = size of the shadow. Draws the
+/* $86:87AE: Y = task, a draw routine. GORDO_SHADOW = size of the shadow. Draws the
  * shadow of a Gordo at its place. */
 static RecompReturn IntroGordoShadowDraw(CpuState *cpu) {
-    LdaAbsY(cpu, 0x87ae, TASK_WORD_I);
+    LdaAbsY(cpu, 0x87ae, GORDO_SHADOW);
     AslA(cpu, 0x87b1);
-    AddImm(cpu, 0x87b2, 0xccb7);
-    StaDp(cpu, 0x87b6, 0xde);
-    LdaAbs(cpu, 0x87b8, 0x9e);
-    StaDp(cpu, 0x87bb, 0xe0);
-    LdaDpLong(cpu, 0x87bd, 0xde);
-    StaDp(cpu, 0x87bf, 0xc0);
+    AddImm(cpu, 0x87b2, LAYOUTS_GORDO_SHADOW);
+    StaDp(cpu, 0x87b6, LAYOUT_ENTRY);
+    LdaAbs(cpu, 0x87b8, LAYOUT_BANK);
+    StaDp(cpu, 0x87bb, LAYOUT_ENTRY_BANK);
+    LdaDpLong(cpu, 0x87bd, LAYOUT_ENTRY);
+    StaDp(cpu, 0x87bf, DP_LAYOUT);
     LdxAbsY(cpu, 0x87c1, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x87c4, TASK_SCREEN_Y);
     Tay(cpu, 0x87c7);
@@ -762,16 +825,17 @@ static RecompReturn IntroGordoShadowDraw(CpuState *cpu) {
     return JmlBody(cpu, 0x87cb, KdcHleSpriteSubmitWorld);
 }
 
-/* $86:87CF: Task type $CE: Whispy Woods, 32 pixels left of the given place. TASK_WORD_A =
- * the face he makes after TASK_WORD_C frames; negative: he then vanishes in stars. */
+/* $86:87CF: Task type $CE: Whispy Woods, 32 pixels left of the given place.
+ * WHISPY_REACTION = the step of his faces that he goes to after WHISPY_REACTION_DELAY frames;
+ * negative: he then vanishes in stars. */
 static RecompReturn IntroWhispyTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x87cf, TASK_SPRITE_BUCKET, 4);
     /* Show the first face from the next frame on. */
-    SetAbsY(cpu, 0x87d5, TASK_WORD_D, 1);
-    StaAbsY(cpu, 0x87db, TASK_WORD_H);
+    SetAbsY(cpu, 0x87d5, WHISPY_FACE_TIME, 1);
+    StaAbsY(cpu, 0x87db, WHISPY_NEXT_STEP);
     DecA(cpu, 0x87de);
-    StaAbsY(cpu, 0x87df, TASK_WORD_B);
+    StaAbsY(cpu, 0x87df, WHISPY_VANISHES);
     LdaAbsY(cpu, 0x87e2, TASK_SCREEN_X);
     SubImm(cpu, 0x87e5, 0x20);
     StaAbsY(cpu, 0x87e9, TASK_SCREEN_X);
@@ -783,11 +847,11 @@ static RecompReturn IntroWhispyTask(CpuState *cpu) {
     SetAbsY(cpu, 0x87ff, TASK_ANIMATION, 4);
     do {
         SLEEP(0x8805, 0);
-        LdaAbsY(cpu, 0x880c, TASK_WORD_B);
+        LdaAbsY(cpu, 0x880c, WHISPY_VANISHES);
     } while (Beq(cpu, 0x880f));
     /* Eleven pictures of flying stars, then the end. */
     SetAbsY(cpu, 0x8811, TASK_CALLBACK_PC, 0);
-    SetAbsY(cpu, 0x8817, TASK_LAYOUTS, 0xcc27);
+    SetAbsY(cpu, 0x8817, TASK_LAYOUTS, LAYOUTS_WHISPY_BURST);
     SetAbsY(cpu, 0x881d, TASK_ANIMATION, 0);
     SLEEP(0x8823, 3);
     SetAbsY(cpu, 0x882a, TASK_LOOPS, 0xa);
@@ -803,58 +867,58 @@ static RecompReturn IntroWhispyTask(CpuState *cpu) {
     }
 }
 
-/* $86:884A: Y = task, an update routine. Plays the faces from the list at $86:88B2 (picture,
- * frames, next step), changes to face TASK_WORD_A at the end of the countdown and draws.
- * Sets TASK_WORD_B when he has to vanish. */
+/* $86:884A: Y = task, an update routine. Plays the faces from the list WHISPY_STEPS (picture,
+ * frames, next step), changes to step WHISPY_REACTION at the end of the countdown and draws.
+ * Sets WHISPY_VANISHES when he has to vanish. */
 static RecompReturn IntroWhispyDraw(CpuState *cpu) {
     /* The countdown to his reaction. */
-    LdaAbsY(cpu, 0x884a, TASK_WORD_C);
+    LdaAbsY(cpu, 0x884a, WHISPY_REACTION_DELAY);
     if (!Bmi(cpu, 0x884d)) {
         DecA(cpu, 0x884f);
-        StaAbsY(cpu, 0x8850, TASK_WORD_C);
-        if (Beq(cpu, 0x8853)) goto at_8863;
+        StaAbsY(cpu, 0x8850, WHISPY_REACTION_DELAY);
+        if (Beq(cpu, 0x8853)) goto reaction;
     }
     /* Time for the next face? */
-    LdaAbsY(cpu, 0x8855, TASK_WORD_D);
+    LdaAbsY(cpu, 0x8855, WHISPY_FACE_TIME);
     DecA(cpu, 0x8858);
-    StaAbsY(cpu, 0x8859, TASK_WORD_D);
+    StaAbsY(cpu, 0x8859, WHISPY_FACE_TIME);
     if (!Bne(cpu, 0x885c)) {
-        LdaAbsY(cpu, 0x885e, TASK_WORD_H);
+        LdaAbsY(cpu, 0x885e, WHISPY_NEXT_STEP);
         Bra(cpu, 0x8861);
-        goto at_8871;
-    at_8863:
+        goto read_step;
+    reaction:
         /* The reaction: vanish if negative, otherwise change the face. */
-        LdaAbsY(cpu, 0x8863, TASK_WORD_A);
+        LdaAbsY(cpu, 0x8863, WHISPY_REACTION);
         if (!Bpl(cpu, 0x8866)) {
-            LdaAbsY(cpu, 0x8868, TASK_WORD_B);
+            LdaAbsY(cpu, 0x8868, WHISPY_VANISHES);
             IncA(cpu, 0x886b);
-            StaAbsY(cpu, 0x886c, TASK_WORD_B);
+            StaAbsY(cpu, 0x886c, WHISPY_VANISHES);
             Bra(cpu, 0x886f);
         } else {
-        at_8871:
+        read_step:
             /* Read the step of the list: six bytes each. */
             AslA(cpu, 0x8871);
-            StaDp(cpu, 0x8872, 0x00);
+            StaDp(cpu, 0x8872, STEP_TIMES_TWO);
             AslA(cpu, 0x8874);
-            AddDp(cpu, 0x8875, 0x00);
+            AddDp(cpu, 0x8875, STEP_TIMES_TWO);
             Tax(cpu, 0x8878);
-            LdaLongX(cpu, 0x8879, 0x8688b4);
-            StaAbsY(cpu, 0x887d, TASK_WORD_D);
-            LdaLongX(cpu, 0x8880, 0x8688b6);
-            StaAbsY(cpu, 0x8884, TASK_WORD_H);
-            LdaLongX(cpu, 0x8887, 0x8688b2);
-            StaAbsY(cpu, 0x888b, TASK_WORD_I);
+            LdaLongX(cpu, 0x8879, WHISPY_STEPS + 2);
+            StaAbsY(cpu, 0x887d, WHISPY_FACE_TIME);
+            LdaLongX(cpu, 0x8880, WHISPY_STEPS + 4);
+            StaAbsY(cpu, 0x8884, WHISPY_NEXT_STEP);
+            LdaLongX(cpu, 0x8887, WHISPY_STEPS);
+            StaAbsY(cpu, 0x888b, WHISPY_FACE);
         }
     }
     /* Draw the face. */
-    LdaAbsY(cpu, 0x888e, TASK_WORD_I);
+    LdaAbsY(cpu, 0x888e, WHISPY_FACE);
     AslA(cpu, 0x8891);
     AddAbsY(cpu, 0x8892, TASK_LAYOUTS);
-    StaDp(cpu, 0x8896, 0xde);
-    LdaAbs(cpu, 0x8898, 0x9e);
-    StaDp(cpu, 0x889b, 0xe0);
-    LdaDpLong(cpu, 0x889d, 0xde);
-    StaDp(cpu, 0x889f, 0xc0);
+    StaDp(cpu, 0x8896, LAYOUT_ENTRY);
+    LdaAbs(cpu, 0x8898, LAYOUT_BANK);
+    StaDp(cpu, 0x889b, LAYOUT_ENTRY_BANK);
+    LdaDpLong(cpu, 0x889d, LAYOUT_ENTRY);
+    StaDp(cpu, 0x889f, DP_LAYOUT);
     LdxAbsY(cpu, 0x88a1, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x88a4, TASK_SCREEN_Y);
     Tay(cpu, 0x88a7);
@@ -865,11 +929,11 @@ static RecompReturn IntroWhispyDraw(CpuState *cpu) {
 }
 
 /* $86:88D6: Task type $CF. Twelve pictures of small stars at a Kirby, repeated until the
- * task in TASK_WORD_B sets its TASK_WORD_H. */
+ * task in KIRBY_TASK sets its DIZZY_STARS_END. */
 static RecompReturn IntroDizzyStarsTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x88d6, TASK_SPRITE_BUCKET, 1);
-    SetAbsY(cpu, 0x88dc, TASK_LAYOUTS, 0x9445);
+    SetAbsY(cpu, 0x88dc, TASK_LAYOUTS, LAYOUTS_DIZZY);
     SetAbs(cpu, 0x88e2, PLAYER_OCCLUSION, 3);
     SetTaskUpdate(cpu, 0x88e8, AT(IntroDizzyStarsCheck));
     for (;;) {
@@ -903,18 +967,17 @@ static RecompReturn IntroDizzyStarsTask(CpuState *cpu) {
     }
 }
 
-/* $86:897D: Y = task, an update routine. Ends the stars when the TASK_WORD_H of their Kirby
- * is set. */
+/* $86:897D: Y = task, an update routine. Ends the stars when the DIZZY_STARS_END of their
+ * Kirby is set. */
 static RecompReturn IntroDizzyStarsCheck(CpuState *cpu) {
-    LdxAbsY(cpu, 0x897d, TASK_WORD_B);
-    LdaAbsX(cpu, 0x8980, TASK_WORD_H);
+    LdxAbsY(cpu, 0x897d, KIRBY_TASK);
+    LdaAbsX(cpu, 0x8980, DIZZY_STARS_END);
     if (!Bne(cpu, 0x8983)) return Rtl(cpu, 0x8985);
     LdyDp(cpu, 0x8986, DP_TASK);
     return JmlBody(cpu, 0x8988, KdcHleTaskFree);
 }
 
-/* $86:898C: Task type $D0: a Gordo that floats along a path. TASK_WORD_A = 0-6 selects the
- * path. */
+/* $86:898C: Task type $D0: a Gordo that floats along a path. GORDO_PATH = 0-6. */
 static RecompReturn IntroGordoTask(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0x898c, TaskMotionClear));
     SetAbsY(cpu, 0x8990, TASK_SPRITE_BUCKET, 4);
@@ -923,20 +986,20 @@ static RecompReturn IntroGordoTask(CpuState *cpu) {
     SetTaskDraw(cpu, 0x89a2, AT(IntroGordoShadowDraw));
     LdaImm(cpu, 0x89ae, 2);
     AndImm(cpu, 0x89b1, 0xff);
-    StaAbsY(cpu, 0x89b4, TASK_WORD_I);
+    StaAbsY(cpu, 0x89b4, GORDO_SHADOW);
     /* Seven paths. */
-    LdaAbsY(cpu, 0x89b7, TASK_WORD_A);
+    LdaAbsY(cpu, 0x89b7, GORDO_PATH);
     CmpImm(cpu, 0x89ba, 7);
     while (Bcs(cpu, 0x89bd)) {}
     AslA(cpu, 0x89bf);
     Tax(cpu, 0x89c0);
-    return JmpTableAway(cpu, 0x89c1, 0x89c4);
+    return JmpTableAway(cpu, 0x89c1, GORDO_PATHS);
 }
 
 /* $86:89D2: Path 6: up and to the right, for ever. */
 static RecompReturn IntroGordoFlyAway(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0x89d2, TASK_LAYOUTS, 0xccab);
+    SetAbsY(cpu, 0x89d2, TASK_LAYOUTS, LAYOUTS_GORDO_RIGHT);
     SetAbsY(cpu, 0x89d8, TASK_ANIMATION, 0);
     TASK_MOVE(0x89de, 0x16, 0, 1, 0);
     for (;;) {
@@ -952,7 +1015,7 @@ static RecompReturn IntroGordoFlyAway(CpuState *cpu) {
 /* $86:8A01: Path 5: 14 flaps down and to the right, 14 back. */
 static RecompReturn IntroGordoFlySlope(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0x8a01, TASK_LAYOUTS, 0xccab);
+    SetAbsY(cpu, 0x8a01, TASK_LAYOUTS, LAYOUTS_GORDO_RIGHT);
     SetAbsY(cpu, 0x8a07, TASK_ANIMATION, 0);
     for (;;) {
         /* Down to the right. */
@@ -989,7 +1052,7 @@ static RecompReturn IntroGordoBob(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Moved by its velocity, not by the heading. */
     SetTaskUpdate(cpu, 0x8a6f, AT(KdcHleSpriteDrawWorld));
-    SetAbsY(cpu, 0x8a7b, TASK_LAYOUTS, 0xcca7);
+    SetAbsY(cpu, 0x8a7b, TASK_LAYOUTS, LAYOUTS_GORDO_LEFT);
     SetAbsY(cpu, 0x8a81, TASK_VELOCITY_X, 0);
     StaAbsY(cpu, 0x8a87, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0x8a8a, TASK_VELOCITY_X_FRACTION);
@@ -1031,7 +1094,7 @@ static RecompReturn IntroGordoFlyLevel(CpuState *cpu) {
     GUEST_RESUMABLE {
     for (;;) {
         /* Facing right. */
-        SetAbsY(cpu, 0x8af8, TASK_LAYOUTS, 0xccab);
+        SetAbsY(cpu, 0x8af8, TASK_LAYOUTS, LAYOUTS_GORDO_RIGHT);
         TASK_MOVE(0x8afe, 0, 0, 1, 0);
         SetAbsY(cpu, 0x8b07, TASK_LOOPS, 0xa);
         for (;;) {
@@ -1044,7 +1107,7 @@ static RecompReturn IntroGordoFlyLevel(CpuState *cpu) {
             JmpAbs(cpu, 0x8b2b);
         }
         /* Facing left. */
-        SetAbsY(cpu, 0x8b2e, TASK_LAYOUTS, 0xcca7);
+        SetAbsY(cpu, 0x8b2e, TASK_LAYOUTS, LAYOUTS_GORDO_LEFT);
         TASK_MOVE(0x8b34, 0x80, 0, 1, 0);
         SetAbsY(cpu, 0x8b3d, TASK_LOOPS, 0xa);
         for (;;) {
@@ -1064,7 +1127,7 @@ static RecompReturn IntroGordoFlyLevel(CpuState *cpu) {
 /* $86:8B66: Path 0: starts at ($80,$78) and goes 48 frames up and to the right, then back. */
 static RecompReturn IntroGordoFlySlant(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0x8b66, TASK_LAYOUTS, 0xccab);
+    SetAbsY(cpu, 0x8b66, TASK_LAYOUTS, LAYOUTS_GORDO_RIGHT);
     SetAbsY(cpu, 0x8b6c, TASK_ANIMATION, 0);
     /* Its fixed start. */
     TASK_PLACE(0x8b72, 0x80, 0x78);
@@ -1100,7 +1163,7 @@ static RecompReturn IntroGordoFlySlant(CpuState *cpu) {
 /* $86:8BDB: Path 1: 240 frames to the right, then it ends. */
 static RecompReturn IntroGordoFlyOnce(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0x8bdb, TASK_LAYOUTS, 0xccab);
+    SetAbsY(cpu, 0x8bdb, TASK_LAYOUTS, LAYOUTS_GORDO_RIGHT);
     SetAbsY(cpu, 0x8be1, TASK_ANIMATION, 0);
     TASK_MOVE(0x8be7, 0, 0, 1, 0);
     SetAbsY(cpu, 0x8bf0, TASK_LOOPS, 0xf);
@@ -1131,7 +1194,7 @@ static RecompReturn IntroGordoFlyBehind(CpuState *cpu) {
         /* From the right edge to the left. */
         TASK_PLACE(0x8c30, 0x100, 0x48);
         TASK_MOVE(0x8c37, 0x80, 0, 1, 0);
-        SetAbsY(cpu, 0x8c40, TASK_LAYOUTS, 0xcca7);
+        SetAbsY(cpu, 0x8c40, TASK_LAYOUTS, LAYOUTS_GORDO_LEFT);
         SetAbsY(cpu, 0x8c46, TASK_LOOPS, 0x20);
         for (;;) {
             SetAbsY(cpu, 0x8c4c, TASK_ANIMATION, 0);
@@ -1143,7 +1206,7 @@ static RecompReturn IntroGordoFlyBehind(CpuState *cpu) {
             JmpAbs(cpu, 0x8c6a);
         }
         /* Hidden again, then in front of the others. */
-        SetAbsY(cpu, 0x8c6d, TASK_LAYOUTS, 0xccab);
+        SetAbsY(cpu, 0x8c6d, TASK_LAYOUTS, LAYOUTS_GORDO_RIGHT);
         SetAbsY(cpu, 0x8c73, TASK_SPRITE_BUCKET, 3);
         SetAbsY(cpu, 0x8c79, TASK_ANIMATION, 0xffff);
         SLEEP(0x8c7f, 55);
@@ -1171,25 +1234,25 @@ static RecompReturn IntroGordoFlyBehind(CpuState *cpu) {
 static RecompReturn IntroBulbTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Its colors. */
-    GUEST_CALL(CopyPalette(cpu, 0x8cc0, 0x10, 0xd3d6, 0xb2));
+    GUEST_CALL(CopyPalette(cpu, 0x8cc0, 0x10, AIMING_COLORS, BULB_COLOR));
     LdyDp(cpu, 0x8ccd, DP_TASK);
     /* Its first place. */
     GUEST_CALL(JslBody(cpu, 0x8ccf, TaskMotionClear));
     SetTaskDraw(cpu, 0x8cd3, AT(TaskMotionDrawScreen));
     TASK_PLACE(0x8cdf, 0xa0, 0x38);
-    SetAbsY(cpu, 0x8ce6, TASK_LAYOUTS, 0x8d19);
+    SetAbsY(cpu, 0x8ce6, TASK_LAYOUTS, LAYOUTS_BULB);
     SetAbsY(cpu, 0x8cec, TASK_ANIMATION, 1);
     SetAbsY(cpu, 0x8cf2, TASK_SPRITE_BUCKET, 5);
     /* Three specks, a third of the path apart. */
     LdaImm(cpu, 0x8cf8, TASK_INTRO_SPECK);
     GUEST_CALL(JslGuest(cpu, 0x8cfb, AT(KdcHleTaskCreateScreen)));
-    SetAbsY(cpu, 0x8cff, TASK_WORD_B, 0);
+    SetAbsY(cpu, 0x8cff, SPECK_POINT, 0);
     LdaImm(cpu, 0x8d05, TASK_INTRO_SPECK);
     GUEST_CALL(JslGuest(cpu, 0x8d08, AT(KdcHleTaskCreateScreen)));
-    SetAbsY(cpu, 0x8d0c, TASK_WORD_B, 4);
+    SetAbsY(cpu, 0x8d0c, SPECK_POINT, 4);
     LdaImm(cpu, 0x8d12, TASK_INTRO_SPECK);
     GUEST_CALL(JslGuest(cpu, 0x8d15, AT(KdcHleTaskCreateScreen)));
-    SetAbsY(cpu, 0x8d19, TASK_WORD_B, 8);
+    SetAbsY(cpu, 0x8d19, SPECK_POINT, 8);
     LdyDp(cpu, 0x8d1f, DP_TASK);
     SLEEP(0x8d21, 79);
     /* It drops twice. */
@@ -1202,18 +1265,18 @@ static RecompReturn IntroBulbTask(CpuState *cpu) {
     }
 }
 
-/* $86:8D4A: Task type $D3. A dark speck that walks around the bulb-shaped object.
- * TASK_WORD_B = 0, 4 or 8, its first point. It uses a path of 12 points for each of the
- * three places. */
+/* $86:8D4A: Task type $D3. A small orange speck, dark below, that goes around the
+ * bulb-shaped object. SPECK_POINT = 0, 4 or 8, its first point. It uses a path
+ * of 12 points for each of the three places. */
 static RecompReturn IntroSpeckTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JslBody(cpu, 0x8d4a, TaskMotionClear));
     SetTaskDraw(cpu, 0x8d4e, AT(TaskMotionDrawScreen));
-    SetAbsY(cpu, 0x8d5a, TASK_LAYOUTS, 0x8d19);
+    SetAbsY(cpu, 0x8d5a, TASK_LAYOUTS, LAYOUTS_BULB);
     SetAbsY(cpu, 0x8d60, TASK_ANIMATION, 0);
     SetAbsY(cpu, 0x8d66, TASK_SPRITE_BUCKET, 5);
     /* Ten steps around the first place. */
-    SetAbsY(cpu, 0x8d6c, TASK_WORD_A, 0xc);
+    SetAbsY(cpu, 0x8d6c, SPECK_PATH_END, 0xc);
     for (;;) {
         GUEST_CALL(JsrBody(cpu, 0x8d72, IntroSpeckNextPoint));
         SLEEP(0x8d75, 7);
@@ -1224,10 +1287,10 @@ static RecompReturn IntroSpeckTask(CpuState *cpu) {
         JmpAbs(cpu, 0x8d8d);
     }
     /* On to the second path: the same point, 12 further. */
-    LdaAbsY(cpu, 0x8d90, TASK_WORD_B);
+    LdaAbsY(cpu, 0x8d90, SPECK_POINT);
     AddImm(cpu, 0x8d93, 0xc);
-    StaAbsY(cpu, 0x8d97, TASK_WORD_B);
-    SetAbsY(cpu, 0x8d9a, TASK_WORD_A, 0x18);
+    StaAbsY(cpu, 0x8d97, SPECK_POINT);
+    SetAbsY(cpu, 0x8d9a, SPECK_PATH_END, 0x18);
     for (;;) {
         GUEST_CALL(JsrBody(cpu, 0x8da0, IntroSpeckNextPoint));
         SLEEP(0x8da3, 7);
@@ -1238,10 +1301,10 @@ static RecompReturn IntroSpeckTask(CpuState *cpu) {
         JmpAbs(cpu, 0x8dbb);
     }
     /* And to the third. */
-    LdaAbsY(cpu, 0x8dbe, TASK_WORD_B);
+    LdaAbsY(cpu, 0x8dbe, SPECK_POINT);
     AddImm(cpu, 0x8dc1, 0xc);
-    StaAbsY(cpu, 0x8dc5, TASK_WORD_B);
-    SetAbsY(cpu, 0x8dc8, TASK_WORD_A, 0x24);
+    StaAbsY(cpu, 0x8dc5, SPECK_POINT);
+    SetAbsY(cpu, 0x8dc8, SPECK_PATH_END, 0x24);
     for (;;) {
         GUEST_CALL(JsrBody(cpu, 0x8dce, IntroSpeckNextPoint));
         SLEEP(0x8dd1, 7);
@@ -1256,24 +1319,24 @@ static RecompReturn IntroSpeckTask(CpuState *cpu) {
     }
 }
 
-/* $86:8DF2: Y = speck. Goes to point TASK_WORD_B of the list at $86:8E1A and advances it.
- * TASK_WORD_A = end of the current path, where it goes back 12 points. */
+/* $86:8DF2: Y = speck. Goes to point SPECK_POINT of SPECK_PATHS and advances it.
+ * SPECK_PATH_END = end of the current path, where it goes back 12 points. */
 static RecompReturn IntroSpeckNextPoint(CpuState *cpu) {
     /* At the end go back to the start of this path. */
-    LdaAbsY(cpu, 0x8df2, TASK_WORD_B);
-    CmpAbsY(cpu, 0x8df5, TASK_WORD_A);
+    LdaAbsY(cpu, 0x8df2, SPECK_POINT);
+    CmpAbsY(cpu, 0x8df5, SPECK_PATH_END);
     if (!Bcc(cpu, 0x8df8)) {
         SubImm(cpu, 0x8dfa, 0xc);
-        StaAbsY(cpu, 0x8dfe, TASK_WORD_B);
+        StaAbsY(cpu, 0x8dfe, SPECK_POINT);
     }
     AslA(cpu, 0x8e01);
-    LdaWordTable(cpu, 0x8e02, 0x868e1a);
+    LdaWordTable(cpu, 0x8e02, SPECK_PATHS);
     StaAbsY(cpu, 0x8e08, TASK_SCREEN_X);
-    LdaLongX(cpu, 0x8e0b, 0x868e1c);
+    LdaLongX(cpu, 0x8e0b, SPECK_PATHS + 2);
     StaAbsY(cpu, 0x8e0f, TASK_SCREEN_Y);
-    LdaAbsY(cpu, 0x8e12, TASK_WORD_B);
+    LdaAbsY(cpu, 0x8e12, SPECK_POINT);
     IncA(cpu, 0x8e15);
-    StaAbsY(cpu, 0x8e16, TASK_WORD_B);
+    StaAbsY(cpu, 0x8e16, SPECK_POINT);
     return Rts(cpu, 0x8e19);
 }
 
@@ -1303,7 +1366,7 @@ static RecompReturn IntroDededeTask(CpuState *cpu) {
     SetAbs(cpu, 0x8f03, BOSS_PICTURE_WANTED, 4);
     SLEEP(0x8f09, 47);
     /* Three times the same quick movement, probably a swing of his hammer. */
-    SetAbsY(cpu, 0x8f10, TASK_WORD_B, 2);
+    SetAbsY(cpu, 0x8f10, SWINGS_LEFT, 2);
     do {
         SetAbs(cpu, 0x8f16, BOSS_PICTURE_WANTED, 5);
         SLEEP(0x8f1c, 3);
@@ -1322,9 +1385,9 @@ static RecompReturn IntroDededeTask(CpuState *cpu) {
         SetAbs(cpu, 0x8f6a, BOSS_ORDER_A, 5);
         SetAbs(cpu, 0x8f70, BOSS_PICTURE_WANTED, 6);
         SLEEP(0x8f76, 3);
-        LdaAbsY(cpu, 0x8f7d, TASK_WORD_B);
+        LdaAbsY(cpu, 0x8f7d, SWINGS_LEFT);
         DecA(cpu, 0x8f80);
-        StaAbsY(cpu, 0x8f81, TASK_WORD_B);
+        StaAbsY(cpu, 0x8f81, SWINGS_LEFT);
     } while (Bpl(cpu, 0x8f84));
     /* A row of single poses. */
     SetAbs(cpu, 0x8f86, BOSS_PICTURE_WANTED, 5);
@@ -1369,7 +1432,7 @@ static RecompReturn IntroDededeTask(CpuState *cpu) {
     LdyImm(cpu, 0x9068, 0x46);
     LdaImm(cpu, 0x906b, TASK_INTRO_GORDO);
     GUEST_CALL(JslGuest(cpu, 0x906e, AT(KdcHleTaskCreateScreen)));
-    SetAbsY(cpu, 0x9072, TASK_WORD_A, 1);
+    SetAbsY(cpu, 0x9072, GORDO_PATH, 1);
     LdyDp(cpu, 0x9078, DP_TASK);
     /* After a wait he walks to the left. */
     SetAbs(cpu, 0x907a, BOSS_PICTURE_WANTED, 0x10);
@@ -1411,18 +1474,19 @@ static RecompReturn IntroDededeTask(CpuState *cpu) {
     SLEEP(0x9139, 75);
     SetAbs(cpu, 0x9140, BOSS_PICTURE_WANTED, 3);
     LdyDp(cpu, 0x9146, DP_TASK);
-    SetAbsY(cpu, 0x9148, TASK_DELAY, 0x7fff);
+    SetAbsY(cpu, 0x9148, TASK_DELAY, SLEEP_LONG);
     SetTaskResumeHere(cpu, 0x914e, IntroDededeTask);
     return Rtl(cpu, 0x915a);
     }
 }
 
-/* $86:915B: Y = task, an update routine. Draws the fixed picture he stands on and the shadow
- * under him. */
+/* $86:915B: Y = task, an update routine. Draws a dark block of 48 by 24 pixels at the top of
+ * the screen, where he falls in, and his shadow. */
 static RecompReturn IntroDededeUpdate(CpuState *cpu) {
-    /* What he stands on. */
-    SetDp(cpu, 0x915b, 0x80, 0);
-    LdaImm(cpu, 0x9160, 0xc3fb);
+    /* The block, always at the same place. The first store does nothing: the routine takes
+     * its priority from SPRITE_PRIORITY. */
+    SetDp(cpu, 0x915b, UNREAD_WORD, 0);
+    LdaImm(cpu, 0x9160, LAYOUT_TOP_BLOCK);
     LdxImm(cpu, 0x9163, 0x60);
     LdyImm(cpu, 0x9166, 0xffff);
     GUEST_CALL(JslGuest(cpu, 0x9169, AT(KdcSpriteQueueEnqueueStaged)));
@@ -1430,12 +1494,12 @@ static RecompReturn IntroDededeUpdate(CpuState *cpu) {
     /* His shadow stays on the ground. */
     LdaImm(cpu, 0x916f, 2);
     AslA(cpu, 0x9172);
-    AddImm(cpu, 0x9173, 0xccb7);
-    StaDp(cpu, 0x9177, 0xde);
-    LdaAbs(cpu, 0x9179, 0x9e);
-    StaDp(cpu, 0x917c, 0xe0);
-    LdaDpLong(cpu, 0x917e, 0xde);
-    StaDp(cpu, 0x9180, 0xc0);
+    AddImm(cpu, 0x9173, LAYOUTS_GORDO_SHADOW);
+    StaDp(cpu, 0x9177, LAYOUT_ENTRY);
+    LdaAbs(cpu, 0x9179, LAYOUT_BANK);
+    StaDp(cpu, 0x917c, LAYOUT_ENTRY_BANK);
+    LdaDpLong(cpu, 0x917e, LAYOUT_ENTRY);
+    StaDp(cpu, 0x9180, DP_LAYOUT);
     LdxAbsY(cpu, 0x9182, TASK_SCREEN_X);
     LdaImm(cpu, 0x9185, 0x6d);
     Tay(cpu, 0x9188);
@@ -1460,8 +1524,8 @@ static RecompReturn IntroDededeDraw(CpuState *cpu) {
         StaAbs(cpu, 0x91af, BOSS_PICTURE_SHOWN);
     }
     /* Up to three layers. */
-    SetDp(cpu, 0x91b2, 0xbc, 0xb34b);
-    SetDp(cpu, 0x91b7, 0xbe, 0x89);
+    SetDp(cpu, 0x91b2, LAYER_TABLE, LAYOUTS_DEDEDE);
+    SetDp(cpu, 0x91b7, LAYER_TABLE + 2, LAYOUTS_DEDEDE_BANK);
     LdaAbs(cpu, 0x91bc, BOSS_LAYER_A);
     LdxAbs(cpu, 0x91bf, BOSS_ORDER_A);
     GUEST_CALL(JsrBody(cpu, 0x91c2, IntroDededeLayerDraw));
@@ -1478,41 +1542,41 @@ static RecompReturn IntroDededeDraw(CpuState *cpu) {
     return Rtl(cpu, 0x91db);
 }
 
-/* $86:91DC: A = layout in the table at $89:B34B, X = draw order. Draws it at the place of
+/* $86:91DC: A = number in LAYOUTS_DEDEDE, X = draw order. Draws it at the place of
  * the current task. */
 static RecompReturn IntroDededeLayerDraw(CpuState *cpu) {
     Phx(cpu, 0x91dc);
     LdxDp(cpu, 0x91dd, DP_TASK);
     AslA(cpu, 0x91df);
     Tay(cpu, 0x91e0);
-    LdaDpLongY(cpu, 0x91e1, 0xbc);
-    StaDp(cpu, 0x91e3, 0xc0);
+    LdaDpLongY(cpu, 0x91e1, LAYER_TABLE);
+    StaDp(cpu, 0x91e3, DP_LAYOUT);
     LdaAbsX(cpu, 0x91e5, TASK_SCREEN_X);
-    StaDp(cpu, 0x91e8, 0xc2);
+    StaDp(cpu, 0x91e8, DP_SCREEN_X);
     LdyAbsX(cpu, 0x91ea, TASK_SCREEN_Y);
     Pla(cpu, 0x91ed);
     GUEST_CALL(JslGuest(cpu, 0x91ee, AT(KdcSpriteQueueEnqueue)));
     return Rts(cpu, 0x91f2);
 }
 
-/* $86:91F3: Task type $D6: one of the flames a fireball leaves behind. TASK_WORD_B = frames
- * to wait first. With TASK_CLONE_PARENT 0 it follows the task in TASK_WORD_H; otherwise the
- * ball sprite of player TASK_WORD_D. */
+/* $86:91F3: Task type $D6: one of the flames a fireball leaves behind. FLAME_DELAY = frames
+ * to wait first. With FLAME_ON_BALL 0 it follows the task in FLAME_KIRBY; otherwise the ball
+ * sprite of FLAME_PLAYER. */
 static RecompReturn IntroFlameTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Hidden until its turn: the flames are spaced in time. */
     SetAbsY(cpu, 0x91f3, TASK_ANIMATION, 0xffff);
     SetAbsY(cpu, 0x91f9, TASK_SPRITE_BUCKET, 3);
-    LdaAbsY(cpu, 0x91ff, TASK_WORD_B);
+    LdaAbsY(cpu, 0x91ff, FLAME_DELAY);
     JSL_AWAY(0x9202, AT(TaskSleep));
     /* Which Kirby does it follow? */
-    SetAbsY(cpu, 0x9206, TASK_LAYOUTS, 0x93e9);
-    LdaAbsY(cpu, 0x920c, TASK_WORD_I);
+    SetAbsY(cpu, 0x9206, TASK_LAYOUTS, LAYOUTS_FLAME);
+    LdaAbsY(cpu, 0x920c, FLAME_ON_BALL);
     if (!Bne(cpu, 0x920f)) {
         SetTaskUpdate(cpu, 0x9211, AT(IntroFlameCheckAbility));
         for (;;) {
             /* Jump to the Kirby, then burn out there; repeat. */
-            LdxAbsY(cpu, 0x921d, TASK_WORD_H);
+            LdxAbsY(cpu, 0x921d, FLAME_KIRBY);
             LdaAbsX(cpu, 0x9220, TASK_SCREEN_X);
             StaAbsY(cpu, 0x9223, TASK_SCREEN_X);
             LdaAbsX(cpu, 0x9226, TASK_SCREEN_Y);
@@ -1533,7 +1597,7 @@ static RecompReturn IntroFlameTask(CpuState *cpu) {
     SetTaskUpdate(cpu, 0x9275, AT(IntroFlameCheckOwner));
     for (;;) {
         /* The same with the ball sprite of a player. */
-        LdaAbsY(cpu, 0x9281, TASK_WORD_D);
+        LdaAbsY(cpu, 0x9281, FLAME_PLAYER);
         Tax(cpu, 0x9284);
         LdaAbsX(cpu, 0x9285, BALL_SPRITE_X);
         StaAbsY(cpu, 0x9288, TASK_SCREEN_X);
@@ -1564,24 +1628,24 @@ static RecompReturn IntroFlameCheckAbility(CpuState *cpu) {
     return Rtl(cpu, 0x9274);
 }
 
-/* $86:92CE: Y = task, an update routine. Ends the flame when its Kirby sets TASK_WORD_D. */
+/* $86:92CE: Y = task, an update routine. Ends the flame when its Kirby sets FLAMES_END. */
 static RecompReturn IntroFlameCheckOwner(CpuState *cpu) {
-    LdxAbsY(cpu, 0x92ce, TASK_WORD_H);
-    LdaAbsX(cpu, 0x92d1, TASK_WORD_D);
+    LdxAbsY(cpu, 0x92ce, FLAME_KIRBY);
+    LdaAbsX(cpu, 0x92d1, FLAMES_END);
     if (!Bne(cpu, 0x92d4)) return Rtl(cpu, 0x92d6);
     LdyDp(cpu, 0x92d7, DP_TASK);
     return JmlBody(cpu, 0x92d9, KdcHleTaskFree);
 }
 
 /* $86:92DD: Task type $D8. One spark where Kirby slides as a stone, or runs after it.
- * TASK_WORD_H = twice the player whose draw order it takes. Seven pictures. */
+ * TASK_PLAYER = twice the player whose draw order it takes. Seven pictures. */
 static RecompReturn IntroStoneSparkTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Seven pictures, then the end. */
-    LdxAbsY(cpu, 0x92dd, TASK_WORD_H);
+    LdxAbsY(cpu, 0x92dd, TASK_PLAYER);
     LdaAbsX(cpu, 0x92e0, BALL_BUCKET);
     StaAbsY(cpu, 0x92e3, TASK_SPRITE_BUCKET);
-    SetAbsY(cpu, 0x92e6, TASK_LAYOUTS, 0x9475);
+    SetAbsY(cpu, 0x92e6, TASK_LAYOUTS, LAYOUTS_LANDING_DUST);
     SetAbsY(cpu, 0x92ec, TASK_ANIMATION, 3);
     SLEEP(0x92f2, 3);
     SetAbsY(cpu, 0x92f9, TASK_ANIMATION, 0);

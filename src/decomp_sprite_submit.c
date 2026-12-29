@@ -21,6 +21,16 @@ static void SetNZ16(CpuState *cpu, uint16 value) {
 #include "decomp_sprite_submit_support.h"
 #include "decomp_scene_memory.h"
 
+enum {
+    LAYOUT_BANK = 0x9e,
+
+    /* Direct page. */
+    DP_LAYOUT = 0xc0, DP_SCREEN_X = 0xc2,         /* arguments of the sprite queue */
+    DP_BUCKET = 0xdc, DP_PICTURES = 0xdc,
+    DP_LAYOUT_POINTER = 0xde,
+    DP_ACTOR_LAYOUT = 0xe6,
+};
+
 static int NativeBinary16(CpuState *cpu) {
     return !cpu->emulation && !cpu->_flag_D && !cpu->m_flag && !cpu->x_flag;
 }
@@ -34,7 +44,7 @@ static void Observe(CpuState *cpu, uint16 pc) {
 
 /* $80:E5E2. Entry frame is the 3-byte JSL return. */
 static void PositionUpdateBody(CpuState *cpu) {
-    OpSpriteLdxDp(cpu, 0xe5e2, 0xd2);
+    OpSpriteLdxDp(cpu, 0xe5e2, DP_TASK);
     OpSpriteLdaAbsX(cpu, 0xe5e4, TASK_SCREEN_Y_FRACTION);
     OpSpriteClc(cpu, 0xe5e7);
     OpSpriteAdcAbsX(cpu, 0xe5e8, TASK_VELOCITY_Y_FRACTION);
@@ -60,10 +70,10 @@ static RecompReturn TaskDrawWorldCullBody(CpuState *cpu) {
     Observe(cpu, 0xe55e);
     if (!NativeBinary16(cpu))
         return GuestRunOriginal(cpu, 0xe55e, 3);
-    OpSpriteLdxDp(cpu, 0xe55e, 0xd2);
+    OpSpriteLdxDp(cpu, 0xe55e, DP_TASK);
     OpSpriteLdaAbsX(cpu, 0xe560, TASK_SCREEN_Y);
     OpSpriteSec(cpu, 0xe563);
-    OpSpriteSbcAbs(cpu, 0xe564, 0x0088);
+    OpSpriteSbcAbs(cpu, 0xe564, SCREEN_TOP);
     OpSpriteCmpImm(cpu, 0xe567, 0xffe0);
     int accept = cpu->_flag_C;
     OpSpriteBranch(cpu, 0xe56a, 0xb0, accept);
@@ -78,7 +88,7 @@ static RecompReturn TaskDrawWorldCullBody(CpuState *cpu) {
     OpSpriteTay(cpu, 0xe571);
     OpSpriteLdaAbsX(cpu, 0xe572, TASK_SCREEN_X);
     OpSpriteSec(cpu, 0xe575);
-    OpSpriteSbcAbs(cpu, 0xe576, 0x0086);
+    OpSpriteSbcAbs(cpu, 0xe576, SCREEN_LEFT);
     OpSpriteCmpImm(cpu, 0xe579, 0xffd0);
     accept = cpu->_flag_C;
     OpSpriteBranch(cpu, 0xe57c, 0xb0, accept);
@@ -90,7 +100,7 @@ static RecompReturn TaskDrawWorldCullBody(CpuState *cpu) {
             goto reject;
     }
 
-    OpSpriteStaDp(cpu, 0xe583, 0xc2);
+    OpSpriteStaDp(cpu, 0xe583, DP_SCREEN_X);
     OpSpriteLdaAbsX(cpu, 0xe585, TASK_ANIMATION);
     int hidden = cpu->_flag_N;
     OpSpriteBranch(cpu, 0xe588, 0x30, hidden);
@@ -100,11 +110,11 @@ static RecompReturn TaskDrawWorldCullBody(CpuState *cpu) {
     OpSpriteAslA(cpu, 0xe58a);
     OpSpriteClc(cpu, 0xe58b);
     OpSpriteAdcAbsX(cpu, 0xe58c, TASK_LAYOUTS);
-    OpSpriteStaDp(cpu, 0xe58f, 0xde);
-    OpSpriteLdaAbs(cpu, 0xe591, 0x009e);
-    OpSpriteStaDp(cpu, 0xe594, 0xe0);
-    OpSpriteLdaLongIndirect(cpu, 0xe596, 0xde);
-    OpSpriteStaDp(cpu, 0xe598, 0xc0);
+    OpSpriteStaDp(cpu, 0xe58f, DP_LAYOUT_POINTER);
+    OpSpriteLdaAbs(cpu, 0xe591, LAYOUT_BANK);
+    OpSpriteStaDp(cpu, 0xe594, DP_LAYOUT_POINTER + 2);
+    OpSpriteLdaLongIndirect(cpu, 0xe596, DP_LAYOUT_POINTER);
+    OpSpriteStaDp(cpu, 0xe598, DP_LAYOUT);
     OpSpriteLdaAbsX(cpu, 0xe59a, TASK_SPRITE_BUCKET);
     SpriteSubmitCharge(cpu, 0xe59d, 0x5c, 0);
     cpu->PB = 0x80;
@@ -123,7 +133,7 @@ static RecompReturn TaskDrawScreenCullBody(CpuState *cpu) {
     Observe(cpu, 0xe5a6);
     if (!NativeBinary16(cpu))
         return GuestRunOriginal(cpu, 0xe5a6, 3);
-    OpSpriteLdxDp(cpu, 0xe5a6, 0xd2);
+    OpSpriteLdxDp(cpu, 0xe5a6, DP_TASK);
     OpSpriteLdaAbsX(cpu, 0xe5a8, TASK_SCREEN_Y);
     OpSpriteCmpImm(cpu, 0xe5ab, 0xffe0);
     int accept = cpu->_flag_C;
@@ -149,7 +159,7 @@ static RecompReturn TaskDrawScreenCullBody(CpuState *cpu) {
             goto reject;
     }
 
-    OpSpriteStaDp(cpu, 0xe5c3, 0xc2);
+    OpSpriteStaDp(cpu, 0xe5c3, DP_SCREEN_X);
     OpSpriteLdaAbsX(cpu, 0xe5c5, TASK_ANIMATION);
     int hidden = cpu->_flag_N;
     OpSpriteBranch(cpu, 0xe5c8, 0x30, hidden);
@@ -159,11 +169,11 @@ static RecompReturn TaskDrawScreenCullBody(CpuState *cpu) {
     OpSpriteAslA(cpu, 0xe5ca);
     OpSpriteClc(cpu, 0xe5cb);
     OpSpriteAdcAbsX(cpu, 0xe5cc, TASK_LAYOUTS);
-    OpSpriteStaDp(cpu, 0xe5cf, 0xde);
-    OpSpriteLdaAbs(cpu, 0xe5d1, 0x009e);
-    OpSpriteStaDp(cpu, 0xe5d4, 0xe0);
-    OpSpriteLdaLongIndirect(cpu, 0xe5d6, 0xde);
-    OpSpriteStaDp(cpu, 0xe5d8, 0xc0);
+    OpSpriteStaDp(cpu, 0xe5cf, DP_LAYOUT_POINTER);
+    OpSpriteLdaAbs(cpu, 0xe5d1, LAYOUT_BANK);
+    OpSpriteStaDp(cpu, 0xe5d4, DP_LAYOUT_POINTER + 2);
+    OpSpriteLdaLongIndirect(cpu, 0xe5d6, DP_LAYOUT_POINTER);
+    OpSpriteStaDp(cpu, 0xe5d8, DP_LAYOUT);
     OpSpriteLdaAbsX(cpu, 0xe5da, TASK_SPRITE_BUCKET);
     SpriteSubmitCharge(cpu, 0xe5dd, 0x5c, 0);
     cpu->PB = 0x80;
@@ -224,10 +234,10 @@ static RecompReturn SubmitWorldImpl(CpuState *cpu) {
     if (!NativeBinary16(cpu))
         return GuestRunOriginal(cpu, 0xe60b, 3);
 
-    OpSpriteStaDp(cpu, 0xe60b, 0xdc);
+    OpSpriteStaDp(cpu, 0xe60b, DP_BUCKET);
     OpSpriteTya(cpu, 0xe60d);
     OpSpriteSec(cpu, 0xe60e);
-    OpSpriteSbcAbs(cpu, 0xe60f, 0x0088);
+    OpSpriteSbcAbs(cpu, 0xe60f, SCREEN_TOP);
     OpSpriteCmpImm(cpu, 0xe612, 0xffe0);
     int accept = cpu->_flag_C;
     OpSpriteBranch(cpu, 0xe615, 0xb0, accept);
@@ -242,7 +252,7 @@ static RecompReturn SubmitWorldImpl(CpuState *cpu) {
     OpSpriteTay(cpu, 0xe61c);
     OpSpriteTxa(cpu, 0xe61d);
     OpSpriteSec(cpu, 0xe61e);
-    OpSpriteSbcAbs(cpu, 0xe61f, 0x0086);
+    OpSpriteSbcAbs(cpu, 0xe61f, SCREEN_LEFT);
     OpSpriteCmpImm(cpu, 0xe622, 0xffd0);
     accept = cpu->_flag_C;
     OpSpriteBranch(cpu, 0xe625, 0xb0, accept);
@@ -254,8 +264,8 @@ static RecompReturn SubmitWorldImpl(CpuState *cpu) {
             goto reject;
     }
 
-    OpSpriteStaDp(cpu, 0xe62c, 0xc2);
-    OpSpriteLdaDp(cpu, 0xe62e, 0xdc);
+    OpSpriteStaDp(cpu, 0xe62c, DP_SCREEN_X);
+    OpSpriteLdaDp(cpu, 0xe62e, DP_BUCKET);
     SpriteSubmitCharge(cpu, 0xe630, 0x5c, 0);
     cpu->PB = 0x80;
     return KdcSpriteQueueEnqueue(cpu);
@@ -274,7 +284,7 @@ static RecompReturn SubmitScreenImpl(CpuState *cpu) {
     if (!NativeBinary16(cpu))
         return GuestRunOriginal(cpu, 0xe635, 3);
 
-    OpSpriteStaDp(cpu, 0xe635, 0xdc);
+    OpSpriteStaDp(cpu, 0xe635, DP_BUCKET);
     OpSpriteCpyImm(cpu, 0xe637, 0xffe0);
     int accept = cpu->_flag_C;
     OpSpriteBranch(cpu, 0xe63a, 0xb0, accept);
@@ -297,8 +307,8 @@ static RecompReturn SubmitScreenImpl(CpuState *cpu) {
             goto reject;
     }
 
-    OpSpriteStxDp(cpu, 0xe64b, 0xc2);
-    OpSpriteLdaDp(cpu, 0xe64d, 0xdc);
+    OpSpriteStxDp(cpu, 0xe64b, DP_SCREEN_X);
+    OpSpriteLdaDp(cpu, 0xe64d, DP_BUCKET);
     SpriteSubmitCharge(cpu, 0xe64f, 0x5c, 0);
     cpu->PB = 0x80;
     return KdcSpriteQueueEnqueue(cpu);
@@ -311,7 +321,7 @@ reject:
     return RECOMP_RETURN_NORMAL;
 }
 
-/* $80:9E9E. A = Y = the actor's screen Y, layout in $E6. Ends in RTS. */
+/* $80:9E9E. A = Y = the actor's screen Y, layout in DP_ACTOR_LAYOUT. Ends in RTS. */
 static RecompReturn ActorSpriteCull(CpuState *cpu) {
     Observe(cpu, 0x9e9e);
     if (!NativeBinary16(cpu))
@@ -340,7 +350,7 @@ static RecompReturn ActorSpriteCull(CpuState *cpu) {
             goto rts;
     }
 
-    OpSpriteLdaDp(cpu, 0x9eb6, 0xe6);
+    OpSpriteLdaDp(cpu, 0x9eb6, DP_ACTOR_LAYOUT);
     SpriteSubmitCharge(cpu, 0x9eb8, 0x22, 0);
     uint8 old_pb = cpu->PB;
     Push8(cpu, old_pb);
@@ -365,8 +375,8 @@ static RecompReturn ActorSpriteSubmitImpl(CpuState *cpu) {
 
     OpSpriteAslA(cpu, 0x9e8e);
     OpSpriteTay(cpu, 0x9e8f);
-    OpSpriteLdaLongIndirectY(cpu, 0x9e90, 0xdc);
-    OpSpriteStaDp(cpu, 0x9e92, 0xe6);
+    OpSpriteLdaLongIndirectY(cpu, 0x9e90, DP_PICTURES);
+    OpSpriteStaDp(cpu, 0x9e92, DP_ACTOR_LAYOUT);
     OpSpriteLdaAbsX(cpu, 0x9e94, SPRITE_BUCKET);
     OpSpriteStaAbs(cpu, 0x9e97, SPRITE_PRIORITY);
     OpSpriteLdaAbsX(cpu, 0x9e9a, ACTOR_SCREEN_Y);
@@ -382,7 +392,7 @@ static RecompReturn CourseActorReturn(CpuState *cpu) {
     return RECOMP_RETURN_NORMAL;
 }
 
-/* $80:9EEC. A = Y = the actor's screen Y, layout in $E6. Ends in RTL. */
+/* $80:9EEC. A = Y = the actor's screen Y, layout in DP_ACTOR_LAYOUT. Ends in RTL. */
 static RecompReturn CourseActorCull(CpuState *cpu) {
     Observe(cpu, 0x9eec);
     if (!NativeBinary16(cpu))
@@ -411,7 +421,7 @@ static RecompReturn CourseActorCull(CpuState *cpu) {
             goto rtl;
     }
 
-    OpSpriteLdaDp(cpu, 0x9f04, 0xe6);
+    OpSpriteLdaDp(cpu, 0x9f04, DP_ACTOR_LAYOUT);
     SpriteSubmitCharge(cpu, 0x9f06, 0x5c, 0);
     cpu->PB = 0x80;
     return KdcSpriteQueueEnqueueStaged(cpu);
@@ -448,11 +458,11 @@ static RecompReturn CourseActorSubmitImpl(CpuState *cpu) {
     OpSpriteAslA(cpu, 0x9ed2);
     OpSpriteTay(cpu, 0x9ed3);
     OpSpriteLdaAbsX(cpu, 0x9ed4, ACTOR_PICTURES);
-    OpSpriteStaDp(cpu, 0x9ed7, 0xdc);
+    OpSpriteStaDp(cpu, 0x9ed7, DP_PICTURES);
     OpSpriteLdaAbsX(cpu, 0x9ed9, ACTOR_PICTURES_BANK);
-    OpSpriteStaDp(cpu, 0x9edc, 0xde);
-    OpSpriteLdaLongIndirectY(cpu, 0x9ede, 0xdc);
-    OpSpriteStaDp(cpu, 0x9ee0, 0xe6);
+    OpSpriteStaDp(cpu, 0x9edc, DP_PICTURES + 2);
+    OpSpriteLdaLongIndirectY(cpu, 0x9ede, DP_PICTURES);
+    OpSpriteStaDp(cpu, 0x9ee0, DP_ACTOR_LAYOUT);
     OpSpriteLdaAbsX(cpu, 0x9ee2, SPRITE_BUCKET);
     OpSpriteStaAbs(cpu, 0x9ee5, SPRITE_PRIORITY);
     OpSpriteLdaAbsX(cpu, 0x9ee8, ACTOR_SCREEN_Y);

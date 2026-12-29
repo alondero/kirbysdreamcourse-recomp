@@ -1,0 +1,181 @@
+# What tools/check_readability.py lets pass in src/decomp_*.c, each with the reason. An entry
+# belongs here if the evidence for a name is missing: a guess would be worse than the address.
+# "file", "kind", "text" and "function" are what the check prints. Remove an entry when the
+# meaning is found; the check fails for entries that match nothing.
+#
+# "Searched" means the program banks of the USA ROM, for instructions with that operand. An
+# access through an index or a pointer is not excluded.
+
+[[exception]]
+file = "decomp_game_flow.c"
+kind = "offset"
+text = "StzAbs(0x0c)"
+function = "ResetHandler"
+reason = "Reset and the soft reset clear this word, and nothing in the ROM that was found reads it."
+
+[[exception]]
+file = "decomp_game_flow.c"
+kind = "offset"
+text = "StzAbs(0xbe)"
+function = "GameInitializeAgain"
+reason = "This store is the only access to the word that was found in the ROM."
+
+[[exception]]
+file = "decomp_game_flow.c"
+kind = "offset"
+text = "StzAbs(0x389a)"
+function = "HoleBuildAndRun"
+reason = "This store is the only access to the word that was found in the ROM."
+
+[[exception]]
+file = "decomp_game_flow.c"
+kind = "offset"
+text = "StzAbs(0x389c)"
+function = "HoleBuildAndRun"
+reason = "This store is the only access to the word that was found in the ROM."
+
+[[exception]]
+file = "decomp_task_helpers.c"
+kind = "offset"
+text = "StxAbs(0x1ed0)"
+function = "TasksReset"
+reason = "Cleared together with the task slots; this store is the only access to the word that was found in the ROM."
+
+[[exception]]
+file = "decomp_task_helpers.c"
+kind = "offset"
+text = "StxAbs(0x1ed2)"
+function = "TasksReset"
+reason = "Cleared together with the task slots; this store is the only access to the word that was found in the ROM."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "StaAbs(0xd7f6)"
+function = "GameStateReset"
+reason = "Searched banks $80-$89 for the word as an operand: this store at $80:C05E, next to the lives, is the only access. Nothing reads it, so its meaning is unknown."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "SetAbs(0xece1)"
+function = "GameStateReset"
+reason = "Searched banks $80-$89 for the word as an operand: only two stores of $FFFF, here and at $83:D75A, and no reader."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "SetAbsY(0xd966)"
+function = "BallPlaceOnTee"
+reason = "Saved copy of the live word $DA6E. It is only copied between the live, saved and return-point records ($82:F107, $82:F294, $82:F406, $82:F4C9); no routine uses its value."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "StzAbs(0xd83e)"
+function = "HoleViewOpen"
+reason = "Searched banks $80-$89 for the word as an operand: only cleared, here and at $87:E6D9 for the final battle; no reader."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "StzAbs(0xd840)"
+function = "HoleViewOpen"
+reason = "Searched banks $80-$89 for the word as an operand: only cleared here; no reader."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "StzAbs(0x39d8)"
+function = "TurnPrepare"
+reason = "Searched banks $80-$89 for the word as an operand: only cleared here; no reader."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "LdaLong(0x80dcff)"
+function = "BallPhysicsDefault"
+reason = "A constant that is copied to $DA44, $D94A and $D94C only, and nothing reads those."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "StaAbs(0xda44)"
+function = "BallPhysicsDefault"
+reason = "Searched banks $80-$89 for the word as an operand: this store at $80:C6FA is the only access. The state load and store skip the word."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "StaAbs(0xd94a)"
+function = "BallPhysicsDefault"
+reason = "Searched banks $80-$89 for the word as an operand: this store at $80:C6FD is the only access; saved copy of the unread $DA44."
+
+[[exception]]
+file = "decomp_hole_setup.c"
+kind = "offset"
+text = "StaAbs(0xd94c)"
+function = "BallPhysicsDefault"
+reason = "Searched banks $80-$89 for the word as an operand: this store at $80:C700 is the only access; saved copy of the unread $DA44, player 2."
+
+[[exception]]
+file = "decomp_shot.c"
+kind = "offset"
+text = "StzAbs(0xd748)"
+function = "ShotRun"
+reason = "Searched banks $80-$89 for the word as an operand: only cleared at $82:C02A; no reader."
+
+[[exception]]
+file = "decomp_award_scene.c"
+kind = "offset"
+text = "SetAbs(0xecb3)"
+function = "AwardSceneFromMenu"
+reason = "Write-only word: 83:BF01 is the only instruction that uses it. The whole ROM was searched for the address as an operand and as a long pointer in data; nothing reads it."
+
+[[exception]]
+file = "decomp_cup_camera.c"
+kind = "offset"
+text = "StzAbs(0xd7de)"
+function = "CupSceneStart"
+reason = "Write-only word, cleared with the other state of the cup scene at 83:C7E6, its only use. The whole ROM was searched for the address as an operand and as a long pointer in data; nothing reads it."
+
+[[exception]]
+file = "decomp_cup_camera.c"
+kind = "offset"
+text = "StzAbs(0xecc3)"
+function = "CupSceneStart"
+reason = "Write-only word, cleared with the other state of the cup scene at 83:C7F8, its only use. The whole ROM was searched for the address as an operand and as a long pointer in data; nothing reads it. It could be the pixel half of CUP_CAMERA_ACCELERATION, but CupCameraRise adds a constant 0 there, so that would be a guess."
+[[exception]]
+file = "decomp_course_map.c"
+kind = "offset"
+text = "StzAbs(0x169d)"
+function = "CourseMapSetup"
+reason = "Cleared once here; no other access to this word was found in the ROM or in the recovered code."
+
+[[exception]]
+file = "decomp_course_map.c"
+kind = "offset"
+text = "StzAbs(0x16ad)"
+function = "CourseMapSetup"
+reason = "Cleared once here; no other access to this word was found in the ROM or in the recovered code."
+
+[[exception]]
+file = "decomp_match_course_select.c"
+kind = "offset"
+text = "SetAbs(0xece1)"
+function = "MatchTallyUpdate"
+reason = "Set to $FFFF here and when a hole is set up ($80:C09A); nothing that was found reads it."
+
+[[exception]]
+file = "decomp_mode_menu.c"
+kind = "offset"
+text = "StzAbs(0xece7)"
+function = "TitleScreen"
+reason = "Cleared once here; no other access to this word was found in the ROM or in the recovered code."
+
+[[exception]]
+file = "decomp_status_numbers.c"
+kind = "offset"
+text = "AslDpX(0x6a)"
+function = "StarsCountFalseEntry"
+reason = "Not an instruction: the second half of the one at $83:B0C4 read as code. Nothing refers to it."

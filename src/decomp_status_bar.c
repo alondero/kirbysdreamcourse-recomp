@@ -19,19 +19,33 @@
 
 enum {
     /* Memory and tables. */
-   PALETTES_CHANGED = 0xa0, 
-   COLOR_87 = 0x050e, COLOR_97 = 0x052e, 
+    PALETTES_CHANGED = 0xa0,
+    COLOR_87 = 0x050e, COLOR_97 = 0x052e,
     TASK_COLOR_STEP = 0x5a1c, TASK_COLOR_TIME = 0x5a9c, TASK_FRAME_STEP = 0x5b1c,
-   HUD_EVENT_NEXT = 0x68f6,
-   ABILITY_SPENT_2 = 0xd860, 
-   PLAYER_2_ABILITY_TIMER = 0xd864, 
-   STATUS_COLOR_LIST = 0x8499ec,
+    HUD_EVENT_NEXT = 0x68f6,
+    ABILITY_SPENT_2 = 0xd860,
+    PLAYER_2_ABILITY_TIMER = 0xd864,
+    STATUS_COLOR_LIST = 0x8499ec, STATUS_STEP_HANDLERS = 0x9913, REACTION_HANDLERS = 0xa2cf,
     LIGHT_STEPS = 0x849d97, LIGHT_STEPS_PLAYER_2 = 0x849db9, FRAME_STEPS = 0x849ddb,
     PORTRAIT_UPLOADS = 0x849e07, PORTRAIT_UPLOADS_PLAYER_2 = 0x84a043,
     EXCHANGE_UPLOADS = 0x84a3ee, EXCHANGE_TIMES = 0x84a3f0, COUNTDOWN_ABILITY_UPLOADS = 0x84a554,
     COUNTDOWN_NUMBER_UPLOADS = 0x84a584, COUNTDOWN_TIMES = 0x84a5ac, STATUS_SHADES = 0x98ce9c,
     STATUS_SHADES_COLOR_1F = 0x98ce9e, FRAME_SHADES = 0x98d4a8, FRAME_SHADES_PLAYER_2 = 0x98d4b0,
     LIGHT_SHADES = 0x98d4b8,
+
+    /* The words of the status bar's task. What the portraits show, or an impossible value to
+     * have them loaded again: */
+    SHOWN_ABILITY = TASK_WORD_B, SHOWN_SPENT = TASK_WORD_I,
+    SHOWN_ABILITY_PLAYER_2 = TASK_WORD_A, SHOWN_SPENT_PLAYER_2 = TASK_WORD_E,
+    SHOWN_SHOT = TASK_WORD_F, SHOWN_STOPPED = TASK_WORD_J, SHOWN_STOPPED_PLAYER_2 = TASK_WORD_G,
+    /* Step of the events (0-3), its countdown, step of the lights. */
+    STATUS_STEP = TASK_WORD_C, STATUS_COUNTDOWN = TASK_WORD_D, LIGHT_STEP = TASK_WORD_H,
+
+    /* The words of a reaction task: 1 until the face has settled, player offset, face. */
+    REACTION_RUNS = TASK_WORD_A, REACTION_PLAYER = TASK_WORD_B, REACTION = TASK_WORD_C,
+
+    /* The words of the UFO's task: frames to the next step, step, 1 shows the number. */
+    COUNTDOWN_TIME = TASK_WORD_I, COUNTDOWN_STEP = TASK_WORD_H, COUNTDOWN_NUMBER = TASK_WORD_E,
 
     /* Values. */
     SECOND_HALF = 2, SHOT_RUNS = 2, REACTION_ALONE = 3, STATUS_STEPS = 4, POSE_A = 0xa,
@@ -73,35 +87,32 @@ static RecompReturn StatusBarCourse(CpuState *cpu) {
 /* $84:9881: The start of both status bar tasks, X = Y = task: empty the event ring, remember
  * what the portraits show and leave the rest to the callbacks. */
 static RecompReturn StatusBarStart(CpuState *cpu) {
-    /* Word C: step of the events; word D: its countdown. */
     SetTaskDraw(cpu, 0x9881, AT(StatusBarDraw));
-    StzAbsX(cpu, 0x988d, TASK_WORD_C);
-    StzAbsX(cpu, 0x9890, TASK_WORD_D);
+    StzAbsX(cpu, 0x988d, STATUS_STEP);
+    StzAbsX(cpu, 0x9890, STATUS_COUNTDOWN);
     SetAbs(cpu, 0x9893, HUD_EVENTS_ON, 1);
     StzAbs(cpu, 0x9899, HUD_EVENT_NEXT);
     StzAbs(cpu, 0x989c, HUD_EVENT_CURSOR);
     StzAbs(cpu, 0x989f, LAST_SCENE_BUSY);
-    /* What the portraits show now, plus one, so that both are loaded in the first frame.
-     * Words B and I are player 1's ability and whether it is spent, words A and E player
-     * 2's. */
+    /* What the portraits show now, plus one, so that both are loaded in the first frame. */
     LdaAbs(cpu, 0x98a2, PLAYER_ABILITY);
     IncA(cpu, 0x98a5);
-    StaAbsX(cpu, 0x98a6, TASK_WORD_B);
+    StaAbsX(cpu, 0x98a6, SHOWN_ABILITY);
     LdaAbs(cpu, 0x98a9, PLAYER_2_ABILITY);
     IncA(cpu, 0x98ac);
-    StaAbsX(cpu, 0x98ad, TASK_WORD_A);
+    StaAbsX(cpu, 0x98ad, SHOWN_ABILITY_PLAYER_2);
     LdaAbs(cpu, 0x98b0, PLAYER_ABILITY_SPENT);
-    StaAbsX(cpu, 0x98b3, TASK_WORD_I);
+    StaAbsX(cpu, 0x98b3, SHOWN_SPENT);
     LdaAbs(cpu, 0x98b6, ABILITY_SPENT_2);
-    StaAbsX(cpu, 0x98b9, TASK_WORD_E);
-    StzAbsX(cpu, 0x98bc, TASK_WORD_H);
-    /* Words F, J and G: the shot and whether each ball lay still. */
+    StaAbsX(cpu, 0x98b9, SHOWN_SPENT_PLAYER_2);
+    StzAbsX(cpu, 0x98bc, LIGHT_STEP);
+    /* The shot, and whether each ball lies still. */
     LdaAbs(cpu, 0x98bf, SHOT_STARTED);
-    StaAbsX(cpu, 0x98c2, TASK_WORD_F);
+    StaAbsX(cpu, 0x98c2, SHOWN_SHOT);
     LdaAbs(cpu, 0x98c5, PLAYER_STOPPED);
-    StaAbsX(cpu, 0x98c8, TASK_WORD_J);
+    StaAbsX(cpu, 0x98c8, SHOWN_STOPPED);
     LdaAbs(cpu, 0x98cb, PLAYER_2_STOPPED);
-    StaAbsX(cpu, 0x98ce, TASK_WORD_G);
+    StaAbsX(cpu, 0x98ce, SHOWN_STOPPED_PLAYER_2);
     StzAbsX(cpu, 0x98d1, TASK_COLOR_STEP);
     StzAbsX(cpu, 0x98d4, TASK_COLOR_TIME);
     /* The callbacks do the rest. */
@@ -120,7 +131,7 @@ static RecompReturn StatusBarCourseUpdate(CpuState *cpu) {
 }
 
 /* $84:98F2: Update callback, X = Y = task: when an event waits or the bar is still up, do
- * the step in word C, 0-3. Another value stops the machine. */
+ * the step STATUS_STEP, 0-3. Another value stops the machine. */
 static RecompReturn StatusBarUpdate(CpuState *cpu) {
     LdaAbs(cpu, 0x98f2, HUD_EVENTS_ON);
     if (!Bne(cpu, 0x98f5)) return Rtl(cpu, 0x98f7);
@@ -132,27 +143,27 @@ static RecompReturn StatusBarUpdate(CpuState *cpu) {
         if (!Bne(cpu, 0x9903)) return Rtl(cpu, 0x9905);
     }
     /* Do the step. */
-    LdaAbsX(cpu, 0x9906, TASK_WORD_C);
+    LdaAbsX(cpu, 0x9906, STATUS_STEP);
     CmpImm(cpu, 0x9909, STATUS_STEPS);
     while (Bcs(cpu, 0x990c)) {}
     AslA(cpu, 0x990e);
     Tax(cpu, 0x990f);
-    return JmpTableAway(cpu, 0x9910, 0x9913);
+    return JmpTableAway(cpu, 0x9910, STATUS_STEP_HANDLERS);
 }
 
 /* $84:991B: Step 0: the first event has come. Show the bar and wait 20 frames. */
 static RecompReturn StatusBarShow(CpuState *cpu) {
-    IncTask(cpu, 0x991b, TASK_WORD_C);
-    SetAbsX(cpu, 0x991f, TASK_WORD_D, EVENT_WAIT);
+    IncTask(cpu, 0x991b, STATUS_STEP);
+    SetAbsX(cpu, 0x991f, STATUS_COUNTDOWN, EVENT_WAIT);
     IncAbs(cpu, 0x9925, LAST_SCENE_BUSY);
     return JmlBody(cpu, 0x9928, StatusBarShowForEvent);
 }
 
-/* $84:992C: Step 1: count word D down, then go to step 2 in the same frame. */
+/* $84:992C: Step 1: count STATUS_COUNTDOWN down, then go to step 2 in the same frame. */
 static RecompReturn StatusBarWait(CpuState *cpu) {
-    DecTask(cpu, 0x992c, TASK_WORD_D);
+    DecTask(cpu, 0x992c, STATUS_COUNTDOWN);
     if (Bne(cpu, 0x9930)) return Rtl(cpu, 0x9905);
-    IncAbsX(cpu, 0x9932, TASK_WORD_C);
+    IncAbsX(cpu, 0x9932, STATUS_STEP);
     return StatusBarTakeEvent(cpu);
 }
 
@@ -175,12 +186,12 @@ static RecompReturn StatusBarTakeEvent(CpuState *cpu) {
     StaAbs(cpu, 0x9952, HUD_EVENT_NEXT);
     CmpAbs(cpu, 0x9955, HUD_EVENT_CURSOR);
     if (!Beq(cpu, 0x9958)) {
-        SetAbsX(cpu, 0x995a, TASK_WORD_D, EVENT_WAIT);
-        DecAbsX(cpu, 0x9960, TASK_WORD_C);
+        SetAbsX(cpu, 0x995a, STATUS_COUNTDOWN, EVENT_WAIT);
+        DecAbsX(cpu, 0x9960, STATUS_STEP);
         return Rtl(cpu, 0x9963);
     }
-    SetAbsX(cpu, 0x9964, TASK_WORD_D, LAST_EVENT_WAIT);
-    IncAbsX(cpu, 0x996a, TASK_WORD_C);
+    SetAbsX(cpu, 0x9964, STATUS_COUNTDOWN, LAST_EVENT_WAIT);
+    IncAbsX(cpu, 0x996a, STATUS_STEP);
     return StatusBarHold(cpu);
 }
 
@@ -192,16 +203,16 @@ static RecompReturn StatusBarHold(CpuState *cpu) {
     LdaAbs(cpu, 0x996e, HUD_EVENT_NEXT);
     CmpAbs(cpu, 0x9971, HUD_EVENT_CURSOR);
     if (!Beq(cpu, 0x9974)) {
-        SetAbsX(cpu, 0x9976, TASK_WORD_D, EVENT_WAIT);
-        SetAbsX(cpu, 0x997c, TASK_WORD_C, 1);
+        SetAbsX(cpu, 0x9976, STATUS_COUNTDOWN, EVENT_WAIT);
+        SetAbsX(cpu, 0x997c, STATUS_STEP, 1);
         return Rtl(cpu, 0x9982);
     }
     LdaAbs(cpu, 0x9983, PORTRAIT_EXCHANGE);
     if (!Bne(cpu, 0x9986)) {
         /* The time is over. */
-        DecAbsX(cpu, 0x9988, TASK_WORD_D);
+        DecAbsX(cpu, 0x9988, STATUS_COUNTDOWN);
         if (!Bne(cpu, 0x998b)) {
-            StzAbsX(cpu, 0x998d, TASK_WORD_C);
+            StzAbsX(cpu, 0x998d, STATUS_STEP);
             StzAbs(cpu, 0x9990, LAST_SCENE_BUSY);
             return JmlBody(cpu, 0x9993, KdcHleAimStatusHide);
         }
@@ -212,6 +223,7 @@ static RecompReturn StatusBarHold(CpuState *cpu) {
 /* $84:9998: With two players and no menu open, cycle colors $1E and $1F by a list of times
  * and shades. */
 static RecompReturn StatusBarColors(CpuState *cpu) {
+    enum { COLOR_ENTRY = 0xb6 };
     LdxDp(cpu, 0x9998, DP_TASK);
     LdaAbs(cpu, 0x999a, TWO_PLAYER);
     if (!Beq(cpu, 0x999d)) {
@@ -235,15 +247,15 @@ static RecompReturn StatusBarColors(CpuState *cpu) {
                 LdxImm(cpu, 0x99bc, 0);
                 Bra(cpu, 0x99bf);
             }
-            StaDp(cpu, 0x99c1, 0xb6);
+            StaDp(cpu, 0x99c1, COLOR_ENTRY);
             Txa(cpu, 0x99c3);
             StaAbsY(cpu, 0x99c4, TASK_COLOR_STEP);
             /* Low byte: frames. High byte: which two shades. */
-            LdaDp(cpu, 0x99c7, 0xb6);
+            LdaDp(cpu, 0x99c7, COLOR_ENTRY);
             AndImm(cpu, 0x99c9, 0xff);
             DecA(cpu, 0x99cc);
             StaAbsY(cpu, 0x99cd, TASK_COLOR_TIME);
-            LdaDp(cpu, 0x99d0, 0xb6);
+            LdaDp(cpu, 0x99d0, COLOR_ENTRY);
             Xba(cpu, 0x99d2);
             AndImm(cpu, 0x99d3, 0xff);
             Tax(cpu, 0x99d6);
@@ -261,6 +273,7 @@ static RecompReturn StatusBarColors(CpuState *cpu) {
 /* $84:99FA: Draw callback of both tasks: the blinking frame and light of each player's
  * ability, the uploads for portraits that have changed, and the sprites of the portraits. */
 static RecompReturn StatusBarDraw(CpuState *cpu) {
+    enum { PICTURE = 0xba };
     /* The frame of player 1's ability blinks if he has one that is not spent, is in play,
      * not in water, not in pose 10 or 11, and it is his turn. */
     LdyDp(cpu, 0x99fa, DP_TASK);
@@ -280,7 +293,7 @@ static RecompReturn StatusBarDraw(CpuState *cpu) {
                         CmpImm(cpu, 0x9a1e, POSE_A);
                         if (!Beq(cpu, 0x9a21)) {
                             LdaAbs(cpu, 0x9a23, TURN);
-                            if (Beq(cpu, 0x9a26)) goto at_9a2b;
+                            if (Beq(cpu, 0x9a26)) goto frame_first;
                         }
                     }
                 }
@@ -288,7 +301,7 @@ static RecompReturn StatusBarDraw(CpuState *cpu) {
         }
     }
     LdxImm(cpu, 0x9a28, 0);
-at_9a2b:
+frame_first:
     LdaLongX(cpu, 0x9a2b, FRAME_STEPS);
     AndImm(cpu, 0x9a2f, 0xff);
     LdaWordTable(cpu, 0x9a32, FRAME_SHADES);
@@ -310,7 +323,7 @@ at_9a2b:
                         CmpImm(cpu, 0x9a5d, POSE_A);
                         if (!Beq(cpu, 0x9a60)) {
                             LdaAbs(cpu, 0x9a62, TURN);
-                            if (Bne(cpu, 0x9a65)) goto at_9a6a;
+                            if (Bne(cpu, 0x9a65)) goto frame_second;
                         }
                     }
                 }
@@ -318,7 +331,7 @@ at_9a2b:
         }
     }
     LdxImm(cpu, 0x9a67, 0);
-at_9a6a:
+frame_second:
     LdaLongX(cpu, 0x9a6a, FRAME_STEPS);
     AndImm(cpu, 0x9a6e, 0xff);
     LdaWordTable(cpu, 0x9a71, FRAME_SHADES_PLAYER_2);
@@ -332,17 +345,17 @@ at_9a6a:
     if (!Bpl(cpu, 0x9a86)) SetAbsY(cpu, 0x9a88, TASK_FRAME_STEP, 0);
     /* The light in the portrait, player 1. Only the ability and the turn count here. */
     LdxDp(cpu, 0x9a8e, DP_TASK);
-    LdyAbsX(cpu, 0x9a90, TASK_WORD_H);
+    LdyAbsX(cpu, 0x9a90, LIGHT_STEP);
     LdaAbs(cpu, 0x9a93, PLAYER_ABILITY_SPENT);
     if (!Bmi(cpu, 0x9a96)) {
         LdaAbs(cpu, 0x9a98, PLAYER_ABILITY);
         if (!Beq(cpu, 0x9a9b)) {
             LdaAbs(cpu, 0x9a9d, TURN);
-            if (Beq(cpu, 0x9aa0)) goto at_9aa5;
+            if (Beq(cpu, 0x9aa0)) goto light_first;
         }
     }
     LdyImm(cpu, 0x9aa2, 0);
-at_9aa5:
+light_first:
     Tyx(cpu, 0x9aa5);
     LdaLongX(cpu, 0x9aa6, LIGHT_STEPS);
     AndImm(cpu, 0x9aaa, 0xff);
@@ -351,17 +364,17 @@ at_9aa5:
     StaAbsY(cpu, 0x9ab6, PALETTE_COLORS);
     /* And player 2. */
     LdxDp(cpu, 0x9ab9, DP_TASK);
-    LdyAbsX(cpu, 0x9abb, TASK_WORD_H);
+    LdyAbsX(cpu, 0x9abb, LIGHT_STEP);
     LdaAbs(cpu, 0x9abe, ABILITY_SPENT_2);
     if (!Bmi(cpu, 0x9ac1)) {
         LdaAbs(cpu, 0x9ac3, PLAYER_2_ABILITY);
         if (!Beq(cpu, 0x9ac6)) {
             LdaAbs(cpu, 0x9ac8, TURN);
-            if (Bne(cpu, 0x9acb)) goto at_9ad0;
+            if (Bne(cpu, 0x9acb)) goto light_second;
         }
     }
     LdyImm(cpu, 0x9acd, 0);
-at_9ad0:
+light_second:
     Tyx(cpu, 0x9ad0);
     LdaLongX(cpu, 0x9ad1, LIGHT_STEPS_PLAYER_2);
     AndImm(cpu, 0x9ad5, 0xff);
@@ -373,15 +386,15 @@ at_9ad0:
     StaAbs(cpu, 0x9aea, PALETTES_CHANGED);
     /* The next step of the lights. */
     LdxDp(cpu, 0x9aed, DP_TASK);
-    IncAbsX(cpu, 0x9aef, TASK_WORD_H);
-    LdyAbsX(cpu, 0x9af2, TASK_WORD_H);
+    IncAbsX(cpu, 0x9aef, LIGHT_STEP);
+    LdyAbsX(cpu, 0x9af2, LIGHT_STEP);
     Tyx(cpu, 0x9af5);
     LdaLongX(cpu, 0x9af6, LIGHT_STEPS);
     AndImm(cpu, 0x9afa, 0xff);
     CmpImm(cpu, 0x9afd, 0xff);
     if (!Bne(cpu, 0x9b00)) {
         LdxDp(cpu, 0x9b02, DP_TASK);
-        StzAbsX(cpu, 0x9b04, TASK_WORD_H);
+        StzAbsX(cpu, 0x9b04, LIGHT_STEP);
     }
     /* One player. */
     LdaAbs(cpu, 0x9b07, TWO_PLAYER);
@@ -398,59 +411,59 @@ at_9ad0:
                 GUEST_CALL(QueueUpload(cpu, 0x9b1b, PORTRAIT_TIMED));
             }
             DecAbs(cpu, 0x9b22, PLAYER_ABILITY_TIMER);
-            if (Bne(cpu, 0x9b25)) goto at_9b8c;
+            if (Bne(cpu, 0x9b25)) goto draw_solo;
             LdxDp(cpu, 0x9b27, DP_TASK);
-            SetAbsX(cpu, 0x9b29, TASK_WORD_B, SHOW_AGAIN);
-            StaAbsX(cpu, 0x9b2f, TASK_WORD_I);
+            SetAbsX(cpu, 0x9b29, SHOWN_ABILITY, SHOW_AGAIN);
+            StaAbsX(cpu, 0x9b2f, SHOWN_SPENT);
         }
         LdxDp(cpu, 0x9b32, DP_TASK);
         /* The shot has begun or ended: load it again. */
         LdaAbs(cpu, 0x9b34, SHOT_STARTED);
-        CmpAbsX(cpu, 0x9b37, TASK_WORD_F);
+        CmpAbsX(cpu, 0x9b37, SHOWN_SHOT);
         if (!Beq(cpu, 0x9b3a)) {
-            StaAbsX(cpu, 0x9b3c, TASK_WORD_F);
-            SetAbsX(cpu, 0x9b3f, TASK_WORD_B, SHOW_AGAIN);
-            StaAbsX(cpu, 0x9b45, TASK_WORD_I);
+            StaAbsX(cpu, 0x9b3c, SHOWN_SHOT);
+            SetAbsX(cpu, 0x9b3f, SHOWN_ABILITY, SHOW_AGAIN);
+            StaAbsX(cpu, 0x9b45, SHOWN_SPENT);
         }
-        /* Y counts what has changed since the last upload. $BA = twice the ability, plus one
-         * when it is spent. */
+        /* Y counts what has changed since the last upload. PICTURE = twice the ability, plus
+         * one when it is spent. */
         LdyImm(cpu, 0x9b48, 0);
         LdaAbs(cpu, 0x9b4b, PLAYER_ABILITY);
-        CmpAbsX(cpu, 0x9b4e, TASK_WORD_B);
+        CmpAbsX(cpu, 0x9b4e, SHOWN_ABILITY);
         if (!Beq(cpu, 0x9b51)) Iny(cpu, 0x9b53);
-        StaAbsX(cpu, 0x9b54, TASK_WORD_B);
+        StaAbsX(cpu, 0x9b54, SHOWN_ABILITY);
         AslA(cpu, 0x9b57);
-        StaDp(cpu, 0x9b58, 0xba);
+        StaDp(cpu, 0x9b58, PICTURE);
         LdaAbs(cpu, 0x9b5a, PLAYER_ABILITY_SPENT);
-        CmpAbsX(cpu, 0x9b5d, TASK_WORD_I);
+        CmpAbsX(cpu, 0x9b5d, SHOWN_SPENT);
         if (!Beq(cpu, 0x9b60)) {
             Iny(cpu, 0x9b62);
             IncA(cpu, 0x9b63);
             DecA(cpu, 0x9b64);
-            if (!Bpl(cpu, 0x9b65)) IncDp(cpu, 0x9b67, 0xba);
+            if (!Bpl(cpu, 0x9b65)) IncDp(cpu, 0x9b67, PICTURE);
         }
-        StaAbsX(cpu, 0x9b69, TASK_WORD_I);
+        StaAbsX(cpu, 0x9b69, SHOWN_SPENT);
         Tya(cpu, 0x9b6c);
         if (!Beq(cpu, 0x9b6d)) {
             /* Load the picture for it. Without an ability there is a plain one, except while
              * the shot runs. */
-            LdaDp(cpu, 0x9b6f, 0xba);
+            LdaDp(cpu, 0x9b6f, PICTURE);
             AslA(cpu, 0x9b71);
             Tax(cpu, 0x9b72);
             if (!Bne(cpu, 0x9b73)) {
                 LdyDp(cpu, 0x9b75, DP_TASK);
-                LdaAbsY(cpu, 0x9b77, TASK_WORD_F);
+                LdaAbsY(cpu, 0x9b77, SHOWN_SHOT);
                 CmpImm(cpu, 0x9b7a, SHOT_RUNS);
-                if (Beq(cpu, 0x9b7d)) goto at_9b84;
+                if (Beq(cpu, 0x9b7d)) goto load_solo;
                 LdaImm(cpu, 0x9b7f, PORTRAIT_PLAIN);
                 Bra(cpu, 0x9b82);
             } else {
-            at_9b84:
+            load_solo:
                 LdaLongX(cpu, 0x9b84, PORTRAIT_UPLOADS);
             }
             GUEST_CALL(JslGuest(cpu, 0x9b88, AT(KdcHleUploadListQueue)));
         }
-    at_9b8c:
+    draw_solo:
         /* Is the bar on at all? */
         LdaAbs(cpu, 0x9b8c, HUD_EVENTS_ON);
         if (!Bne(cpu, 0x9b8f)) return Rtl(cpu, 0x9b91);
@@ -480,10 +493,10 @@ at_9ad0:
     LdaAbs(cpu, 0x9bca, PORTRAIT_EXCHANGE);
     if (!Beq(cpu, 0x9bcd)) {
         LdxDp(cpu, 0x9bcf, DP_TASK);
-        SetAbsX(cpu, 0x9bd1, TASK_WORD_B, SHOW_AGAIN);
-        StaAbsX(cpu, 0x9bd7, TASK_WORD_I);
-        StaAbsX(cpu, 0x9bda, TASK_WORD_A);
-        StaAbsX(cpu, 0x9bdd, TASK_WORD_E);
+        SetAbsX(cpu, 0x9bd1, SHOWN_ABILITY, SHOW_AGAIN);
+        StaAbsX(cpu, 0x9bd7, SHOWN_SPENT);
+        StaAbsX(cpu, 0x9bda, SHOWN_ABILITY_PLAYER_2);
+        StaAbsX(cpu, 0x9bdd, SHOWN_SPENT_PLAYER_2);
         JmpAbs(cpu, 0x9be0);
     } else {
         LdxDp(cpu, 0x9be3, DP_TASK);
@@ -495,52 +508,52 @@ at_9ad0:
                 GUEST_CALL(QueueUpload(cpu, 0x9bef, PORTRAIT_TIMED));
             }
             DecAbs(cpu, 0x9bf6, PLAYER_ABILITY_TIMER);
-            if (Bne(cpu, 0x9bf9)) goto at_9c54;
+            if (Bne(cpu, 0x9bf9)) goto second_player;
             LdxDp(cpu, 0x9bfb, DP_TASK);
-            SetAbsX(cpu, 0x9bfd, TASK_WORD_B, SHOW_AGAIN);
-            StaAbsX(cpu, 0x9c03, TASK_WORD_I);
+            SetAbsX(cpu, 0x9bfd, SHOWN_ABILITY, SHOW_AGAIN);
+            StaAbsX(cpu, 0x9c03, SHOWN_SPENT);
         }
         LdxDp(cpu, 0x9c06, DP_TASK);
         GUEST_CALL(JsrBody(cpu, 0x9c08, StatusBarPortraitCheck));
         /* Has his ability changed? */
         LdyImm(cpu, 0x9c0b, 0);
         LdaAbs(cpu, 0x9c0e, PLAYER_ABILITY);
-        CmpAbsX(cpu, 0x9c11, TASK_WORD_B);
+        CmpAbsX(cpu, 0x9c11, SHOWN_ABILITY);
         if (!Beq(cpu, 0x9c14)) Iny(cpu, 0x9c16);
-        StaAbsX(cpu, 0x9c17, TASK_WORD_B);
+        StaAbsX(cpu, 0x9c17, SHOWN_ABILITY);
         AslA(cpu, 0x9c1a);
-        StaDp(cpu, 0x9c1b, 0xba);
+        StaDp(cpu, 0x9c1b, PICTURE);
         LdaAbs(cpu, 0x9c1d, PLAYER_ABILITY_SPENT);
-        CmpAbsX(cpu, 0x9c20, TASK_WORD_I);
+        CmpAbsX(cpu, 0x9c20, SHOWN_SPENT);
         if (!Beq(cpu, 0x9c23)) {
             Iny(cpu, 0x9c25);
             IncA(cpu, 0x9c26);
             DecA(cpu, 0x9c27);
-            if (!Bpl(cpu, 0x9c28)) IncDp(cpu, 0x9c2a, 0xba);
+            if (!Bpl(cpu, 0x9c28)) IncDp(cpu, 0x9c2a, PICTURE);
         }
-        StaAbsX(cpu, 0x9c2c, TASK_WORD_I);
+        StaAbsX(cpu, 0x9c2c, SHOWN_SPENT);
         Tya(cpu, 0x9c2f);
         if (!Beq(cpu, 0x9c30)) {
             /* Load the picture. Without an ability a ball at rest has the plain one. */
-            LdaDp(cpu, 0x9c32, 0xba);
+            LdaDp(cpu, 0x9c32, PICTURE);
             AslA(cpu, 0x9c34);
             Tax(cpu, 0x9c35);
             if (!Bne(cpu, 0x9c36)) {
                 LdyDp(cpu, 0x9c38, DP_TASK);
                 LdaAbs(cpu, 0x9c3a, SHOT_STARTED);
                 CmpImm(cpu, 0x9c3d, SHOT_RUNS);
-                if (Beq(cpu, 0x9c40)) goto at_9c4c;
-                LdaAbsY(cpu, 0x9c42, TASK_WORD_J);
-                if (Beq(cpu, 0x9c45)) goto at_9c4c;
+                if (Beq(cpu, 0x9c40)) goto load_first;
+                LdaAbsY(cpu, 0x9c42, SHOWN_STOPPED);
+                if (Beq(cpu, 0x9c45)) goto load_first;
                 LdaImm(cpu, 0x9c47, PORTRAIT_PLAIN);
                 Bra(cpu, 0x9c4a);
             } else {
-            at_9c4c:
+            load_first:
                 LdaLongX(cpu, 0x9c4c, PORTRAIT_UPLOADS);
             }
             GUEST_CALL(JslGuest(cpu, 0x9c50, AT(KdcHleUploadListQueue)));
         }
-    at_9c54:
+    second_player:
         LdxDp(cpu, 0x9c54, DP_TASK);
         /* Player 2's timer. */
         LdaAbs(cpu, 0x9c56, PLAYER_2_ABILITY_TIMER);
@@ -550,52 +563,52 @@ at_9ad0:
                 GUEST_CALL(QueueUpload(cpu, 0x9c60, PORTRAIT_TIMED_PLAYER_2));
             }
             DecAbs(cpu, 0x9c67, PLAYER_2_ABILITY_TIMER);
-            if (Bne(cpu, 0x9c6a)) goto at_9cc5;
+            if (Bne(cpu, 0x9c6a)) goto draw_both;
             LdxDp(cpu, 0x9c6c, DP_TASK);
-            SetAbsX(cpu, 0x9c6e, TASK_WORD_A, SHOW_AGAIN);
-            StaAbsX(cpu, 0x9c74, TASK_WORD_E);
+            SetAbsX(cpu, 0x9c6e, SHOWN_ABILITY_PLAYER_2, SHOW_AGAIN);
+            StaAbsX(cpu, 0x9c74, SHOWN_SPENT_PLAYER_2);
         }
         LdxDp(cpu, 0x9c77, DP_TASK);
         GUEST_CALL(JsrBody(cpu, 0x9c79, StatusBarPortraitCheckPlayer2));
         /* Has his ability changed? */
         LdyImm(cpu, 0x9c7c, 0);
         LdaAbs(cpu, 0x9c7f, PLAYER_2_ABILITY);
-        CmpAbsX(cpu, 0x9c82, TASK_WORD_A);
+        CmpAbsX(cpu, 0x9c82, SHOWN_ABILITY_PLAYER_2);
         if (!Beq(cpu, 0x9c85)) Iny(cpu, 0x9c87);
-        StaAbsX(cpu, 0x9c88, TASK_WORD_A);
+        StaAbsX(cpu, 0x9c88, SHOWN_ABILITY_PLAYER_2);
         AslA(cpu, 0x9c8b);
-        StaDp(cpu, 0x9c8c, 0xba);
+        StaDp(cpu, 0x9c8c, PICTURE);
         LdaAbs(cpu, 0x9c8e, ABILITY_SPENT_2);
-        CmpAbsX(cpu, 0x9c91, TASK_WORD_E);
+        CmpAbsX(cpu, 0x9c91, SHOWN_SPENT_PLAYER_2);
         if (!Beq(cpu, 0x9c94)) {
             Iny(cpu, 0x9c96);
             IncA(cpu, 0x9c97);
             DecA(cpu, 0x9c98);
-            if (!Bpl(cpu, 0x9c99)) IncDp(cpu, 0x9c9b, 0xba);
+            if (!Bpl(cpu, 0x9c99)) IncDp(cpu, 0x9c9b, PICTURE);
         }
-        StaAbsX(cpu, 0x9c9d, TASK_WORD_E);
+        StaAbsX(cpu, 0x9c9d, SHOWN_SPENT_PLAYER_2);
         Tya(cpu, 0x9ca0);
         if (!Beq(cpu, 0x9ca1)) {
             /* Load his picture. */
-            LdaDp(cpu, 0x9ca3, 0xba);
+            LdaDp(cpu, 0x9ca3, PICTURE);
             AslA(cpu, 0x9ca5);
             Tax(cpu, 0x9ca6);
             if (!Bne(cpu, 0x9ca7)) {
                 LdyDp(cpu, 0x9ca9, DP_TASK);
                 LdaAbs(cpu, 0x9cab, SHOT_STARTED);
                 CmpImm(cpu, 0x9cae, SHOT_RUNS);
-                if (Beq(cpu, 0x9cb1)) goto at_9cbd;
-                LdaAbsY(cpu, 0x9cb3, TASK_WORD_G);
-                if (Beq(cpu, 0x9cb6)) goto at_9cbd;
+                if (Beq(cpu, 0x9cb1)) goto load_second;
+                LdaAbsY(cpu, 0x9cb3, SHOWN_STOPPED_PLAYER_2);
+                if (Beq(cpu, 0x9cb6)) goto load_second;
                 LdaImm(cpu, 0x9cb8, PORTRAIT_PLAIN_PLAYER_2);
                 Bra(cpu, 0x9cbb);
             } else {
-            at_9cbd:
+            load_second:
                 LdaLongX(cpu, 0x9cbd, PORTRAIT_UPLOADS_PLAYER_2);
             }
             GUEST_CALL(JslGuest(cpu, 0x9cc1, AT(KdcHleUploadListQueue)));
         }
-    at_9cc5:
+    draw_both:
         LdaAbs(cpu, 0x9cc5, HUD_EVENTS_ON);
         if (!Bne(cpu, 0x9cc8)) return Rtl(cpu, 0x9cca);
     }
@@ -650,20 +663,20 @@ static RecompReturn StatusBarPortraitCheck(CpuState *cpu) {
     CmpImm(cpu, 0x9d42, SHOT_RUNS);
     if (!Beq(cpu, 0x9d45)) {
         LdaAbs(cpu, 0x9d47, PLAYER_STOPPED);
-        CmpAbsX(cpu, 0x9d4a, TASK_WORD_J);
+        CmpAbsX(cpu, 0x9d4a, SHOWN_STOPPED);
         if (Beq(cpu, 0x9d4d)) return Rts(cpu, 0x9d6a);
-        StaAbsX(cpu, 0x9d4f, TASK_WORD_J);
+        StaAbsX(cpu, 0x9d4f, SHOWN_STOPPED);
         Bra(cpu, 0x9d52);
     } else {
         /* The shot runs: only when the ball starts to move. */
         LdaAbs(cpu, 0x9d54, PLAYER_STOPPED);
         if (Bne(cpu, 0x9d57)) return Rts(cpu, 0x9d6a);
-        CmpAbsX(cpu, 0x9d59, TASK_WORD_J);
+        CmpAbsX(cpu, 0x9d59, SHOWN_STOPPED);
         if (Beq(cpu, 0x9d5c)) return Rts(cpu, 0x9d6a);
-        StaAbsX(cpu, 0x9d5e, TASK_WORD_J);
+        StaAbsX(cpu, 0x9d5e, SHOWN_STOPPED);
     }
-    SetAbsX(cpu, 0x9d61, TASK_WORD_B, SHOW_AGAIN);
-    StaAbsX(cpu, 0x9d67, TASK_WORD_I);
+    SetAbsX(cpu, 0x9d61, SHOWN_ABILITY, SHOW_AGAIN);
+    StaAbsX(cpu, 0x9d67, SHOWN_SPENT);
     return Rts(cpu, 0x9d6a);
 }
 
@@ -673,31 +686,31 @@ static RecompReturn StatusBarPortraitCheckPlayer2(CpuState *cpu) {
     CmpImm(cpu, 0x9d6e, SHOT_RUNS);
     if (!Beq(cpu, 0x9d71)) {
         LdaAbs(cpu, 0x9d73, PLAYER_2_STOPPED);
-        CmpAbsX(cpu, 0x9d76, TASK_WORD_G);
+        CmpAbsX(cpu, 0x9d76, SHOWN_STOPPED_PLAYER_2);
         if (Beq(cpu, 0x9d79)) return Rts(cpu, 0x9d96);
-        StaAbsX(cpu, 0x9d7b, TASK_WORD_G);
+        StaAbsX(cpu, 0x9d7b, SHOWN_STOPPED_PLAYER_2);
         Bra(cpu, 0x9d7e);
     } else {
         LdaAbs(cpu, 0x9d80, PLAYER_2_STOPPED);
         if (Bne(cpu, 0x9d83)) return Rts(cpu, 0x9d96);
-        CmpAbsX(cpu, 0x9d85, TASK_WORD_G);
+        CmpAbsX(cpu, 0x9d85, SHOWN_STOPPED_PLAYER_2);
         if (Beq(cpu, 0x9d88)) return Rts(cpu, 0x9d96);
-        StaAbsX(cpu, 0x9d8a, TASK_WORD_G);
+        StaAbsX(cpu, 0x9d8a, SHOWN_STOPPED_PLAYER_2);
     }
-    SetAbsX(cpu, 0x9d8d, TASK_WORD_A, SHOW_AGAIN);
-    StaAbsX(cpu, 0x9d93, TASK_WORD_E);
+    SetAbsX(cpu, 0x9d8d, SHOWN_ABILITY_PLAYER_2, SHOW_AGAIN);
+    StaAbsX(cpu, 0x9d93, SHOWN_SPENT_PLAYER_2);
     return Rts(cpu, 0x9d96);
 }
 
-/* $84:A27F: Task type $11, word B = player offset: the face of a player when the hole or
+/* $84:A27F: Task type $11, for REACTION_PLAYER: the face of a player when the hole or
  * match has been counted. Alone he is always pleased. With two players the lead in stars
- * selects it: 0-3 ahead, 6-9 behind. Word A is 1 until the face has settled. */
+ * selects it: 0-3 ahead, 6-9 behind. */
 static RecompReturn PortraitReaction(CpuState *cpu) {
-    SetAbsY(cpu, 0xa27f, TASK_WORD_A, 1);
+    SetAbsY(cpu, 0xa27f, REACTION_RUNS, 1);
     LdaAbs(cpu, 0xa285, TWO_PLAYER);
     if (!Bne(cpu, 0xa288)) {
-        SetAbsY(cpu, 0xa28a, TASK_WORD_B, 0);
-        SetAbsY(cpu, 0xa290, TASK_WORD_C, REACTION_ALONE);
+        SetAbsY(cpu, 0xa28a, REACTION_PLAYER, 0);
+        SetAbsY(cpu, 0xa290, REACTION, REACTION_ALONE);
         JmpAbs(cpu, 0xa296);
         return PortraitReactionJoy(cpu);
     }
@@ -705,37 +718,37 @@ static RecompReturn PortraitReaction(CpuState *cpu) {
     LdaAbs(cpu, 0xa299, STAR_LEAD_SIZE);
     CmpImm(cpu, 0xa29c, 4);
     if (!Bcc(cpu, 0xa29f)) LdaImm(cpu, 0xa2a1, 3);
-    StaAbsY(cpu, 0xa2a4, TASK_WORD_C);
+    StaAbsY(cpu, 0xa2a4, REACTION);
     /* Is this player behind? STAR_LEAD is negative when player 1 is. */
-    LdaAbsY(cpu, 0xa2a7, TASK_WORD_B);
+    LdaAbsY(cpu, 0xa2a7, REACTION_PLAYER);
     if (!Bne(cpu, 0xa2aa)) {
         LdaAbs(cpu, 0xa2ac, STAR_LEAD);
-        if (Bmi(cpu, 0xa2af)) goto at_a2b8;
+        if (Bmi(cpu, 0xa2af)) goto behind;
         Bra(cpu, 0xa2b1);
     } else {
         LdaAbs(cpu, 0xa2b3, STAR_LEAD);
         if (!Bmi(cpu, 0xa2b6)) {
-        at_a2b8:
+        behind:
             /* Yes: the second half of the table. */
-            LdaAbsY(cpu, 0xa2b8, TASK_WORD_C);
+            LdaAbsY(cpu, 0xa2b8, REACTION);
             AddImm(cpu, 0xa2bb, 6);
-            StaAbsY(cpu, 0xa2bf, TASK_WORD_C);
+            StaAbsY(cpu, 0xa2bf, REACTION);
         }
     }
-    LdaAbsY(cpu, 0xa2c2, TASK_WORD_C);
+    LdaAbsY(cpu, 0xa2c2, REACTION);
     CmpImm(cpu, 0xa2c5, REACTIONS);
     while (Bcs(cpu, 0xa2c8)) {}
     AslA(cpu, 0xa2ca);
     Tax(cpu, 0xa2cb);
-    return JmpTableAway(cpu, 0xa2cc, 0xa2cf);
+    return JmpTableAway(cpu, 0xa2cc, REACTION_HANDLERS);
 }
 
-/* $84:A2E7: One face for the lead in word C, held for 32 frames. */
+/* $84:A2E7: One face for the lead in REACTION, held for 32 frames. */
 static RecompReturn PortraitReactionStill(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0xa2e7, TASK_WORD_C);
+    LdaAbsY(cpu, 0xa2e7, REACTION);
     AddImm(cpu, 0xa2ea, 0xc);
-    LdxAbsY(cpu, 0xa2ee, TASK_WORD_B);
+    LdxAbsY(cpu, 0xa2ee, REACTION_PLAYER);
     StaAbsX(cpu, 0xa2f1, PLAYER_ABILITY);
     SLEEP(0xa2f4, 31);
     JmpAbs(cpu, 0xa2fb);
@@ -748,18 +761,18 @@ static RecompReturn PortraitReactionStill(CpuState *cpu) {
 static RecompReturn PortraitReactionJoy(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0xa2fe, FIRST_FACE);
-    LdxAbsY(cpu, 0xa301, TASK_WORD_B);
+    LdxAbsY(cpu, 0xa301, REACTION_PLAYER);
     StaAbsX(cpu, 0xa304, PLAYER_ABILITY);
     SLEEP(0xa307, 15);
-    LdaAbsY(cpu, 0xa30e, TASK_WORD_C);
+    LdaAbsY(cpu, 0xa30e, REACTION);
     AddImm(cpu, 0xa311, 0xc);
-    LdxAbsY(cpu, 0xa315, TASK_WORD_B);
+    LdxAbsY(cpu, 0xa315, REACTION_PLAYER);
     StaAbsX(cpu, 0xa318, PLAYER_ABILITY);
     SLEEP(0xa31b, 3);
-    LdxAbsY(cpu, 0xa322, TASK_WORD_B);
+    LdxAbsY(cpu, 0xa322, REACTION_PLAYER);
     IncAbsX(cpu, 0xa325, PLAYER_ABILITY);
     SLEEP(0xa328, 15);
-    LdxAbsY(cpu, 0xa32f, TASK_WORD_B);
+    LdxAbsY(cpu, 0xa32f, REACTION_PLAYER);
     IncAbsX(cpu, 0xa332, PLAYER_ABILITY);
     JmpAbs(cpu, 0xa335);
     return PortraitReactionDone(cpu);
@@ -769,24 +782,24 @@ static RecompReturn PortraitReactionJoy(CpuState *cpu) {
 /* $84:A338: The face for three or more behind: three pictures back and forth, four times. */
 static RecompReturn PortraitReactionGrief(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0xa338, TASK_WORD_C);
+    LdaAbsY(cpu, 0xa338, REACTION);
     AddImm(cpu, 0xa33b, 0xc);
-    LdxAbsY(cpu, 0xa33f, TASK_WORD_B);
+    LdxAbsY(cpu, 0xa33f, REACTION_PLAYER);
     StaAbsX(cpu, 0xa342, PLAYER_ABILITY);
     /* Four times back and forth. */
     SetAbsY(cpu, 0xa345, TASK_LOOPS, 4);
     for (;;) {
         SLEEP(0xa34b, 7);
-        LdxAbsY(cpu, 0xa352, TASK_WORD_B);
+        LdxAbsY(cpu, 0xa352, REACTION_PLAYER);
         IncAbsX(cpu, 0xa355, PLAYER_ABILITY);
         SLEEP(0xa358, 3);
-        LdxAbsY(cpu, 0xa35f, TASK_WORD_B);
+        LdxAbsY(cpu, 0xa35f, REACTION_PLAYER);
         IncAbsX(cpu, 0xa362, PLAYER_ABILITY);
         SLEEP(0xa365, 7);
-        LdxAbsY(cpu, 0xa36c, TASK_WORD_B);
+        LdxAbsY(cpu, 0xa36c, REACTION_PLAYER);
         DecAbsX(cpu, 0xa36f, PLAYER_ABILITY);
         SLEEP(0xa372, 3);
-        LdxAbsY(cpu, 0xa379, TASK_WORD_B);
+        LdxAbsY(cpu, 0xa379, REACTION_PLAYER);
         DecAbsX(cpu, 0xa37c, PLAYER_ABILITY);
         DecTask(cpu, 0xa37f, TASK_LOOPS);
         if (Beq(cpu, 0xa383)) return PortraitReactionDone(cpu);
@@ -795,9 +808,10 @@ static RecompReturn PortraitReactionGrief(CpuState *cpu) {
     }
 }
 
-/* $84:A388: Word A = 0, which the maker waits for; then rest for ever with the last face. */
+/* $84:A388: Clear REACTION_RUNS, which the maker waits for; then rest for ever with the last
+ * face. */
 static RecompReturn PortraitReactionDone(CpuState *cpu) {
-    SetAbsY(cpu, 0xa388, TASK_WORD_A, 0);
+    SetAbsY(cpu, 0xa388, REACTION_RUNS, 0);
     LdyDp(cpu, 0xa38e, DP_TASK);
     SetAbsY(cpu, 0xa390, TASK_DELAY, 0x7fff);
     SetTaskResumeHere(cpu, 0xa396, PortraitReactionDone);
@@ -850,26 +864,26 @@ RecompReturn PortraitUfoCountdown(CpuState *cpu) {
     /* The UFO has touched something: no countdown. */
     LdaAbs(cpu, 0xa4e6, ABILITY_MODE);
     if (!Bne(cpu, 0xa4e9)) {
-        DecTask(cpu, 0xa4eb, TASK_WORD_I);
+        DecTask(cpu, 0xa4eb, COUNTDOWN_TIME);
         if (Bne(cpu, 0xa4ef)) return Rtl(cpu, 0xa553);
         /* The next time; zero ends the list. */
-        IncAbsX(cpu, 0xa4f1, TASK_WORD_H);
-        LdxAbsY(cpu, 0xa4f4, TASK_WORD_H);
+        IncAbsX(cpu, 0xa4f1, COUNTDOWN_STEP);
+        LdxAbsY(cpu, 0xa4f4, COUNTDOWN_STEP);
         LdaLongX(cpu, 0xa4f7, COUNTDOWN_TIMES);
         AndImm(cpu, 0xa4fb, 0xff);
-        if (Bne(cpu, 0xa4fe)) goto at_a50e;
+        if (Bne(cpu, 0xa4fe)) goto next_step;
     }
     SetTaskUpdate(cpu, 0xa500, AT(UfoFollow));
     Bra(cpu, 0xa50c);
-    goto at_a51c;
-at_a50e:
+    goto show_ability;
+next_step:
     /* Swap between the ability and the number. */
-    StaAbsY(cpu, 0xa50e, TASK_WORD_I);
-    LdaAbsY(cpu, 0xa511, TASK_WORD_E);
+    StaAbsY(cpu, 0xa50e, COUNTDOWN_TIME);
+    LdaAbsY(cpu, 0xa511, COUNTDOWN_NUMBER);
     EorImm(cpu, 0xa514, 1);
-    StaAbsY(cpu, 0xa517, TASK_WORD_E);
+    StaAbsY(cpu, 0xa517, COUNTDOWN_NUMBER);
     if (!Bne(cpu, 0xa51a)) {
-    at_a51c:
+    show_ability:
         LdxAbs(cpu, 0xa51c, TURN_PLAYER);
         LdaAbsX(cpu, 0xa51f, PLAYER_ABILITY);
         AslA(cpu, 0xa522);

@@ -12,19 +12,24 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
-   FADE_REQUEST = 0x7f, BG_SCROLL_Y = 0x88, 
+    /* Memory. */
+    FADE_REQUEST = 0x7f, BG_SCROLL_Y = 0x88,
+
+    /* Data without a bank: the tiles in $8B, the tilemaps in $91, lists of uploads in $83. */
+    GAME_OVER_TILES = 0xbeab, GAME_OVER_TILEMAPS = 0x8d80, GAME_OVER_TILE_UPLOADS = 0xd8bb,
+    PICTURE_TILEMAP_UPLOAD = 0xd93b, CHOICE_TILEMAP_UPLOADS = 0xda26,
 
     /* Values. */
     CONTINUE_DONE = 1, ENERGY_ONE_PLAYER = 4, ENERGY_TWO_PLAYERS = 6, GAME_OVER_LAYOUT = 9,
     MUSIC_CONTINUE = 0x8e, MUSIC_GAME_OVER = 0x9e, TASK_GAME_OVER_TIMER = 0xb0,
-    TASK_GAME_OVER_FIGURE = 0xb1, TASK_CONTINUE_CURSOR = 0xb4, FADE_IN = 0x101,
+    TASK_GAME_OVER_FIGURE = 0xb1, TASK_CONTINUE_CURSOR = 0xb4,
+    TASK_STILL_PICTURE = 0xb5, TASK_SLEEPING_CHARACTER = 0xb8, TASK_SLEEP_BUBBLES = 0xb9,
+    FADE_IN = 0x101,
     BUTTONS_SKIP = 0xd0c0, STATE_WAITING = 0xffff,
 };
 
-
 /* $83:D856: Show the three screens and give both players fresh energy, 4 for one player and
- * 6 for two. The caller reads the choice in $6980: nonzero means back to the title screen. */
+ * 6 for two. The caller reads GAME_OVER_CHOICE: nonzero means back to the title screen. */
 static RecompReturn GameOver(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The balls are no longer drawn. */
@@ -59,11 +64,11 @@ static RecompReturn GameOverGraphicsLoad(CpuState *cpu) {
     LdaImm(cpu, 0xd891, GAME_OVER_LAYOUT);
     GUEST_CALL(JslBody(cpu, 0xd894, DisplayLayoutLoad));
     LdaImm(cpu, 0xd898, 0x8b);
-    LdxImm(cpu, 0xd89b, 0xbeab);
+    LdxImm(cpu, 0xd89b, GAME_OVER_TILES);
     JSL_AWAY(0xd89e, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xd8a2, 0xd8bb));
+    GUEST_CALL(QueueUpload(cpu, 0xd8a2, GAME_OVER_TILE_UPLOADS));
     LdaImm(cpu, 0xd8a9, 0x91);
-    LdxImm(cpu, 0xd8ac, 0x8d80);
+    LdxImm(cpu, 0xd8ac, GAME_OVER_TILEMAPS);
     JSL_AWAY(0xd8af, AT(GraphicsDecode));
     LdaImm(cpu, 0xd8b3, 0x17);
     JSL_AWAY(0xd8b6, AT(PaletteLoad));
@@ -90,7 +95,7 @@ static RecompReturn GameOverPicture(CpuState *cpu) {
     StaLong(cpu, 0xd8eb, COLDATA);
     Rep(cpu, 0xd8ef, 0x20);
     /* The tilemap, and the two tasks of the picture. */
-    GUEST_CALL(QueueUpload(cpu, 0xd8f1, 0xd93b));
+    GUEST_CALL(QueueUpload(cpu, 0xd8f1, PICTURE_TILEMAP_UPLOAD));
     GUEST_CALL(CreateTask(cpu, 0xd8f8, TASK_GAME_OVER_TIMER));
     GUEST_CALL(CreateTask(cpu, 0xd8ff, TASK_GAME_OVER_FIGURE));
     /* Load the music while the screen fades in, and start it eight frames later. */
@@ -169,17 +174,17 @@ static RecompReturn GameOverContinue(CpuState *cpu) {
     StaLong(cpu, 0xd9c2, CGADSUB);
     StaLong(cpu, 0xd9c6, CGWSEL);
     Rep(cpu, 0xd9ca, 0x20);
-    GUEST_CALL(QueueUpload(cpu, 0xd9cc, 0xda26));
+    GUEST_CALL(QueueUpload(cpu, 0xd9cc, CHOICE_TILEMAP_UPLOADS));
     /* Its palette and its four tasks: the choice and the actors. */
     LdaImm(cpu, 0xd9d3, 0x1a);
     JSL_AWAY(0xd9d6, AT(PaletteLoad));
     LdaImm(cpu, 0xd9da, TASK_CONTINUE_CURSOR);
     GUEST_CALL(JslGuest(cpu, 0xd9dd, AT(KdcHleTaskCreateScreen)));
-    LdaImm(cpu, 0xd9e1, 0xb5);
+    LdaImm(cpu, 0xd9e1, TASK_STILL_PICTURE);
     GUEST_CALL(JslGuest(cpu, 0xd9e4, AT(KdcHleTaskCreateScreen)));
-    LdaImm(cpu, 0xd9e8, 0xb8);
+    LdaImm(cpu, 0xd9e8, TASK_SLEEPING_CHARACTER);
     GUEST_CALL(JslGuest(cpu, 0xd9eb, AT(KdcHleTaskCreateScreen)));
-    LdaImm(cpu, 0xd9ef, 0xb9);
+    LdaImm(cpu, 0xd9ef, TASK_SLEEP_BUBBLES);
     GUEST_CALL(JslGuest(cpu, 0xd9f2, AT(KdcHleTaskCreateScreen)));
     /* Load the music while the screen fades in, and start it eight frames later. */
     SetAbs(cpu, 0xd9f6, FADE_REQUEST, FADE_IN);

@@ -15,6 +15,7 @@ enum {
     AT_CameraCommit = AT(KdcHleCameraCommit),
 };
 
+#define STREAM_BANK 0x7f0000u
 #define STREAM_A 0x3000u
 #define STREAM_B 0x9800u
 
@@ -25,7 +26,7 @@ enum {
     COLUMN = 0x38b8, ROW = 0x38ba,            /* tile position being drawn */
     DRAWN_COLUMN = 0x38bc, DRAWN_ROW = 0x38be, /* tile position on screen */
 
-
+    COLUMN_BYTES = 0x40,                      /* 32 tiles for one map */
     MAP_A = 0x5000, MAP_B = 0x5800, MAP_SIZE = 0x0800, SCREEN_SIZE = 0x0400,
 };
 
@@ -93,8 +94,8 @@ static void EaseAxis(CpuState *cpu, uint16_t pc, uint16_t camera, uint16_t limit
     StaAbs(cpu, (uint16_t)(pc + 0x25), camera);
 }
 
-/* $81:BA8A. A, X = world point to center. Carry is not the result: $6AB0 ends
- * as 1 only when both axes had already arrived. */
+/* $81:BA8A. A, X = world point to center. Carry is not the result: CAMERA_ARRIVED
+ * ends as 1 only when both axes had already arrived. */
 static RecompReturn CameraEase(CpuState *cpu) {
     StzAbs(cpu, 0xba8a, CAMERA_ARRIVED);
     Phx(cpu, 0xba8d);
@@ -305,7 +306,7 @@ static void FillRow(CpuState *cpu) {
     CopyRowSpan(cpu, 0xbcfc, STREAM_B, R_BUFFER_B);
 }
 
-/* $80:BBD8. Draw tile row $38BA from column $38B8: 33 tiles, split where the
+/* $80:BBD8. Draw tile row ROW from column COLUMN: 33 tiles, split where the
  * 64-column map wraps. Ends in RTS. */
 static RecompReturn DrawRow(CpuState *cpu) {
     Sep(cpu, 0xbbd8, 0x20);
@@ -464,10 +465,10 @@ static void FillColumn(CpuState *cpu) {
             AdcAbsX(cpu, 0xbe36, ROW_OFFSET);
             AslA(cpu, 0xbe39);
             Tax(cpu, 0xbe3a);
-            LdaLongX(cpu, 0xbe3b, 0x7f0000 | STREAM_A);
+            LdaLongX(cpu, 0xbe3b, STREAM_BANK | STREAM_A);
             StaAbsY(cpu, 0xbe3f, 0);
-            LdaLongX(cpu, 0xbe42, 0x7f0000 | STREAM_B);
-            StaAbsY(cpu, 0xbe46, 0x40);
+            LdaLongX(cpu, 0xbe42, STREAM_BANK | STREAM_B);
+            StaAbsY(cpu, 0xbe46, COLUMN_BYTES);
             LdxDp(cpu, 0xbe49, C_ROW);
         }
         Inx(cpu, 0xbe4b);
@@ -497,10 +498,10 @@ static void StageColumn(CpuState *cpu, uint16_t pc) {
     StaDp(cpu, (uint16_t)(pc + 0x19), C_REQ_B + REQ_VRAM);
 }
 
-/* $80:BD87. Draw tile column $38B8 from row $38BA: 32 tiles, split where the
+/* $80:BD87. Draw tile column COLUMN from row ROW: 32 tiles, split where the
  * 32-row map wraps. Ends in RTS. */
 static RecompReturn DrawColumn(CpuState *cpu) {
-    GUEST_CALL(ReserveLine(cpu, 0xbd87, 0x40, C_BUFFER_A, C_BUFFER_B));
+    GUEST_CALL(ReserveLine(cpu, 0xbd87, COLUMN_BYTES, C_BUFFER_A, C_BUFFER_B));
     Sep(cpu, 0xbda2, 0x20);
     LdaImm(cpu, 0xbda4, 0x1b);
     StaDp(cpu, 0xbda6, C_REQ_A);
@@ -543,7 +544,7 @@ static RecompReturn DrawColumn(CpuState *cpu) {
     if (Beq(cpu, 0xbe55)) {
         /* Aligned with the map: a single transfer each. */
         StageColumn(cpu, 0xbec0);
-        LdaImm(cpu, 0xbedb, 0x40);
+        LdaImm(cpu, 0xbedb, COLUMN_BYTES);
         StaDp(cpu, 0xbede, C_REQ_A + REQ_SIZE);
         StaDp(cpu, 0xbee0, C_REQ_B + REQ_SIZE);
         GUEST_CALL(QueuePair(cpu, 0xbee2, C_REQ_A, C_REQ_B));
@@ -563,7 +564,7 @@ static RecompReturn DrawColumn(CpuState *cpu) {
     Clc(cpu, 0xbe8d);
     AdcDp(cpu, 0xbe8e, C_REQ_A + REQ_SIZE);
     StaDp(cpu, 0xbe90, C_REQ_A + REQ_SOURCE);
-    AdcImm(cpu, 0xbe92, 0x40);
+    AdcImm(cpu, 0xbe92, COLUMN_BYTES);
     StaDp(cpu, 0xbe95, C_REQ_B + REQ_SOURCE);
     LdaDp(cpu, 0xbe97, C_MAP_X);
     Clc(cpu, 0xbe99);
@@ -572,7 +573,7 @@ static RecompReturn DrawColumn(CpuState *cpu) {
     StaDp(cpu, 0xbe9f, C_REQ_A + REQ_VRAM);
     AdcImm(cpu, 0xbea1, MAP_SIZE);
     StaDp(cpu, 0xbea4, C_REQ_B + REQ_VRAM);
-    LdaImm(cpu, 0xbea6, 0x40);
+    LdaImm(cpu, 0xbea6, COLUMN_BYTES);
     Sec(cpu, 0xbea9);
     SbcDp(cpu, 0xbeaa, C_REQ_A + REQ_SIZE);
     StaDp(cpu, 0xbeac, C_REQ_A + REQ_SIZE);

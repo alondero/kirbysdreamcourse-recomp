@@ -11,6 +11,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "decomp_routines.h"
+
+/* The address of a routine or point without the FastROM bit, as a handler compares it with
+ * `pc & 0x7fffff`. AT(Routine) is the whole address, as KdcFlowOn takes it. */
+#define KDC_SITE(Routine) (AT(Routine) & 0x7fffff)
+
 struct CpuState;
 typedef void (*KdcFlowHandler)(struct CpuState *cpu, uint32_t pc);
 

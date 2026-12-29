@@ -5,8 +5,8 @@
  * over.
  *
  * Over a booster task $3D lives as long as the ball does not leave the floor: every eight
- * frames it throws four small stars (task $3E) off the ball. The clone number of a star is
- * the heading of the ball in sixteen steps and $531C its number in the group, so there are
+ * frames it throws four small stars (task $3E) off the ball. STAR_HEADING is the heading of
+ * the ball in sixteen steps and STAR_NUMBER the number of the star in the group, so there are
  * 64 short scripts: each has its own direction, pull and timing, always with the same
  * pictures: three stars, then two glints.
  *
@@ -17,27 +17,32 @@
 
 enum {
     /* Memory and tables. */
-   BOOSTER_STARS_LEFT = 0x6996,
-   BOOSTER_EFFECT_PLAYER = 0x6998, 
+    BOOSTER_STARS_LEFT = 0x6996, BOOSTER_EFFECT_PLAYER = 0x6998,
+    BOOSTER_ROUTINES = 0xcf6c,              /* by floor, from FLOOR_FIRST_BOOSTER on */
+    STARS_BY_HEADING = 0xcff2,              /* routines, by the heading in sixteen steps */
 
     /* Values. */
     FLOOR_FIRST_BOOSTER = 0x18, FLOOR_AFTER_BOOSTERS = 0x1c, TASK_BOOSTER_STAR = 0x3e,
     LAYOUTS_BALL_FLASH = 0x9295, LAYOUTS_BALL_FLASH_TWO = 0x92f3, LAYOUTS_BOOSTER_STARS = 0x9485,
     LAYOUTS_WARP_STARS = 0x94f5,
+
+    /* Work words of a small star. */
+    STAR_NUMBER = TASK_WORD_B,              /* 0-3 in its group */
+    STAR_HEADING = TASK_CLONE_NUMBER,       /* the ball's, in sixteen steps */
 };
 
 static RecompReturn BoosterStarsNone(CpuState *cpu);
 static RecompReturn BoosterStarsCreate(CpuState *cpu);
 
-/* $85:CE17: Task $3F, $551C = player word. The ball at its place on the screen: one flash of
- * the ball, a white star, then stars that scatter. Clears WARP_READY at the start and sets
- * it at the end, about 37 frames later. */
+/* $85:CE17: Task $3F, TASK_PLAYER = player word. The ball at its place on the screen: one
+ * flash of the ball, a white star, then stars that scatter. Clears WARP_READY at the start
+ * and sets it at the end, about 37 frames later. */
 static RecompReturn WarpVanishTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The warp waits for this. */
     StzAbs(cpu, 0xce17, WARP_READY);
     /* At the ball, in its sprite bucket. */
-    LdxAbsY(cpu, 0xce1a, TASK_WORD_H);
+    LdxAbsY(cpu, 0xce1a, TASK_PLAYER);
     LdaAbsX(cpu, 0xce1d, BALL_BUCKET);
     StaAbsY(cpu, 0xce20, TASK_SPRITE_BUCKET);
     LdaAbsX(cpu, 0xce23, BALL_SPRITE_X);
@@ -48,9 +53,9 @@ static RecompReturn WarpVanishTask(CpuState *cpu) {
     SLEEP(0xce35, 1);
     /* The ball itself lights up for two frames, in the picture for its layer. */
     SetAbsY(cpu, 0xce3c, TASK_LAYOUTS, LAYOUTS_BALL_FLASH);
-    LdaAbsY(cpu, 0xce42, TASK_WORD_H);
+    LdaAbsY(cpu, 0xce42, TASK_PLAYER);
     if (!Beq(cpu, 0xce45)) SetAbsY(cpu, 0xce47, TASK_LAYOUTS, LAYOUTS_BALL_FLASH_TWO);
-    LdxAbsY(cpu, 0xce4d, TASK_WORD_H);
+    LdxAbsY(cpu, 0xce4d, TASK_PLAYER);
     LdaAbsX(cpu, 0xce50, PLAYER_LAYER);
     StaAbsY(cpu, 0xce53, TASK_ANIMATION);
     SLEEP(0xce56, 1);
@@ -80,12 +85,12 @@ static RecompReturn WarpVanishTask(CpuState *cpu) {
     }
 }
 
-/* $85:CEB4: Task $40, $551C = player word. The stars gather, the white star flashes, and
- * WARP_READY is cleared: the ball may be shown. */
+/* $85:CEB4: Task $40, TASK_PLAYER = player word. The stars gather, the white star flashes,
+ * and WARP_READY is cleared: the ball may be shown. */
 static RecompReturn WarpAppearTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* At the ball, in its sprite bucket. */
-    LdxAbsY(cpu, 0xceb4, TASK_WORD_H);
+    LdxAbsY(cpu, 0xceb4, TASK_PLAYER);
     LdaAbsX(cpu, 0xceb7, BALL_SPRITE_X);
     StaAbsY(cpu, 0xceba, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xcebd, BALL_SPRITE_Y);
@@ -121,14 +126,14 @@ static RecompReturn WarpAppearTask(CpuState *cpu) {
     }
 }
 
-/* $85:CF2D: Task $3D, $551C = player word, made when a ball gets a boost. Every eight frames
- * four stars; ends when the booster has not cleared BOOST_TIMER in that time. */
+/* $85:CF2D: Task $3D, TASK_PLAYER = player word, made when a ball gets a boost. Every
+ * eight frames four stars; ends when the booster has not cleared BOOST_TIMER in that time. */
 static RecompReturn BoosterEffectTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     do {
         /* The booster clears this word in every step it pushes the ball. */
         SetAbs(cpu, 0xcf2d, BOOST_TIMER, 0xffff);
-        LdaAbsY(cpu, 0xcf33, TASK_WORD_H);
+        LdaAbsY(cpu, 0xcf33, TASK_PLAYER);
         StaAbs(cpu, 0xcf36, BOOSTER_EFFECT_PLAYER);
         JSR_AWAY(0xcf39, AT(BoosterStarsThrow));
         SLEEP(0xcf3c, 7);
@@ -140,7 +145,7 @@ static RecompReturn BoosterEffectTask(CpuState *cpu) {
     }
 }
 
-/* $85:CF4E: Throw stars for the player in $6998, but only on a booster floor ($18-$1B) that
+/* $85:CF4E: Throw stars for BOOSTER_EFFECT_PLAYER, but only on a booster floor ($18-$1B) that
  * the ball crosses in the booster's own direction. */
 static RecompReturn BoosterStarsThrow(CpuState *cpu) {
     LdyAbs(cpu, 0xcf4e, BOOSTER_EFFECT_PLAYER);
@@ -150,12 +155,12 @@ static RecompReturn BoosterStarsThrow(CpuState *cpu) {
     if (Bmi(cpu, 0xcf57)) return BoosterStarsNone(cpu);
     CmpImm(cpu, 0xcf59, FLOOR_AFTER_BOOSTERS);
     if (Bpl(cpu, 0xcf5c)) return BoosterStarsNone(cpu);
-    SubImm(cpu, 0xcf5e, 0x18);
+    SubImm(cpu, 0xcf5e, FLOOR_FIRST_BOOSTER);
     CmpImm(cpu, 0xcf62, 4);
     while (Bcs(cpu, 0xcf65)) {}
     AslA(cpu, 0xcf67);
     Tax(cpu, 0xcf68);
-    return JmpTableAway(cpu, 0xcf69, 0xcf6c);
+    return JmpTableAway(cpu, 0xcf69, BOOSTER_ROUTINES);
 }
 
 /* $85:CF74: Floor $18: only while the ball's Y velocity is negative. */
@@ -195,7 +200,7 @@ static RecompReturn BoosterStarsNone(CpuState *cpu) {
     return Rts(cpu, 0xcf90);
 }
 
-/* $85:CF91: Make four stars at the ball of the player in $6998, numbers 3 to 0, one bucket
+/* $85:CF91: Make four stars at the ball of BOOSTER_EFFECT_PLAYER, numbers 3 to 0, one bucket
  * behind it unless the ball's heading step is 3 to 10. */
 static RecompReturn BoosterStarsCreate(CpuState *cpu) {
     SetAbs(cpu, 0xcf91, BOOSTER_STARS_LEFT, 3);
@@ -204,7 +209,7 @@ static RecompReturn BoosterStarsCreate(CpuState *cpu) {
         LdaImm(cpu, 0xcf97, TASK_BOOSTER_STAR);
         GUEST_CALL(JslGuest(cpu, 0xcf9a, AT(KdcHleTaskCreateWorld)));
         LdaAbs(cpu, 0xcf9e, HEADING_HALF_STEP);
-        StaAbsY(cpu, 0xcfa1, TASK_CLONE_NUMBER);
+        StaAbsY(cpu, 0xcfa1, STAR_HEADING);
         LdxAbs(cpu, 0xcfa4, BOOSTER_EFFECT_PLAYER);
         LdaAbsX(cpu, 0xcfa7, BALL_SPRITE_X);
         StaAbsY(cpu, 0xcfaa, TASK_SCREEN_X);
@@ -216,41 +221,42 @@ static RecompReturn BoosterStarsCreate(CpuState *cpu) {
         CpxImm(cpu, 0xcfb9, 3);
         if (!Bmi(cpu, 0xcfbc)) {
             CpxImm(cpu, 0xcfbe, 0xb);
-            if (Bmi(cpu, 0xcfc1)) goto at_cfc4;
+            if (Bmi(cpu, 0xcfc1)) goto bucket_chosen;
         }
         IncA(cpu, 0xcfc3);
-    at_cfc4:
+    bucket_chosen:
         StaAbsY(cpu, 0xcfc4, TASK_SPRITE_BUCKET);
         SetTaskDraw(cpu, 0xcfc7, AT(TaskMotionDrawWorld));
         /* The star's number in the group picks its script. */
         LdaAbs(cpu, 0xcfd3, BOOSTER_STARS_LEFT);
-        StaAbsY(cpu, 0xcfd6, TASK_WORD_B);
+        StaAbsY(cpu, 0xcfd6, STAR_NUMBER);
         LdyDp(cpu, 0xcfd9, DP_TASK);
         DecAbs(cpu, 0xcfdb, BOOSTER_STARS_LEFT);
     } while (Bpl(cpu, 0xcfde));
     return Rts(cpu, 0xcfe0);
 }
 
-/* $85:CFE1: Task $3E, $531C = number of the star (0-3), clone number = heading step of the
- * ball (0-15). Jumps to the four stars of that heading. */
+/* $85:CFE1: Task $3E, with STAR_NUMBER and STAR_HEADING set. Jumps to the four stars of
+ * that heading. */
 static RecompReturn BoosterStarTask(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0xcfe1, TaskMotionClear));
-    LdaAbsY(cpu, 0xcfe5, TASK_CLONE_NUMBER);
+    LdaAbsY(cpu, 0xcfe5, STAR_HEADING);
     CmpImm(cpu, 0xcfe8, 0x10);
     while (Bcs(cpu, 0xcfeb)) {}
     AslA(cpu, 0xcfed);
     Tax(cpu, 0xcfee);
-    return JmpTableAway(cpu, 0xcfef, 0xcff2);
+    return JmpTableAway(cpu, 0xcfef, STARS_BY_HEADING);
 }
 
-/* $85:D012: The four stars of a ball with heading step 0: jump by $531C. */
+/* $85:D012: The four stars of a ball with heading step 0: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep0(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd012, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd01f };
+    LdaAbsY(cpu, 0xd012, STAR_NUMBER);
     CmpImm(cpu, 0xd015, 4);
     while (Bcs(cpu, 0xd018)) {}
     AslA(cpu, 0xd01a);
     Tax(cpu, 0xd01b);
-    return JmpTableAway(cpu, 0xd01c, 0xd01f);
+    return JmpTableAway(cpu, 0xd01c, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D027: Star 0 of heading step 0: flies up and, slower, on the same way, pulled down; 20
@@ -326,14 +332,15 @@ static RecompReturn BoosterStarStep0Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:D121: The four stars of a ball with heading step 1: jump by $531C. */
+/* $85:D121: The four stars of a ball with heading step 1: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep1(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd121, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd12e };
+    LdaAbsY(cpu, 0xd121, STAR_NUMBER);
     CmpImm(cpu, 0xd124, 4);
     while (Bcs(cpu, 0xd127)) {}
     AslA(cpu, 0xd129);
     Tax(cpu, 0xd12a);
-    return JmpTableAway(cpu, 0xd12b, 0xd12e);
+    return JmpTableAway(cpu, 0xd12b, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D136: Star 0 of heading step 1: flies up and left and, slower, on the same way, pulled
@@ -411,14 +418,15 @@ static RecompReturn BoosterStarStep1Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:D23C: The four stars of a ball with heading step 2: jump by $531C. */
+/* $85:D23C: The four stars of a ball with heading step 2: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep2(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd23c, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd249 };
+    LdaAbsY(cpu, 0xd23c, STAR_NUMBER);
     CmpImm(cpu, 0xd23f, 4);
     while (Bcs(cpu, 0xd242)) {}
     AslA(cpu, 0xd244);
     Tax(cpu, 0xd245);
-    return JmpTableAway(cpu, 0xd246, 0xd249);
+    return JmpTableAway(cpu, 0xd246, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D251: Star 0 of heading step 2: flies up and left and, slower, on the same way, pulled
@@ -495,14 +503,15 @@ static RecompReturn BoosterStarStep2Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:D34D: The four stars of a ball with heading step 3: jump by $531C. */
+/* $85:D34D: The four stars of a ball with heading step 3: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep3(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd34d, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd35a };
+    LdaAbsY(cpu, 0xd34d, STAR_NUMBER);
     CmpImm(cpu, 0xd350, 4);
     while (Bcs(cpu, 0xd353)) {}
     AslA(cpu, 0xd355);
     Tax(cpu, 0xd356);
-    return JmpTableAway(cpu, 0xd357, 0xd35a);
+    return JmpTableAway(cpu, 0xd357, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D362: Star 0 of heading step 3: flies up and left and, slower, up, pulled down; 20
@@ -577,14 +586,15 @@ static RecompReturn BoosterStarStep3Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:D452: The four stars of a ball with heading step 4: jump by $531C. */
+/* $85:D452: The four stars of a ball with heading step 4: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep4(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd452, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd45f };
+    LdaAbsY(cpu, 0xd452, STAR_NUMBER);
     CmpImm(cpu, 0xd455, 4);
     while (Bcs(cpu, 0xd458)) {}
     AslA(cpu, 0xd45a);
     Tax(cpu, 0xd45b);
-    return JmpTableAway(cpu, 0xd45c, 0xd45f);
+    return JmpTableAway(cpu, 0xd45c, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D467: Star 0 of heading step 4: flies left and, slower, up and left, pulled down; 21
@@ -661,14 +671,15 @@ static RecompReturn BoosterStarStep4Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:D561: The four stars of a ball with heading step 5: jump by $531C. */
+/* $85:D561: The four stars of a ball with heading step 5: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep5(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd561, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd56e };
+    LdaAbsY(cpu, 0xd561, STAR_NUMBER);
     CmpImm(cpu, 0xd564, 4);
     while (Bcs(cpu, 0xd567)) {}
     AslA(cpu, 0xd569);
     Tax(cpu, 0xd56a);
-    return JmpTableAway(cpu, 0xd56b, 0xd56e);
+    return JmpTableAway(cpu, 0xd56b, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D576: Star 0 of heading step 5: flies up and left and, slower, on the same way, pulled
@@ -744,14 +755,15 @@ static RecompReturn BoosterStarStep5Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:D66B: The four stars of a ball with heading step 6: jump by $531C. */
+/* $85:D66B: The four stars of a ball with heading step 6: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep6(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd66b, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd678 };
+    LdaAbsY(cpu, 0xd66b, STAR_NUMBER);
     CmpImm(cpu, 0xd66e, 4);
     while (Bcs(cpu, 0xd671)) {}
     AslA(cpu, 0xd673);
     Tax(cpu, 0xd674);
-    return JmpTableAway(cpu, 0xd675, 0xd678);
+    return JmpTableAway(cpu, 0xd675, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D680: Star 0 of heading step 6: flies left and, slower, on the same way, pulled down;
@@ -825,14 +837,15 @@ static RecompReturn BoosterStarStep6Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:D76B: The four stars of a ball with heading step 7: jump by $531C. */
+/* $85:D76B: The four stars of a ball with heading step 7: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep7(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd76b, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd778 };
+    LdaAbsY(cpu, 0xd76b, STAR_NUMBER);
     CmpImm(cpu, 0xd76e, 4);
     while (Bcs(cpu, 0xd771)) {}
     AslA(cpu, 0xd773);
     Tax(cpu, 0xd774);
-    return JmpTableAway(cpu, 0xd775, 0xd778);
+    return JmpTableAway(cpu, 0xd775, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D780: Star 0 of heading step 7: flies right and then up and right, pulled down; 20
@@ -906,14 +919,15 @@ static RecompReturn BoosterStarStep7Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:D86B: The four stars of a ball with heading step 8: jump by $531C. */
+/* $85:D86B: The four stars of a ball with heading step 8: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep8(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd86b, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd878 };
+    LdaAbsY(cpu, 0xd86b, STAR_NUMBER);
     CmpImm(cpu, 0xd86e, 4);
     while (Bcs(cpu, 0xd871)) {}
     AslA(cpu, 0xd873);
     Tax(cpu, 0xd874);
-    return JmpTableAway(cpu, 0xd875, 0xd878);
+    return JmpTableAway(cpu, 0xd875, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D880: Star 0 of heading step 8: flies right and then up, pulled down; 20 frames. */
@@ -988,14 +1002,15 @@ static RecompReturn BoosterStarStep8Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:D97A: The four stars of a ball with heading step 9: jump by $531C. */
+/* $85:D97A: The four stars of a ball with heading step 9: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep9(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd97a, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xd987 };
+    LdaAbsY(cpu, 0xd97a, STAR_NUMBER);
     CmpImm(cpu, 0xd97d, 4);
     while (Bcs(cpu, 0xd980)) {}
     AslA(cpu, 0xd982);
     Tax(cpu, 0xd983);
-    return JmpTableAway(cpu, 0xd984, 0xd987);
+    return JmpTableAway(cpu, 0xd984, STARS_OF_THIS_HEADING);
 }
 
 /* $85:D98F: Star 0 of heading step 9: flies up and right and then up, pulled down; 20
@@ -1070,14 +1085,15 @@ static RecompReturn BoosterStarStep9Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:DA7F: The four stars of a ball with heading step 10: jump by $531C. */
+/* $85:DA7F: The four stars of a ball with heading step 10: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep10(CpuState *cpu) {
-    LdaAbsY(cpu, 0xda7f, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xda8c };
+    LdaAbsY(cpu, 0xda7f, STAR_NUMBER);
     CmpImm(cpu, 0xda82, 4);
     while (Bcs(cpu, 0xda85)) {}
     AslA(cpu, 0xda87);
     Tax(cpu, 0xda88);
-    return JmpTableAway(cpu, 0xda89, 0xda8c);
+    return JmpTableAway(cpu, 0xda89, STARS_OF_THIS_HEADING);
 }
 
 /* $85:DA94: Star 0 of heading step 10: flies up and right and, slower, on the same way,
@@ -1152,14 +1168,15 @@ static RecompReturn BoosterStarStep10Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:DB84: The four stars of a ball with heading step 11: jump by $531C. */
+/* $85:DB84: The four stars of a ball with heading step 11: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep11(CpuState *cpu) {
-    LdaAbsY(cpu, 0xdb84, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xdb91 };
+    LdaAbsY(cpu, 0xdb84, STAR_NUMBER);
     CmpImm(cpu, 0xdb87, 4);
     while (Bcs(cpu, 0xdb8a)) {}
     AslA(cpu, 0xdb8c);
     Tax(cpu, 0xdb8d);
-    return JmpTableAway(cpu, 0xdb8e, 0xdb91);
+    return JmpTableAway(cpu, 0xdb8e, STARS_OF_THIS_HEADING);
 }
 
 /* $85:DB99: Star 0 of heading step 11: flies up and right and, slower, up, pulled down; 20
@@ -1233,14 +1250,15 @@ static RecompReturn BoosterStarStep11Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:DC84: The four stars of a ball with heading step 12: jump by $531C. */
+/* $85:DC84: The four stars of a ball with heading step 12: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep12(CpuState *cpu) {
-    LdaAbsY(cpu, 0xdc84, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xdc91 };
+    LdaAbsY(cpu, 0xdc84, STAR_NUMBER);
     CmpImm(cpu, 0xdc87, 4);
     while (Bcs(cpu, 0xdc8a)) {}
     AslA(cpu, 0xdc8c);
     Tax(cpu, 0xdc8d);
-    return JmpTableAway(cpu, 0xdc8e, 0xdc91);
+    return JmpTableAway(cpu, 0xdc8e, STARS_OF_THIS_HEADING);
 }
 
 /* $85:DC99: Star 0 of heading step 12: flies up and then on the same way, pulled down; 20
@@ -1315,14 +1333,15 @@ static RecompReturn BoosterStarStep12Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:DD89: The four stars of a ball with heading step 13: jump by $531C. */
+/* $85:DD89: The four stars of a ball with heading step 13: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep13(CpuState *cpu) {
-    LdaAbsY(cpu, 0xdd89, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xdd96 };
+    LdaAbsY(cpu, 0xdd89, STAR_NUMBER);
     CmpImm(cpu, 0xdd8c, 4);
     while (Bcs(cpu, 0xdd8f)) {}
     AslA(cpu, 0xdd91);
     Tax(cpu, 0xdd92);
-    return JmpTableAway(cpu, 0xdd93, 0xdd96);
+    return JmpTableAway(cpu, 0xdd93, STARS_OF_THIS_HEADING);
 }
 
 /* $85:DD9E: Star 0 of heading step 13: flies up and, slower, on the same way, pulled down;
@@ -1397,14 +1416,15 @@ static RecompReturn BoosterStarStep13Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:DE8E: The four stars of a ball with heading step 14: jump by $531C. */
+/* $85:DE8E: The four stars of a ball with heading step 14: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep14(CpuState *cpu) {
-    LdaAbsY(cpu, 0xde8e, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xde9b };
+    LdaAbsY(cpu, 0xde8e, STAR_NUMBER);
     CmpImm(cpu, 0xde91, 4);
     while (Bcs(cpu, 0xde94)) {}
     AslA(cpu, 0xde96);
     Tax(cpu, 0xde97);
-    return JmpTableAway(cpu, 0xde98, 0xde9b);
+    return JmpTableAway(cpu, 0xde98, STARS_OF_THIS_HEADING);
 }
 
 /* $85:DEA3: Star 0 of heading step 14: flies up and then on the same way, pulled down; 20
@@ -1479,14 +1499,15 @@ static RecompReturn BoosterStarStep14Fourth(CpuState *cpu) {
     }
 }
 
-/* $85:DF93: The four stars of a ball with heading step 15: jump by $531C. */
+/* $85:DF93: The four stars of a ball with heading step 15: jump by STAR_NUMBER. */
 static RecompReturn BoosterStarsStep15(CpuState *cpu) {
-    LdaAbsY(cpu, 0xdf93, TASK_WORD_B);
+    enum { STARS_OF_THIS_HEADING = 0xdfa0 };
+    LdaAbsY(cpu, 0xdf93, STAR_NUMBER);
     CmpImm(cpu, 0xdf96, 4);
     while (Bcs(cpu, 0xdf99)) {}
     AslA(cpu, 0xdf9b);
     Tax(cpu, 0xdf9c);
-    return JmpTableAway(cpu, 0xdf9d, 0xdfa0);
+    return JmpTableAway(cpu, 0xdf9d, STARS_OF_THIS_HEADING);
 }
 
 /* $85:DFA8: Star 0 of heading step 15: flies up and, slower, on the same way, pulled down;
@@ -1712,4 +1733,5 @@ const KdcRoutine kdc_warp_and_booster_effects_routines[] = {
         0xe088) },
 };
 const unsigned kdc_warp_and_booster_effects_routine_count =
-    sizeof(kdc_warp_and_booster_effects_routines) / sizeof(kdc_warp_and_booster_effects_routines[0]);
+    sizeof(kdc_warp_and_booster_effects_routines) /
+    sizeof(kdc_warp_and_booster_effects_routines[0]);

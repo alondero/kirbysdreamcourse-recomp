@@ -17,14 +17,25 @@
 #include "decomp_scene_ops.h"
 
 enum {
+    /* Words of the task that changes the title's colors. */
+    FIRST_FRAMES = TASK_WORD_A, FIRST_STEP = TASK_WORD_B, SECOND_FRAMES = TASK_WORD_D,
+    SECOND_STEP = TASK_WORD_C,
+
     /* Memory and tables. */
-   PAD_PRESSED = 0x6b, BG_SCROLL_Y = 0x88, PALETTES_CHANGED = 0xa0,
-   GAME_OVER_LAST_CHOICE = 0x6982, 
+    BG_SCROLL_Y = 0x88, PALETTES_CHANGED = 0xa0,
+    SKY_COLORS_FIRST = 0x04c2, SKY_COLORS_SECOND = 0x04e2,      /* colors $61 and $71 */
+    GAME_OVER_LAST_CHOICE = 0x6982,
     SHOOTING_STAR_X = 0x859b87, SHOOTING_STAR_Y = 0x859b97, STAR_BURST_X = 0x859e04,
     STAR_BURST_Y = 0x859e14, STAR_BURST_VELOCITY_X = 0x859e24, STAR_BURST_VELOCITY_Y = 0x859e34,
+    SKY_STEPS_FIRST = 0x98df1c, SKY_STEPS_SECOND = 0x98df22,    /* 12 bytes a step */
+
+    /* Data in bank $85: the routines that move the cursor and lists of uploads. */
+    CURSOR_MOVES = 0x9f20, WAKING_UPLOADS = 0xa063, BREATHED_OUT_UPLOAD = 0xa1f1,
+    HALF_BREATH_UPLOAD = 0xa1fa, BREATHED_IN_UPLOAD = 0xa203,
 
     /* Values. */
-    CHOICE_ROWS = 2, CLONE_QUIT_SCENE = 3, SOUND_WAKE = 0xf, SOUND_SLEEP = 0x33,
+    CHOICE_ROWS = 2, CLONE_QUIT_SCENE = 3, SOUND_WAKE = 0xf, COLOR_CONTINUE = 0x22,
+    COLOR_QUIT = 0x32, SOUND_SLEEP = 0x33,
     SOUND_CHOSEN = 0x34, SOUND_CURSOR = 0x36, SOUND_BURST = 0x55, BUTTON_A = 0x80,
     TASK_SHOOTING_STAR = 0xb2, TASK_SHOOTING_STAR_TRAIL = 0xb3, TASK_CONTINUE_PICTURE = 0xb6,
     TASK_CHOICE_FLASH = 0xb7, TASK_SLEEP_BUBBLE = 0xba, TASK_GAME_OVER_SCENE = 0xbb,
@@ -43,16 +54,15 @@ static RecompReturn SleepBubbleCreate(CpuState *cpu);
 
 /* $85:9A68: Task $B1, the changing colors of the title. The update and the draw callback
  * each run a color cycle of their own; the task itself waits for A, B, X, Y or Start and
- * ends 8 frames later. TASK_WORD_B and TASK_WORD_A = step and frames left of the first
- * cycle, TASK_WORD_C and TASK_WORD_D of the second. */
+ * ends 8 frames later. */
 static RecompReturn GameOverSkyColorsTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Both cycles start with their first step. */
-    SetAbsY(cpu, 0x9a68, TASK_WORD_B, 0);
-    StaAbsY(cpu, 0x9a6e, TASK_WORD_C);
+    SetAbsY(cpu, 0x9a68, FIRST_STEP, 0);
+    StaAbsY(cpu, 0x9a6e, SECOND_STEP);
     IncA(cpu, 0x9a71);
-    StaAbsY(cpu, 0x9a72, TASK_WORD_A);
-    StaAbsY(cpu, 0x9a75, TASK_WORD_D);
+    StaAbsY(cpu, 0x9a72, FIRST_FRAMES);
+    StaAbsY(cpu, 0x9a75, SECOND_FRAMES);
     SetTaskUpdate(cpu, 0x9a78, AT(GameOverSkyColorsFirst));
     SetTaskDraw(cpu, 0x9a84, AT(GameOverSkyColorsSecond));
     do {
@@ -71,11 +81,11 @@ static RecompReturn GameOverSkyColorsTask(CpuState *cpu) {
 /* $85:9AAC: Update: every 16 frames, write the next of six sets of three colors to colors
  * $61 to $63. */
 static RecompReturn GameOverSkyColorsFirst(CpuState *cpu) {
-    DecTask(cpu, 0x9aac, TASK_WORD_A);
+    DecTask(cpu, 0x9aac, FIRST_FRAMES);
     if (!Bne(cpu, 0x9ab0)) {
         /* This step stays for 16 frames. */
-        SetAbsY(cpu, 0x9ab2, TASK_WORD_A, 0x10);
-        LdaAbsY(cpu, 0x9ab8, TASK_WORD_B);
+        SetAbsY(cpu, 0x9ab2, FIRST_FRAMES, 0x10);
+        LdaAbsY(cpu, 0x9ab8, FIRST_STEP);
         Tax(cpu, 0x9abb);
         /* Twelve bytes a step: three colors for each of the two cycles. */
         OraImm(cpu, 0x9abc, 0xc00);
@@ -85,12 +95,12 @@ static RecompReturn GameOverSkyColorsFirst(CpuState *cpu) {
         if (!Bcc(cpu, 0x9ac7)) LdxImm(cpu, 0x9ac9, 0);
         /* The next step, 0 to 5 in a circle. */
         Txa(cpu, 0x9acc);
-        StaAbsY(cpu, 0x9acd, TASK_WORD_B);
+        StaAbsY(cpu, 0x9acd, FIRST_STEP);
         LdaLong(cpu, 0x9ad0, RDMPYL);
         Tax(cpu, 0x9ad4);
         for (unsigned i = 0; i < 3; ++i) {
-            LdaLongX(cpu, (uint16_t)(0x9ad5 + 7 * i), (uint32_t)(0x98df1c + 2 * i));
-            StaAbs(cpu, (uint16_t)(0x9ad9 + 7 * i), (uint16_t)(0x04c2 + 2 * i));
+            LdaLongX(cpu, (uint16_t)(0x9ad5 + 7 * i), (uint32_t)(SKY_STEPS_FIRST + 2 * i));
+            StaAbs(cpu, (uint16_t)(0x9ad9 + 7 * i), (uint16_t)(SKY_COLORS_FIRST + 2 * i));
         }
         /* Send the colors to the screen. */
         LdaImm(cpu, 0x9aea, 1);
@@ -102,11 +112,11 @@ static RecompReturn GameOverSkyColorsFirst(CpuState *cpu) {
 /* $85:9AF1: Draw callback, which draws nothing: every 12 frames, write the next of six sets
  * of three colors to colors $71 to $73. */
 static RecompReturn GameOverSkyColorsSecond(CpuState *cpu) {
-    DecTask(cpu, 0x9af1, TASK_WORD_D);
+    DecTask(cpu, 0x9af1, SECOND_FRAMES);
     if (!Bne(cpu, 0x9af5)) {
         /* This step stays for 12 frames. */
-        SetAbsY(cpu, 0x9af7, TASK_WORD_D, 0xc);
-        LdaAbsY(cpu, 0x9afd, TASK_WORD_C);
+        SetAbsY(cpu, 0x9af7, SECOND_FRAMES, 0xc);
+        LdaAbsY(cpu, 0x9afd, SECOND_STEP);
         Tax(cpu, 0x9b00);
         OraImm(cpu, 0x9b01, 0xc00);
         StaLong(cpu, 0x9b04, WRMPYA);
@@ -115,12 +125,12 @@ static RecompReturn GameOverSkyColorsSecond(CpuState *cpu) {
         if (!Bcc(cpu, 0x9b0c)) LdxImm(cpu, 0x9b0e, 0);
         /* The next step, 0 to 5 in a circle. */
         Txa(cpu, 0x9b11);
-        StaAbsY(cpu, 0x9b12, TASK_WORD_C);
+        StaAbsY(cpu, 0x9b12, SECOND_STEP);
         LdaLong(cpu, 0x9b15, RDMPYL);
         Tax(cpu, 0x9b19);
         for (unsigned i = 0; i < 3; ++i) {
-            LdaLongX(cpu, (uint16_t)(0x9b1a + 7 * i), (uint32_t)(0x98df22 + 2 * i));
-            StaAbs(cpu, (uint16_t)(0x9b1e + 7 * i), (uint16_t)(0x04e2 + 2 * i));
+            LdaLongX(cpu, (uint16_t)(0x9b1a + 7 * i), (uint32_t)(SKY_STEPS_SECOND + 2 * i));
+            StaAbs(cpu, (uint16_t)(0x9b1e + 7 * i), (uint16_t)(SKY_COLORS_SECOND + 2 * i));
         }
         /* Send the colors to the screen. */
         LdaImm(cpu, 0x9b2f, 1);
@@ -129,11 +139,12 @@ static RecompReturn GameOverSkyColorsSecond(CpuState *cpu) {
     return Rtl(cpu, 0x9b35);
 }
 
-/* $85:9B36: Task $B0, the clock of the title. TASK_WORD_B = 600 frames. Once a second there
+/* $85:9B36: Task $B0, the clock of the title: 600 frames. Once a second there
  * may be a shooting star. */
 static RecompReturn GameOverTitleTask(CpuState *cpu) {
+    enum { FRAMES_LEFT = TASK_WORD_B };
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0x9b36, TASK_WORD_B, TITLE_FRAMES);
+    SetAbsY(cpu, 0x9b36, FRAMES_LEFT, TITLE_FRAMES);
     SetTaskUpdate(cpu, 0x9b3c, AT(GameOverTitleUpdate));
     for (;;) {
         /* One try a second. */
@@ -147,7 +158,8 @@ static RecompReturn GameOverTitleTask(CpuState *cpu) {
 /* $85:9B54: Update of the title's clock: count down; at the end set GAME_OVER_STATE and end
  * the task. */
 static RecompReturn GameOverTitleUpdate(CpuState *cpu) {
-    LdaAbsY(cpu, 0x9b54, TASK_WORD_B);
+    enum { FRAMES_LEFT = TASK_WORD_B };
+    LdaAbsY(cpu, 0x9b54, FRAMES_LEFT);
     DecA(cpu, 0x9b57);
     if (!Bpl(cpu, 0x9b58)) {
         /* $FFFF: the scene is done. */
@@ -155,7 +167,7 @@ static RecompReturn GameOverTitleUpdate(CpuState *cpu) {
         LdyDp(cpu, 0x9b5d, DP_TASK);
         return JmlBody(cpu, 0x9b5f, KdcHleTaskFree);
     }
-    StaAbsY(cpu, 0x9b63, TASK_WORD_B);
+    StaAbsY(cpu, 0x9b63, FRAMES_LEFT);
     return Rtl(cpu, 0x9b66);
 }
 
@@ -335,7 +347,7 @@ static RecompReturn ChoiceRowColors(CpuState *cpu) {
     LdaImm(cpu, 0x9d6e, 0xc);
     Pha(cpu, 0x9d71);
     Nop(cpu, 0x9d72);
-    LdaImm(cpu, 0x9d73, 0x22);
+    LdaImm(cpu, 0x9d73, COLOR_CONTINUE);
     AddLong(cpu, 0x9d76, RDMPYL);
     Tay(cpu, 0x9d7b);
     Pla(cpu, 0x9d7c);
@@ -347,12 +359,13 @@ static RecompReturn ChoiceRowColors(CpuState *cpu) {
  * with a sound. GAME_OVER_LAST_CHOICE serves as the loop counter, because the choice is
  * over. */
 static RecompReturn StarBurstTask(CpuState *cpu) {
+    enum { STAR_X = 0x02, STAR_Y = 0x00, PIECE_VELOCITY = TASK_WORD_B };
     /* The burst starts where the star is. */
     LdxAbs(cpu, 0x9d82, GAME_OVER_STAR_TASK);
     LdaAbsX(cpu, 0x9d85, TASK_SCREEN_X);
-    StaDp(cpu, 0x9d88, 0x02);
+    StaDp(cpu, 0x9d88, STAR_X);
     LdaAbsX(cpu, 0x9d8a, TASK_SCREEN_Y);
-    StaDp(cpu, 0x9d8d, 0x00);
+    StaDp(cpu, 0x9d8d, STAR_Y);
     LdaImm(cpu, 0x9d8f, 7);
     AslA(cpu, 0x9d92);
     StaAbs(cpu, 0x9d93, GAME_OVER_LAST_CHOICE);
@@ -362,29 +375,29 @@ static RecompReturn StarBurstTask(CpuState *cpu) {
         GUEST_CALL(JslGuest(cpu, 0x9d99, AT(KdcHleTaskCreateScreen)));
         LdxAbs(cpu, 0x9d9d, GAME_OVER_LAST_CHOICE);
         LdaLongX(cpu, 0x9da0, STAR_BURST_X);
-        AddDp(cpu, 0x9da4, 0x02);
+        AddDp(cpu, 0x9da4, STAR_X);
         StaAbsY(cpu, 0x9da7, TASK_SCREEN_X);
         LdaLongX(cpu, 0x9daa, STAR_BURST_Y);
-        AddDp(cpu, 0x9dae, 0x00);
+        AddDp(cpu, 0x9dae, STAR_Y);
         StaAbsY(cpu, 0x9db1, TASK_SCREEN_Y);
         /* Spread the velocity in x over the fraction and the whole pixels. */
         LdaLongX(cpu, 0x9db4, STAR_BURST_VELOCITY_X);
-        StaAbsY(cpu, 0x9db8, TASK_WORD_B);
+        StaAbsY(cpu, 0x9db8, PIECE_VELOCITY);
         AndImm(cpu, 0x9dbb, 0xff);
         Xba(cpu, 0x9dbe);
         StaAbsY(cpu, 0x9dbf, TASK_VELOCITY_X_FRACTION);
-        LdaAbsY(cpu, 0x9dc2, TASK_WORD_B);
+        LdaAbsY(cpu, 0x9dc2, PIECE_VELOCITY);
         AndImm(cpu, 0x9dc5, 0xff00);
         if (!Bpl(cpu, 0x9dc8)) OraImm(cpu, 0x9dca, 0xff);
         Xba(cpu, 0x9dcd);
         StaAbsY(cpu, 0x9dce, TASK_VELOCITY_X);
         /* The same in y. */
         LdaLongX(cpu, 0x9dd1, STAR_BURST_VELOCITY_Y);
-        StaAbsY(cpu, 0x9dd5, TASK_WORD_B);
+        StaAbsY(cpu, 0x9dd5, PIECE_VELOCITY);
         AndImm(cpu, 0x9dd8, 0xff);
         Xba(cpu, 0x9ddb);
         StaAbsY(cpu, 0x9ddc, TASK_VELOCITY_Y_FRACTION);
-        LdaAbsY(cpu, 0x9ddf, TASK_WORD_B);
+        LdaAbsY(cpu, 0x9ddf, PIECE_VELOCITY);
         AndImm(cpu, 0x9de2, 0xff00);
         if (!Bpl(cpu, 0x9de5)) OraImm(cpu, 0x9de7, 0xff);
         Xba(cpu, 0x9dea);
@@ -437,9 +450,9 @@ static RecompReturn ChoiceCursorTask(CpuState *cpu) {
     SetAbsY(cpu, 0x9e99, TASK_SCREEN_Y, 0x38);
     Tyx(cpu, 0x9e9f);
     StzAbsX(cpu, 0x9ea0, TASK_SCREEN_Y_FRACTION);
-    GUEST_CALL(CopyPalette(cpu, 0x9ea3, 0xc, 0xdf10, 0x22));
+    GUEST_CALL(CopyPalette(cpu, 0x9ea3, 0xc, COLORS_BRIGHT, COLOR_CONTINUE));
     LdyDp(cpu, 0x9eb0, DP_TASK);
-    GUEST_CALL(CopyPalette(cpu, 0x9eb2, 0xc, 0xdf04, 0x32));
+    GUEST_CALL(CopyPalette(cpu, 0x9eb2, 0xc, COLORS_DIM, COLOR_QUIT));
     LdyDp(cpu, 0x9ebf, DP_TASK);
     /* Or at Quit. */
     LdaAbs(cpu, 0x9ec1, ROM_CHECK);
@@ -450,9 +463,9 @@ static RecompReturn ChoiceCursorTask(CpuState *cpu) {
         SetAbsY(cpu, 0x9ed0, TASK_SCREEN_Y, 0x60);
         Tyx(cpu, 0x9ed6);
         StzAbsX(cpu, 0x9ed7, TASK_SCREEN_Y_FRACTION);
-        GUEST_CALL(CopyPalette(cpu, 0x9eda, 0xc, 0xdf10, 0x32));
+        GUEST_CALL(CopyPalette(cpu, 0x9eda, 0xc, COLORS_BRIGHT, COLOR_QUIT));
         LdyDp(cpu, 0x9ee7, DP_TASK);
-        GUEST_CALL(CopyPalette(cpu, 0x9ee9, 0xc, 0xdf04, 0x22));
+        GUEST_CALL(CopyPalette(cpu, 0x9ee9, 0xc, COLORS_DIM, COLOR_CONTINUE));
         LdyDp(cpu, 0x9ef6, DP_TASK);
     }
     SLEEP(0x9ef8, 13);
@@ -470,7 +483,7 @@ static RecompReturn ChoiceCursorRun(CpuState *cpu) {
         GUEST_CALL(JsrBody(cpu, 0x9eff, ChoiceInput));
         SLEEP(0x9f02, 0);
         LdaAbs(cpu, 0x9f09, GAME_OVER_STATE);
-        if (Beq(cpu, 0x9f0c)) goto at_9f24;
+        if (Beq(cpu, 0x9f0c)) goto chosen;
         /* Only a changed choice moves the cursor. */
         LdaAbs(cpu, 0x9f0e, GAME_OVER_CHOICE);
         CmpAbs(cpu, 0x9f11, GAME_OVER_LAST_CHOICE);
@@ -479,8 +492,8 @@ static RecompReturn ChoiceCursorRun(CpuState *cpu) {
     while (Bcs(cpu, 0x9f19)) {}
     AslA(cpu, 0x9f1b);
     Tax(cpu, 0x9f1c);
-    return JmpTableAway(cpu, 0x9f1d, 0x9f20);
-at_9f24:
+    return JmpTableAway(cpu, 0x9f1d, CURSOR_MOVES);
+chosen:
     /* Chosen: flash the row and wait half a second. */
     GUEST_CALL(CreateTask(cpu, 0x9f24, TASK_CHOICE_FLASH));
     LdyDp(cpu, 0x9f2b, DP_TASK);
@@ -529,9 +542,9 @@ static RecompReturn ChoiceCursorUp(CpuState *cpu) {
     StaAbsY(cpu, 0x9fc2, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0x9fc5, TASK_VELOCITY_Y_FRACTION);
     /* Continue bright, Quit dim. */
-    GUEST_CALL(CopyPalette(cpu, 0x9fc8, 0xc, 0xdf10, 0x22));
+    GUEST_CALL(CopyPalette(cpu, 0x9fc8, 0xc, COLORS_BRIGHT, COLOR_CONTINUE));
     LdyDp(cpu, 0x9fd5, DP_TASK);
-    GUEST_CALL(CopyPalette(cpu, 0x9fd7, 0xc, 0xdf04, 0x32));
+    GUEST_CALL(CopyPalette(cpu, 0x9fd7, 0xc, COLORS_DIM, COLOR_QUIT));
     LdyDp(cpu, 0x9fe4, DP_TASK);
     JmpAbs(cpu, 0x9fe6);
     return ChoiceCursorRun(cpu);
@@ -553,9 +566,9 @@ static RecompReturn ChoiceCursorDown(CpuState *cpu) {
     StaAbsY(cpu, 0xa00e, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0xa011, TASK_VELOCITY_Y_FRACTION);
     /* Quit bright, Continue dim. */
-    GUEST_CALL(CopyPalette(cpu, 0xa014, 0xc, 0xdf10, 0x32));
+    GUEST_CALL(CopyPalette(cpu, 0xa014, 0xc, COLORS_BRIGHT, COLOR_QUIT));
     LdyDp(cpu, 0xa021, DP_TASK);
-    GUEST_CALL(CopyPalette(cpu, 0xa023, 0xc, 0xdf04, 0x22));
+    GUEST_CALL(CopyPalette(cpu, 0xa023, 0xc, COLORS_DIM, COLOR_CONTINUE));
     LdyDp(cpu, 0xa030, DP_TASK);
     JmpAbs(cpu, 0xa032);
     return ChoiceCursorRun(cpu);
@@ -573,7 +586,7 @@ static RecompReturn GameOverPictureFall(CpuState *cpu) {
     if (!Bne(cpu, 0xa040)) {
         /* The picture is about to hit the ground: the character wakes. */
         IncAbs(cpu, 0xa042, GAME_OVER_SLEEP);
-        GUEST_CALL(QueueUpload(cpu, 0xa045, 0xa063));
+        GUEST_CALL(QueueUpload(cpu, 0xa045, WAKING_UPLOADS));
         GUEST_CALL(PlaySound(cpu, 0xa04c, SOUND_WAKE));
         LdyDp(cpu, 0xa053, DP_TASK);
     }
@@ -724,11 +737,11 @@ static RecompReturn SleepingCharacterTask(CpuState *cpu) {
     StzAbsX(cpu, 0xa191, TASK_SCREEN_Y_FRACTION);
     for (;;) {
         /* Breathed out, for 48 frames. */
-        GUEST_CALL(QueueUpload(cpu, 0xa194, 0xa1f1));
+        GUEST_CALL(QueueUpload(cpu, 0xa194, BREATHED_OUT_UPLOAD));
         LdyDp(cpu, 0xa19b, DP_TASK);
         SLEEP(0xa19d, 47);
         /* In between, for 8 frames. */
-        GUEST_CALL(QueueUpload(cpu, 0xa1a4, 0xa1fa));
+        GUEST_CALL(QueueUpload(cpu, 0xa1a4, HALF_BREATH_UPLOAD));
         LdyDp(cpu, 0xa1ab, DP_TASK);
         SLEEP(0xa1ad, 7);
         /* No sound while the picture falls. */
@@ -738,10 +751,10 @@ static RecompReturn SleepingCharacterTask(CpuState *cpu) {
             LdyDp(cpu, 0xa1c0, DP_TASK);
         }
         /* Breathed in, for 64 frames. */
-        GUEST_CALL(QueueUpload(cpu, 0xa1c2, 0xa203));
+        GUEST_CALL(QueueUpload(cpu, 0xa1c2, BREATHED_IN_UPLOAD));
         LdyDp(cpu, 0xa1c9, DP_TASK);
         SLEEP(0xa1cb, 63);
-        GUEST_CALL(QueueUpload(cpu, 0xa1d2, 0xa1fa));
+        GUEST_CALL(QueueUpload(cpu, 0xa1d2, HALF_BREATH_UPLOAD));
         LdyDp(cpu, 0xa1d9, DP_TASK);
         SLEEP(0xa1db, 7);
         JmpAbs(cpu, 0xa1e2);

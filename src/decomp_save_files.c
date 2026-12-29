@@ -25,18 +25,24 @@
 
 enum {
     /* Memory and tables. */
-   LAST_HOLE_DONE = 0x6a62, 
+    SORT_OFFSETS = 0x39da,                  /* for each place, the offset of its record */
     RECORD_BUFFER_TOTAL = 0x6b91, RECORD_BUFFER_PLAYS = 0x6b93, RECORD_BUFFER_PLACE = 0x6b95,
-   RECORD_BUFFER_STROKES = 0x6b96, 
-   SAVED_CHECKSUM = 0x70020e, SAVED_PLAYS = 0x700218,
-   SAVED_RECORD_ORDER_NEXT = 0x701959, FAR_FILE_COUNT = 0x701b3a,
-   NEXT_COURSE_ORDER_OFFSETS = 0x81c3f6,
+    RECORD_BUFFER_STROKES = 0x6b96,
+    SAVED_CHECKSUM = 0x70020e, SAVED_PLAYS = 0x700218,
+    CLEARED_BLOCK = 0x701938,               /* 32 bytes that nothing is known to read */
+    SAVED_RECORD_ORDER_NEXT = 0x701959, FAR_FILE_COUNT = 0x701b3a,
+    NEXT_COURSE_ORDER_OFFSETS = 0x81c3f6,
+
+    /* Direct page, at $1E00 here. */
+    DIRECT_PAGE = 0x1e00,
+    RECORDS_OFFSET = 0x08,                  /* for RecordsSort: the course's saved records */
 
     /* Values. */
     NEWS_MEDAL = 1, NEWS_COURSE = 2, FLAG_SET_FINISHED = 4, FILES = 5, NEWS_FINISHED = 6,
     EXTRA_FIRST_COURSE = 8, FLAG_EXTRA_FINISHED = 8, NEWS_RECORD = 8, RECORD_BYTES = 0xe,
     COURSES = 0x10, SAVED_RECORDS = 0x19, COURSE_RECORDS = 0x1e, MOST_STROKES = 0x63,
     STROKES_TOO_MANY = 0x64, LAST_RECORD = 0x150, ALL_SAVED_RECORDS = 0x190, MOST_PLAYS = 0x3e8,
+    SAVED_RECORDS_BYTES = 0x15e, ROM_RECORDS_BYTES = 0x46,   /* for one course */
     ALL_SAVED_RECORD_WORDS = 0xaf0, CHECKSUM_START = 0x1357, NO_RECORD = 0x4444, NO_FILE = 0x9999,
 };
 
@@ -53,34 +59,35 @@ static RecompReturn RecordsSort(CpuState *cpu);
 /* $81:C310: At reset: erase each file that is not valid, count the files, put the records of
  * all 16 courses in order and write the checksums. */
 RecompReturn SaveFilesCheck(CpuState *cpu) {
-    StzDp(cpu, 0xc310, 0xba);
+    enum { FILE_NUMBER = 0xba, FILE_WORD = 0xb6 };
+    StzDp(cpu, 0xc310, FILE_NUMBER);
     do {
         /* A file is empty, or its course is below 16 and its checksum is right. */
-        LdaDp(cpu, 0xc312, 0xba);
+        LdaDp(cpu, 0xc312, FILE_NUMBER);
         AslA(cpu, 0xc314);
-        StaDp(cpu, 0xc315, 0xb6);
+        StaDp(cpu, 0xc315, FILE_WORD);
         Tax(cpu, 0xc317);
         LdaLongX(cpu, 0xc318, SAVED_COURSE);
         CmpImm(cpu, 0xc31c, NO_FILE);
         if (!Beq(cpu, 0xc31f)) {
             CmpImm(cpu, 0xc321, COURSES);
-            if (Bcs(cpu, 0xc324)) goto at_c339;
+            if (Bcs(cpu, 0xc324)) goto erase;
             Tax(cpu, 0xc326);
-            if (Bmi(cpu, 0xc327)) goto at_c339;
-            LdaDp(cpu, 0xc329, 0xba);
+            if (Bmi(cpu, 0xc327)) goto erase;
+            LdaDp(cpu, 0xc329, FILE_NUMBER);
             GUEST_CALL(JslBody(cpu, 0xc32b, SaveChecksum));
-            LdxDp(cpu, 0xc32f, 0xb6);
+            LdxDp(cpu, 0xc32f, FILE_WORD);
             CmpLongX(cpu, 0xc331, SAVED_CHECKSUM);
-            if (Bne(cpu, 0xc335)) goto at_c339;
+            if (Bne(cpu, 0xc335)) goto erase;
             Bra(cpu, 0xc337);
         } else {
-        at_c339:
+        erase:
             /* Empty or damaged. */
-            LdaDp(cpu, 0xc339, 0xba);
+            LdaDp(cpu, 0xc339, FILE_NUMBER);
             GUEST_CALL(JslBody(cpu, 0xc33b, SaveFileErase));
         }
-        IncDp(cpu, 0xc33f, 0xba);
-        LdaDp(cpu, 0xc341, 0xba);
+        IncDp(cpu, 0xc33f, FILE_NUMBER);
+        LdaDp(cpu, 0xc341, FILE_NUMBER);
         CmpImm(cpu, 0xc343, FILES);
     } while (Bne(cpu, 0xc346));
     /* Count the files, and those that have reached the second set of courses. Nothing in
@@ -113,19 +120,20 @@ RecompReturn SaveFilesCheck(CpuState *cpu) {
 /* $81:C369: Count the files in use and number them again by age. Without any file, reset
  * everything that files share. */
 RecompReturn SaveFilesCount(CpuState *cpu) {
-    StzDp(cpu, 0xc369, 0xba);
-    StzDp(cpu, 0xc36b, 0xb0);
+    enum { FILE_NUMBER = 0xba, COUNT = 0xb0 };
+    StzDp(cpu, 0xc369, FILE_NUMBER);
+    StzDp(cpu, 0xc36b, COUNT);
     do {
         /* Count the files that are not empty. */
-        LdaDp(cpu, 0xc36d, 0xba);
+        LdaDp(cpu, 0xc36d, FILE_NUMBER);
         LdaWordTable(cpu, 0xc36f, SAVED_COURSE);
         CmpImm(cpu, 0xc375, NO_FILE);
-        if (!Beq(cpu, 0xc378)) IncDp(cpu, 0xc37a, 0xb0);
-        IncDp(cpu, 0xc37c, 0xba);
-        LdaDp(cpu, 0xc37e, 0xba);
+        if (!Beq(cpu, 0xc378)) IncDp(cpu, 0xc37a, COUNT);
+        IncDp(cpu, 0xc37c, FILE_NUMBER);
+        LdaDp(cpu, 0xc37e, FILE_NUMBER);
         CmpImm(cpu, 0xc380, FILES);
     } while (Bcc(cpu, 0xc383));
-    LdaDp(cpu, 0xc385, 0xb0);
+    LdaDp(cpu, 0xc385, COUNT);
     /* None at all: start with clean shared data. */
     StaLong(cpu, 0xc387, FILE_COUNT);
     if (!Bne(cpu, 0xc38b)) {
@@ -158,7 +166,7 @@ static RecompReturn SaveSharedReset(CpuState *cpu) {
     LdaImm(cpu, 0xc45c, 0);
     do {
         /* The unknown block. */
-        StaLongX(cpu, 0xc45f, 0x701938);
+        StaLongX(cpu, 0xc45f, CLEARED_BLOCK);
         Inx(cpu, 0xc463);
         Inx(cpu, 0xc464);
         Dey(cpu, 0xc465);
@@ -225,8 +233,9 @@ RecompReturn SaveChecksumsTest(CpuState *cpu) {
 /* $81:C4B7: A = file. Return in A the sum of its 32 course words, flags, course and records,
  * plus $1357. */
 RecompReturn SaveChecksum(CpuState *cpu) {
+    enum { FILE_NUMBER = 0xb8, SUM = 0xb0 };
     /* The 32 words with plays and medals, 64 bytes per file. */
-    StaDp(cpu, 0xc4b7, 0xb8);
+    StaDp(cpu, 0xc4b7, FILE_NUMBER);
     Xba(cpu, 0xc4b9);
     LsrA(cpu, 0xc4ba);
     LsrA(cpu, 0xc4bb);
@@ -240,34 +249,35 @@ RecompReturn SaveChecksum(CpuState *cpu) {
         Dey(cpu, 0xc4ca);
     } while (Bne(cpu, 0xc4cb));
     /* Flags and course. */
-    StaDp(cpu, 0xc4cd, 0xb0);
-    LdaDp(cpu, 0xc4cf, 0xb8);
+    StaDp(cpu, 0xc4cd, SUM);
+    LdaDp(cpu, 0xc4cf, FILE_NUMBER);
     LdaWordTable(cpu, 0xc4d1, SAVED_FLAGS);
-    AddDp(cpu, 0xc4d7, 0xb0);
-    StaDp(cpu, 0xc4da, 0xb0);
+    AddDp(cpu, 0xc4d7, SUM);
+    StaDp(cpu, 0xc4da, SUM);
     LdaLongX(cpu, 0xc4dc, SAVED_COURSE);
-    AddDp(cpu, 0xc4e0, 0xb0);
-    StaDp(cpu, 0xc4e3, 0xb0);
+    AddDp(cpu, 0xc4e0, SUM);
+    StaDp(cpu, 0xc4e3, SUM);
     /* Every record that this file owns, seven words each. */
     LdxImm(cpu, 0xc4e5, 0);
     LdyImm(cpu, 0xc4e8, ALL_SAVED_RECORDS);
     do {
         LdaLongX(cpu, 0xc4eb, SAVED_RECORD_MEMBER);
         AndImm(cpu, 0xc4ef, 0xff);
-        CmpDp(cpu, 0xc4f2, 0xb8);
+        CmpDp(cpu, 0xc4f2, FILE_NUMBER);
         if (!Bne(cpu, 0xc4f4)) {
             LdaLongX(cpu, 0xc4f6, SAVED_RECORD_MEMBER);
             for (unsigned i = 0; i < 6; ++i)
-                AddLongX(cpu, (uint16_t)(0xc4fa + 5 * i), (uint32_t)(0x70035a + 2 * i));
-            AddDp(cpu, 0xc518, 0xb0);
-            StaDp(cpu, 0xc51b, 0xb0);
+                AddLongX(cpu, (uint16_t)(0xc4fa + 5 * i),
+                         (uint32_t)(SAVED_RECORD_MEMBER + 2 + 2 * i));
+            AddDp(cpu, 0xc518, SUM);
+            StaDp(cpu, 0xc51b, SUM);
         }
         Txa(cpu, 0xc51d);
         AddImm(cpu, 0xc51e, RECORD_BYTES);
         Tax(cpu, 0xc522);
         Dey(cpu, 0xc523);
     } while (Bne(cpu, 0xc524));
-    LdaDp(cpu, 0xc526, 0xb0);
+    LdaDp(cpu, 0xc526, SUM);
     AddImm(cpu, 0xc528, CHECKSUM_START);
     return Rtl(cpu, 0xc52c);
 }
@@ -275,17 +285,18 @@ RecompReturn SaveChecksum(CpuState *cpu) {
 /* $81:C52D: The file in use starts the current course: add one to its times played, at most
  * 999, and correct the checksum. */
 RecompReturn SaveCountPlay(CpuState *cpu) {
+    enum { FILE_ENTRIES = 0xb0 };
     /* The entry of the course in the file. */
     LdaAbs(cpu, 0xc52d, SAVE_MEMBER);
     AndImm(cpu, 0xc530, 0xff);
     Xba(cpu, 0xc533);
     LsrA(cpu, 0xc534);
     LsrA(cpu, 0xc535);
-    StaDp(cpu, 0xc536, 0xb0);
+    StaDp(cpu, 0xc536, FILE_ENTRIES);
     LdaAbs(cpu, 0xc538, COURSE);
     AslA(cpu, 0xc53b);
     AslA(cpu, 0xc53c);
-    AddDp(cpu, 0xc53d, 0xb0);
+    AddDp(cpu, 0xc53d, FILE_ENTRIES);
     Tax(cpu, 0xc540);
     /* One more, up to 999. */
     LdaLongX(cpu, 0xc541, SAVED_PLAYS);
@@ -307,8 +318,9 @@ RecompReturn SaveCountPlay(CpuState *cpu) {
 /* $81:C562: A = file. Mark it empty and clear its flags, courses, records and picture. The
  * checksum, the count and the order of the records are left to the caller. */
 RecompReturn SaveFileErase(CpuState *cpu) {
+    enum { FILE_NUMBER = 0xb8 };
     /* Empty, no flags. */
-    StaDp(cpu, 0xc562, 0xb8);
+    StaDp(cpu, 0xc562, FILE_NUMBER);
     AslA(cpu, 0xc564);
     Tax(cpu, 0xc565);
     LdaImm(cpu, 0xc566, NO_FILE);
@@ -335,7 +347,7 @@ RecompReturn SaveFileErase(CpuState *cpu) {
     do {
         LdaLongX(cpu, 0xc591, SAVED_RECORD_MEMBER);
         AndImm(cpu, 0xc595, 0xff);
-        CmpDp(cpu, 0xc598, 0xb8);
+        CmpDp(cpu, 0xc598, FILE_NUMBER);
         if (!Bne(cpu, 0xc59a)) {
             LdaImm(cpu, 0xc59c, NO_RECORD);
             for (unsigned i = 0; i < 7; ++i)
@@ -364,64 +376,66 @@ RecompReturn SaveFileErase(CpuState *cpu) {
 /* $81:C5DA: Sort the files by age and give those in use the ages 1, 2 and so on. The next
  * free age is stored too. */
 static RecompReturn SaveFilesRenumber(CpuState *cpu) {
-    /* $00: ages; $20: the files they belong to, as word offsets. */
+    enum { AGES = 0x00, AGE_FILES = 0x20, SWAPPED = 0xb6, PLACE = 0xbc, OTHER_PLACE = 0xbe,
+           AGE = 0xbc };
+    /* The ages, and the files they belong to, as word offsets. */
     LdxImm(cpu, 0xc5da, 0);
     do {
         LdaLongX(cpu, 0xc5dd, SAVED_AGE);
-        StaDpX(cpu, 0xc5e1, 0x00);
+        StaDpX(cpu, 0xc5e1, AGES);
         Txy(cpu, 0xc5e3);
-        StyDpX(cpu, 0xc5e4, 0x20);
+        StyDpX(cpu, 0xc5e4, AGE_FILES);
         Inx(cpu, 0xc5e6);
         Inx(cpu, 0xc5e7);
         CpxImm(cpu, 0xc5e8, 0xa);
     } while (Bne(cpu, 0xc5eb));
-    StzDp(cpu, 0xc5ed, 0xbc);
+    StzDp(cpu, 0xc5ed, PLACE);
     do {
         /* Exchange sort, the oldest first. */
-        LdaDp(cpu, 0xc5ef, 0xbc);
+        LdaDp(cpu, 0xc5ef, PLACE);
         IncA(cpu, 0xc5f1);
         IncA(cpu, 0xc5f2);
-        StaDp(cpu, 0xc5f3, 0xbe);
+        StaDp(cpu, 0xc5f3, OTHER_PLACE);
         do {
-            LdxDp(cpu, 0xc5f5, 0xbc);
-            LdyDp(cpu, 0xc5f7, 0xbe);
-            LdaAbsX(cpu, 0xc5f9, 0x1e00);
-            CmpAbsY(cpu, 0xc5fc, 0x1e00);
+            LdxDp(cpu, 0xc5f5, PLACE);
+            LdyDp(cpu, 0xc5f7, OTHER_PLACE);
+            LdaAbsX(cpu, 0xc5f9, DIRECT_PAGE + AGES);
+            CmpAbsY(cpu, 0xc5fc, DIRECT_PAGE + AGES);
             if (!Bcc(cpu, 0xc5ff)) {
-                StaDp(cpu, 0xc601, 0xb6);
-                LdaAbsY(cpu, 0xc603, 0x1e00);
-                StaAbsX(cpu, 0xc606, 0x1e00);
-                LdaDp(cpu, 0xc609, 0xb6);
-                StaAbsY(cpu, 0xc60b, 0x1e00);
-                LdaAbsX(cpu, 0xc60e, RECORD_SCORES);
-                StaDp(cpu, 0xc611, 0xb6);
-                LdaAbsY(cpu, 0xc613, RECORD_SCORES);
-                StaAbsX(cpu, 0xc616, RECORD_SCORES);
-                LdaDp(cpu, 0xc619, 0xb6);
-                StaAbsY(cpu, 0xc61b, RECORD_SCORES);
+                StaDp(cpu, 0xc601, SWAPPED);
+                LdaAbsY(cpu, 0xc603, DIRECT_PAGE + AGES);
+                StaAbsX(cpu, 0xc606, DIRECT_PAGE + AGES);
+                LdaDp(cpu, 0xc609, SWAPPED);
+                StaAbsY(cpu, 0xc60b, DIRECT_PAGE + AGES);
+                LdaAbsX(cpu, 0xc60e, DIRECT_PAGE + AGE_FILES);
+                StaDp(cpu, 0xc611, SWAPPED);
+                LdaAbsY(cpu, 0xc613, DIRECT_PAGE + AGE_FILES);
+                StaAbsX(cpu, 0xc616, DIRECT_PAGE + AGE_FILES);
+                LdaDp(cpu, 0xc619, SWAPPED);
+                StaAbsY(cpu, 0xc61b, DIRECT_PAGE + AGE_FILES);
             }
-            LdaDp(cpu, 0xc61e, 0xbe);
+            LdaDp(cpu, 0xc61e, OTHER_PLACE);
             IncA(cpu, 0xc620);
             IncA(cpu, 0xc621);
-            StaDp(cpu, 0xc622, 0xbe);
+            StaDp(cpu, 0xc622, OTHER_PLACE);
             CmpImm(cpu, 0xc624, 0xa);
         } while (Bcc(cpu, 0xc627));
-        LdaDp(cpu, 0xc629, 0xbc);
+        LdaDp(cpu, 0xc629, PLACE);
         IncA(cpu, 0xc62b);
         IncA(cpu, 0xc62c);
-        StaDp(cpu, 0xc62d, 0xbc);
+        StaDp(cpu, 0xc62d, PLACE);
         CmpImm(cpu, 0xc62f, 8);
     } while (Bcc(cpu, 0xc632));
     /* New ages in that order, without the empty files. */
-    StzDp(cpu, 0xc634, 0xbc);
+    StzDp(cpu, 0xc634, AGE);
     LdyImm(cpu, 0xc636, 0);
     do {
-        LdxDpY(cpu, 0xc639, 0x20);
+        LdxDpY(cpu, 0xc639, AGE_FILES);
         LdaLongX(cpu, 0xc63b, SAVED_COURSE);
         CmpImm(cpu, 0xc63f, NO_FILE);
         if (!Beq(cpu, 0xc642)) {
-            IncDp(cpu, 0xc644, 0xbc);
-            LdaDp(cpu, 0xc646, 0xbc);
+            IncDp(cpu, 0xc644, AGE);
+            LdaDp(cpu, 0xc646, AGE);
             StaLongX(cpu, 0xc648, SAVED_AGE);
         }
         Iny(cpu, 0xc64c);
@@ -429,54 +443,55 @@ static RecompReturn SaveFilesRenumber(CpuState *cpu) {
         CpyImm(cpu, 0xc64e, 0xa);
     } while (Bne(cpu, 0xc651));
     /* The next file gets the age behind the last. */
-    LdaDp(cpu, 0xc653, 0xbc);
+    LdaDp(cpu, 0xc653, AGE);
     IncA(cpu, 0xc655);
     StaLong(cpu, 0xc656, NEXT_AGE);
     return Rts(cpu, 0xc65a);
 }
 
 /* $81:C65B: After the last hole of a course with one player: store a better medal, open the
- * next course, and enter the score in the records. NEW_MEDAL tells the following screens
+ * next course, and enter the score in the records. COURSE_NEWS tells the following screens
  * what is new. Nothing happens with two players or after another hole. */
 RecompReturn SaveCourseFinished(CpuState *cpu) {
+    enum { TOTAL = 0xb0, MEDAL = 0xb6 };
     LdaAbs(cpu, 0xc65b, TWO_PLAYER);
     if (!Bne(cpu, 0xc65e)) {
-        LdaAbs(cpu, 0xc660, LAST_HOLE_DONE);
-        if (Bne(cpu, 0xc663)) goto at_c666;
+        LdaAbs(cpu, 0xc660, ON_LAST_HOLE);
+        if (Bne(cpu, 0xc663)) goto course_finished;
     }
     return Rtl(cpu, 0xc665);
-at_c666:
+course_finished:
     /* The unlock words of this file alone, to compare them later. */
     GUEST_CALL(JslBody(cpu, 0xc666, UnlocksOfFileInUse));
-    StzAbs(cpu, 0xc66a, NEW_MEDAL);
+    StzAbs(cpu, 0xc66a, COURSE_NEWS);
     LdxImm(cpu, 0xc66d, 0);
-    StzDp(cpu, 0xc670, 0xb0);
+    StzDp(cpu, 0xc670, TOTAL);
     do {
         /* Total of the eight holes, 99 strokes at most for each. */
         LdaAbsX(cpu, 0xc672, SCORES);
         CmpImm(cpu, 0xc675, STROKES_TOO_MANY);
         if (!Bcc(cpu, 0xc678)) LdaImm(cpu, 0xc67a, MOST_STROKES);
         StaAbsX(cpu, 0xc67d, SCORES);
-        AddDp(cpu, 0xc680, 0xb0);
-        StaDp(cpu, 0xc683, 0xb0);
+        AddDp(cpu, 0xc680, TOTAL);
+        StaDp(cpu, 0xc683, TOTAL);
         Inx(cpu, 0xc685);
         Inx(cpu, 0xc686);
         CpxImm(cpu, 0xc687, 0x10);
     } while (Bcc(cpu, 0xc68a));
     /* A better medal than the saved one replaces it. */
-    LdaDp(cpu, 0xc68c, 0xb0);
+    LdaDp(cpu, 0xc68c, TOTAL);
     StaAbs(cpu, 0xc68e, TOTAL_SCORE);
     GUEST_CALL(JslBody(cpu, 0xc691, MedalForTotal));
-    StaDp(cpu, 0xc695, 0xb6);
+    StaDp(cpu, 0xc695, MEDAL);
     GUEST_CALL(JslBody(cpu, 0xc697, SavedMedalLoad));
-    CmpDp(cpu, 0xc69b, 0xb6);
+    CmpDp(cpu, 0xc69b, MEDAL);
     if (!Bcs(cpu, 0xc69d)) {
-        SetAbs(cpu, 0xc69f, NEW_MEDAL, NEWS_MEDAL);
+        SetAbs(cpu, 0xc69f, COURSE_NEWS, NEWS_MEDAL);
         LdaLongX(cpu, 0xc6a5, SAVED_MEDAL);
         AndImm(cpu, 0xc6a9, 0xfffc);
-        OraDp(cpu, 0xc6ac, 0xb6);
+        OraDp(cpu, 0xc6ac, MEDAL);
         StaLongX(cpu, 0xc6ae, SAVED_MEDAL);
-        LdaDp(cpu, 0xc6b2, 0xb6);
+        LdaDp(cpu, 0xc6b2, MEDAL);
         StaAbs(cpu, 0xc6b4, MEDAL_KIND);
     }
     /* Only the farthest course opens the next. */
@@ -494,9 +509,9 @@ at_c666:
                 LdaLongX(cpu, 0xc6d4, SAVED_FLAGS);
                 OraImm(cpu, 0xc6d8, FLAG_EXTRA_FINISHED);
                 StaLongX(cpu, 0xc6db, SAVED_FLAGS);
-                LdaAbs(cpu, 0xc6df, NEW_MEDAL);
+                LdaAbs(cpu, 0xc6df, COURSE_NEWS);
                 OraImm(cpu, 0xc6e2, NEWS_FINISHED);
-                StaAbs(cpu, 0xc6e5, NEW_MEDAL);
+                StaAbs(cpu, 0xc6e5, COURSE_NEWS);
                 Bra(cpu, 0xc6e8);
             }
         } else {
@@ -512,26 +527,26 @@ at_c666:
                     LdaLongX(cpu, 0xc6fe, SAVED_FLAGS);
                     OraImm(cpu, 0xc702, FLAG_SET_FINISHED);
                     StaLongX(cpu, 0xc705, SAVED_FLAGS);
-                    LdaAbs(cpu, 0xc709, NEW_MEDAL);
+                    LdaAbs(cpu, 0xc709, COURSE_NEWS);
                     OraImm(cpu, 0xc70c, NEWS_FINISHED);
-                    StaAbs(cpu, 0xc70f, NEW_MEDAL);
+                    StaAbs(cpu, 0xc70f, COURSE_NEWS);
                     Bra(cpu, 0xc712);
                 }
             } else {
                 /* Any other course opens the next. */
                 StaLongX(cpu, 0xc714, SAVED_COURSE);
-                LdaAbs(cpu, 0xc718, NEW_MEDAL);
+                LdaAbs(cpu, 0xc718, COURSE_NEWS);
                 OraImm(cpu, 0xc71b, NEWS_COURSE);
-                StaAbs(cpu, 0xc71e, NEW_MEDAL);
+                StaAbs(cpu, 0xc71e, COURSE_NEWS);
             }
         }
     }
     /* Enter the score in the records. */
     GUEST_CALL(JslBody(cpu, 0xc721, RecordEnter));
     if (!Bcc(cpu, 0xc725)) {
-        LdaAbs(cpu, 0xc727, NEW_MEDAL);
+        LdaAbs(cpu, 0xc727, COURSE_NEWS);
         OraImm(cpu, 0xc72a, NEWS_RECORD);
-        StaAbs(cpu, 0xc72d, NEW_MEDAL);
+        StaAbs(cpu, 0xc72d, COURSE_NEWS);
     }
     /* Everything changed: write the checksums. */
     GUEST_CALL(JslBody(cpu, 0xc730, SaveChecksumsWrite));
@@ -541,7 +556,8 @@ at_c666:
 /* $81:C775: A = strokes of the current course. Return in A the medal, 0-3: how many of the
  * course's limits the total does not exceed. */
 static RecompReturn MedalForTotal(CpuState *cpu) {
-    StaDp(cpu, 0xc775, 0xb0);
+    enum { TOTAL = 0xb0 };
+    StaDp(cpu, 0xc775, TOTAL);
     /* Three falling limits per course and a zero. */
     LdaAbs(cpu, 0xc777, COURSE);
     AslA(cpu, 0xc77a);
@@ -552,7 +568,7 @@ static RecompReturn MedalForTotal(CpuState *cpu) {
         LdaLongX(cpu, 0xc780, MEDAL_LIMITS);
         AndImm(cpu, 0xc784, 0xff);
         if (Beq(cpu, 0xc787)) break;
-        CmpDp(cpu, 0xc789, 0xb0);
+        CmpDp(cpu, 0xc789, TOTAL);
         if (Bcc(cpu, 0xc78b)) break;
         Iny(cpu, 0xc78d);
         Inx(cpu, 0xc78e);
@@ -565,16 +581,17 @@ static RecompReturn MedalForTotal(CpuState *cpu) {
 /* $81:C793: Return in A the medal of the file in use for the current course, and in X the
  * offset of its course entry. MEDAL_KIND gets the medal too. */
 static RecompReturn SavedMedalLoad(CpuState *cpu) {
+    enum { FILE_ENTRIES = 0xb0 };
     /* 64 bytes per file, 4 per course. */
     LdaAbs(cpu, 0xc793, SAVE_MEMBER);
     Xba(cpu, 0xc796);
     LsrA(cpu, 0xc797);
     LsrA(cpu, 0xc798);
-    StaDp(cpu, 0xc799, 0xb0);
+    StaDp(cpu, 0xc799, FILE_ENTRIES);
     LdaAbs(cpu, 0xc79b, COURSE);
     AslA(cpu, 0xc79e);
     AslA(cpu, 0xc79f);
-    AddDp(cpu, 0xc7a0, 0xb0);
+    AddDp(cpu, 0xc7a0, FILE_ENTRIES);
     Tax(cpu, 0xc7a3);
     LdaLongX(cpu, 0xc7a4, SAVED_MEDAL);
     AndImm(cpu, 0xc7a8, 3);
@@ -585,11 +602,12 @@ static RecompReturn SavedMedalLoad(CpuState *cpu) {
 /* $81:C7AF: Set the unlock words for the mode menu: a word is set if any of the five files
  * earns it. */
 RecompReturn RebuildUnlocks(CpuState *cpu) {
-    /* $00-$0B collect the words of all files. */
+    enum { UNLOCKS = 0x00 };
+    /* UNLOCKS, six words, collects the words of all files. */
     LdxImm(cpu, 0xc7af, 0xa);
     LdaImm(cpu, 0xc7b2, 0);
     do {
-        StaDpX(cpu, 0xc7b5, 0x00);
+        StaDpX(cpu, 0xc7b5, UNLOCKS);
         StaAbsX(cpu, 0xc7b7, TWO_PLAYER_EXTRA_UNLOCKED);
         Dex(cpu, 0xc7ba);
         Dex(cpu, 0xc7bb);
@@ -602,8 +620,8 @@ RecompReturn RebuildUnlocks(CpuState *cpu) {
         LdxImm(cpu, 0xc7c6, 0xa);
         do {
             LdaAbsX(cpu, 0xc7c9, TWO_PLAYER_EXTRA_UNLOCKED);
-            OraDpX(cpu, 0xc7cc, 0x00);
-            StaDpX(cpu, 0xc7ce, 0x00);
+            OraDpX(cpu, 0xc7cc, UNLOCKS);
+            StaDpX(cpu, 0xc7ce, UNLOCKS);
             Dex(cpu, 0xc7d0);
             Dex(cpu, 0xc7d1);
         } while (Bpl(cpu, 0xc7d2));
@@ -613,7 +631,7 @@ RecompReturn RebuildUnlocks(CpuState *cpu) {
     /* Hand out the result. */
     LdxImm(cpu, 0xc7d8, 0xa);
     do {
-        LdaDpX(cpu, 0xc7db, 0x00);
+        LdaDpX(cpu, 0xc7db, UNLOCKS);
         StaAbsX(cpu, 0xc7dd, TWO_PLAYER_EXTRA_UNLOCKED);
         Dex(cpu, 0xc7e0);
         Dex(cpu, 0xc7e1);
@@ -703,20 +721,21 @@ RecompReturn RecordsSortSet(CpuState *cpu) {
  * is lower, or equal after fewer plays, replace it and sort. Return carry set if it was
  * entered. */
 static RecompReturn RecordEnter(CpuState *cpu) {
+    enum { TOTAL = 0xb0, SAVED = 0xbc, SAVED_BANK = 0xbe, FILE_ENTRIES = 0xb0 };
     /* Build the record in the last place of the buffer: owner, strokes per hole and their
      * sum. */
     LdaAbs(cpu, 0xc8c6, SAVE_MEMBER);
     LdyImm(cpu, 0xc8c9, LAST_RECORD);
     StaAbsY(cpu, 0xc8cc, RECORD_BUFFER);
     LdxImm(cpu, 0xc8cf, 0);
-    StzDp(cpu, 0xc8d2, 0xb0);
+    StzDp(cpu, 0xc8d2, TOTAL);
     do {
         LdaAbsX(cpu, 0xc8d4, SCORES);
         CmpImm(cpu, 0xc8d7, STROKES_TOO_MANY);
         if (!Bcc(cpu, 0xc8da)) LdaImm(cpu, 0xc8dc, MOST_STROKES);
         StaAbsY(cpu, 0xc8df, RECORD_BUFFER_STROKES);
-        AddDp(cpu, 0xc8e2, 0xb0);
-        StaDp(cpu, 0xc8e5, 0xb0);
+        AddDp(cpu, 0xc8e2, TOTAL);
+        StaDp(cpu, 0xc8e5, TOTAL);
         Iny(cpu, 0xc8e7);
         Inx(cpu, 0xc8e8);
         Inx(cpu, 0xc8e9);
@@ -724,19 +743,19 @@ static RecompReturn RecordEnter(CpuState *cpu) {
     } while (Bcc(cpu, 0xc8ed));
     /* Total and times played. */
     LdyImm(cpu, 0xc8ef, LAST_RECORD);
-    LdaDp(cpu, 0xc8f2, 0xb0);
+    LdaDp(cpu, 0xc8f2, TOTAL);
     StaAbsY(cpu, 0xc8f4, RECORD_BUFFER_TOTAL);
     LdaAbs(cpu, 0xc8f7, SAVE_MEMBER);
     AndImm(cpu, 0xc8fa, 0xff);
     Xba(cpu, 0xc8fd);
     LsrA(cpu, 0xc8fe);
     LsrA(cpu, 0xc8ff);
-    StaDp(cpu, 0xc900, 0xb0);
+    StaDp(cpu, 0xc900, FILE_ENTRIES);
     LdaAbs(cpu, 0xc902, COURSE);
     AndImm(cpu, 0xc905, 0xf);
     AslA(cpu, 0xc908);
     AslA(cpu, 0xc909);
-    AddDp(cpu, 0xc90a, 0xb0);
+    AddDp(cpu, 0xc90a, FILE_ENTRIES);
     Tax(cpu, 0xc90d);
     LdaLongX(cpu, 0xc90e, SAVED_PLAYS);
     StaAbsY(cpu, 0xc912, RECORD_BUFFER_PLAYS);
@@ -748,32 +767,32 @@ static RecompReturn RecordEnter(CpuState *cpu) {
     /* Compare with the last saved record: total first, then times played. */
     LdxAbs(cpu, 0xc91e, COURSE_WORD);
     LdaLongX(cpu, 0xc921, COURSE_RECORD_OFFSETS);
-    AddImm(cpu, 0xc925, 0x358);
-    StaDp(cpu, 0xc929, 0xbc);
-    SetDp(cpu, 0xc92b, 0xbe, 0x70);
-    LdyImm(cpu, 0xc930, 0x151);
+    AddImm(cpu, 0xc925, (uint16_t)SAVED_RECORD_MEMBER);
+    StaDp(cpu, 0xc929, SAVED);
+    SetDp(cpu, 0xc92b, SAVED_BANK, SAVE_MEMORY >> 16);
+    LdyImm(cpu, 0xc930, LAST_RECORD + 1);
     LdaAbsY(cpu, 0xc933, RECORD_BUFFER);
-    CmpDpLongY(cpu, 0xc936, 0xbc);
+    CmpDpLongY(cpu, 0xc936, SAVED);
     if (!Bcc(cpu, 0xc938)) {
         if (!Bne(cpu, 0xc93a)) {
-            LdyImm(cpu, 0xc93c, 0x153);
+            LdyImm(cpu, 0xc93c, LAST_RECORD + 3);
             LdaAbsY(cpu, 0xc93f, RECORD_BUFFER);
-            CmpDpLongY(cpu, 0xc942, 0xbc);
-            if (Bcc(cpu, 0xc944)) goto at_c948;
+            CmpDpLongY(cpu, 0xc942, SAVED);
+            if (Bcc(cpu, 0xc944)) goto enter;
         }
         /* Not good enough. */
         Clc(cpu, 0xc946);
         return Rtl(cpu, 0xc947);
     }
-at_c948:
+enter:
     /* Load the other 24 and sort them. */
     LdxAbs(cpu, 0xc948, COURSE_WORD);
     LdaLongX(cpu, 0xc94b, COURSE_RECORD_OFFSETS);
-    StaDp(cpu, 0xc94f, 0x08);
-    AddImm(cpu, 0xc951, 0x358);
+    StaDp(cpu, 0xc94f, RECORDS_OFFSET);
+    AddImm(cpu, 0xc951, (uint16_t)SAVED_RECORD_MEMBER);
     Tax(cpu, 0xc955);
-    LdyImm(cpu, 0xc956, 0x6b90);
-    LdaImm(cpu, 0xc959, 0x14f);
+    LdyImm(cpu, 0xc956, RECORD_BUFFER);
+    LdaImm(cpu, 0xc959, LAST_RECORD - 1);
     Mvn(cpu, 0xc95c, 0x70, 0x7e);
     Bra(cpu, 0xc95f);
     return RecordsSort(cpu);
@@ -787,33 +806,34 @@ static RecompReturn RecordsSortCourse(CpuState *cpu) {
     /* All 25 saved records of the course. */
     LdxAbs(cpu, 0xc968, COURSE_WORD);
     LdaLongX(cpu, 0xc96b, COURSE_RECORD_OFFSETS);
-    StaDp(cpu, 0xc96f, 0x08);
-    AddImm(cpu, 0xc971, 0x358);
+    StaDp(cpu, 0xc96f, RECORDS_OFFSET);
+    AddImm(cpu, 0xc971, (uint16_t)SAVED_RECORD_MEMBER);
     Tax(cpu, 0xc975);
-    LdyImm(cpu, 0xc976, 0x6b90);
-    LdaImm(cpu, 0xc979, 0x15d);
+    LdyImm(cpu, 0xc976, RECORD_BUFFER);
+    LdaImm(cpu, 0xc979, SAVED_RECORDS_BYTES - 1);
     Mvn(cpu, 0xc97c, 0x70, 0x7e);
     return RecordsSort(cpu);
 }
 
-/* $81:C97F: Sort the 25 records at $6B90 together with the five of the ROM, by total, then
+/* $81:C97F: Sort the 25 records in RECORD_BUFFER together with the five of the ROM, by total, then
  * times played, then last place. Save the 25 best that belong to files, and the order list
  * of all 30. NEW_RECORD_PLACE is where the last record of the buffer went. Returns carry
  * set. */
 static RecompReturn RecordsSort(CpuState *cpu) {
+    enum { PLACE = 0x00, OTHER_PLACE = 0x02, SWAPPED = 0xb6, SAVED_PLACE = 0x02 };
     /* Put the five records of the ROM behind the 25. */
     LdxAbs(cpu, 0xc97f, COURSE_WORD);
     LdaLongX(cpu, 0xc982, ROM_RECORDS);
     Tax(cpu, 0xc986);
-    LdyImm(cpu, 0xc987, 0x6cee);
-    LdaImm(cpu, 0xc98a, 0x45);
+    LdyImm(cpu, 0xc987, RECORD_BUFFER + SAVED_RECORDS_BYTES);
+    LdaImm(cpu, 0xc98a, ROM_RECORDS_BYTES - 1);
     Mvn(cpu, 0xc98d, 0x81, 0x7e);
     /* Offsets of the records, and their numbers 0-29. */
     LdxImm(cpu, 0xc990, 0);
     Txy(cpu, 0xc993);
     do {
         LdaLongX(cpu, 0xc994, RECORD_OFFSETS);
-        StaAbsX(cpu, 0xc998, POINT_SCREEN_X);
+        StaAbsX(cpu, 0xc998, SORT_OFFSETS);
         Tya(cpu, 0xc99b);
         StaAbsX(cpu, 0xc99c, SORT_ORDER);
         Inx(cpu, 0xc99f);
@@ -821,19 +841,19 @@ static RecompReturn RecordsSort(CpuState *cpu) {
         Iny(cpu, 0xc9a1);
         CpyImm(cpu, 0xc9a2, COURSE_RECORDS);
     } while (Bcc(cpu, 0xc9a5));
-    StzDp(cpu, 0xc9a7, 0x00);
+    StzDp(cpu, 0xc9a7, PLACE);
     do {
-        /* Exchange sort: place $00 against each place $02 behind it. */
-        LdyDp(cpu, 0xc9a9, 0x00);
-        LdaAbsY(cpu, 0xc9ab, POINT_SCREEN_X);
+        /* Exchange sort: each place against all behind it. */
+        LdyDp(cpu, 0xc9a9, PLACE);
+        LdaAbsY(cpu, 0xc9ab, SORT_OFFSETS);
         Tay(cpu, 0xc9ae);
-        LdaDp(cpu, 0xc9af, 0x00);
+        LdaDp(cpu, 0xc9af, PLACE);
         IncA(cpu, 0xc9b1);
         IncA(cpu, 0xc9b2);
-        StaDp(cpu, 0xc9b3, 0x02);
+        StaDp(cpu, 0xc9b3, OTHER_PLACE);
         Tax(cpu, 0xc9b5);
         do {
-            LdaAbsX(cpu, 0xc9b6, POINT_SCREEN_X);
+            LdaAbsX(cpu, 0xc9b6, SORT_OFFSETS);
             Tax(cpu, 0xc9b9);
             LdaAbsX(cpu, 0xc9ba, RECORD_BUFFER_TOTAL);
             CmpAbsY(cpu, 0xc9bd, RECORD_BUFFER_TOTAL);
@@ -842,62 +862,62 @@ static RecompReturn RecordsSort(CpuState *cpu) {
                     /* Equal totals: fewer plays first, then the better last place. */
                     LdaAbsX(cpu, 0xc9c4, RECORD_BUFFER_PLAYS);
                     CmpAbsY(cpu, 0xc9c7, RECORD_BUFFER_PLAYS);
-                    if (Bcc(cpu, 0xc9ca)) goto at_c9da;
+                    if (Bcc(cpu, 0xc9ca)) goto exchange;
                     if (!Bne(cpu, 0xc9cc)) {
                         Sep(cpu, 0xc9ce, 0x20);
                         LdaAbsX(cpu, 0xc9d0, RECORD_BUFFER_PLACE);
                         CmpAbsY(cpu, 0xc9d3, RECORD_BUFFER_PLACE);
-                        if (Bcc(cpu, 0xc9d6)) goto at_c9da;
+                        if (Bcc(cpu, 0xc9d6)) goto exchange;
                         Bra(cpu, 0xc9d8);
                     }
                 }
             } else {
-            at_c9da:
+            exchange:
                 /* Exchange the offsets and the numbers. */
                 Rep(cpu, 0xc9da, 0x20);
-                LdxDp(cpu, 0xc9dc, 0x02);
-                LdaAbsX(cpu, 0xc9de, POINT_SCREEN_X);
-                StaDp(cpu, 0xc9e1, 0xb6);
-                LdyDp(cpu, 0xc9e3, 0x00);
-                LdaAbsY(cpu, 0xc9e5, POINT_SCREEN_X);
-                StaAbsX(cpu, 0xc9e8, POINT_SCREEN_X);
-                LdaDp(cpu, 0xc9eb, 0xb6);
-                StaAbsY(cpu, 0xc9ed, POINT_SCREEN_X);
+                LdxDp(cpu, 0xc9dc, OTHER_PLACE);
+                LdaAbsX(cpu, 0xc9de, SORT_OFFSETS);
+                StaDp(cpu, 0xc9e1, SWAPPED);
+                LdyDp(cpu, 0xc9e3, PLACE);
+                LdaAbsY(cpu, 0xc9e5, SORT_OFFSETS);
+                StaAbsX(cpu, 0xc9e8, SORT_OFFSETS);
+                LdaDp(cpu, 0xc9eb, SWAPPED);
+                StaAbsY(cpu, 0xc9ed, SORT_OFFSETS);
                 Pha(cpu, 0xc9f0);
                 LdaAbsX(cpu, 0xc9f1, SORT_ORDER);
-                StaDp(cpu, 0xc9f4, 0xb6);
+                StaDp(cpu, 0xc9f4, SWAPPED);
                 LdaAbsY(cpu, 0xc9f6, SORT_ORDER);
                 StaAbsX(cpu, 0xc9f9, SORT_ORDER);
-                LdaDp(cpu, 0xc9fc, 0xb6);
+                LdaDp(cpu, 0xc9fc, SWAPPED);
                 StaAbsY(cpu, 0xc9fe, SORT_ORDER);
                 Ply(cpu, 0xca01);
             }
             Rep(cpu, 0xca02, 0x20);
-            LdaDp(cpu, 0xca04, 0x02);
+            LdaDp(cpu, 0xca04, OTHER_PLACE);
             IncA(cpu, 0xca06);
             IncA(cpu, 0xca07);
-            StaDp(cpu, 0xca08, 0x02);
+            StaDp(cpu, 0xca08, OTHER_PLACE);
             Tax(cpu, 0xca0a);
             CmpImm(cpu, 0xca0b, 0x3c);
         } while (Bcc(cpu, 0xca0e));
-        LdaDp(cpu, 0xca10, 0x00);
+        LdaDp(cpu, 0xca10, PLACE);
         IncA(cpu, 0xca12);
         IncA(cpu, 0xca13);
-        StaDp(cpu, 0xca14, 0x00);
+        StaDp(cpu, 0xca14, PLACE);
         CmpImm(cpu, 0xca16, 0x3a);
     } while (Bcc(cpu, 0xca19));
-    /* $00 counts all places, $02 the saved ones. */
-    StzDp(cpu, 0xca1b, 0x00);
-    StzDp(cpu, 0xca1d, 0x02);
+    /* PLACE counts all places, SAVED_PLACE the saved ones. */
+    StzDp(cpu, 0xca1b, PLACE);
+    StzDp(cpu, 0xca1d, SAVED_PLACE);
     do {
-        LdaDp(cpu, 0xca1f, 0x00);
+        LdaDp(cpu, 0xca1f, PLACE);
         AslA(cpu, 0xca21);
         Tax(cpu, 0xca22);
-        LdaAbsX(cpu, 0xca23, POINT_SCREEN_X);
+        LdaAbsX(cpu, 0xca23, SORT_OFFSETS);
         CmpImm(cpu, 0xca26, LAST_RECORD);
         if (!Bne(cpu, 0xca29)) {
             /* This is the new record, if there is one. */
-            LdyDp(cpu, 0xca2b, 0x00);
+            LdyDp(cpu, 0xca2b, PLACE);
             StyAbs(cpu, 0xca2d, NEW_RECORD_PLACE);
         }
         /* Records of the ROM keep their own number and are not saved. */
@@ -907,27 +927,27 @@ static RecompReturn RecordsSort(CpuState *cpu) {
         if (!Beq(cpu, 0xca37)) {
             AndImm(cpu, 0xca39, 0xff);
             CmpImm(cpu, 0xca3c, FILES);
-            if (Bcs(cpu, 0xca3f)) goto at_ca8e;
+            if (Bcs(cpu, 0xca3f)) goto next_place;
             /* Remember its place for the next sort. */
             LdaAbsY(cpu, 0xca41, RECORD_BUFFER_PLACE);
             AndImm(cpu, 0xca44, 0xff00);
-            OraDp(cpu, 0xca47, 0x02);
+            OraDp(cpu, 0xca47, SAVED_PLACE);
             StaAbsY(cpu, 0xca49, RECORD_BUFFER_PLACE);
         }
         /* Save it as the next of the 25; the order list gets that number. */
-        LdaDp(cpu, 0xca4c, 0x02);
+        LdaDp(cpu, 0xca4c, SAVED_PLACE);
         StaAbsX(cpu, 0xca4e, SORT_ORDER);
         LdaWordTable(cpu, 0xca51, RECORD_OFFSETS);
-        AddDp(cpu, 0xca57, 0x08);
+        AddDp(cpu, 0xca57, RECORDS_OFFSET);
         Tax(cpu, 0xca5a);
         for (unsigned i = 0; i < 7; ++i) {
             LdaAbsY(cpu, (uint16_t)(0xca5b + 7 * i), (uint16_t)(RECORD_BUFFER + 2 * i));
             StaLongX(cpu, (uint16_t)(0xca5e + 7 * i), (uint32_t)(SAVED_RECORD_MEMBER + 2 * i));
         }
-        IncDp(cpu, 0xca8c, 0x02);
-    at_ca8e:
-        IncDp(cpu, 0xca8e, 0x00);
-        LdaDp(cpu, 0xca90, 0x00);
+        IncDp(cpu, 0xca8c, SAVED_PLACE);
+    next_place:
+        IncDp(cpu, 0xca8e, PLACE);
+        LdaDp(cpu, 0xca90, PLACE);
         CmpImm(cpu, 0xca92, COURSE_RECORDS);
     } while (Bcc(cpu, 0xca95));
     /* Save the order list. */
@@ -952,34 +972,35 @@ static RecompReturn RecordsSort(CpuState *cpu) {
 /* $81:F4DB: After a file was erased: in the order list of each course, move the entries of
  * empty records to the end, so that the others close up. */
 RecompReturn RecordOrderCompact(CpuState *cpu) {
+    enum { COURSE_RECORDS_OFFSET = 0xb6, LAST_ENTRY = 0xb8, ENTRY = 0xba };
     LdaImm(cpu, 0xf4db, 0);
     do {
-        /* $BA: list of the course, $B8: its last entry, $B6: the course's records. */
+        /* From the first to the last entry of the course's list. */
         Pha(cpu, 0xf4de);
         LdaWordTable(cpu, 0xf4df, COURSE_ORDER_OFFSETS);
-        StaDp(cpu, 0xf4e5, 0xba);
+        StaDp(cpu, 0xf4e5, ENTRY);
         LdaLongX(cpu, 0xf4e7, NEXT_COURSE_ORDER_OFFSETS);
         DecA(cpu, 0xf4eb);
-        StaDp(cpu, 0xf4ec, 0xb8);
+        StaDp(cpu, 0xf4ec, LAST_ENTRY);
         LdaLongX(cpu, 0xf4ee, COURSE_RECORD_OFFSETS);
-        StaDp(cpu, 0xf4f2, 0xb6);
+        StaDp(cpu, 0xf4f2, COURSE_RECORDS_OFFSET);
         LdyImm(cpu, 0xf4f4, 0);
         do {
             /* An entry of a saved record that is empty now goes to the end; the others move
              * up. */
-            LdxDp(cpu, 0xf4f7, 0xba);
+            LdxDp(cpu, 0xf4f7, ENTRY);
             LdaLongX(cpu, 0xf4f9, SAVED_RECORD_ORDER);
             AndImm(cpu, 0xf4fd, 0xff);
             CmpImm(cpu, 0xf500, SAVED_RECORDS);
             if (!Bcs(cpu, 0xf503)) {
                 Phx(cpu, 0xf505);
                 LdaWordTable(cpu, 0xf506, RECORD_OFFSETS);
-                AddDp(cpu, 0xf50c, 0xb6);
+                AddDp(cpu, 0xf50c, COURSE_RECORDS_OFFSET);
                 Tax(cpu, 0xf50f);
                 LdaLongX(cpu, 0xf510, SAVED_RECORD_MEMBER);
                 Plx(cpu, 0xf514);
                 CmpImm(cpu, 0xf515, NO_RECORD);
-                if (Bne(cpu, 0xf518)) goto at_f537;
+                if (Bne(cpu, 0xf518)) goto next_entry;
                 Sep(cpu, 0xf51a, 0x20);
                 LdaLongX(cpu, 0xf51c, SAVED_RECORD_ORDER);
                 /* Look at the same place again, for all 30 entries. */
@@ -988,15 +1009,15 @@ RecompReturn RecordOrderCompact(CpuState *cpu) {
                     LdaLongX(cpu, 0xf521, SAVED_RECORD_ORDER_NEXT);
                     StaLongX(cpu, 0xf525, SAVED_RECORD_ORDER);
                     Inx(cpu, 0xf529);
-                    CpxDp(cpu, 0xf52a, 0xb8);
+                    CpxDp(cpu, 0xf52a, LAST_ENTRY);
                 } while (Bcc(cpu, 0xf52c));
                 Pla(cpu, 0xf52e);
                 StaLongX(cpu, 0xf52f, SAVED_RECORD_ORDER);
                 Rep(cpu, 0xf533, 0x20);
                 Bra(cpu, 0xf535);
             } else {
-            at_f537:
-                IncDp(cpu, 0xf537, 0xba);
+            next_entry:
+                IncDp(cpu, 0xf537, ENTRY);
             }
             Iny(cpu, 0xf539);
             CpyImm(cpu, 0xf53a, COURSE_RECORDS);

@@ -10,15 +10,27 @@
 
 enum {
     /* Memory and tables. */
-   PALETTES_CHANGED = 0xa0, 
-   TITLE_VELOCITY_X = 0x84fab4,
-    TITLE_VELOCITY_Y = 0x84fab6,
+    FADE_REQUEST = 0x7f, PALETTES_CHANGED = 0xa0,
+    SKY_STAR_UPLOADS = 0x154d, SKY_PAGE_UPLOADS = 0x156d, CAPTION_UPLOADS = 0x159d,
+    TITLE_VELOCITY_X = 0x84fab4, TITLE_VELOCITY_Y = 0x84fab6,
+
+    /* Data for LastScreenShow; the banks are in the instructions. */
+    FONT_STREAM = 0xc1f2, SKY_TILES_STREAM = 0xfb5d,
+    SKY_MAPS_STREAM = 0x9fee,               /* the first tilemap and what the tasks add */
+    SKY_PALETTE = 0xb129,
+    SKY_TILES_LIST = 0xfbf6, SKY_MAPS_LIST = 0xfc0f,
+    CAPTION_UPLOADS_START = 0xfc28, SKY_PAGE_UPLOADS_START = 0xfc49,
+    SKY_STAR_UPLOADS_START = 0xfc5a,
+
+    /* Words of a sprite over the title screen. */
+    BOUNCE_NUMBER = TASK_WORD_B,
 
     /* Values. */
-    ALL_PALETTES = 3, EDGE_LEFT = 4, EDGE_TOP = 4, MUSIC_LAST_SCREEN = 0x80, EDGE_BOTTOM = 0x88,
-    EDGE_RIGHT = 0xfc, LAYOUTS_POINTER = 0x89d9, LAYOUTS_TITLE_BOUNCE = 0x89e1,
+    SKY_PAGE_DONE = 1, ALL_PALETTES = 3, EDGE_LEFT = 4, EDGE_TOP = 4, MUSIC_LAST_SCREEN = 0x80,
+    EDGE_BOTTOM = 0x88, TASK_SKY_COLORS = 0xe6, TASK_SKY_FLYER = 0xe7,
+    TASK_SKY_STAR_SETTER = 0xe8, TASK_SKY_CAPTIONS = 0xe9, EDGE_RIGHT = 0xfc,
+    FADE_IN_SLOW = 0x102, LAYOUTS_POINTER = 0x89d9, LAYOUTS_TITLE_BOUNCE = 0x89e1,
 };
-
 
 /* $84:F9E1: Task $04, the pointer of a menu, created at $83:B679. A loop of four pictures;
  * the menu moves it. */
@@ -41,7 +53,7 @@ static RecompReturn MenuPointerTask(CpuState *cpu) {
 }
 
 /* $84:FA1D: Task $03, a sprite that flies over the title screen until TITLE_MENU_OPEN.
- * TASK_WORD_B = its number, 0 to 2. It starts in the middle; DEMO_NEXT and the number pick
+ * BOUNCE_NUMBER = its number, 0 to 2. It starts in the middle; DEMO_NEXT and the number pick
  * its velocity. */
 static RecompReturn TitleBounceTask(CpuState *cpu) {
     GUEST_RESUMABLE {
@@ -60,7 +72,7 @@ static RecompReturn TitleBounceTask(CpuState *cpu) {
     LdaAbs(cpu, 0xfa4f, DEMO_NEXT);
     OraImm(cpu, 0xfa52, 0xc00);
     StaLong(cpu, 0xfa55, WRMPYA);
-    LdaAbsY(cpu, 0xfa59, TASK_WORD_B);
+    LdaAbsY(cpu, 0xfa59, BOUNCE_NUMBER);
     AslA(cpu, 0xfa5c);
     AslA(cpu, 0xfa5d);
     AddLong(cpu, 0xfa5e, RDMPYL);
@@ -107,7 +119,7 @@ static RecompReturn TitleBounceUpdate(CpuState *cpu) {
     CmpImm(cpu, 0xfae8, EDGE_LEFT);
     if (!Bcc(cpu, 0xfaeb)) {
         CmpImm(cpu, 0xfaed, EDGE_RIGHT);
-        if (Bcc(cpu, 0xfaf0)) goto at_fb05;
+        if (Bcc(cpu, 0xfaf0)) goto check_top_and_bottom;
     }
     LdaImm(cpu, 0xfaf2, 0);
     SubAbsX(cpu, 0xfaf5, TASK_VELOCITY_X_FRACTION);
@@ -115,7 +127,7 @@ static RecompReturn TitleBounceUpdate(CpuState *cpu) {
     LdaImm(cpu, 0xfafc, 0);
     SbcAbsX(cpu, 0xfaff, TASK_VELOCITY_X);
     StaAbsX(cpu, 0xfb02, TASK_VELOCITY_X);
-at_fb05:
+check_top_and_bottom:
     /* Upper or lower edge. */
     LdaAbsX(cpu, 0xfb05, TASK_SCREEN_Y);
     CmpImm(cpu, 0xfb08, EDGE_TOP);
@@ -132,9 +144,9 @@ at_fb05:
     return Rtl(cpu, 0xfb25);
 }
 
-/* $84:FB26: A screen without an end, shown when the hole that $87:E767 plays itself is over;
- * probably the last screen of the ending. Load picture, palette and tiles, start music and
- * four tasks ($E6 to $E9), fade in, and wait for ever. */
+/* $84:FB26: A screen without an end, shown when the hole that $87:E767 plays itself is over:
+ * the night sky in which Kirby sets stars (src/decomp_ending_scenes.c). Load picture, palette
+ * and tiles, start music and four tasks, fade in, and wait for ever. */
 static RecompReturn LastScreenShow(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* A clean screen in its own display mode, without sound. */
@@ -143,42 +155,43 @@ static RecompReturn LastScreenShow(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0xfb2d, DisplayLayoutLoad));
     GUEST_CALL(JslGuest(cpu, 0xfb31, AT(KdcHleSoundSilence)));
     GUEST_CALL(JslGuest(cpu, 0xfb35, AT(KdcHleVolumeFull)));
-    /* Two compressed pieces, one upload. */
+    /* The font and the tiles of the sky in one upload. */
     LdaImm(cpu, 0xfb39, 0x92);
-    LdxImm(cpu, 0xfb3c, 0xc1f2);
+    LdxImm(cpu, 0xfb3c, FONT_STREAM);
     JSL_AWAY(0xfb3f, AT(GraphicsDecode));
     LdaImm(cpu, 0xfb43, 0x8c);
-    LdxImm(cpu, 0xfb46, 0xfb5d);
+    LdxImm(cpu, 0xfb46, SKY_TILES_STREAM);
     LdyImm(cpu, 0xfb49, 0xc00);
     JSL_AWAY(0xfb4c, AT(GraphicsDecodeTo));
-    GUEST_CALL(QueueUpload(cpu, 0xfb50, 0xfbf6));
-    /* A third one. */
+    GUEST_CALL(QueueUpload(cpu, 0xfb50, SKY_TILES_LIST));
+    /* The tilemaps. */
     LdaImm(cpu, 0xfb57, 0x8e);
-    LdxImm(cpu, 0xfb5a, 0x9fee);
+    LdxImm(cpu, 0xfb5a, SKY_MAPS_STREAM);
     JSL_AWAY(0xfb5d, AT(GraphicsDecode));
-    GUEST_CALL(QueueUpload(cpu, 0xfb61, 0xfc0f));
+    GUEST_CALL(QueueUpload(cpu, 0xfb61, SKY_MAPS_LIST));
     /* The whole palette. */
     LdaImm(cpu, 0xfb68, 0x200);
-    LdxImm(cpu, 0xfb6b, 0xb129);
-    LdyImm(cpu, 0xfb6e, 0x400);
+    LdxImm(cpu, 0xfb6b, SKY_PALETTE);
+    LdyImm(cpu, 0xfb6e, PALETTE);
     Phb(cpu, 0xfb71);
     Mvn(cpu, 0xfb72, 0x94, 0x00);
     Plb(cpu, 0xfb75);
     SetAbs(cpu, 0xfb76, PALETTES_CHANGED, ALL_PALETTES);
-    /* First task, and three tilemap rows it starts with. */
-    GUEST_CALL(CreateTask(cpu, 0xfb7c, 0xe6));
+    /* The first task, and the three upload lists that the others change and queue: stars,
+     * pages of the sky, captions. */
+    GUEST_CALL(CreateTask(cpu, 0xfb7c, TASK_SKY_COLORS));
     Phb(cpu, 0xfb83);
     LdaImm(cpu, 0xfb84, 0x10);
-    LdxImm(cpu, 0xfb87, 0xfc5a);
-    LdyImm(cpu, 0xfb8a, 0x154d);
+    LdxImm(cpu, 0xfb87, SKY_STAR_UPLOADS_START);
+    LdyImm(cpu, 0xfb8a, SKY_STAR_UPLOADS);
     Mvn(cpu, 0xfb8d, 0x84, 0x00);
     LdaImm(cpu, 0xfb90, 0x10);
-    LdxImm(cpu, 0xfb93, 0xfc49);
-    LdyImm(cpu, 0xfb96, 0x156d);
+    LdxImm(cpu, 0xfb93, SKY_PAGE_UPLOADS_START);
+    LdyImm(cpu, 0xfb96, SKY_PAGE_UPLOADS);
     Mvn(cpu, 0xfb99, 0x84, 0x00);
     LdaImm(cpu, 0xfb9c, 0x20);
-    LdxImm(cpu, 0xfb9f, 0xfc28);
-    LdyImm(cpu, 0xfba2, 0x159d);
+    LdxImm(cpu, 0xfb9f, CAPTION_UPLOADS_START);
+    LdyImm(cpu, 0xfba2, CAPTION_UPLOADS);
     Mvn(cpu, 0xfba5, 0x84, 0x00);
     Plb(cpu, 0xfba8);
     /* Layers and color math. */
@@ -188,17 +201,17 @@ static RecompReturn LastScreenShow(CpuState *cpu) {
     StaLong(cpu, 0xfbb3, TMW);
     LdaImm(cpu, 0xfbb7, 0x10);
     StaLong(cpu, 0xfbba, CGWSEL);
-    /* State of the tasks: $ED9D is their signal, $ED9F the half of the tilemap in use. */
-    SetAbs(cpu, 0xfbbe, SKY_STATE, 1);
+    /* State of the tasks: their signal and the half of the tilemap in use. */
+    SetAbs(cpu, 0xfbbe, SKY_STATE, SKY_PAGE_DONE);
     SetAbs(cpu, 0xfbc4, SKY_HALF, 0);
     /* Fade in slowly with the music. */
-    SetAbs(cpu, 0xfbca, 0x7f, 0x102);
+    SetAbs(cpu, 0xfbca, FADE_REQUEST, FADE_IN_SLOW);
     GUEST_CALL(PlayMusic(cpu, 0xfbd0, MUSIC_LAST_SCREEN));
     JSL_AWAY(0xfbd7, AT(ScreenFadeInWait));
     /* The other tasks. */
-    GUEST_CALL(CreateTask(cpu, 0xfbdb, 0xe7));
-    GUEST_CALL(CreateTask(cpu, 0xfbe2, 0xe8));
-    GUEST_CALL(CreateTask(cpu, 0xfbe9, 0xe9));
+    GUEST_CALL(CreateTask(cpu, 0xfbdb, TASK_SKY_FLYER));
+    GUEST_CALL(CreateTask(cpu, 0xfbe2, TASK_SKY_STAR_SETTER));
+    GUEST_CALL(CreateTask(cpu, 0xfbe9, TASK_SKY_CAPTIONS));
     for (;;) {
         /* Nothing ends this. */
         JSL_AWAY(0xfbf0, AT(KdcFlowFrameStep));

@@ -33,6 +33,7 @@
  */
 
 #include "game_rtl.h"
+#include "decomp_scene_memory.h"
 
 #include "beam_frame_driver.h"
 #include "cpu_state.h"
@@ -66,6 +67,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Instructions that wait for the NMI handler, inside these routines. */
+enum {
+    FRAME_POLL = 0x808471,           /* KdcHleFrameWait */
+    BLANK_POLL = 0x8084cc,           /* KdcHleBlankWait */
+    SCREEN_SHOW_POLL = 0x8084e5,     /* ScreenShowWait */
+    UPLOAD_QUEUE_POLL = 0x8086fc,    /* KdcHleUploadQueue */
+    UPLOAD_BUFFER_POLL = 0x80878c,   /* KdcHleUploadBufferReserve */
+};
+
 /* Optional local diagnostic: record actual interpreter-to-compiled calls. */
 static FILE *bounce_log;
 static FILE *frame_log;
@@ -86,11 +96,11 @@ static void InitializeUsaHooks(void)
      * when NMI drains the VRAM DMA queue). Declaring these pure wait PCs lets
      * the interpreter replay the loop to the next beam/HDMA deadline with
      * exact cycle, refresh, open-bus and APU timing (docs/IDLE_POLL.md). */
-    interp_bridge_set_idle_poll(0x808471u);
-    interp_bridge_set_idle_poll(0x8084ccu);
-    interp_bridge_set_idle_poll(0x8084e5u);
-    interp_bridge_set_idle_poll(0x8086fcu);
-    interp_bridge_set_idle_poll(0x80878cu);
+    interp_bridge_set_idle_poll(FRAME_POLL);
+    interp_bridge_set_idle_poll(BLANK_POLL);
+    interp_bridge_set_idle_poll(SCREEN_SHOW_POLL);
+    interp_bridge_set_idle_poll(UPLOAD_QUEUE_POLL);
+    interp_bridge_set_idle_poll(UPLOAD_BUFFER_POLL);
     KdcInitializeSprites();
     if (g_snes && g_snes->cart && g_snes->cart->rom)
         KdcCoursePackSetRom(g_snes->cart->rom, g_snes->cart->romImageSize);
@@ -151,7 +161,7 @@ static void InitializeFrameLogs(void)
 static void LabelCpuSeat(void)
 {
     unsigned difficulty = KdcCpuDifficulty();
-    if (!difficulty || !g_snes || !g_snes->ppu || g_ram[0x17ff] != 1) return;
+    if (!difficulty || !g_snes || !g_snes->ppu || g_ram[TWO_PLAYER] != 1) return;
     KdcCpuLabelPatch(g_snes->ppu->vram, PPU_bgTileAdr(g_snes->ppu, 2), KdcCpuName(difficulty));
 }
 

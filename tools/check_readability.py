@@ -81,9 +81,10 @@ def definition_spans(source):
     """Where names get their values: #define constants, enum bodies and the routine tables."""
     spans = []
     for m in re.finditer(r'^[ \t]*#(?:\\\n|[^\n])*', source, re.M):
-        # The body of a macro with arguments is code, unless it is a list of X(address, ...) rows.
-        head = re.match(r'[ \t]*#[ \t]*define \w+\([^)]*\)', m[0])
-        code = head and not re.search(r'\bX\(', m[0])
+        # The body of a macro with arguments is code, unless it is a table: rows that call the
+        # macro it was given, as X(0x808000, Name) in #define ENTRIES(X).
+        head = re.match(r'[ \t]*#[ \t]*define \w+\((\w*)[^)]*\)', m[0])
+        code = head and not (head[1] and re.search(rf'\b{head[1]}\(', m[0][head.end():]))
         spans.append((m.start(), m.start() + head.end() if code else m.end()))
     for m in re.finditer(r'\benum\b[^;{]*\{|KdcRoutine\s+\w+\[\]\s*=\s*\{', source):
         depth, end = 1, m.end()

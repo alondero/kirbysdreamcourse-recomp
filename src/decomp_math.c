@@ -14,12 +14,10 @@ enum {
 };
 
 enum {
-   MPYH = 0x2136,
-
     RANDOM_STATE = 0x0079, RANDOM_SEED = 0x007b,
 
-   PRODUCT = 0x389e,      /* 32-bit result, by byte */
-   PRODUCT_HIGH = 0x38a0, 
+    PRODUCT = 0x389e,      /* 32-bit result, by byte */
+    PRODUCT_HIGH = 0x38a0,
     FACTOR_A = 0x00b9, FACTOR_B = 0x00bb,        /* bank $00 */
 
     /* Direct page of Direction. */

@@ -8,7 +8,7 @@ The screen on which the player chooses a course. `src/decomp_course_map.c` has t
 `CourseMapRun` is reached from the course select state (`$83:D518`).
 
 1. `CourseMapSetup` loads everything and draws the scenery of each open course into the map.
-2. The entrance depends on the save and on what the last course brought (`NEW_MEDAL`, `$EC4B`):
+2. The entrance depends on the save and on what the last course brought (`COURSE_NEWS`, `$EC4B`):
 
 | Case | Test | Clone of Kirby's task |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ The screen on which the player chooses a course. `src/decomp_course_map.c` has t
    Bit 0 shows the new medal, in any case but the first.
 3. Up goes to the next open course, Down to the previous one. Start or A plays, B returns to the menu and
    resets energy and lives.
-4. The result is `COURSE` (8 more for the extra courses) and `COURSE_MAP_LEAVE`.
+4. The result is `COURSE` (8 more for the extra courses) and `COURSE_NOT_CHOSEN`.
 
 The number 8 in `COURSE_MAP_COURSE` is the last course, the [final battle](final-battle.md).
 

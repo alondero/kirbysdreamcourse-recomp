@@ -21,6 +21,11 @@ enum {
 
     STATE_NONE = 0xffff,
     SCRIPT_BANK = 0x0087,
+
+    OPCODE_TABLE = 0x80f4,
+
+    /* Return addresses that are pushed before a jump, one less than the place. */
+    AFTER_CALLBACK = 0x80b7, AFTER_NATIVE = 0x81af,
 };
 enum {                               /* direct page */
     DP_HEADER = 0xbc, DP_HEADER_BANK = 0xbe,
@@ -234,7 +239,7 @@ static RecompReturn OpCallNative(CpuState *cpu, Stage *stage) {
     LdaDpLong(cpu, 0x81a0, DP_CURSOR);
     StaAbs(cpu, 0x81a2, JUMP_TARGET);
     SkipWord(cpu, 0x81a5);
-    LdaImm(cpu, 0x81a9, 0x81af);
+    LdaImm(cpu, 0x81a9, AFTER_NATIVE);
     Pha(cpu, 0x81ac);
     return GuestResumeOriginal(cpu, JmpInd(cpu, 0x81ad, JUMP_TARGET));
 }
@@ -668,7 +673,7 @@ static Stage ExamineChannel(CpuState *cpu) {
 static RecompReturn RunOpcode(CpuState *cpu, Stage *stage) {
     ReadByte(cpu, 0x80e9);
     Tax(cpu, 0x80f0);
-    uint16_t target = JmpTableX(cpu, 0x80f1, 0x80f4);
+    uint16_t target = JmpTableX(cpu, 0x80f1, OPCODE_TABLE);
     for (unsigned i = 0; i < OPCODE_COUNT; ++i)
         if (kOpcodes[i].pc == target) return kOpcodes[i].run(cpu, stage);
     return GuestResumeOriginal(cpu, target);     /* not an opcode */
@@ -682,7 +687,7 @@ static RecompReturn RunCallbacks(CpuState *cpu) {
         StxDp(cpu, 0x80a7, DP_CHANNEL);
         LdaAbsX(cpu, 0x80a9, CH_CALLBACK);
         if (!Beq(cpu, 0x80ac)) {
-            LdyImm(cpu, 0x80ae, 0x80b7);
+            LdyImm(cpu, 0x80ae, AFTER_CALLBACK);
             Phy(cpu, 0x80b1);
             StaAbs(cpu, 0x80b2, JUMP_TARGET);
             return GuestResumeOriginal(cpu, JmpInd(cpu, 0x80b5, JUMP_TARGET));

@@ -13,7 +13,11 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
+    /* Task words. */
+    FIGURE_GRAVITY = TASK_WORD_B,   /* 1/65536 pixel per frame, each frame */
+    ROLL_UP_STEP = TASK_WORD_A, STAR_FIGURE = TASK_WORD_B,
+
+    /* Tables. */
     SPARK_HEIGHTS = 0x84b8a9, SPARK_SPEEDS = 0x84b8b9,
 
     /* Values. */
@@ -36,12 +40,12 @@ static RecompReturn ReadyFigure(CpuState *cpu) {
     LdaImm(cpu, 0xb6e2, TASK_READY_STAR);
     GUEST_CALL(JslGuest(cpu, 0xb6e5, AT(KdcHleTaskCreateScreen)));
     LdaDp(cpu, 0xb6e9, DP_TASK);
-    StaAbsY(cpu, 0xb6eb, TASK_WORD_B);
+    StaAbsY(cpu, 0xb6eb, STAR_FIGURE);
     /* The test for two players changes nothing; both ways lead to the next line. */
     LdaImm(cpu, 0xb6ee, 0);
     LdxAbs(cpu, 0xb6f1, TWO_PLAYER);
-    if (Beq(cpu, 0xb6f4)) goto at_b6f6;
-at_b6f6:
+    if (Beq(cpu, 0xb6f4)) goto start;
+start:
     LdyDp(cpu, 0xb6f6, DP_TASK);
     StaAbsY(cpu, 0xb6f8, TASK_SPRITE_BUCKET);
     /* The figure of the player on turn, 3 pixels a frame to the right and falling faster and
@@ -53,7 +57,7 @@ at_b6f6:
     SetAbsY(cpu, 0xb709, TASK_ANIMATION, 1);
     SetAbsY(cpu, 0xb70f, TASK_VELOCITY_X_FRACTION, 0);
     SetAbsY(cpu, 0xb715, TASK_VELOCITY_X, 3);
-    SetAbsY(cpu, 0xb71b, TASK_WORD_B, RIDE_GRAVITY);
+    SetAbsY(cpu, 0xb71b, FIGURE_GRAVITY, RIDE_GRAVITY);
     SetTaskUpdate(cpu, 0xb721, AT(ReadyFigureFall));
     /* Ten sparks, one every 4 frames. */
     SetAbsY(cpu, 0xb72d, TASK_LOOPS, 0xa);
@@ -85,16 +89,16 @@ at_b6f6:
     /* Jump up 3.5 pixels a frame and fall again. */
     SetAbsY(cpu, 0xb780, TASK_VELOCITY_Y_FRACTION, 0x8000);
     SetAbsY(cpu, 0xb786, TASK_VELOCITY_Y, 0xfffc);
-    SetAbsY(cpu, 0xb78c, TASK_WORD_B, JUMP_GRAVITY);
+    SetAbsY(cpu, 0xb78c, FIGURE_GRAVITY, JUMP_GRAVITY);
     SLEEP(0xb792, 14);
-    /* After 15 frames roll up: five sets of tiles, 3 frames each. Word A counts them. */
-    SetAbsY(cpu, 0xb799, TASK_WORD_A, 1);
+    /* After 15 frames roll up: five sets of tiles, 3 frames each. */
+    SetAbsY(cpu, 0xb799, ROLL_UP_STEP, 1);
     SetAbsY(cpu, 0xb79f, TASK_LOOPS, 5);
     for (;;) {
-        LdaAbsX(cpu, 0xb7a5, TASK_WORD_A);
+        LdaAbsX(cpu, 0xb7a5, ROLL_UP_STEP);
         Tay(cpu, 0xb7a8);
         IncA(cpu, 0xb7a9);
-        StaAbsX(cpu, 0xb7aa, TASK_WORD_A);
+        StaAbsX(cpu, 0xb7aa, ROLL_UP_STEP);
         LdaImm(cpu, 0xb7ad, GRAPHICS_ROLL_UP);
         JSL_AWAY(0xb7b0, AT(GraphicsLoad));
         SLEEP(0xb7b4, 2);
@@ -136,11 +140,11 @@ at_b6f6:
     }
 }
 
-/* $84:B830: Update callback of ReadyFigure, Y = task: add the gravity in word B, a fraction
- * of a pixel, to its vertical speed. */
+/* $84:B830: Update callback of ReadyFigure, Y = task: add its gravity to its vertical
+ * speed. */
 static RecompReturn ReadyFigureFall(CpuState *cpu) {
     LdaAbsY(cpu, 0xb830, TASK_VELOCITY_Y_FRACTION);
-    AddAbsY(cpu, 0xb833, TASK_WORD_B);
+    AddAbsY(cpu, 0xb833, FIGURE_GRAVITY);
     StaAbsY(cpu, 0xb837, TASK_VELOCITY_Y_FRACTION);
     LdaImm(cpu, 0xb83a, 0);
     AdcAbsY(cpu, 0xb83d, TASK_VELOCITY_Y);
@@ -189,15 +193,15 @@ static RecompReturn ReadySpark(CpuState *cpu) {
     }
 }
 
-/* $84:B8C9: Task type $69, word B = the figure: the star under it. After 40 frames it stays
+/* $84:B8C9: Task type $69: the star under the figure. After 40 frames it stays
  * where it is, breaks up in twelve pictures and creates the sign. */
 static RecompReturn ReadyStar(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* This test for two players changes nothing either. */
     LdaImm(cpu, 0xb8c9, 1);
     LdxAbs(cpu, 0xb8cc, TWO_PLAYER);
-    if (Beq(cpu, 0xb8cf)) goto at_b8d1;
-at_b8d1:
+    if (Beq(cpu, 0xb8cf)) goto start;
+start:
     LdyDp(cpu, 0xb8d1, DP_TASK);
     StaAbsY(cpu, 0xb8d3, TASK_SPRITE_BUCKET);
     /* The color of the player on turn. */
@@ -250,9 +254,9 @@ at_b8d1:
     }
 }
 
-/* $84:B9B8: Update callback of ReadyStar, Y = task: take the place of the figure in word B. */
+/* $84:B9B8: Update callback of ReadyStar, Y = task: take the place of its figure. */
 static RecompReturn ReadyStarFollow(CpuState *cpu) {
-    LdxAbsY(cpu, 0xb9b8, TASK_WORD_B);
+    LdxAbsY(cpu, 0xb9b8, STAR_FIGURE);
     LdaAbsX(cpu, 0xb9bb, TASK_SCREEN_X);
     StaAbsY(cpu, 0xb9be, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xb9c1, TASK_SCREEN_Y);

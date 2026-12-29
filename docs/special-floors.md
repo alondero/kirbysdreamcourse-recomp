@@ -65,8 +65,8 @@ Collecting the last foe, changing the sky, draining a pool and warping run the g
 for many frames from inside the step. C cannot wait for a frame below the interpreter
 (see [the timing rules](game-core.md#what-the-port-required)). A function therefore
 ends at each such call with `GuestResumeOriginal`, the interpreter runs the wait, and
-another function goes on at the next address. It is named after the routine with the
-address appended, for example `CupAppear_8be1`.
+another function goes on at the next address. `ENTRIES` lists it with that address, for
+example `CupAppearDecodeWait` at `$82:8BE1`.
 
 `src/recovered_entries.c` registers all 76 handlers and 50 of these points from the
 table `kdc_special_floor_entries`. Points that only return are left to the

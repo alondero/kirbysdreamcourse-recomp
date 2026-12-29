@@ -13,21 +13,26 @@
 
 enum {
     /* Memory and tables. */
-   BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, 
-   CUP_SCENE_DONE = 0xd7dc,
+    BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, CUP_SCENE_DONE = 0xd7dc,
     CUP_CAMERA_FRACTION = 0xecbf, CUP_CAMERA_ACCELERATION = 0xecc1,
-   CUP_CAMERA_SPEED_FRACTION = 0xecc5, CUP_CAMERA_SPEED = 0xecc7, 
+    CUP_CAMERA_SPEED_FRACTION = 0xecc5, CUP_CAMERA_SPEED = 0xecc7,
     CUP_CAMERA_LIMIT = 0xeccd, CUP_FLIPPED_Y = 0xeccf, WINNER_TASK = 0xecd3,
     STATUS_BAR_DELAY = 0xecd5, LETTER_PLACES_X = 0x83d391, LETTER_PLACES_Y = 0x83d3a3,
     LETTER_DELAYS = 0x83d3b5, FIREWORK_PLACES_X = 0x83d3c7, FIREWORK_PLACES_Y = 0x83d3cd,
     FIREWORK_DELAYS = 0x83d3d3, LETTER_COLOR_STEPS = 0x83d3d9,
+    LETTER_COLORS = 0xd406,         /* the first of ten sets, in bank $83 */
+
+    /* Task words. */
+    RIDE_STATE = TASK_WORD_B,       /* of the winner's star; negative when it is gone */
+    RIDE_STAR = TASK_WORD_B, LETTER_DELAY = TASK_WORD_A, LETTER_NUMBER = TASK_WORD_B,
+    FIREWORK_DELAY = TASK_WORD_B,
 
     /* Values. */
     SKY_NIGHT = 1, SCENE_AFTER_COURSE = 2, SHOTS_OF_HOLE_IN_ONE = 2, FIREWORKS = 3,
     LETTER_COLOR_FRAMES = 5, TASK_HOLE_IN_ONE_LETTER = 0x63, TASK_FIREWORK = 0x64,
     MUSIC_NONE = 0x7e, TASK_WINNER = 0x80, TASK_WINNER_COLORS = 0x82, TASK_WINNER_TRAIL = 0x83,
     MUSIC_COURSE_END = 0x91, MUSIC_LEAVE_CUP = 0x96, MUSIC_BALL_IN_CUP = 0x97,
-    MUSIC_HOLE_IN_ONE = 0x98, SCRIPT_COURSE_END = 0xd7f7,
+    MUSIC_HOLE_IN_ONE = 0x98, COLOR_LETTERS = 0xc6, SCRIPT_COURSE_END = 0xd7f7,
 };
 
 static RecompReturn CupCameraRise(CpuState *cpu);
@@ -43,8 +48,8 @@ static RecompReturn CupSceneLeave(CpuState *cpu) {
     SetAbs(cpu, 0xc752, STATUS_BAR_DELAY, 0xf);
     /* A test without an effect: both ways lead here. */
     LdaAbs(cpu, 0xc758, TWO_PLAYER);
-    if (Bne(cpu, 0xc75b)) goto at_c75d;
-at_c75d:
+    if (Bne(cpu, 0xc75b)) goto start;
+start:
     JSR_AWAY(0xc75d, AT(CupSceneStart));
     do {
         /* Nothing moves before the winner's first step. */
@@ -63,7 +68,7 @@ at_c75d:
         JSL_AWAY(0xc776, AT(WaitForFrame));
         /* His task makes the word negative when it ends. */
         LdxAbs(cpu, 0xc77a, WINNER_TASK);
-        LdaAbsX(cpu, 0xc77d, TASK_WORD_B);
+        LdaAbsX(cpu, 0xc77d, RIDE_STATE);
     } while (Bpl(cpu, 0xc780));
     JSL_AWAY(0xc782, AT(CourseFadeOut));
     return Rtl(cpu, 0xc786);
@@ -113,14 +118,14 @@ static RecompReturn CupSceneStart(CpuState *cpu) {
     JSL_AWAY(0xc7d6, AT(CupSceneTasksCreate));
     /* Every word of the scene's state starts at zero. */
     LdxAbs(cpu, 0xc7da, WINNER_TASK);
-    StzAbsX(cpu, 0xc7dd, TASK_WORD_B);
+    StzAbsX(cpu, 0xc7dd, RIDE_STATE);
     IncAbs(cpu, 0xc7e0, RESULT_CARDS);
     StzAbs(cpu, 0xc7e3, CUP_SCENE_DONE);
     StzAbs(cpu, 0xc7e6, 0xd7de);
     StzAbs(cpu, 0xc7e9, STAR_LEFT);
     StzAbs(cpu, 0xc7ec, CUP_SCENE_KIND);
     StzAbs(cpu, 0xc7ef, STAR_FLASH);
-    StzAbs(cpu, 0xc7f2, 0xeccb);
+    StzAbs(cpu, 0xc7f2, STAR_GONE);
     StzAbs(cpu, 0xc7f5, CUP_CAMERA_SPEED_FRACTION);
     StzAbs(cpu, 0xc7f8, 0xecc3);
     StzAbs(cpu, 0xc7fb, CUP_CAMERA_SPEED);
@@ -145,7 +150,7 @@ static RecompReturn CupSceneTasksCreate(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0xc81d, 7);
     JSL_AWAY(0xc820, AT(GraphicsLoad));
-    StzAbs(cpu, 0xc824, 0xeccb);
+    StzAbs(cpu, 0xc824, STAR_GONE);
     LdaImm(cpu, 0xc827, 0xc);
     JSL_AWAY(0xc82a, AT(PaletteLoad));
     /* Shape 2 is as it is; shape 0 is 8 pixels lower, the others 16. */
@@ -171,7 +176,7 @@ static RecompReturn CupSceneTasksCreate(CpuState *cpu) {
     GUEST_CALL(CreateTask(cpu, 0xc85f, TASK_WINNER_COLORS));
     GUEST_CALL(CreateTask(cpu, 0xc866, TASK_WINNER_TRAIL));
     LdaAbs(cpu, 0xc86d, WINNER_TASK);
-    StaAbsY(cpu, 0xc870, TASK_WORD_B);
+    StaAbsY(cpu, 0xc870, RIDE_STAR);
     return Rtl(cpu, 0xc873);
     }
 }
@@ -252,9 +257,9 @@ static RecompReturn HoleInOneScene(CpuState *cpu) {
     /* Graphics and colors of the letters, and the night palette of the course. */
     LdaImm(cpu, 0xd2e5, 0xb);
     JSL_AWAY(0xd2e8, AT(GraphicsLoad));
-    LdxImm(cpu, 0xd2ec, 0xd406);
+    LdxImm(cpu, 0xd2ec, LETTER_COLORS);
     LdaImm(cpu, 0xd2ef, 0x12);
-    LdyImm(cpu, 0xd2f2, 0xc6);
+    LdyImm(cpu, 0xd2f2, COLOR_LETTERS);
     GUEST_CALL(JslGuest(cpu, 0xd2f5, AT(KdcHlePaletteCopy)));
     SetAbs(cpu, 0xd2f9, IS_NIGHT, 1);
     StaAbs(cpu, 0xd2ff, LAST_SKY);
@@ -274,10 +279,10 @@ static RecompReturn HoleInOneScene(CpuState *cpu) {
         GUEST_CALL(JslGuest(cpu, 0xd321, AT(KdcHleTaskCreateScreen)));
         Plx(cpu, 0xd325);
         LdaLongX(cpu, 0xd326, LETTER_DELAYS);
-        StaAbsY(cpu, 0xd32a, TASK_WORD_A);
+        StaAbsY(cpu, 0xd32a, LETTER_DELAY);
         Txa(cpu, 0xd32d);
         LsrA(cpu, 0xd32e);
-        StaAbsY(cpu, 0xd32f, TASK_WORD_B);
+        StaAbsY(cpu, 0xd32f, LETTER_NUMBER);
         Dex(cpu, 0xd332);
         Dex(cpu, 0xd333);
     } while (Bpl(cpu, 0xd334));
@@ -294,7 +299,7 @@ static RecompReturn HoleInOneScene(CpuState *cpu) {
         LdaLongX(cpu, 0xd34d, FIREWORK_PLACES_Y);
         StaAbsY(cpu, 0xd351, TASK_SCREEN_Y);
         LdaLongX(cpu, 0xd354, FIREWORK_DELAYS);
-        StaAbsY(cpu, 0xd358, TASK_WORD_B);
+        StaAbsY(cpu, 0xd358, FIREWORK_DELAY);
         Dex(cpu, 0xd35b);
         Dex(cpu, 0xd35c);
     } while (Bpl(cpu, 0xd35d));
@@ -313,7 +318,7 @@ static RecompReturn HoleInOneScene(CpuState *cpu) {
             Phx(cpu, 0xd371);
             Tax(cpu, 0xd372);
             LdaImm(cpu, 0xd373, 0x12);
-            LdyImm(cpu, 0xd376, 0xc6);
+            LdyImm(cpu, 0xd376, COLOR_LETTERS);
             GUEST_CALL(JslGuest(cpu, 0xd379, AT(KdcHlePaletteCopy)));
             Plx(cpu, 0xd37d);
             LdyImm(cpu, 0xd37e, LETTER_COLOR_FRAMES);

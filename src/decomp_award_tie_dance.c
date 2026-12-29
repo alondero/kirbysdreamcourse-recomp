@@ -12,7 +12,7 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
+    DANCER_POSE = TASK_WORD_A,      /* picture * $100 + facing */
 
     /* Values. */
     FACING_FRONT = 0xe, SLEEP_LONG = 0x7fff, DANCE_OVER = 0xffff,
@@ -57,14 +57,14 @@ static RecompReturn TieDancePlayerOne(CpuState *cpu) {
     SLEEP(0xf066, 22);
     /* A full circle in 72 frames while he turns round once. */
     TASK_MOVE(0xf06d, 0x80, -0x380, 1, 0);
-    SetAbsY(cpu, 0xf076, TASK_WORD_A, 0x10e);
+    SetAbsY(cpu, 0xf076, DANCER_POSE, 0x10e);
     SetAbsY(cpu, 0xf07c, TASK_LOOPS, 8);
     for (;;) {
-        LdaAbsY(cpu, 0xf082, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf082, DANCER_POSE);
         DecA(cpu, 0xf085);
         DecA(cpu, 0xf086);
         AndImm(cpu, 0xf087, 0xf);
-        StaAbsY(cpu, 0xf08a, TASK_WORD_A);
+        StaAbsY(cpu, 0xf08a, DANCER_POSE);
         OraImm(cpu, 0xf08d, 0x100);
         GUEST_CALL(JslBody(cpu, 0xf090, AwardPoseRollFacing));
         SLEEP(0xf094, 8);
@@ -74,14 +74,14 @@ static RecompReturn TieDancePlayerOne(CpuState *cpu) {
     }
     /* A jump on the spot. */
     TASK_MOVE_PULLED(0xf0a4, 0x40, 0, 4, 0, 0xc0, 0x80);
-    SetAbsY(cpu, 0xf0b0, TASK_WORD_A, 0x10e);
+    SetAbsY(cpu, 0xf0b0, DANCER_POSE, 0x10e);
     SetAbsY(cpu, 0xf0b6, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xf0bc, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf0bc, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf0bf, AwardPoseRollFacing));
-        LdaAbsY(cpu, 0xf0c3, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf0c3, DANCER_POSE);
         AddImm(cpu, 0xf0c6, 0x100);
-        StaAbsY(cpu, 0xf0ca, TASK_WORD_A);
+        StaAbsY(cpu, 0xf0ca, DANCER_POSE);
         SLEEP(0xf0cd, 3);
         DecTask(cpu, 0xf0d4, TASK_LOOPS);
         if (Beq(cpu, 0xf0d8)) break;
@@ -105,14 +105,14 @@ static RecompReturn TieDancePlayerOne(CpuState *cpu) {
     SLEEP(0xf117, 3);
     /* Run to the right with one turn, arms up. */
     TASK_DRIFT(0xf11e, 0xf0, 0);
-    SetAbsY(cpu, 0xf125, TASK_WORD_A, 2);
+    SetAbsY(cpu, 0xf125, DANCER_POSE, 2);
     SetAbsY(cpu, 0xf12b, TASK_LOOPS, 8);
     for (;;) {
-        LdaAbsY(cpu, 0xf131, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf131, DANCER_POSE);
         IncA(cpu, 0xf134);
         IncA(cpu, 0xf135);
         AndImm(cpu, 0xf136, 0xff0f);
-        StaAbsY(cpu, 0xf139, TASK_WORD_A);
+        StaAbsY(cpu, 0xf139, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf13c, AwardPoseArmsUp));
         SLEEP(0xf140, 3);
         DecTask(cpu, 0xf147, TASK_LOOPS);
@@ -121,18 +121,18 @@ static RecompReturn TieDancePlayerOne(CpuState *cpu) {
     }
     /* Stop on one leg. */
     TASK_DRIFT(0xf150, 0, 0);
-    SetAbsY(cpu, 0xf157, TASK_WORD_A, 2);
+    SetAbsY(cpu, 0xf157, DANCER_POSE, 2);
     GUEST_CALL(JslBody(cpu, 0xf15d, AwardPoseKick));
     SLEEP(0xf161, 31);
     /* Half a circle in 24 frames, on one leg. */
     TASK_MOVE(0xf168, 0xc0, 0x590, 2, 0);
     SetAbsY(cpu, 0xf171, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xf177, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf177, DANCER_POSE);
         IncA(cpu, 0xf17a);
         IncA(cpu, 0xf17b);
         AndImm(cpu, 0xf17c, 0xff0f);
-        StaAbsY(cpu, 0xf17f, TASK_WORD_A);
+        StaAbsY(cpu, 0xf17f, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf182, AwardPoseKick));
         SLEEP(0xf186, 5);
         DecTask(cpu, 0xf18d, TASK_LOOPS);
@@ -182,13 +182,13 @@ static RecompReturn TieDanceLeft(CpuState *cpu) {
     SLEEP(0xf223, 22);
     /* A full circle in 72 frames with turns on one leg. */
     TASK_MOVE(0xf22a, 0x80, -0x380, 1, 0);
-    SetAbsY(cpu, 0xf233, TASK_WORD_A, FACING_FRONT);
+    SetAbsY(cpu, 0xf233, DANCER_POSE, FACING_FRONT);
     SetAbsY(cpu, 0xf239, TASK_LOOPS, 0xc);
     for (;;) {
-        LdaAbsY(cpu, 0xf23f, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf23f, DANCER_POSE);
         DecA(cpu, 0xf242);
         AndImm(cpu, 0xf243, 0xf);
-        StaAbsY(cpu, 0xf246, TASK_WORD_A);
+        StaAbsY(cpu, 0xf246, DANCER_POSE);
         OraImm(cpu, 0xf249, 0);
         GUEST_CALL(JslBody(cpu, 0xf24c, AwardPoseKick));
         SLEEP(0xf250, 5);
@@ -198,14 +198,14 @@ static RecompReturn TieDanceLeft(CpuState *cpu) {
     }
     /* A somersault on the spot. */
     TASK_MOVE_PULLED(0xf260, 0x40, 0, 4, 0, 0xc0, 0x4f);
-    SetAbsY(cpu, 0xf26c, TASK_WORD_A, FACING_FRONT);
+    SetAbsY(cpu, 0xf26c, DANCER_POSE, FACING_FRONT);
     SetAbsY(cpu, 0xf272, TASK_LOOPS, 5);
     for (;;) {
-        LdaAbsY(cpu, 0xf278, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf278, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf27b, AwardPoseRollFacing));
-        LdaAbsY(cpu, 0xf27f, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf27f, DANCER_POSE);
         AddImm(cpu, 0xf282, 0x100);
-        StaAbsY(cpu, 0xf286, TASK_WORD_A);
+        StaAbsY(cpu, 0xf286, DANCER_POSE);
         SLEEP(0xf289, 3);
         DecTask(cpu, 0xf290, TASK_LOOPS);
         if (Beq(cpu, 0xf294)) break;
@@ -223,14 +223,14 @@ static RecompReturn TieDanceLeft(CpuState *cpu) {
     SLEEP(0xf2b7, 28);
     /* A second, longer somersault. */
     TASK_MOVE_PULLED(0xf2be, 0x40, 0, 4, 0, 0xc0, 0x6a);
-    SetAbsY(cpu, 0xf2ca, TASK_WORD_A, FACING_FRONT);
+    SetAbsY(cpu, 0xf2ca, DANCER_POSE, FACING_FRONT);
     SetAbsY(cpu, 0xf2d0, TASK_LOOPS, 6);
     for (;;) {
-        LdaAbsY(cpu, 0xf2d6, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf2d6, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf2d9, AwardPoseRollFacing));
-        LdaAbsY(cpu, 0xf2dd, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf2dd, DANCER_POSE);
         AddImm(cpu, 0xf2e0, 0x100);
-        StaAbsY(cpu, 0xf2e4, TASK_WORD_A);
+        StaAbsY(cpu, 0xf2e4, DANCER_POSE);
         SLEEP(0xf2e7, 3);
         DecTask(cpu, 0xf2ee, TASK_LOOPS);
         if (Beq(cpu, 0xf2f2)) break;
@@ -245,14 +245,14 @@ static RecompReturn TieDanceLeft(CpuState *cpu) {
     SLEEP(0xf30c, 7);
     /* A jump to the left, rolling backward. */
     TASK_MOVE_PULLED(0xf313, 0x48, 0, 4, 0, 0xc0, 0x52);
-    SetAbsY(cpu, 0xf31f, TASK_WORD_A, 0x500);
+    SetAbsY(cpu, 0xf31f, DANCER_POSE, 0x500);
     SetAbsY(cpu, 0xf325, TASK_LOOPS, 6);
     for (;;) {
-        LdaAbsY(cpu, 0xf32b, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf32b, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf32e, AwardPoseRollFacing));
-        LdaAbsY(cpu, 0xf332, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf332, DANCER_POSE);
         SubImm(cpu, 0xf335, 0x100);
-        StaAbsY(cpu, 0xf339, TASK_WORD_A);
+        StaAbsY(cpu, 0xf339, DANCER_POSE);
         SLEEP(0xf33c, 3);
         DecTask(cpu, 0xf343, TASK_LOOPS);
         if (Beq(cpu, 0xf347)) break;
@@ -303,18 +303,18 @@ static RecompReturn TieDancePlayerTwo(CpuState *cpu) {
     SLEEP(0xf3e1, 7);
     /* Land and look at the player. */
     TASK_HALT(0xf3e8);
-    SetAbsY(cpu, 0xf3eb, TASK_WORD_A, 0x10e);
+    SetAbsY(cpu, 0xf3eb, DANCER_POSE, 0x10e);
     GUEST_CALL(JslBody(cpu, 0xf3f1, AwardPoseRollFacing));
     SLEEP(0xf3f5, 22);
     /* A full circle in 72 frames while he turns round once. */
     TASK_MOVE(0xf3fc, 0, 0x380, 1, 0);
     SetAbsY(cpu, 0xf405, TASK_LOOPS, 8);
     for (;;) {
-        LdaAbsY(cpu, 0xf40b, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf40b, DANCER_POSE);
         IncA(cpu, 0xf40e);
         IncA(cpu, 0xf40f);
         AndImm(cpu, 0xf410, 0xff0f);
-        StaAbsY(cpu, 0xf413, TASK_WORD_A);
+        StaAbsY(cpu, 0xf413, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf416, AwardPoseRollFacing));
         SLEEP(0xf41a, 8);
         DecTask(cpu, 0xf421, TASK_LOOPS);
@@ -323,14 +323,14 @@ static RecompReturn TieDancePlayerTwo(CpuState *cpu) {
     }
     /* A jump on the spot. */
     TASK_MOVE_PULLED(0xf42a, 0x40, 0, 4, 0, 0xc0, 0x80);
-    SetAbsY(cpu, 0xf436, TASK_WORD_A, 0x10e);
+    SetAbsY(cpu, 0xf436, DANCER_POSE, 0x10e);
     SetAbsY(cpu, 0xf43c, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xf442, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf442, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf445, AwardPoseRollFacing));
-        LdaAbsY(cpu, 0xf449, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf449, DANCER_POSE);
         AddImm(cpu, 0xf44c, 0x100);
-        StaAbsY(cpu, 0xf450, TASK_WORD_A);
+        StaAbsY(cpu, 0xf450, DANCER_POSE);
         SLEEP(0xf453, 3);
         DecTask(cpu, 0xf45a, TASK_LOOPS);
         if (Beq(cpu, 0xf45e)) break;
@@ -354,14 +354,14 @@ static RecompReturn TieDancePlayerTwo(CpuState *cpu) {
     SLEEP(0xf49d, 3);
     /* Run to the left with one turn, arms up. */
     TASK_DRIFT(0xf4a4, -0xf0, 0);
-    SetAbsY(cpu, 0xf4ab, TASK_WORD_A, 0xc);
+    SetAbsY(cpu, 0xf4ab, DANCER_POSE, 0xc);
     SetAbsY(cpu, 0xf4b1, TASK_LOOPS, 8);
     for (;;) {
-        LdaAbsY(cpu, 0xf4b7, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf4b7, DANCER_POSE);
         DecA(cpu, 0xf4ba);
         DecA(cpu, 0xf4bb);
         AndImm(cpu, 0xf4bc, 0xf);
-        StaAbsY(cpu, 0xf4bf, TASK_WORD_A);
+        StaAbsY(cpu, 0xf4bf, DANCER_POSE);
         OraImm(cpu, 0xf4c2, 0);
         GUEST_CALL(JslBody(cpu, 0xf4c5, AwardPoseArmsUp));
         SLEEP(0xf4c9, 3);
@@ -371,18 +371,18 @@ static RecompReturn TieDancePlayerTwo(CpuState *cpu) {
     }
     /* Stop on one leg. */
     TASK_DRIFT(0xf4d9, 0, 0);
-    SetAbsY(cpu, 0xf4e0, TASK_WORD_A, 0xa);
+    SetAbsY(cpu, 0xf4e0, DANCER_POSE, 0xa);
     GUEST_CALL(JslBody(cpu, 0xf4e6, AwardPoseKick));
     SLEEP(0xf4ea, 31);
     /* Half a circle in 24 frames, on one leg. */
     TASK_MOVE(0xf4f1, 0x40, 0x590, 2, 0);
     SetAbsY(cpu, 0xf4fa, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xf500, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf500, DANCER_POSE);
         IncA(cpu, 0xf503);
         IncA(cpu, 0xf504);
         AndImm(cpu, 0xf505, 0xff0f);
-        StaAbsY(cpu, 0xf508, TASK_WORD_A);
+        StaAbsY(cpu, 0xf508, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf50b, AwardPoseKick));
         SLEEP(0xf50f, 5);
         DecTask(cpu, 0xf516, TASK_LOOPS);
@@ -425,17 +425,17 @@ static RecompReturn TieDanceRight(CpuState *cpu) {
     LdaImm(cpu, 0xf58a, 0xc);
     GUEST_CALL(JslBody(cpu, 0xf58d, AwardPoseArmsUp));
     SLEEP(0xf591, 4);
-    SetAbsY(cpu, 0xf598, TASK_WORD_A, FACING_FRONT);
+    SetAbsY(cpu, 0xf598, DANCER_POSE, FACING_FRONT);
     GUEST_CALL(JslBody(cpu, 0xf59e, AwardPoseKick));
     SLEEP(0xf5a2, 22);
     /* A full circle in 72 frames with turns on one leg. */
     TASK_MOVE(0xf5a9, 0, 0x380, 1, 0);
     SetAbsY(cpu, 0xf5b2, TASK_LOOPS, 0xc);
     for (;;) {
-        LdaAbsY(cpu, 0xf5b8, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf5b8, DANCER_POSE);
         IncA(cpu, 0xf5bb);
         AndImm(cpu, 0xf5bc, 0xff0f);
-        StaAbsY(cpu, 0xf5bf, TASK_WORD_A);
+        StaAbsY(cpu, 0xf5bf, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf5c2, AwardPoseKick));
         SLEEP(0xf5c6, 5);
         DecTask(cpu, 0xf5cd, TASK_LOOPS);
@@ -444,14 +444,14 @@ static RecompReturn TieDanceRight(CpuState *cpu) {
     }
     /* A somersault on the spot. */
     TASK_MOVE_PULLED(0xf5d6, 0x40, 0, 4, 0, 0xc0, 0x4f);
-    SetAbsY(cpu, 0xf5e2, TASK_WORD_A, FACING_FRONT);
+    SetAbsY(cpu, 0xf5e2, DANCER_POSE, FACING_FRONT);
     SetAbsY(cpu, 0xf5e8, TASK_LOOPS, 5);
     for (;;) {
-        LdaAbsY(cpu, 0xf5ee, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf5ee, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf5f1, AwardPoseRollFacing));
-        LdaAbsY(cpu, 0xf5f5, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf5f5, DANCER_POSE);
         AddImm(cpu, 0xf5f8, 0x100);
-        StaAbsY(cpu, 0xf5fc, TASK_WORD_A);
+        StaAbsY(cpu, 0xf5fc, DANCER_POSE);
         SLEEP(0xf5ff, 3);
         DecTask(cpu, 0xf606, TASK_LOOPS);
         if (Beq(cpu, 0xf60a)) break;
@@ -469,14 +469,14 @@ static RecompReturn TieDanceRight(CpuState *cpu) {
     SLEEP(0xf62d, 28);
     /* A second, longer somersault. */
     TASK_MOVE_PULLED(0xf634, 0x40, 0, 4, 0, 0xc0, 0x6a);
-    SetAbsY(cpu, 0xf640, TASK_WORD_A, FACING_FRONT);
+    SetAbsY(cpu, 0xf640, DANCER_POSE, FACING_FRONT);
     SetAbsY(cpu, 0xf646, TASK_LOOPS, 6);
     for (;;) {
-        LdaAbsY(cpu, 0xf64c, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf64c, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf64f, AwardPoseRollFacing));
-        LdaAbsY(cpu, 0xf653, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf653, DANCER_POSE);
         AddImm(cpu, 0xf656, 0x100);
-        StaAbsY(cpu, 0xf65a, TASK_WORD_A);
+        StaAbsY(cpu, 0xf65a, DANCER_POSE);
         SLEEP(0xf65d, 3);
         DecTask(cpu, 0xf664, TASK_LOOPS);
         if (Beq(cpu, 0xf668)) break;
@@ -491,14 +491,14 @@ static RecompReturn TieDanceRight(CpuState *cpu) {
     SLEEP(0xf682, 7);
     /* A jump to the right, rolling backward. */
     TASK_MOVE_PULLED(0xf689, 0x38, 0, 4, 0, 0xc0, 0x52);
-    SetAbsY(cpu, 0xf695, TASK_WORD_A, 0x50c);
+    SetAbsY(cpu, 0xf695, DANCER_POSE, 0x50c);
     SetAbsY(cpu, 0xf69b, TASK_LOOPS, 6);
     for (;;) {
-        LdaAbsY(cpu, 0xf6a1, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf6a1, DANCER_POSE);
         GUEST_CALL(JslBody(cpu, 0xf6a4, AwardPoseRollFacing));
-        LdaAbsY(cpu, 0xf6a8, TASK_WORD_A);
+        LdaAbsY(cpu, 0xf6a8, DANCER_POSE);
         SubImm(cpu, 0xf6ab, 0x100);
-        StaAbsY(cpu, 0xf6af, TASK_WORD_A);
+        StaAbsY(cpu, 0xf6af, DANCER_POSE);
         SLEEP(0xf6b2, 3);
         DecTask(cpu, 0xf6b9, TASK_LOOPS);
         if (Beq(cpu, 0xf6bd)) break;

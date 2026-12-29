@@ -18,7 +18,8 @@
 
 enum {
     /* Memory and tables. */
-   CARRIER_PICTURE_COUNTS = 0x85eb85,
+    SPRITE_LAYOUT = 0xc0, SPRITE_X = 0xc2,                     /* for the sprite queue */
+    CARRIER_PICTURE_COUNTS = 0x85eb85,
     CARRIER_ARRIVE_DAY = 0x85eb89, CARRIER_ARRIVE_NIGHT = 0x85eb91,
     CARRIER_LEAVE_NIGHT = 0x85ebce, CARRIER_SPIKES = 0x85eca6,
 
@@ -29,6 +30,21 @@ enum {
     LAYOUTS_DIZZY = 0x9445, LAYOUTS_DIZZY_TWO = 0x945d, LAYOUTS_SPLASH = 0x94db,
     LAYOUT_CARRIER_LEAVES = 0xbd17, LAYOUT_CARRIER_PART = 0xbdbc, LAYOUT_KIRBY_HANGS = 0xbdd5,
     LAYOUT_KIRBY_TWO_HANGS = 0xbdf3,
+    COURSE_COLORS = 0xc000, CARRIER_COLOR = 0xb1,              /* palette of a course, bank $98 */
+
+    /* Fractions of velocities, in 1/65536 pixel per frame; the whole pixels go next to them. */
+    TO_WATER_FRACTION = 0xcc00, LET_GO_FRACTION = 0x9800, BOUNCE_FRACTION = 0xbe00,
+};
+
+/* Words of the tasks. */
+enum {
+    CARRIER_PICTURE = TASK_WORD_A, CARRIER_PICTURE_TIME = TASK_WORD_C,
+    CARRIER_GONE = TASK_WORD_B,                  /* the carrier frees its parts with it */
+    FOLLOWED_TASK = TASK_WORD_B,                 /* parts and Kirby: carrier; dizzy stars: Kirby */
+    SPIKES_PICTURE = TASK_WORD_A,
+    INTO_CUP = TASK_WORD_A,                      /* Kirby: he goes back into the cup */
+    DIZZY_HANG_TIME = TASK_WORD_A,               /* frames that Kirby still hangs */
+    GOAL_STAR_PLAYER = TASK_WORD_A, GOAL_STAR_TOUCHED = TASK_WORD_B,    /* of GOAL_STAR_TASK */
 };
 
 static RecompReturn ReturnPoseRoll(CpuState *cpu);
@@ -38,8 +54,8 @@ static RecompReturn ReturnPlaceCopy(CpuState *cpu);
 static RecompReturn ReturnCellFloorKind(CpuState *cpu);
 
 /* $85:EA4F: Task $AA. Clone 0 is the carrier: it makes its second part and task $AB, flies
- * in for 55 frames, then flies off for 70 and sets its $531C, which frees the parts. Clone 1
- * is the second part, a picture that stays at the carrier ($531C = its task). */
+ * in for 55 frames, then flies off for 70 and sets CARRIER_GONE, which frees the parts. Clone 1
+ * is the second part, a picture that stays at the carrier (FOLLOWED_TASK). */
 static RecompReturn ReturnCarrierTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0xea4f, TASK_SPRITE_BUCKET, 1);
@@ -53,16 +69,16 @@ static RecompReturn ReturnCarrierTask(CpuState *cpu) {
         /* Its second part, and the spikes or the sound. */
         GUEST_CALL(CreateTask(cpu, 0xea69, TASK_RETURN_CARRIER));
         LdaDp(cpu, 0xea70, DP_TASK);
-        StaAbsY(cpu, 0xea72, TASK_WORD_B);
+        StaAbsY(cpu, 0xea72, FOLLOWED_TASK);
         SetAbsY(cpu, 0xea75, TASK_CLONE_NUMBER, 1);
         GUEST_CALL(CreateTask(cpu, 0xea7b, TASK_RETURN_FEATURE));
         LdaDp(cpu, 0xea82, DP_TASK);
-        StaAbsY(cpu, 0xea84, TASK_WORD_B);
+        StaAbsY(cpu, 0xea84, FOLLOWED_TASK);
         Tax(cpu, 0xea87);
-        /* $531C stays 0 until it has gone; the picture list starts at its beginning. */
-        StzAbsX(cpu, 0xea88, TASK_WORD_B);
-        SetAbsX(cpu, 0xea8b, TASK_WORD_C, 1);
-        StzAbsX(cpu, 0xea91, TASK_WORD_A);
+        /* CARRIER_GONE stays 0 until then; the picture list starts at its beginning. */
+        StzAbsX(cpu, 0xea88, CARRIER_GONE);
+        SetAbsX(cpu, 0xea8b, CARRIER_PICTURE_TIME, 1);
+        StzAbsX(cpu, 0xea91, CARRIER_PICTURE);
         Txy(cpu, 0xea94);
         SetAbsY(cpu, 0xea95, TASK_SPRITE_BUCKET, 1);
         SetTaskUpdate(cpu, 0xea9b, AT(ReturnCarrierArrive));
@@ -87,9 +103,9 @@ static RecompReturn ReturnCarrierTask(CpuState *cpu) {
             JmpAbs(cpu, 0xeaf1);
         }
         /* Kirby has let go: other pictures, and faster to the left. */
-        SetAbsY(cpu, 0xeaf4, TASK_WORD_C, 1);
+        SetAbsY(cpu, 0xeaf4, CARRIER_PICTURE_TIME, 1);
         DecA(cpu, 0xeafa);
-        StaAbsY(cpu, 0xeafb, TASK_WORD_A);
+        StaAbsY(cpu, 0xeafb, CARRIER_PICTURE);
         SetTaskUpdate(cpu, 0xeafe, AT(ReturnCarrierLeave));
         SetAbsY(cpu, 0xeb0a, TASK_VELOCITY_X_FRACTION, 0x8000);
         SetAbsY(cpu, 0xeb10, TASK_VELOCITY_X, 0xfffd);
@@ -108,7 +124,7 @@ static RecompReturn ReturnCarrierTask(CpuState *cpu) {
             JmpAbs(cpu, 0xeb3c);
         }
         /* Tell the parts that it is over. */
-        SetAbsY(cpu, 0xeb3f, TASK_WORD_B, 1);
+        SetAbsY(cpu, 0xeb3f, CARRIER_GONE, 1);
         LdyDp(cpu, 0xeb45, DP_TASK);
         return JmlBody(cpu, 0xeb47, KdcHleTaskFree);
     }
@@ -130,17 +146,17 @@ static RecompReturn ReturnCarrierTask(CpuState *cpu) {
 /* $85:EB4B: Update of the carrier on its way in: step the list of pictures for daylight or
  * night. */
 static RecompReturn ReturnCarrierArrive(CpuState *cpu) {
-    DecTask(cpu, 0xeb4b, TASK_WORD_C);
+    DecTask(cpu, 0xeb4b, CARRIER_PICTURE_TIME);
     if (!Bne(cpu, 0xeb4f)) {
         /* The next picture of the list for day or night, round at its end. */
         LdaAbs(cpu, 0xeb51, IS_NIGHT);
         AslA(cpu, 0xeb54);
         Tax(cpu, 0xeb55);
-        LdaAbsY(cpu, 0xeb56, TASK_WORD_A);
+        LdaAbsY(cpu, 0xeb56, CARRIER_PICTURE);
         IncA(cpu, 0xeb59);
         CmpLongX(cpu, 0xeb5a, CARRIER_PICTURE_COUNTS);
         if (!Bcc(cpu, 0xeb5e)) LdaImm(cpu, 0xeb60, 0);
-        StaAbsY(cpu, 0xeb63, TASK_WORD_A);
+        StaAbsY(cpu, 0xeb63, CARRIER_PICTURE);
         AslA(cpu, 0xeb66);
         Tax(cpu, 0xeb67);
         /* Three frames a picture by day, four by night. */
@@ -155,7 +171,7 @@ static RecompReturn ReturnCarrierArrive(CpuState *cpu) {
         }
         StaAbsY(cpu, 0xeb7d, TASK_ANIMATION);
         Txa(cpu, 0xeb80);
-        StaAbsY(cpu, 0xeb81, TASK_WORD_C);
+        StaAbsY(cpu, 0xeb81, CARRIER_PICTURE_TIME);
     }
     return Rtl(cpu, 0xeb84);
 }
@@ -163,7 +179,7 @@ static RecompReturn ReturnCarrierArrive(CpuState *cpu) {
 /* $85:EB9B: Update of the carrier on its way out: one picture by day, a list of five by
  * night. */
 static RecompReturn ReturnCarrierLeave(CpuState *cpu) {
-    DecTask(cpu, 0xeb9b, TASK_WORD_C);
+    DecTask(cpu, 0xeb9b, CARRIER_PICTURE_TIME);
     if (!Bne(cpu, 0xeb9f)) {
         /* One picture by day; by night a list of five. */
         LdaAbs(cpu, 0xeba1, IS_NIGHT);
@@ -172,23 +188,23 @@ static RecompReturn ReturnCarrierLeave(CpuState *cpu) {
             LdxImm(cpu, 0xeba9, 3);
             Bra(cpu, 0xebac);
         } else {
-            LdaAbsY(cpu, 0xebae, TASK_WORD_A);
+            LdaAbsY(cpu, 0xebae, CARRIER_PICTURE);
             IncA(cpu, 0xebb1);
             CmpImm(cpu, 0xebb2, 5);
             if (!Bcc(cpu, 0xebb5)) LdaImm(cpu, 0xebb7, 0);
-            StaAbsY(cpu, 0xebba, TASK_WORD_A);
+            StaAbsY(cpu, 0xebba, CARRIER_PICTURE);
             LdaWordTable(cpu, 0xebbd, CARRIER_LEAVE_NIGHT);
             LdxImm(cpu, 0xebc3, 4);
         }
         StaAbsY(cpu, 0xebc6, TASK_ANIMATION);
         Txa(cpu, 0xebc9);
-        StaAbsY(cpu, 0xebca, TASK_WORD_C);
+        StaAbsY(cpu, 0xebca, CARRIER_PICTURE_TIME);
     }
     return Rtl(cpu, 0xebcd);
 }
 
-/* $85:EC1A: Task $AB, $531C = carrier. By day the turning spikes of the carrier with a sound
- * every two frames; by night only a sound every eight frames. */
+/* $85:EC1A: Task $AB, FOLLOWED_TASK = carrier. By day the turning spikes of the carrier with
+ * a sound every two frames; by night only a sound every eight frames. */
 static RecompReturn ReturnCarrierFeatureTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0xec1a, TASK_VELOCITY_X, 0);
@@ -221,8 +237,8 @@ static RecompReturn ReturnCarrierFeatureTask(CpuState *cpu) {
 
 /* $85:EC7C: Update of the night task: free it when the carrier has gone. */
 static RecompReturn ReturnFeatureEndCheck(CpuState *cpu) {
-    LdxAbsY(cpu, 0xec7c, TASK_WORD_B);
-    LdaAbsX(cpu, 0xec7f, TASK_WORD_B);
+    LdxAbsY(cpu, 0xec7c, FOLLOWED_TASK);
+    LdaAbsX(cpu, 0xec7f, CARRIER_GONE);
     if (!Beq(cpu, 0xec82)) {
         LdyDp(cpu, 0xec84, DP_TASK);
         return JmlBody(cpu, 0xec86, KdcHleTaskFree);
@@ -233,18 +249,18 @@ static RecompReturn ReturnFeatureEndCheck(CpuState *cpu) {
 /* $85:EC8B: Update of the spikes: the next of six pictures every frame, at the place of the
  * carrier. */
 static RecompReturn ReturnSpikesTurn(CpuState *cpu) {
-    LdaAbsY(cpu, 0xec8b, TASK_WORD_A);
+    LdaAbsY(cpu, 0xec8b, SPIKES_PICTURE);
     IncA(cpu, 0xec8e);
     CmpImm(cpu, 0xec8f, 6);
     if (!Bcc(cpu, 0xec92)) LdaImm(cpu, 0xec94, 0);
-    StaAbsY(cpu, 0xec97, TASK_WORD_A);
+    StaAbsY(cpu, 0xec97, SPIKES_PICTURE);
     LdaWordTable(cpu, 0xec9a, CARRIER_SPIKES);
     StaAbsY(cpu, 0xeca0, TASK_ANIMATION);
     JmpAbs(cpu, 0xeca3);
     return ReturnFollowOrEnd(cpu);
 }
 
-/* $85:ECB2: Task $AC, $531C = carrier. Kirby hangs below the carrier for 55 frames, then
+/* $85:ECB2: Task $AC, FOLLOWED_TASK = carrier. Kirby hangs below the carrier for 55 frames, then
  * falls for about 70 frames, and lands: on the floor, in water with a splash, or in the cup.
  * Adds one to RETURN_DONE when the game may go on; on a warp it sets PLAYER_ON_WARP so that
  * he is not taken away at once. */
@@ -265,7 +281,7 @@ static RecompReturn ReturnKirbyTask(CpuState *cpu) {
             GUEST_CALL(JslGuest(cpu, 0xecd7, AT(KdcHleTaskCreateScreen)));
             Tyx(cpu, 0xecdb);
             LdaDp(cpu, 0xecdc, DP_TASK);
-            StaAbsX(cpu, 0xecde, TASK_WORD_B);
+            StaAbsX(cpu, 0xecde, FOLLOWED_TASK);
         }
     }
     /* His pictures for the flight. */
@@ -284,21 +300,21 @@ static RecompReturn ReturnKirbyTask(CpuState *cpu) {
     SetTaskDraw(cpu, 0xed0d, AT(ReturnDraw));
     SLEEP(0xed19, 54);
     /* Let go: ten pixels to the left of it and ten below. */
-    LdxAbsY(cpu, 0xed20, TASK_WORD_B);
+    LdxAbsY(cpu, 0xed20, FOLLOWED_TASK);
     LdaAbsX(cpu, 0xed23, TASK_SCREEN_X);
     AddImm(cpu, 0xed26, 0xfff6);
     StaAbsY(cpu, 0xed2a, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xed2d, TASK_SCREEN_Y);
     AddImm(cpu, 0xed30, 0xa);
     StaAbsY(cpu, 0xed34, TASK_SCREEN_Y);
-    /* $539C = 1 when he goes back into the cup. */
+    /* INTO_CUP = 1 when he goes back into the cup. */
     GUEST_CALL(JslBody(cpu, 0xed37, ReturnAtCupCheck));
     LdaImm(cpu, 0xed3b, 0);
     if (!Bcc(cpu, 0xed3e)) IncA(cpu, 0xed40);
     LdyDp(cpu, 0xed41, DP_TASK);
-    StaAbsY(cpu, 0xed43, TASK_WORD_A);
+    StaAbsY(cpu, 0xed43, INTO_CUP);
     SetTaskUpdate(cpu, 0xed46, AT(ReturnGravity));
-    LdaAbsY(cpu, 0xed52, TASK_WORD_A);
+    LdaAbsY(cpu, 0xed52, INTO_CUP);
     if (!Bne(cpu, 0xed55)) {
         /* Otherwise his shadow is on the course already, at his old place. */
         LdxAbs(cpu, 0xed57, RETURN_PLAYER);
@@ -313,7 +329,7 @@ static RecompReturn ReturnKirbyTask(CpuState *cpu) {
     LdxAbs(cpu, 0xed6d, RETURN_PLAYER);
     LdaAbsX(cpu, 0xed70, PLAYER_IN_WATER);
     if (!Beq(cpu, 0xed73)) {
-        SetAbsY(cpu, 0xed75, TASK_VELOCITY_X_FRACTION, 0xcc00);
+        SetAbsY(cpu, 0xed75, TASK_VELOCITY_X_FRACTION, TO_WATER_FRACTION);
         SetAbsY(cpu, 0xed7b, TASK_VELOCITY_X, 0xffff);
         Bra(cpu, 0xed81);
     } else {
@@ -321,7 +337,7 @@ static RecompReturn ReturnKirbyTask(CpuState *cpu) {
         SetAbsY(cpu, 0xed89, TASK_VELOCITY_X, 0xffff);
     }
     /* Up at first: gravity turns it. */
-    SetAbsY(cpu, 0xed8f, TASK_VELOCITY_Y_FRACTION, 0x9800);
+    SetAbsY(cpu, 0xed8f, TASK_VELOCITY_Y_FRACTION, LET_GO_FRACTION);
     SetAbsY(cpu, 0xed95, TASK_VELOCITY_Y, 0xfffe);
     SetAbsY(cpu, 0xed9b, TASK_LOOPS, 2);
     for (;;) {
@@ -360,8 +376,8 @@ static RecompReturn ReturnKirbyTask(CpuState *cpu) {
     LdxAbs(cpu, 0xee1b, RETURN_PLAYER);
     LdaAbsX(cpu, 0xee1e, PLAYER_IN_WATER);
     if (!Bne(cpu, 0xee21)) {
-        LdaAbsY(cpu, 0xee23, TASK_WORD_A);
-        if (Beq(cpu, 0xee26)) goto at_ee53;
+        LdaAbsY(cpu, 0xee23, INTO_CUP);
+        if (Beq(cpu, 0xee26)) goto floor;
         JmpAbs(cpu, 0xee28);
     } else {
         /* Water: the palette of the player's splash, the splash itself, and then on as on
@@ -376,11 +392,11 @@ static RecompReturn ReturnKirbyTask(CpuState *cpu) {
         LdyDp(cpu, 0xee48, DP_TASK);
         SLEEP(0xee4a, 5);
         Bra(cpu, 0xee51);
-        goto at_ee5a;
-    at_ee53:
+        goto touch_down;
+    floor:
         /* Floor: fall on for 14 frames. */
         SLEEP(0xee53, 13);
-    at_ee5a:
+    touch_down:
         /* Touch down in the middle of the screen, and bounce. */
         SetAbsY(cpu, 0xee5a, TASK_VELOCITY_X, 0);
         StaAbsY(cpu, 0xee60, TASK_VELOCITY_Y);
@@ -391,7 +407,7 @@ static RecompReturn ReturnKirbyTask(CpuState *cpu) {
         GUEST_CALL(PlaySound(cpu, 0xee72, 0x2));
         LdyDp(cpu, 0xee79, DP_TASK);
         SetTaskUpdate(cpu, 0xee7b, AT(ReturnBounceGravity));
-        SetAbsY(cpu, 0xee87, TASK_VELOCITY_Y_FRACTION, 0xbe00);
+        SetAbsY(cpu, 0xee87, TASK_VELOCITY_Y_FRACTION, BOUNCE_FRACTION);
         SetAbsY(cpu, 0xee8d, TASK_VELOCITY_Y, 0xfffd);
         SLEEP(0xee93, 5);
         LdyImm(cpu, 0xee9a, 0x20e);
@@ -453,12 +469,12 @@ static RecompReturn ReturnKirbyTask(CpuState *cpu) {
     /* In a match the flag gets the colours of the player who is back. */
     LdaAbs(cpu, 0xef58, TWO_PLAYER);
     if (!Beq(cpu, 0xef5b)) {
-        LdxAbs(cpu, 0xef5d, CUP_FLAG_TASK);
+        LdxAbs(cpu, 0xef5d, GOAL_STAR_TASK);
         if (!Bmi(cpu, 0xef60)) {
             LdaAbs(cpu, 0xef62, TURN_PLAYER);
             Tay(cpu, 0xef65);
-            StaAbsX(cpu, 0xef66, TASK_WORD_A);
-            IncAbsX(cpu, 0xef69, TASK_WORD_B);
+            StaAbsX(cpu, 0xef66, GOAL_STAR_PLAYER);
+            IncAbsX(cpu, 0xef69, GOAL_STAR_TOUCHED);
             SetAbsY(cpu, 0xef6c, PLAYER_VELOCITY_X, 0x800);
         }
     }
@@ -484,10 +500,10 @@ static RecompReturn ReturnKirbyTask(CpuState *cpu) {
     StaAbsX(cpu, 0xefca, PLAYER_SINKING);
     StaAbsX(cpu, 0xefcd, RETURN_FELL_OUT);
     StzAbsX(cpu, 0xefd0, PLAYER_FELL_OUT);
-    /* The usual colours again. */
-    LdxImm(cpu, 0xefd3, 0xc162);
+    /* The colors of the course again where the carrier had its own. */
+    LdxImm(cpu, 0xefd3, COURSE_COLORS + 2 * CARRIER_COLOR);
     LdaImm(cpu, 0xefd6, 0x10);
-    LdyImm(cpu, 0xefd9, 0xb1);
+    LdyImm(cpu, 0xefd9, CARRIER_COLOR);
     GUEST_CALL(JslGuest(cpu, 0xefdc, AT(KdcHlePaletteCopy)));
     IncAbs(cpu, 0xefe0, RETURN_DONE);
     LdyDp(cpu, 0xefe3, DP_TASK);
@@ -582,24 +598,24 @@ static RecompReturn ReturnSplashDropsTask(CpuState *cpu) {
     }
 }
 
-/* $85:F0E0: Task $AD, $531C = Kirby's task: the stars that circle over a player without
+/* $85:F0E0: Task $AD, FOLLOWED_TASK = Kirby's task: the stars that circle over a player without
  * energy, as in play, with their sound task $7D. It has eleven pictures after the first,
  * four frames each, without end. */
 static RecompReturn ReturnDizzyTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The set of stars of the player. */
     LdaImm(cpu, 0xf0e0, LAYOUTS_DIZZY);
-    LdxAbsY(cpu, 0xf0e3, TASK_WORD_B);
+    LdxAbsY(cpu, 0xf0e3, FOLLOWED_TASK);
     if (!Beq(cpu, 0xf0e6)) LdaImm(cpu, 0xf0e8, LAYOUTS_DIZZY_TWO);
     StaAbsY(cpu, 0xf0eb, TASK_LAYOUTS);
     SetAbsY(cpu, 0xf0ee, TASK_SPRITE_BUCKET, 0);
-    SetAbsY(cpu, 0xf0f4, TASK_WORD_A, RETURN_HANG_FRAMES);
+    SetAbsY(cpu, 0xf0f4, DIZZY_HANG_TIME, RETURN_HANG_FRAMES);
     SetTaskUpdate(cpu, 0xf0fa, AT(ReturnDizzyFollow));
     /* The sound belongs to the same player. */
     GUEST_CALL(CreateTask(cpu, 0xf106, TASK_DIZZY_SOUND));
     LdxDp(cpu, 0xf10d, DP_TASK);
-    LdaAbsX(cpu, 0xf10f, TASK_WORD_B);
-    StaAbsY(cpu, 0xf112, TASK_WORD_B);
+    LdaAbsX(cpu, 0xf10f, FOLLOWED_TASK);
+    StaAbsY(cpu, 0xf112, FOLLOWED_TASK);
     Txy(cpu, 0xf115);
     for (;;) {
         /* Round and round. */
@@ -629,9 +645,9 @@ static RecompReturn ReturnDizzyFollow(CpuState *cpu) {
         StaAbsY(cpu, 0xf14b, TASK_SPRITE_BUCKET);
         /* Lower while he hangs below the carrier. */
         LdxDp(cpu, 0xf14e, DP_TASK);
-        LdaAbsX(cpu, 0xf150, TASK_WORD_A);
+        LdaAbsX(cpu, 0xf150, DIZZY_HANG_TIME);
         if (!Beq(cpu, 0xf153)) {
-            DecAbsX(cpu, 0xf155, TASK_WORD_A);
+            DecAbsX(cpu, 0xf155, DIZZY_HANG_TIME);
             LdaAbsX(cpu, 0xf158, TASK_SCREEN_Y);
             AddImm(cpu, 0xf15b, 0x1a);
             StaAbsX(cpu, 0xf15f, TASK_SCREEN_Y);
@@ -663,9 +679,9 @@ RecompReturn ReturnAtCupCheck(CpuState *cpu) {
     return Rtl(cpu, 0xf184);
 }
 
-/* $85:F187: Update: take the place of the task in $531C. */
+/* $85:F187: Update: take the place of the task in FOLLOWED_TASK. */
 static RecompReturn ReturnFollow(CpuState *cpu) {
-    LdxAbsY(cpu, 0xf187, TASK_WORD_B);
+    LdxAbsY(cpu, 0xf187, FOLLOWED_TASK);
     Bra(cpu, 0xf18a);
     return ReturnPlaceCopy(cpu);
 }
@@ -673,8 +689,8 @@ static RecompReturn ReturnFollow(CpuState *cpu) {
 /* $85:F18C: Update: take the place of the carrier, or free the task when the carrier has
  * gone. */
 static RecompReturn ReturnFollowOrEnd(CpuState *cpu) {
-    LdxAbsY(cpu, 0xf18c, TASK_WORD_B);
-    LdaAbsX(cpu, 0xf18f, TASK_WORD_B);
+    LdxAbsY(cpu, 0xf18c, FOLLOWED_TASK);
+    LdaAbsX(cpu, 0xf18f, CARRIER_GONE);
     if (Beq(cpu, 0xf192)) return ReturnPlaceCopy(cpu);
     LdyDp(cpu, 0xf194, DP_TASK);
     return JmlBody(cpu, 0xf196, KdcHleTaskFree);
@@ -719,9 +735,9 @@ static RecompReturn ReturnDraw(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0xf1d2, AT(KdcHleSpritePositionUpdate)));
     LdaAbsY(cpu, 0xf1d6, TASK_ANIMATION);
     if (!Beq(cpu, 0xf1d9)) {
-        StaDp(cpu, 0xf1db, 0xc0);
+        StaDp(cpu, 0xf1db, SPRITE_LAYOUT);
         LdaAbsY(cpu, 0xf1dd, TASK_SCREEN_X);
-        StaDp(cpu, 0xf1e0, 0xc2);
+        StaDp(cpu, 0xf1e0, SPRITE_X);
         LdaAbsY(cpu, 0xf1e2, TASK_SPRITE_BUCKET);
         Pha(cpu, 0xf1e5);
         LdaAbsY(cpu, 0xf1e6, TASK_SCREEN_Y);

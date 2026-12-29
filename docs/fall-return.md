@@ -10,7 +10,7 @@ Code: `src/decomp_fall_return.c`; the caller is `$83:9589`.
 2. The carrier comes in from the right edge at half height, with Kirby below it. It makes a second part (clone 1)
    and task `$AB`.
 3. After 55 frames Kirby lets go and falls in a roll. The carrier flies off to the left; 70 frames later it sets its
-   `$531C`, and the parts free themselves.
+   `CARRIER_GONE`, and the parts free themselves.
 4. What happens at the end of the fall depends on his old place:
    - **floor**: he touches down in the middle of the screen, bounces once, and stands;
    - **water**: the same, with a splash first (tasks `$AE` and `$AF`) in the palette of the player;
@@ -21,7 +21,7 @@ Code: `src/decomp_fall_return.c`; the caller is `$83:9589`.
 
 ## Carrier
 
-The graphics depend on `ALTERNATE_COLORS`:
+The graphics depend on `IS_NIGHT`:
 
 - **day**: a round eye with a ring of spikes. Task `$AB` turns the spikes, six pictures of one frame, with a sound
   every two frames.

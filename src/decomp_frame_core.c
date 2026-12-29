@@ -21,15 +21,14 @@ enum {
     REQUEST_READ = 0x22, REQUEST_WRITE = 0x24, REQUEST_BYTES = 0x26,
     LAG = 0x4b,                      /* nonzero while the main program computes */
     FRAME_FLAG = 0x4d,
-    PAD_HELD = 0x4f, PAD_REPEAT = 0x57, PAD_PRESSED = 0x5f,      /* two pads each */
-    PLAYER_HELD = 0x67, PLAYER_REPEAT = 0x69, PLAYER_PRESSED = 0x6b,
+    PAD_NOW = 0x4f, PAD_REPEATING = 0x57, PAD_NEW = 0x5f,      /* two pads each */
+    PAD_HELD = 0x67, PLAYER_REPEAT = 0x69,
     REPEAT_TIMER = 0x6d, REPEAT_DELAY = 0x75, REPEAT_PERIOD = 0x77,
     NMI_ENABLED = 0x7d,
     FADE_PERIOD = 0x7f, FADE_STEP = 0x80, FADE_TIMER = 0x81,
     SCROLLS = 0x86,                  /* three layers, horizontal then vertical */
     LATE_WRITE_ADDRESS = 0x96, LATE_WRITE_VALUE = 0x98,
     PALETTE_REQUEST = 0xa0,          /* index of a PALETTE_REGIONS entry */
-    RESET_HOOK = 0xc2,
 
     REQUEST_SOURCE = 0x0203, REQUEST_SOURCE_BANK = 0x0205, REQUEST_ADDRESS = 0x0206,
     RESET_BUTTONS = 0x3030,          /* Start, Select, L and R */
@@ -37,7 +36,11 @@ enum {
     /* Saved execution contexts. */
     CONTEXT_DB = 0, CONTEXT_RETURN = 1, CONTEXT_STATUS = 4,
     CONTEXT_DP = 5, CONTEXT_STACK = 7,
+    /* ContextSave and ContextRestore: on the stack, below the pushed data bank. */
+    STACK_DB = 1, STACK_RETURN = 2,
 
+    SOFT_RESET = 0x8331,             /* leaves through the context of the menu, $16D9 */
+    DEMO_FRAME = 0x8491,             /* reads the recording; can leave through $16CF */
     FRAME_POLL = 0x8471, SCANLINE_POLL = 0x8478, BLANK_POLL = 0x84cc,
 };
 /* By request, eight bytes each: byte count, source, first color. */
@@ -48,6 +51,7 @@ enum {
 /* $80:8216. Step the fade every FADE_PERIOD frames, then write the brightness.
  * Fading below zero ends in forced blank with HDMA off. */
 static RecompReturn BrightnessFade(CpuState *cpu) {
+    enum { LATE_WRITE_REGISTER = 0 /* X = LATE_WRITE_ADDRESS */ };
     Sep(cpu, 0x8216, 0x20);
     LdaDp(cpu, 0x8218, FADE_STEP);
     bool write = Beq(cpu, 0x821a);
@@ -84,7 +88,7 @@ static RecompReturn BrightnessFade(CpuState *cpu) {
         StzDp(cpu, 0x8247, LATE_WRITE_ADDRESS);
         Sep(cpu, 0x8249, 0x20);
         LdaDp(cpu, 0x824b, LATE_WRITE_VALUE);
-        StaDpX(cpu, 0x824d, 0x00);
+        StaDpX(cpu, 0x824d, LATE_WRITE_REGISTER);
     }
     return Rts(cpu, 0x824f);
 }
@@ -117,7 +121,7 @@ static RecompReturn PaletteUpload(CpuState *cpu) {
     return Rts(cpu, 0x8287);
 }
 
-/* $80:82CE. Both pads, last one first. PAD_REPEAT holds the buttons of a new
+/* $80:82CE. Both pads, last one first. PAD_REPEATING holds the buttons of a new
  * press and again each time the timer runs out while they stay down; the timer
  * restarts only if no direction was held before. A pad whose identity bits are
  * not zero is no standard pad and reads as idle. */
@@ -129,17 +133,17 @@ static RecompReturn JoypadRead(CpuState *cpu) {
         StaDp(cpu, 0x82d6, SCRATCH);
         AndImm(cpu, 0x82d8, 0x000f);
         if (!Beq(cpu, 0x82db)) StzDp(cpu, 0x82dd, SCRATCH);
-        LdaDpX(cpu, 0x82df, PAD_HELD);
+        LdaDpX(cpu, 0x82df, PAD_NOW);
         Tay(cpu, 0x82e1);
         EorImm(cpu, 0x82e2, 0xffff);
         AndDp(cpu, 0x82e5, SCRATCH);
-        StaDpX(cpu, 0x82e7, PAD_PRESSED);
+        StaDpX(cpu, 0x82e7, PAD_NEW);
         LdaDp(cpu, 0x82e9, SCRATCH);
-        CmpDpX(cpu, 0x82eb, PAD_HELD);
-        StaDpX(cpu, 0x82ed, PAD_HELD);
+        CmpDpX(cpu, 0x82eb, PAD_NOW);
+        StaDpX(cpu, 0x82ed, PAD_NOW);
         if (!Beq(cpu, 0x82ef)) {
-            LdaDpX(cpu, 0x82f1, PAD_PRESSED);
-            StaDpX(cpu, 0x82f3, PAD_REPEAT);
+            LdaDpX(cpu, 0x82f1, PAD_NEW);
+            StaDpX(cpu, 0x82f3, PAD_REPEATING);
             Tya(cpu, 0x82f5);
             AndImm(cpu, 0x82f6, 0x0f00);
             if (!Bne(cpu, 0x82f9)) {
@@ -151,10 +155,10 @@ static RecompReturn JoypadRead(CpuState *cpu) {
             LdyDpX(cpu, 0x8301, REPEAT_TIMER);
             if (!Beq(cpu, 0x8303)) {
                 DecDpX(cpu, 0x8305, REPEAT_TIMER);
-                StzDpX(cpu, 0x8307, PAD_REPEAT);
+                StzDpX(cpu, 0x8307, PAD_REPEATING);
                 Bra(cpu, 0x8309);
             } else {
-                StaDpX(cpu, 0x830b, PAD_REPEAT);
+                StaDpX(cpu, 0x830b, PAD_REPEATING);
                 LdaDp(cpu, 0x830d, REPEAT_PERIOD);
                 StaDpX(cpu, 0x830f, REPEAT_TIMER);
             }
@@ -164,18 +168,18 @@ static RecompReturn JoypadRead(CpuState *cpu) {
     } while (Bpl(cpu, 0x8313));
 
     LdxAbs(cpu, 0x8315, ACTIVE_PAD);
-    LdaDpX(cpu, 0x8318, PAD_HELD);
-    StaDp(cpu, 0x831a, PLAYER_HELD);
-    LdaDpX(cpu, 0x831c, PAD_PRESSED);
-    StaDp(cpu, 0x831e, PLAYER_PRESSED);
-    LdaDpX(cpu, 0x8320, PAD_REPEAT);
+    LdaDpX(cpu, 0x8318, PAD_NOW);
+    StaDp(cpu, 0x831a, PAD_HELD);
+    LdaDpX(cpu, 0x831c, PAD_NEW);
+    StaDp(cpu, 0x831e, PAD_PRESSED);
+    LdaDpX(cpu, 0x8320, PAD_REPEATING);
     StaDp(cpu, 0x8322, PLAYER_REPEAT);
     LdaAbs(cpu, 0x8324, RESET_ALLOWED);
     if (!Beq(cpu, 0x8327)) {
-        LdaAbsX(cpu, 0x8329, PAD_HELD);
+        LdaAbsX(cpu, 0x8329, PAD_NOW);
         CmpImm(cpu, 0x832c, RESET_BUTTONS);
         /* The soft reset leaves the handler through the context at $16D9. */
-        if (!Bne(cpu, 0x832f)) return GuestResumeOriginal(cpu, 0x8331);
+        if (!Bne(cpu, 0x832f)) return GuestResumeOriginal(cpu, SOFT_RESET);
     }
     return Rts(cpu, 0x8346);
 }
@@ -231,13 +235,14 @@ static RecompReturn VramRequestsUpload(CpuState *cpu) {
 
 /* $80:83E7. Write the staged channel's registers and mark it enabled. */
 static RecompReturn HdmaChannelCommit(CpuState *cpu) {
+    enum { /* of the channel at X */ CHANNEL_DMAP = 0, CHANNEL_TABLE = 2, CHANNEL_TABLE_BANK = 4 };
     LdxDp(cpu, 0x83e7, HDMA_CHANNEL);
     LdyDp(cpu, 0x83e9, HDMA_DMAP);
-    StyDpX(cpu, 0x83eb, 0x00);
+    StyDpX(cpu, 0x83eb, CHANNEL_DMAP);
     LdyDp(cpu, 0x83ed, HDMA_TABLE);
-    StyDpX(cpu, 0x83ef, 0x02);
+    StyDpX(cpu, 0x83ef, CHANNEL_TABLE);
     LdaDp(cpu, 0x83f1, HDMA_TABLE_BANK);
-    StaDpX(cpu, 0x83f3, 0x04);
+    StaDpX(cpu, 0x83f3, CHANNEL_TABLE_BANK);
     LdaDp(cpu, 0x83f5, HDMA_CHANNEL_BIT);
     TsbDp(cpu, 0x83f7, HDMA_ENABLED);
     StzDp(cpu, 0x83f9, HDMA_CHANNEL_BIT);
@@ -292,9 +297,9 @@ static RecompReturn ContextSave(CpuState *cpu) {
     Pea(cpu, 0x841c, 0x0000);
     Plb(cpu, 0x841f);
     Plb(cpu, 0x8420);
-    LdaStack(cpu, 0x8421, 1);        /* DB and the first byte of three */
+    LdaStack(cpu, 0x8421, STACK_DB);        /* DB and the first byte of three */
     StaAbsY(cpu, 0x8423, CONTEXT_DB);
-    LdaStack(cpu, 0x8426, 3);
+    LdaStack(cpu, 0x8426, STACK_RETURN + 1);
     StaAbsY(cpu, 0x8428, CONTEXT_RETURN + 1);
     Php(cpu, 0x842b);
     Php(cpu, 0x842c);
@@ -323,9 +328,9 @@ static RecompReturn ContextRestore(CpuState *cpu) {
     Plp(cpu, 0x8450);
     Plp(cpu, 0x8451);
     LdaAbsY(cpu, 0x8452, CONTEXT_DB);
-    StaStack(cpu, 0x8455, 1);
+    StaStack(cpu, 0x8455, STACK_DB);
     LdaAbsY(cpu, 0x8457, CONTEXT_RETURN + 1);
-    StaStack(cpu, 0x845a, 3);
+    StaStack(cpu, 0x845a, STACK_RETURN + 1);
     Plb(cpu, 0x845c);
     Txa(cpu, 0x845d);
     return Rtl(cpu, 0x845e);
@@ -351,9 +356,9 @@ static RecompReturn FrameWaitDone(CpuState *cpu) {
     StzAbs(cpu, 0x8484, FRAME_FLAG);
     Rep(cpu, 0x8487, 0x20);
     IncAbs(cpu, 0x8489, LAG);
-    LdaAbs(cpu, 0x848c, RESET_HOOK);
-    /* The hook can leave through the context at $16CF. */
-    if (!Beq(cpu, 0x848f)) return GuestResumeOriginal(cpu, 0x8491);
+    LdaAbs(cpu, 0x848c, DEMO_MODE);
+    /* A demo takes its buttons from a recording, and ends when the player presses one. */
+    if (!Beq(cpu, 0x848f)) return GuestResumeOriginal(cpu, DEMO_FRAME);
     Pla(cpu, 0x84ae);
     Plp(cpu, 0x84af);
     return Rts(cpu, 0x84b0);

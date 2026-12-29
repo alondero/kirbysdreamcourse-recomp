@@ -14,21 +14,19 @@
 
 enum {
     /* Memory and tables. */
-   LESSON_LONG = 0x7eed5b,
+    LESSON_LONG = 0x7eed5b,
     DEMO_STATE_ADDRESSES = 0x83da7c, DEMO_RECORDINGS = 0x88c870, DEMO_RECORDING_BANKS = 0x88c872,
     LESSON_RECORDINGS = 0x88c880, LESSON_RECORDING_BANKS = 0x88c882,
 
     /* Direct page. */
-   PAD_NOW = 0x4f, PAD_HELD = 0x67,
-   PAD_PRESSED = 0x6b, DEMO_BUTTONS = 0xc4,
+    PAD_NOW = 0x4f, PAD_HELD = 0x67, DEMO_BUTTONS = 0xc4,
     DEMO_FRAMES = 0xc6, DEMO_OFFSET = 0xc8, DEMO_TARGET = 0xcc, DEMO_DATA = 0xce,
     DEMO_DATA_BANK = 0xd0,
 
     /* Values. */
-    LAST_DEMO = 3, DEMO_CONTEXT = 0x16cf, BUTTONS_LEAVE_DEMO = 0x9080,
+    LAST_DEMO = 3, CONTEXT_COURSE = 0x16cf, BUTTONS_LEAVE_DEMO = 0x9080,
     BUTTONS_LEAVE_LESSON = 0xa000, LIST_END = 0xffff,
 };
-
 
 /* $83:DA41: Y:X = recording (bank, address). Set the state of the game from the recording's
  * first words and get ready for its first pair. DemoPadRead does nothing until DEMO_RUNNING
@@ -75,7 +73,7 @@ static RecompReturn DemoStart(CpuState *cpu) {
 /* $83:DAA6: Stop taking buttons from the recording; DemoPadRead gives none until
  * DEMO_RUNNING is set again. */
 RecompReturn DemoPause(CpuState *cpu) {
-    StzAbs(cpu, 0xdaa6, 0xc0);
+    StzAbs(cpu, 0xdaa6, DEMO_RUNNING);
     return Rtl(cpu, 0xdaa9);
 }
 
@@ -91,13 +89,13 @@ static RecompReturn DemoPadRead(CpuState *cpu) {
     if (!Beq(cpu, 0xdab3)) {
         LdaDp(cpu, 0xdab5, PAD_NOW);
         AndImm(cpu, 0xdab7, BUTTONS_LEAVE_LESSON);
-        if (Bne(cpu, 0xdaba)) goto at_dafb;
+        if (Bne(cpu, 0xdaba)) goto player_leaves;
         Bra(cpu, 0xdabc);
     } else {
         LdaDp(cpu, 0xdabe, PAD_BUTTONS);
         OraDp(cpu, 0xdac0, PAD_BUTTONS_PLAYER_2);
         AndImm(cpu, 0xdac2, BUTTONS_LEAVE_DEMO);
-        if (Bne(cpu, 0xdac5)) goto at_dafb;
+        if (Bne(cpu, 0xdac5)) goto player_leaves;
     }
     /* Paused: no buttons. */
     LdaDp(cpu, 0xdac7, DEMO_RUNNING);
@@ -135,7 +133,7 @@ static RecompReturn DemoPadRead(CpuState *cpu) {
     Clc(cpu, 0xdaf8);
     Pld(cpu, 0xdaf9);
     return Rtl(cpu, 0xdafa);
-at_dafb:
+player_leaves:
     /* The player wants to go on: end the demo and tell the caller. */
     StzDp(cpu, 0xdafb, DEMO_RUNNING);
     StzDp(cpu, 0xdafd, DEMO_MODE);
@@ -147,9 +145,9 @@ at_dafb:
 /* $83:DB02: End the demo and jump back to the context saved at $16CF, which leaves the
  * course and goes to the title screen. */
 static RecompReturn DemoLeave(CpuState *cpu) {
-    StzAbs(cpu, 0xdb02, 0xc0);
-    StzAbs(cpu, 0xdb05, 0xc2);
-    LdaImm(cpu, 0xdb08, DEMO_CONTEXT);
+    StzAbs(cpu, 0xdb02, DEMO_RUNNING);
+    StzAbs(cpu, 0xdb05, DEMO_MODE);
+    LdaImm(cpu, 0xdb08, CONTEXT_COURSE);
     Tax(cpu, 0xdb0b);
     return JmlTo(cpu, 0xdb0c, AT(KdcHleContextRestore));
 }

@@ -17,7 +17,13 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
+    /* Direct page. */
+    DP_LAYOUT = 0xc0, DP_SCREEN_X = 0xc2,
+
+    /* Priority of the sprites of many layouts, which name this word. */
+
+    /* Data in bank $85. */
+    CHARACTER_UPLOADS = 0xa20c, SCENE_PART_ROUTINES = 0xa236,
 
     /* Values. */
     PICTURE_LANDED = 1, SOUND_FIGURE_SHAKES = 2, SOUND_SPARKS = 8, POSE_JUMP = 9,
@@ -43,7 +49,7 @@ static RecompReturn GameOverSceneTask(CpuState *cpu) {
     while (Bcs(cpu, 0xa22f)) {}
     AslA(cpu, 0xa231);
     Tax(cpu, 0xa232);
-    return JmpTableAway(cpu, 0xa233, 0xa236);
+    return JmpTableAway(cpu, 0xa233, SCENE_PART_ROUTINES);
 }
 
 /* $85:A262: Clone 0: start the three parts of the scene after Continue, the sparks, the star
@@ -63,10 +69,10 @@ static RecompReturn ContinueCharacterDraw(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0xa278, AT(KdcHleSpritePositionUpdate)));
     LdyDp(cpu, 0xa27c, DP_TASK);
     LdaAbsY(cpu, 0xa27e, TASK_ANIMATION);
-    StaDp(cpu, 0xa281, 0xc0);
+    StaDp(cpu, 0xa281, DP_LAYOUT);
     /* Layout, x and y for the sprite queue; A = bucket. */
     LdaAbsY(cpu, 0xa283, TASK_SCREEN_X);
-    StaDp(cpu, 0xa286, 0xc2);
+    StaDp(cpu, 0xa286, DP_SCREEN_X);
     LdaAbsY(cpu, 0xa288, TASK_SPRITE_BUCKET);
     Pha(cpu, 0xa28b);
     LdaAbsY(cpu, 0xa28c, TASK_SCREEN_Y);
@@ -81,11 +87,11 @@ static RecompReturn ContinueCharacterDraw(CpuState *cpu) {
 static RecompReturn ContinueCharacter(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Its own tiles and draw callback: the poses are layouts of the ball's kind. */
-    GUEST_CALL(QueueUpload(cpu, 0xa295, 0xa20c));
+    GUEST_CALL(QueueUpload(cpu, 0xa295, CHARACTER_UPLOADS));
     LdyDp(cpu, 0xa29c, DP_TASK);
     SetTaskDraw(cpu, 0xa29e, AT(ContinueCharacterDraw));
     SetAbsY(cpu, 0xa2aa, TASK_SPRITE_BUCKET, 3);
-    SetAbs(cpu, 0xa2b0, 0xeceb, 3);
+    SetAbs(cpu, 0xa2b0, LAYOUT_PRIORITY, 3);
     /* It lay here. */
     TASK_PLACE(0xa2b6, 0x6c, 0xb8);
     /* Fast up, with a strong pull down. */
@@ -171,7 +177,7 @@ static RecompReturn ContinueCharacter(CpuState *cpu) {
     SLEEP(0xa3f3, 3);
     /* Out of sight: change to the picture of the character on the star. */
     SetAbsY(cpu, 0xa3fa, TASK_SPRITE_BUCKET, 3);
-    GUEST_CALL(QueueUpload(cpu, 0xa400, 0xa20c));
+    GUEST_CALL(QueueUpload(cpu, 0xa400, CHARACTER_UPLOADS));
     LdyDp(cpu, 0xa407, DP_TASK);
     SetTaskDraw(cpu, 0xa409, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xa415, TASK_LAYOUTS, LAYOUTS_STAR);

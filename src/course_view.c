@@ -1,4 +1,5 @@
 #include "course_view.h"
+#include "decomp_scene_memory.h"
 #include "rom_region.h"
 #include "snes/ppu.h"
 #include "snes/ws_shadow.h"
@@ -78,7 +79,7 @@ bool KdcIsSoloFinale(const Ppu *ppu, const uint8_t *ram)
 {
     /* The prepared view names the title; without one nothing is USA. */
     return view.usa_course && view.ppu == ppu && HasEnabledTerrain(ppu) &&
-           IsCourseFinale(ppu) && KdcReadWord(ram, 0x17ff) == 0;
+           IsCourseFinale(ppu) && KdcReadWord(ram, TWO_PLAYER) == 0;
 }
 
 static bool CanExtendTerrain(const Ppu *ppu, const uint8_t *ram, bool finale)
@@ -86,7 +87,7 @@ static bool CanExtendTerrain(const Ppu *ppu, const uint8_t *ram, bool finale)
     /* In solo play the stars replace BG3 while the course is still drawn
      * on BG1/BG2. BG2 is disabled before the results graphics arrive.
      * The versus finale can replace graphics while BG2 is still enabled. */
-    return HasEnabledTerrain(ppu) && (!finale || KdcReadWord(ram, 0x17ff) == 0);
+    return HasEnabledTerrain(ppu) && (!finale || KdcReadWord(ram, TWO_PLAYER) == 0);
 }
 
 static bool IsCourseSelect(const Ppu *ppu)
@@ -313,16 +314,16 @@ static uint16_t CourseTile(int layer, int screen_x, uint32_t scrolled_y,
          * switches the native field to its label page near the bottom. */
         uint16_t tile = finale || records ? PpuRenderVram(source->ppu)[0x3c00 + index] :
                        selection ? PpuRenderVram(source->ppu)[0x6000 + index] :
-                                  KdcReadWord(source->ram, 0xdadc + 2 * index);
+                                  KdcReadWord(source->ram, KDC_SCENERY_TILES + 2 * index);
         /* Toggle, rather than set: source artwork already uses flips. */
         return tile ^ (reflected ? 0x4000 : 0);
     }
     if (!selection && !CanExtendTerrain(source->ppu, source->ram, finale)) return native_tile;
     /* Keep live raster fine scroll; WRAM only disambiguates its period. */
-    int x = KdcCourseScroll(scroll_x, KdcReadWord(source->ram, 0x86)) + screen_x;
+    int x = KdcCourseScroll(scroll_x, KdcReadWord(source->ram, SCREEN_LEFT)) + screen_x;
     int raster_y = source->ppu->vScroll[layer];
     int y = (int)scrolled_y - raster_y +
-            KdcCourseScroll(raster_y, KdcReadWord(source->ram, 0x88));
+            KdcCourseScroll(raster_y, KdcReadWord(source->ram, SCREEN_TOP));
     return selection ? KdcCourseSelectTile(source->ram, layer, KdcTileCoordinate(x), KdcTileCoordinate(y)) :
                        KdcCourseTile(source->ram, layer, KdcTileCoordinate(x), KdcTileCoordinate(y));
 }

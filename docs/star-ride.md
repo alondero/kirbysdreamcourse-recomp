@@ -30,7 +30,7 @@ The tasks share these words:
 
 - `CUP_SCENE_STEP` counts the star's steps. Sparks and flames start at 1; flames come faster at 2.
 - `STAR_FLASH` makes `StarColors` play the flash instead of its flicker.
-- `CUP_SCENE_OVER` ends the figure, the sparks and the flames.
+- `STAR_GONE` ends the figure, the sparks and the flames.
 - Word B of `GoalStarRide` or `CardStar` becomes negative at the end; the maker of the scene waits for that.
 - `CUP_SCENE_GROUND` is the height of the cup. Flames bounce off the ground there.
 

@@ -5,15 +5,18 @@
  * in the air or on the ground. Most of them end the ability themselves: ACTIVE_EFFECT goes
  * to 0 at once, LAST_EFFECT may stay so that the same update goes on.
  *
- * The meaning of the work words $D762-$D77A changes with the ability; the comment above each
- * routine names them. docs/shot-and-abilities.md. */
+ * The meaning of the work words ABILITY_TIME to ABILITY_MODE changes with the ability; the
+ * comment above each routine names them. docs/shot-and-abilities.md. */
 #include "decomp_course_scenes.h"
+#include "decomp_player_state.h"
 #include "decomp_shot_state.h"
 #include "decomp_scene_memory.h"
 
 enum {
-    /* The wheel: it has rolled. The UFO: 0 flies, 1 leaves, 2 crashes. */
-   ON_ICE = 0x69d8, FOE_IN_REACH = 0x6a0c, BRAKE_TIME = 0xda78,
+    ON_ICE = 0x69d8, FOE_IN_REACH = 0x6a0c,
+
+    /* ABILITY_MODE of the UFO; 0: it flies. */
+    UFO_LEAVES = 1, UFO_CRASHES = 2,
 
     FLOOR_WHISPY = 0x02, FLOOR_SAND = 0x04, FLOOR_SPIKES = 0x05, FLOOR_CURRENT = 0x10,
     FLOOR_VENT = 0x1c, FLOOR_PAD = 0x20, FLOOR_BELT = 0x30, FLOOR_TRANSFORMER = 0x57,
@@ -24,10 +27,16 @@ enum {
     /* Speeds, 8.8 fixed point, and heights as fractions of a cell. */
     FIRE_SPEED = 0x1f40, TORNADO_SPEED = 0xbb8, WHEEL_SPEED = 0x1770, WHEEL_SPEED_CURRENT = 0x1388,
     UFO_SPEED = 0x708, UFO_ENOUGH_SPEED = 0x400, PARASOL_FALL = 0xfe40,
+    STONE_FALL = 0xf800, UFO_LEAVES_FALL = 0xfd00, UFO_CRASH_FALL = 0xfc00,
+    TORNADO_SPIN_LEFT = 0x600, TORNADO_SPIN_RIGHT = 0xfa00,
     FLOOR_STEP = 0x5a82,                         /* one level of elevation */
+
+    /* Routines by ability, in bank $82: start, update in the air and on the ground, pose. */
+    START_ROUTINES = 0xc90a, AIR_ROUTINES = 0xcde8, GROUND_ROUTINES = 0xd572,
+    ANNOUNCE_ROUTINES = 0xd9ff,
+    SLOPE_AHEAD_ROUTINES = 0xd419,               /* by shape - 4 */
 };
 
-/* Start, update in the air and update on the ground, by ability; at $C90A, $CDE8, $D572. */
 #define FIRE_LAYERS 0x82ca95u                    /* sprite layout by heading */
 #define UFO_LAYERS 0x82cdb3u
 #define SLOPE_EDGES 0x82d3cdu                    /* by shape - 2 and orientation */
@@ -120,7 +129,7 @@ RecompReturn CheckAbilityActivation(CpuState *cpu) {
                             LdaAbs(cpu, 0xc8a2, ABILITY);
                             if (!Beq(cpu, 0xc8a5)) {
                                 LdaAbs(cpu, 0xc8a7, ABILITY_SPENT);
-                                if (Bpl(cpu, 0xc8aa)) goto at_c8ad;
+                                if (Bpl(cpu, 0xc8aa)) goto activate;
                             }
                         }
                     }
@@ -129,7 +138,7 @@ RecompReturn CheckAbilityActivation(CpuState *cpu) {
         }
     }
     return Rtl(cpu, 0xc8ac);
-at_c8ad:
+activate:
     /* Spent. From now on the last heading is the heading. */
     DecAbs(cpu, 0xc8ad, ABILITY_SPENT);
     LdaAbs(cpu, 0xc8b0, LAST_HEADING);
@@ -138,13 +147,13 @@ at_c8ad:
     StaAbs(cpu, 0xc8b9, LAST_EFFECT);
     StaAbs(cpu, 0xc8bc, ACTIVE_EFFECT);
     LdxAbs(cpu, 0xc8bf, LIVE_PLAYER);
-    StaAbsX(cpu, 0xc8c2, PLAYER_EFFECT_TIMER);
+    StaAbsX(cpu, 0xc8c2, PLAYER_LAST_EFFECT);
     StaAbsX(cpu, 0xc8c5, PLAYER_EFFECT);
     StzAbsX(cpu, 0xc8c8, PLAYER_IN_WATER);
     StzAbsX(cpu, 0xc8cb, PLAYER_MISSES);
     JSL_AWAY(0xc8ce, AT(AbilityAnnounce));
     SetAbs(cpu, 0xc8d2, ROLL_MODE, 0xffff);
-    StzAbs(cpu, 0xc8d8, BRAKE_TIME);
+    StzAbs(cpu, 0xc8d8, ROLL_MODE_WAIT);
     /* Frozen water melts, unless the ability is freeze. */
     LdaAbs(cpu, 0xc8db, WATER_FROZEN);
     if (!Beq(cpu, 0xc8de)) {
@@ -163,11 +172,11 @@ at_c8ad:
         StzAbs(cpu, 0xc8fa, SPIN_X);
         StzAbs(cpu, 0xc8fd, SPIN_Y);
     }
-    CmpImm(cpu, 0xc900, 0xb);
+    CmpImm(cpu, 0xc900, ABILITY_COUNT_ALL);
     while (Bcs(cpu, 0xc903)) {}
     AslA(cpu, 0xc905);
     Tax(cpu, 0xc906);
-    return JmpTableAway(cpu, 0xc907, 0xc90a);
+    return JmpTableAway(cpu, 0xc907, START_ROUTINES);
     }
 }
 
@@ -176,14 +185,14 @@ static RecompReturn StartNothing(CpuState *cpu) {
     return Rtl(cpu, 0xc920);
 }
 
-/* $82:C921: stone: in the air it stops dead and drops. $D770: already stopped on the ground,
- * $D772 tumbling down a slope, $D776 bounces left on a pad. */
+/* $82:C921: stone: in the air it stops dead and drops. ABILITY_STEP: already stopped on the
+ * ground, ABILITY_PUSH_X tumbling down a slope, ABILITY_COUNT bounces left on a pad. */
 static RecompReturn StoneStart(CpuState *cpu) {
     LdaAbs(cpu, 0xc921, AIRBORNE);
     if (!Beq(cpu, 0xc924)) {
         StzAbs(cpu, 0xc926, VELOCITY_X);
         StzAbs(cpu, 0xc929, VELOCITY_Y);
-        SetAbs(cpu, 0xc92c, VELOCITY_Z, 0xf800);
+        SetAbs(cpu, 0xc92c, VELOCITY_Z, STONE_FALL);
     }
     LdxAbs(cpu, 0xc932, LIVE_PLAYER);
     LdaAbsX(cpu, 0xc935, PLAYER_MIRROR);
@@ -201,8 +210,8 @@ static RecompReturn StoneStart(CpuState *cpu) {
     return JmlBody(cpu, 0xc961, KdcHleSoundEffectPlay);
 }
 
-/* $82:C965: parasol: in the air the ball loses half its speed and sinks slowly. $D770: closed
- * because the ground is near, $D778 0 to 2 for its picture. */
+/* $82:C965: parasol: in the air the ball loses half its speed and sinks slowly.
+ * ABILITY_STEP: closed because the ground is near, ABILITY_PHASE 0 to 2 for its picture. */
 static RecompReturn ParasolStart(CpuState *cpu) {
     GUEST_RESUMABLE {
     StzAbs(cpu, 0xc965, ABILITY_PHASE);
@@ -246,8 +255,8 @@ static RecompReturn SpeedHalve(CpuState *cpu) {
     return Rts(cpu, 0xc9d3);
 }
 
-/* $82:C9D4: fireball: full speed along the heading. $D762 frames until it slows down, $D776
- * frames of slowing down, $D772/$D774 what each takes away. */
+/* $82:C9D4: fireball: full speed along the heading. ABILITY_TIME frames until it slows
+ * down, ABILITY_COUNT frames of slowing down, ABILITY_PUSH_X/Y what each takes away. */
 static RecompReturn FireballStart(CpuState *cpu) {
     GUEST_RESUMABLE {
     StzAbs(cpu, 0xc9d4, VELOCITY_Z);
@@ -361,8 +370,8 @@ static RecompReturn NeedleStart(CpuState *cpu) {
     return JmlBody(cpu, 0xcafd, KdcHleSoundEffectPlay);
 }
 
-/* $82:CB01: tornado: a hop and an even speed. $D770 the direction held, $D762 frames that it
- * still bounces off a wall with velocity $D772/$D774. */
+/* $82:CB01: tornado: a hop and an even speed. ABILITY_STEP the direction held, ABILITY_TIME
+ * frames that it still bounces off a wall with velocity ABILITY_PUSH_X/Y. */
 static RecompReturn TornadoStart(CpuState *cpu) {
     LdaAbs(cpu, 0xcb01, AIRBORNE);
     if (!Bne(cpu, 0xcb04)) {
@@ -400,8 +409,9 @@ static RecompReturn TornadoStart(CpuState *cpu) {
     return JmlBody(cpu, 0xcb73, KdcHleSoundEffectPlay);
 }
 
-/* $82:CB77: wheel: an even speed, less on a current. $D762 frames of slowing down after it
- * left the ground, negative once it crashed, $D770: that jump has begun. */
+/* $82:CB77: wheel: an even speed, less on a current. ABILITY_TIME frames of slowing down
+ * after it left the ground, negative once it crashed, ABILITY_STEP: that jump has begun,
+ * ABILITY_MODE: it has rolled. */
 static RecompReturn WheelStart(CpuState *cpu) {
     LdxImm(cpu, 0xcb77, WHEEL_SPEED);
     GUEST_CALL(JsrBody(cpu, 0xcb7a, IsOnCurrent));
@@ -445,7 +455,7 @@ static RecompReturn WheelStart(CpuState *cpu) {
     return JmlBody(cpu, 0xcbe7, KdcHleSoundEffectPlay);
 }
 
-/* $82:CBEB: the velocity of a wheel at speed $D776. */
+/* $82:CBEB: the velocity of a wheel at speed ABILITY_COUNT. */
 static RecompReturn WheelVelocity(CpuState *cpu) {
     LdaAbs(cpu, 0xcbeb, HEADING);
     GUEST_CALL(JslGuest(cpu, 0xcbee, AT(KdcHleCosine)));
@@ -477,8 +487,8 @@ static RecompReturn SparkStart(CpuState *cpu) {
     return JmlBody(cpu, 0xcc3f, KdcHleSoundEffectPlay);
 }
 
-/* $82:CC43: hi-jump: launch the ball again at a loft of 65 degrees along its heading. $D762:
- * still going. */
+/* $82:CC43: hi-jump: launch the ball again at a loft of 65 degrees along its heading.
+ * ABILITY_TIME: still going. */
 static RecompReturn HiJumpStart(CpuState *cpu) {
     GUEST_RESUMABLE {
     StzAbs(cpu, 0xcc43, SHOT_ROLLS);
@@ -540,9 +550,10 @@ static RecompReturn FreezeStart(CpuState *cpu) {
     return JmlBody(cpu, 0xcce1, KdcHleSoundEffectPlay);
 }
 
-/* $82:CCE5: UFO: straight flight at the same height, at least at walking pace. $D762 frames
- * left, $D776 as many, both counted down. */
+/* $82:CCE5: UFO: straight flight at the same height, at least at walking pace. ABILITY_TIME
+ * frames left, ABILITY_COUNT nearly as many, both counted down. */
 static RecompReturn UfoStart(CpuState *cpu) {
+    enum { SPEED = 0xb0 };
     GUEST_RESUMABLE {
     LdaLong(cpu, 0xcce5, EFFECT_GRAVITY + 2 * UFO);
     StaAbs(cpu, 0xcce9, GRAVITY);
@@ -567,11 +578,11 @@ static RecompReturn UfoStart(CpuState *cpu) {
     /* The larger speed of the two axes. */
     LdaAbs(cpu, 0xcd34, VELOCITY_X);
     NegateIfMinus(cpu, 0xcd37);
-    StaDp(cpu, 0xcd3d, 0xb0);
+    StaDp(cpu, 0xcd3d, SPEED);
     LdaAbs(cpu, 0xcd3f, VELOCITY_Y);
     NegateIfMinus(cpu, 0xcd42);
-    CmpDp(cpu, 0xcd48, 0xb0);
-    if (!Bcs(cpu, 0xcd4a)) LdaDp(cpu, 0xcd4c, 0xb0);
+    CmpDp(cpu, 0xcd48, SPEED);
+    if (!Bcs(cpu, 0xcd4a)) LdaDp(cpu, 0xcd4c, SPEED);
     CmpImm(cpu, 0xcd4e, UFO_ENOUGH_SPEED);
     if (!Bcs(cpu, 0xcd51)) {
         LdaAbs(cpu, 0xcd53, HEADING);
@@ -634,19 +645,19 @@ static RecompReturn AbilityUpdate(CpuState *cpu) {
     LdxAbs(cpu, 0xcdd5, AIRBORNE);
     if (!Bne(cpu, 0xcdd8)) {
         JmpAbs(cpu, 0xcdda);
-        goto at_d568;
+        goto on_ground;
     }
-    CmpImm(cpu, 0xcdde, 0xb);
+    CmpImm(cpu, 0xcdde, ABILITY_COUNT_ALL);
     while (Bcs(cpu, 0xcde1)) {}
     AslA(cpu, 0xcde3);
     Tax(cpu, 0xcde4);
-    return JmpTableAway(cpu, 0xcde5, 0xcde8);
-at_d568:
-    CmpImm(cpu, 0xd568, 0xb);
+    return JmpTableAway(cpu, 0xcde5, AIR_ROUTINES);
+on_ground:
+    CmpImm(cpu, 0xd568, ABILITY_COUNT_ALL);
     while (Bcs(cpu, 0xd56b)) {}
     AslA(cpu, 0xd56d);
     Tax(cpu, 0xd56e);
-    return JmpTableAway(cpu, 0xd56f, 0xd572);
+    return JmpTableAway(cpu, 0xd56f, GROUND_ROUTINES);
 }
 
 /* $82:CDFF: no ability in the air: bounce control. A landing shows the ball rolling, unless an
@@ -661,7 +672,7 @@ RecompReturn AirbornePlain(CpuState *cpu) {
         LdaAbs(cpu, 0xce0c, ACTIVE_EFFECT);
         CmpImm(cpu, 0xce0f, STONE);
         if (!Bcc(cpu, 0xce12)) {
-            CmpImm(cpu, 0xce14, 0xb);
+            CmpImm(cpu, 0xce14, ABILITY_COUNT_ALL);
             if (Bcc(cpu, 0xce17)) return Rtl(cpu, 0xce2a);
         }
         LdxAbs(cpu, 0xce19, LIVE_PLAYER);
@@ -720,7 +731,7 @@ static RecompReturn ParasolFlies(CpuState *cpu) {
     LdaAbs(cpu, 0xce97, ACTIVE_EFFECT);
     if (!Beq(cpu, 0xce9a)) {
         LdaAbs(cpu, 0xce9c, OLD_AIRBORNE);
-        if (Bne(cpu, 0xce9f)) goto at_cea7;
+        if (Bne(cpu, 0xce9f)) goto was_flying;
         GUEST_CALL(JsrBody(cpu, 0xcea1, ParasolOpenOrClose));
         if (Bcs(cpu, 0xcea4)) {
             JmpAbs(cpu, 0xceb1);
@@ -728,7 +739,7 @@ static RecompReturn ParasolFlies(CpuState *cpu) {
         }
     }
     return Rtl(cpu, 0xcea6);
-at_cea7:
+was_flying:
     LdaAbs(cpu, 0xcea7, ABILITY_STEP);
     if (!Beq(cpu, 0xceaa)) {
         GUEST_CALL(JsrBody(cpu, 0xceac, ParasolOpenOrClose));
@@ -749,21 +760,21 @@ at_cea7:
         if (!Bpl(cpu, 0xcece)) {
             CmpImm(cpu, 0xced0, PARASOL_FALL);
             if (!Beq(cpu, 0xced3)) {
-                if (Bpl(cpu, 0xced5)) goto at_cedf;
+                if (Bpl(cpu, 0xced5)) goto slow_fall;
                 SetAbs(cpu, 0xced7, VELOCITY_Z, PARASOL_FALL);
                 Bra(cpu, 0xcedd);
             }
         } else {
-        at_cedf:
+        slow_fall:
             AddImm(cpu, 0xcedf, 0xffe8);
             StaAbs(cpu, 0xcee3, VELOCITY_Z);
         }
         LdaAbs(cpu, 0xcee6, HIT_WALL);
-        if (Beq(cpu, 0xcee9)) goto at_cf23;
+        if (Beq(cpu, 0xcee9)) goto steer;
         StzAbs(cpu, 0xceeb, VELOCITY_X);
         StzAbs(cpu, 0xceee, VELOCITY_Y);
         Bra(cpu, 0xcef1);
-        goto at_cf23;
+        goto steer;
     }
     StzAbs(cpu, 0xcef3, AIRBORNE);
     StzAbs(cpu, 0xcef6, VELOCITY_Z);
@@ -781,7 +792,7 @@ at_cea7:
     }
     return Rtl(cpu, 0xcf22);
 
-at_cf23:
+steer:
     /* Two degrees per frame. */
     LdaAbs(cpu, 0xcf23, PAD_HELD);
     AndImm(cpu, 0xcf26, BUTTON_LEFT | BUTTON_RIGHT);
@@ -796,6 +807,7 @@ at_cf23:
 /* $82:CF3B: carry clear: the ground is far enough below, and the parasol opens. Over an air
  * vent or no floor at all it always does. */
 static RecompReturn ParasolOpenOrClose(CpuState *cpu) {
+    enum { ABOVE_FLOOR = 0xb0 };
     LdaAbs(cpu, 0xcf3b, FLOOR_LEVEL);
     OraAbs(cpu, 0xcf3e, FLOOR_FRACTION);
     if (!Beq(cpu, 0xcf41)) {
@@ -806,14 +818,14 @@ static RecompReturn ParasolOpenOrClose(CpuState *cpu) {
             if (!Beq(cpu, 0xcf4e)) {
                 LdaAbs(cpu, 0xcf50, Z_FRACTION);
                 SubAbs(cpu, 0xcf53, FLOOR_FRACTION);
-                StaDp(cpu, 0xcf57, 0xb0);
+                StaDp(cpu, 0xcf57, ABOVE_FLOOR);
                 LdaAbs(cpu, 0xcf59, Z_LEVEL);
                 SbcAbs(cpu, 0xcf5c, FLOOR_LEVEL);
-                if (Bmi(cpu, 0xcf5f)) goto at_cf82;
+                if (Bmi(cpu, 0xcf5f)) goto too_low;
                 if (!Bne(cpu, 0xcf61)) {
-                    LdaDp(cpu, 0xcf63, 0xb0);
+                    LdaDp(cpu, 0xcf63, ABOVE_FLOOR);
                     CmpImm(cpu, 0xcf65, FLOOR_STEP);
-                    if (Bcc(cpu, 0xcf68)) goto at_cf82;
+                    if (Bcc(cpu, 0xcf68)) goto too_low;
                 }
             }
         }
@@ -826,7 +838,7 @@ static RecompReturn ParasolOpenOrClose(CpuState *cpu) {
     SetAbs(cpu, 0xcf7a, ABILITY_TIME, 1);
     Clc(cpu, 0xcf80);
     return Rts(cpu, 0xcf81);
-at_cf82:
+too_low:
     SetAbs(cpu, 0xcf82, ABILITY_STEP, 1);
     LdaLong(cpu, 0xcf88, EFFECT_GRAVITY);
     StaAbs(cpu, 0xcf8c, GRAVITY);
@@ -942,7 +954,7 @@ static RecompReturn WheelFlies(CpuState *cpu) {
     if (!Bne(cpu, 0xd075)) {
         LdaAbs(cpu, 0xd077, HIT_WALL);
         OraAbs(cpu, 0xd07a, HIT_EDGE);
-        if (Beq(cpu, 0xd07d)) goto at_d090;
+        if (Beq(cpu, 0xd07d)) goto flies_on;
     }
     SetAbs(cpu, 0xd07f, ABILITY_TIME, 0xffff);
     StzAbs(cpu, 0xd085, ABILITY_STEP);
@@ -950,7 +962,7 @@ static RecompReturn WheelFlies(CpuState *cpu) {
     StzAbs(cpu, 0xd08b, VELOCITY_X);
     Bra(cpu, 0xd08e);
     return WheelTurnImage(cpu);
-at_d090:
+flies_on:
     /* The first step in the air. */
     LdaAbs(cpu, 0xd090, ABILITY_MODE);
     if (!Beq(cpu, 0xd093)) {
@@ -984,7 +996,7 @@ rolls:
     LdaAbs(cpu, 0xd0af, WATER_FROZEN);
     if (!Bne(cpu, 0xd0b2)) {
         LdaAbs(cpu, 0xd0b4, ON_ICE);
-        if (Beq(cpu, 0xd0b7)) goto at_d0cb;
+        if (Beq(cpu, 0xd0b7)) goto off_ice;
         LdaImm(cpu, 0xd0b9, TASK_ICE_LANDING);
         GUEST_CALL(JslGuest(cpu, 0xd0bc, AT(KdcHleTaskCreateWorld)));
         LdaAbs(cpu, 0xd0c0, LIVE_PLAYER);
@@ -992,7 +1004,7 @@ rolls:
         LdxImm(cpu, 0xd0c6, WHEEL_SPEED);
         Bra(cpu, 0xd0c9);
     } else {
-    at_d0cb:
+    off_ice:
         LdxImm(cpu, 0xd0cb, WHEEL_SPEED);
         GUEST_CALL(JsrBody(cpu, 0xd0ce, IsOnCurrent));
         if (!Bcc(cpu, 0xd0d1)) LdxImm(cpu, 0xd0d3, WHEEL_SPEED_CURRENT);
@@ -1032,7 +1044,8 @@ static RecompReturn WheelEnds(CpuState *cpu) {
     return WheelTurnImage(cpu);
 }
 
-/* $82:D152: $D772/$D774 = what the air takes from a wheel each frame, 200/256 along its heading. */
+/* $82:D152: ABILITY_PUSH_X/Y = what the air takes from a wheel each frame, 200/256 along its
+ * heading. */
 static RecompReturn WheelDrag(CpuState *cpu) {
     LdaAbs(cpu, 0xd152, HEADING);
     GUEST_CALL(JslGuest(cpu, 0xd155, AT(KdcHleCosine)));
@@ -1134,6 +1147,7 @@ static RecompReturn FreezeFlies(CpuState *cpu) {
 /* $82:D208: keep level. The floor may rise to it: then it glides along the ground. Time, B, a
  * wall, a ball or a special floor end the flight. */
 static RecompReturn UfoFlies(CpuState *cpu) {
+    enum { ABOVE_FLOOR = 0xb0 };
     GUEST_RESUMABLE {
     LdaAbs(cpu, 0xd208, ACTIVE_EFFECT);
     if (!Bne(cpu, 0xd20b)) {
@@ -1162,27 +1176,27 @@ static RecompReturn UfoFlies(CpuState *cpu) {
     }
     StzAbs(cpu, 0xd23b, VELOCITY_Z);
     LdaAbs(cpu, 0xd23e, OLD_AIRBORNE);
-    if (Bne(cpu, 0xd241)) goto at_d265;
+    if (Bne(cpu, 0xd241)) goto in_the_air;
     LdaAbs(cpu, 0xd243, FLOOR_LEVEL);
     OraAbs(cpu, 0xd246, FLOOR_FRACTION);
-    if (Beq(cpu, 0xd249)) goto at_d265;
+    if (Beq(cpu, 0xd249)) goto in_the_air;
     LdaAbs(cpu, 0xd24b, Z_FRACTION);
     SubAbs(cpu, 0xd24e, FLOOR_FRACTION);
-    StaDp(cpu, 0xd252, 0xb0);
+    StaDp(cpu, 0xd252, ABOVE_FLOOR);
     LdaAbs(cpu, 0xd254, Z_LEVEL);
     SbcAbs(cpu, 0xd257, FLOOR_FRACTION);
     if (!Bmi(cpu, 0xd25a)) {
-        if (Bne(cpu, 0xd25c)) goto at_d265;
-        LdaDp(cpu, 0xd25e, 0xb0);
+        if (Bne(cpu, 0xd25c)) goto in_the_air;
+        LdaDp(cpu, 0xd25e, ABOVE_FLOOR);
         CmpImm(cpu, 0xd260, FLOOR_STEP);
-        if (!Bcc(cpu, 0xd263)) goto at_d265;
+        if (!Bcc(cpu, 0xd263)) goto in_the_air;
     }
     /* Less than a level above the floor: along the ground. */
     StzAbs(cpu, 0xd235, AIRBORNE);
     JmpAbs(cpu, 0xd238);
     return UfoOnGround(cpu);
 
-at_d265:
+in_the_air:
     /* The floor under the UFO changed its level. */
     LdaAbs(cpu, 0xd265, ELEVATION);
     CmpAbs(cpu, 0xd268, OLD_ELEVATION);
@@ -1191,38 +1205,38 @@ at_d265:
         CmpImm(cpu, 0xd270, 4);
         if (!Bcc(cpu, 0xd273)) {
             CmpImm(cpu, 0xd275, 0xc);
-            if (Bcs(cpu, 0xd278)) goto at_d282;
+            if (Bcs(cpu, 0xd278)) goto compare_height;
             JSR_AWAY(0xd27a, AT(SlopeAheadTest));
-            if (Bne(cpu, 0xd27d)) goto at_d295;
+            if (Bne(cpu, 0xd27d)) goto still_above;
             JmpAbs(cpu, 0xd27f);
         } else {
-        at_d282:
+        compare_height:
             LdaAbs(cpu, 0xd282, Z_LEVEL);
             CmpAbs(cpu, 0xd285, FLOOR_LEVEL);
-            if (Bne(cpu, 0xd288)) goto at_d295;
+            if (Bne(cpu, 0xd288)) goto still_above;
             LdaAbs(cpu, 0xd28a, Z_FRACTION);
             CmpAbs(cpu, 0xd28d, FLOOR_FRACTION);
-            if (Bne(cpu, 0xd290)) goto at_d295;
+            if (Bne(cpu, 0xd290)) goto still_above;
             JmpAbs(cpu, 0xd292);
         }
     } else {
-    at_d295:
+    still_above:
         LdaAbs(cpu, 0xd295, OLD_AIRBORNE);
         if (!Bne(cpu, 0xd298)) {
             LdaAbs(cpu, 0xd29a, Z_FRACTION);
             SubAbs(cpu, 0xd29d, FLOOR_FRACTION);
-            StaDp(cpu, 0xd2a1, 0xb0);
+            StaDp(cpu, 0xd2a1, ABOVE_FLOOR);
             LdaAbs(cpu, 0xd2a3, Z_LEVEL);
             SbcAbs(cpu, 0xd2a6, FLOOR_LEVEL);
             if (!Bne(cpu, 0xd2a9)) {
-                LdaDp(cpu, 0xd2ab, 0xb0);
+                LdaDp(cpu, 0xd2ab, ABOVE_FLOOR);
                 CmpImm(cpu, 0xd2ad, FLOOR_STEP / 2);
-                if (Bcs(cpu, 0xd2b0)) goto at_d2b9;
+                if (Bcs(cpu, 0xd2b0)) goto edge_test;
                 LdaAbs(cpu, 0xd2b2, HEIGHT_CHANGE);
                 if (Beq(cpu, 0xd2b5)) return UfoTouchesGround(cpu);
                 Bra(cpu, 0xd2b7);
             } else {
-            at_d2b9:
+            edge_test:
                 /* From a slope onto flat ground. */
                 LdaAbs(cpu, 0xd2b9, SHAPE);
                 if (!Bne(cpu, 0xd2bc)) {
@@ -1246,9 +1260,9 @@ at_d265:
             GUEST_CALL(JsrBody(cpu, 0xd2de, EndUfoFlightOnB));
             if (Beq(cpu, 0xd2e1)) return Rtl(cpu, 0xd32b);
             /* B: it leaves the ball behind. */
-            SetAbs(cpu, 0xd2e3, ABILITY_MODE, 1);
+            SetAbs(cpu, 0xd2e3, ABILITY_MODE, UFO_LEAVES);
             SetAbs(cpu, 0xd2e9, ABILITY_TIME, 0x3c);
-            LdyImm(cpu, 0xd2ef, 0xfd00);
+            LdyImm(cpu, 0xd2ef, UFO_LEAVES_FALL);
             LdaImm(cpu, 0xd2f2, POSE_UFO_LEAVES);
             Bra(cpu, 0xd2f5);
         } else {
@@ -1258,9 +1272,9 @@ at_d265:
                 SetAbsX(cpu, 0xd2ff, PLAYER_IMAGE, 9);
             }
             /* It crashes. An edge does not change the picture. */
-            SetAbs(cpu, 0xd305, ABILITY_MODE, 2);
+            SetAbs(cpu, 0xd305, ABILITY_MODE, UFO_CRASHES);
             SetAbs(cpu, 0xd30b, ABILITY_TIME, 0xc);
-            LdyImm(cpu, 0xd311, 0xfc00);
+            LdyImm(cpu, 0xd311, UFO_CRASH_FALL);
             LdaImm(cpu, 0xd314, POSE_UFO_CRASH);
         }
         LdxAbs(cpu, 0xd317, LIVE_PLAYER);
@@ -1284,7 +1298,7 @@ leaves:
             if (Bne(cpu, 0xd33c)) goto falls;
         }
         IncAbs(cpu, 0xd33e, ABILITY_MODE);
-        SetAbs(cpu, 0xd341, VELOCITY_Z, 0xfc00);
+        SetAbs(cpu, 0xd341, VELOCITY_Z, UFO_CRASH_FALL);
         LdaImm(cpu, 0xd347, POSE_UFO_CRASH);
         LdxAbs(cpu, 0xd34a, LIVE_PLAYER);
         StaAbsX(cpu, 0xd34d, PLAYER_POSE);
@@ -1298,7 +1312,7 @@ falls:
     LdaAbs(cpu, 0xd359, OLD_AIRBORNE);
     if (!Bne(cpu, 0xd35c)) {
         LdxAbs(cpu, 0xd35e, TURN_PLAYER);
-        SetAbs(cpu, 0xd361, VELOCITY_Z, 0xfd00);
+        SetAbs(cpu, 0xd361, VELOCITY_Z, UFO_LEAVES_FALL);
     }
     LdaAbs(cpu, 0xd367, BALL_CONTACT);
     if (!Beq(cpu, 0xd36a)) {
@@ -1332,7 +1346,7 @@ static RecompReturn UfoOverEdge(CpuState *cpu) {
     AndImm(cpu, 0xd39a, 0xff);
     if (!Beq(cpu, 0xd39d)) {
         CmpImm(cpu, 0xd39f, 0xff);
-        if (Beq(cpu, 0xd3a2)) goto at_d3b9;
+        if (Beq(cpu, 0xd3a2)) goto rise_a_bit;
         LdaAbs(cpu, 0xd3a4, OLD_ELEVATION);
         IncA(cpu, 0xd3a7);
         LdaWordTable(cpu, 0xd3a8, ELEVATION_FRACTIONS);
@@ -1341,7 +1355,7 @@ static RecompReturn UfoOverEdge(CpuState *cpu) {
         StaAbs(cpu, 0xd3b5, Z_LEVEL);
     }
     return Rts(cpu, 0xd3b8);
-at_d3b9:
+rise_a_bit:
     LdaImm(cpu, 0xd3b9, 0x200);
     AddAbs(cpu, 0xd3bc, Z_FRACTION);
     StaAbs(cpu, 0xd3c0, Z_FRACTION);
@@ -1361,7 +1375,7 @@ static RecompReturn SlopeAheadTest(CpuState *cpu) {
     while (Bcs(cpu, 0xd412)) {}
     AslA(cpu, 0xd414);
     Tax(cpu, 0xd415);
-    return JmpTableAway(cpu, 0xd416, 0xd419);
+    return JmpTableAway(cpu, 0xd416, SLOPE_AHEAD_ROUTINES);
 }
 
 /* $82:D429: high at side 2. */
@@ -1443,13 +1457,14 @@ static RecompReturn SlopeHigh12(CpuState *cpu) {
 
 /* $82:D484: A = 1 if the UFO is a quarter level or more above the floor, else 0. */
 static RecompReturn UfoHeightTest(CpuState *cpu) {
+    enum { ABOVE_FLOOR = 0xb0 };
     LdaAbs(cpu, 0xd484, Z_FRACTION);
     SubAbs(cpu, 0xd487, FLOOR_FRACTION);
-    StaDp(cpu, 0xd48b, 0xb0);
+    StaDp(cpu, 0xd48b, ABOVE_FLOOR);
     LdaAbs(cpu, 0xd48d, Z_LEVEL);
     SbcAbs(cpu, 0xd490, FLOOR_LEVEL);
     if (Bne(cpu, 0xd493)) return UfoIsHigh(cpu);
-    LdaDp(cpu, 0xd495, 0xb0);
+    LdaDp(cpu, 0xd495, ABOVE_FLOOR);
     CmpImm(cpu, 0xd497, FLOOR_STEP / 4);
     if (!Bcc(cpu, 0xd49a)) {
         (void)Bcs(cpu, 0xd49c);
@@ -1537,7 +1552,7 @@ static RecompReturn EndUfoFlightOnB(CpuState *cpu) {
             if (!Beq(cpu, 0xd525)) {
                 LdaAbs(cpu, 0xd527, FLOOR_KIND);
                 CmpImm(cpu, 0xd52a, FLOOR_TRANSFORMER);
-                if (Beq(cpu, 0xd52d)) goto at_d542;
+                if (Beq(cpu, 0xd52d)) goto turn_test;
             }
             LdaAbs(cpu, 0xd52f, ABILITY);
             if (!Beq(cpu, 0xd532)) {
@@ -1555,7 +1570,7 @@ static RecompReturn EndUfoFlightOnB(CpuState *cpu) {
             LdaImm(cpu, 0xd53e, 1);
             return Rts(cpu, 0xd541);
         }
-    at_d542:
+    turn_test:
         LdaAbs(cpu, 0xd542, PAD_PRESSED);
         AndImm(cpu, 0xd545, BUTTON_LEFT | BUTTON_RIGHT);
         if (!Beq(cpu, 0xd548)) {
@@ -1595,11 +1610,11 @@ static RecompReturn StoneOnGround(CpuState *cpu) {
     CmpImm(cpu, 0xd5a5, 8);
     if (!Bcc(cpu, 0xd5a8)) {
         CmpImm(cpu, 0xd5aa, 0xc);
-        if (Bcs(cpu, 0xd5ad)) goto at_d5cc;
+        if (Bcs(cpu, 0xd5ad)) goto sit_still;
         LdaAbs(cpu, 0xd5af, ABILITY_PUSH_X);
-        if (Beq(cpu, 0xd5b2)) goto at_d5dd;
+        if (Beq(cpu, 0xd5b2)) goto start_tumbling;
         CmpImm(cpu, 0xd5b4, 6);
-        if (Beq(cpu, 0xd5b7)) goto at_d5cc;
+        if (Beq(cpu, 0xd5b7)) goto sit_still;
         IncAbs(cpu, 0xd5b9, ABILITY_PUSH_X);
         LdaAbs(cpu, 0xd5bc, SURFACE);
         CmpAbs(cpu, 0xd5bf, OLD_SURFACE);
@@ -1608,14 +1623,14 @@ static RecompReturn StoneOnGround(CpuState *cpu) {
             Bra(cpu, 0xd5ca);
         }
     } else {
-    at_d5cc:
+    sit_still:
         LdaAbs(cpu, 0xd5cc, SURFACE);
         StaAbsX(cpu, 0xd5cf, PLAYER_IMAGE);
         SetAbsX(cpu, 0xd5d2, PLAYER_POSE, POSE_STONE);
         StzAbs(cpu, 0xd5d8, ABILITY_PUSH_X);
         Bra(cpu, 0xd5db);
         return Rtl(cpu, 0xd5e8);
-    at_d5dd:
+    start_tumbling:
         LdaAbs(cpu, 0xd5dd, SURFACE);
         CmpAbs(cpu, 0xd5e0, OLD_SURFACE);
         if (!Beq(cpu, 0xd5e3)) IncAbs(cpu, 0xd5e5, ABILITY_PUSH_X);
@@ -1625,6 +1640,7 @@ static RecompReturn StoneOnGround(CpuState *cpu) {
 
 /* $82:D5E9: its picture depends on the speed, and on the half of a belt. */
 static RecompReturn ParasolOnGround(CpuState *cpu) {
+    enum { SPEED = 0xb0 };
     LdaAbs(cpu, 0xd5e9, ACTIVE_EFFECT);
     if (!Beq(cpu, 0xd5ec)) {
         GUEST_CALL(JsrBody(cpu, 0xd5ee, IsCarriedByBelt));
@@ -1632,16 +1648,16 @@ static RecompReturn ParasolOnGround(CpuState *cpu) {
             LdxImm(cpu, 0xd5f3, 0);
             LdaAbs(cpu, 0xd5f6, VELOCITY_X);
             NegateIfMinus(cpu, 0xd5f9);
-            StaDp(cpu, 0xd5ff, 0xb0);
+            StaDp(cpu, 0xd5ff, SPEED);
             LdaAbs(cpu, 0xd601, VELOCITY_Y);
             NegateIfMinus(cpu, 0xd604);
-            CmpDp(cpu, 0xd60a, 0xb0);
-            if (!Bcs(cpu, 0xd60c)) LdaDp(cpu, 0xd60e, 0xb0);
+            CmpDp(cpu, 0xd60a, SPEED);
+            if (!Bcs(cpu, 0xd60c)) LdaDp(cpu, 0xd60e, SPEED);
             CmpImm(cpu, 0xd610, 0x200);
-            if (Bcs(cpu, 0xd613)) goto at_d618;
+            if (Bcs(cpu, 0xd613)) goto show;
         }
         LdxImm(cpu, 0xd615, 2);
-    at_d618:
+    show:
         Txa(cpu, 0xd618);
         StaAbs(cpu, 0xd619, ABILITY_PHASE);
         LdxAbs(cpu, 0xd61c, LIVE_PLAYER);
@@ -1686,6 +1702,7 @@ static RecompReturn NeedleOnGround(CpuState *cpu) {
 
 /* $82:D65F: left and right curve its path. Pictures follow the speed. A wall sends it back. */
 static RecompReturn TornadoOnGround(CpuState *cpu) {
+    enum { SPEED = 0xb0 };
     LdaAbs(cpu, 0xd65f, ACTIVE_EFFECT);
     if (!Bne(cpu, 0xd662)) {
         JmpAbs(cpu, 0xd664);
@@ -1694,7 +1711,7 @@ static RecompReturn TornadoOnGround(CpuState *cpu) {
     LdaAbs(cpu, 0xd667, ABILITY_TIME);
     if (!Beq(cpu, 0xd66a)) {
         JmpAbs(cpu, 0xd66c);
-        goto at_d76b;
+        goto thrown_back;
     }
     LdaAbs(cpu, 0xd66f, AIRBORNE);
     if (!Bne(cpu, 0xd672)) {
@@ -1703,34 +1720,34 @@ static RecompReturn TornadoOnGround(CpuState *cpu) {
         AndImm(cpu, 0xd677, BUTTON_LEFT);
         if (!Beq(cpu, 0xd67a)) {
             CmpAbs(cpu, 0xd67c, ABILITY_STEP);
-            if (Beq(cpu, 0xd67f)) goto at_d69f;
+            if (Beq(cpu, 0xd67f)) goto curve;
             StaAbs(cpu, 0xd681, ABILITY_STEP);
-            LdaImm(cpu, 0xd684, 0x600);
+            LdaImm(cpu, 0xd684, TORNADO_SPIN_LEFT);
             Bra(cpu, 0xd687);
         } else {
             LdaAbs(cpu, 0xd689, PAD_HELD);
             AndImm(cpu, 0xd68c, BUTTON_RIGHT);
-            if (Beq(cpu, 0xd68f)) goto at_d6a5;
+            if (Beq(cpu, 0xd68f)) goto no_steering;
             CmpAbs(cpu, 0xd691, ABILITY_STEP);
-            if (Beq(cpu, 0xd694)) goto at_d69f;
+            if (Beq(cpu, 0xd694)) goto curve;
             StaAbs(cpu, 0xd696, ABILITY_STEP);
-            LdaImm(cpu, 0xd699, 0xfa00);
+            LdaImm(cpu, 0xd699, TORNADO_SPIN_RIGHT);
         }
         StaAbs(cpu, 0xd69c, SPIN_X);
-    at_d69f:
+    curve:
         GUEST_CALL(JslGuest(cpu, 0xd69f, AT(KdcHleBallSpinCurveTurn)));
         Bra(cpu, 0xd6a3);
-        goto at_d6a8;
-    at_d6a5:
+        goto obstacles;
+    no_steering:
         StzAbs(cpu, 0xd6a5, ABILITY_STEP);
     }
-at_d6a8:
+obstacles:
     LdaAbs(cpu, 0xd6a8, HIT_WALL);
     OraAbs(cpu, 0xd6ab, HIT_EDGE);
     OraAbs(cpu, 0xd6ae, SPECIAL_FLOOR_EVENT);
     if (!Beq(cpu, 0xd6b1)) {
         JmpAbs(cpu, 0xd6b3);
-        goto at_d72e;
+        goto bounce_back;
     }
     /* Standing still, it is over. */
     LdaAbs(cpu, 0xd6b6, VELOCITY_X);
@@ -1755,16 +1772,16 @@ at_d6a8:
         LdaAbs(cpu, 0xd6e8, VELOCITY_X);
         NegateIfMinus(cpu, 0xd6eb);
         Tax(cpu, 0xd6f1);
-        StaDp(cpu, 0xd6f2, 0xb0);
+        StaDp(cpu, 0xd6f2, SPEED);
         LdaAbs(cpu, 0xd6f4, VELOCITY_Y);
         NegateIfMinus(cpu, 0xd6f7);
-        CmpDp(cpu, 0xd6fd, 0xb0);
+        CmpDp(cpu, 0xd6fd, SPEED);
         if (!Bcc(cpu, 0xd6ff)) Tax(cpu, 0xd701);
-        StxDp(cpu, 0xd702, 0xb0);
+        StxDp(cpu, 0xd702, SPEED);
         LdxImm(cpu, 0xd704, 0);
         for (;;) {
             LdaLongX(cpu, 0xd707, TORNADO_SPEED_LIMITS);
-            CmpDp(cpu, 0xd70b, 0xb0);
+            CmpDp(cpu, 0xd70b, SPEED);
             if (Bcc(cpu, 0xd70d)) break;
             Inx(cpu, 0xd70f);
             Inx(cpu, 0xd710);
@@ -1783,7 +1800,7 @@ at_d6a8:
     StaAbsX(cpu, 0xd72a, PLAYER_POSE);
     return Rtl(cpu, 0xd72d);
 
-at_d72e:
+bounce_back:
     /* Thrown back for eight frames at four times its speed; keep the size of the old
      * velocity. */
     LdaAbs(cpu, 0xd72e, VELOCITY_X);
@@ -1809,7 +1826,7 @@ at_d72e:
     Bra(cpu, 0xd769);
     return Rtl(cpu, 0xd72d);
 
-at_d76b:
+thrown_back:
     /* After that, back to the old speed. */
     DecAbs(cpu, 0xd76b, ABILITY_TIME);
     if (!Bne(cpu, 0xd76e)) {
@@ -1859,13 +1876,13 @@ static RecompReturn WheelOnGround(CpuState *cpu) {
         LdaAbs(cpu, 0xd7df, ON_ICE);
         if (!Beq(cpu, 0xd7e2)) {
             CmpAbs(cpu, 0xd7e4, ABILITY_PHASE);
-            if (Beq(cpu, 0xd7e7)) goto at_d7f6;
+            if (Beq(cpu, 0xd7e7)) goto rolls_on;
             LdaImm(cpu, 0xd7e9, TASK_ICE_TRAIL);
             GUEST_CALL(JslGuest(cpu, 0xd7ec, AT(KdcHleTaskCreateWorld)));
             LdaAbs(cpu, 0xd7f0, ON_ICE);
         }
         StaAbs(cpu, 0xd7f3, ABILITY_PHASE);
-    at_d7f6:
+    rolls_on:
         LdxAbs(cpu, 0xd7f6, LIVE_PLAYER);
         SetAbsX(cpu, 0xd7f9, PLAYER_POSE, POSE_WHEEL);
         GUEST_CALL(JsrBody(cpu, 0xd7ff, WheelOnCurrent));
@@ -1911,9 +1928,9 @@ static RecompReturn FreezeOnGround(CpuState *cpu) {
         AndImm(cpu, 0xd844, 0xffff);
         Bra(cpu, 0xd847);
     } else {
-        OraAbs(cpu, 0xd849, 0xd87c);
-        OraAbs(cpu, 0xd84c, 0xd880);
-        OraAbs(cpu, 0xd84f, 0xd884);
+        OraAbs(cpu, 0xd849, PLAYER_VELOCITY_X + PLAYER_2);
+        OraAbs(cpu, 0xd84c, PLAYER_VELOCITY_Y + PLAYER_2);
+        OraAbs(cpu, 0xd84f, PLAYER_VELOCITY_Z + PLAYER_2);
     }
     if (!Bne(cpu, 0xd852)) {
         LdaAbs(cpu, 0xd854, WATER_FROZEN);
@@ -1956,8 +1973,8 @@ static RecompReturn UfoOnGround(CpuState *cpu) {
     StaAbsX(cpu, 0xd8a8, PLAYER_IMAGE);
     LdaAbs(cpu, 0xd8ab, ABILITY_MODE);
     if (!Beq(cpu, 0xd8ae)) {
-        CmpImm(cpu, 0xd8b0, 1);
-        if (Bne(cpu, 0xd8b3)) goto at_d8f4;
+        CmpImm(cpu, 0xd8b0, UFO_LEAVES);
+        if (Bne(cpu, 0xd8b3)) goto crashes;
         Bra(cpu, 0xd8b5);
         return AbilityEnds(cpu);
     }
@@ -1970,11 +1987,11 @@ static RecompReturn UfoOnGround(CpuState *cpu) {
             SetAbs(cpu, 0xd8c6, AIRBORNE, 1);
             return Rtl(cpu, 0xd8cc);
         }
-        SetAbs(cpu, 0xd8cd, ABILITY_MODE, 1);
+        SetAbs(cpu, 0xd8cd, ABILITY_MODE, UFO_LEAVES);
         LdaImm(cpu, 0xd8d3, POSE_UFO_LEAVES);
         Bra(cpu, 0xd8d6);
     } else {
-        SetAbs(cpu, 0xd8d8, ABILITY_MODE, 2);
+        SetAbs(cpu, 0xd8d8, ABILITY_MODE, UFO_CRASHES);
         SetAbs(cpu, 0xd8de, ABILITY_TIME, 0xf);
         LdaImm(cpu, 0xd8e4, POSE_UFO_CRASH);
     }
@@ -1983,7 +2000,7 @@ static RecompReturn UfoOnGround(CpuState *cpu) {
     StzAbs(cpu, 0xd8ed, VELOCITY_X);
     StzAbs(cpu, 0xd8f0, VELOCITY_Y);
     return Rtl(cpu, 0xd8f3);
-at_d8f4:
+crashes:
     DecAbs(cpu, 0xd8f4, ABILITY_COUNT);
     DecAbs(cpu, 0xd8f7, ABILITY_TIME);
     if (Bne(cpu, 0xd8fa)) return Rtl(cpu, 0xd922);
@@ -2126,11 +2143,11 @@ static RecompReturn AbilityAnnounce(CpuState *cpu) {
     IncAbsX(cpu, 0xd9ec, PLAYER_MISSES);
     LdxAbs(cpu, 0xd9ef, TURN_PLAYER);
     LdaAbs(cpu, 0xd9f2, LAST_EFFECT);
-    CmpImm(cpu, 0xd9f5, 0xb);
+    CmpImm(cpu, 0xd9f5, ABILITY_COUNT_ALL);
     while (Bcs(cpu, 0xd9f8)) {}
     AslA(cpu, 0xd9fa);
     Tax(cpu, 0xd9fb);
-    return JmpTableAway(cpu, 0xd9fc, 0xd9ff);
+    return JmpTableAway(cpu, 0xd9fc, ANNOUNCE_ROUTINES);
 }
 
 /* $82:DA15: with a task of its own. */
@@ -2174,8 +2191,9 @@ static RecompReturn AnnounceWait(CpuState *cpu) {
 
 /* $82:DA51: the buttons that change the next bounce, for the player on turn: A makes it
  * livelier, Y deadens it. A press counts for 15 frames in the air or 3 on the ground, and 22
- * must pass before the next one. Not zero: $DA76 is valid. */
+ * must pass before the next one. Not zero: ROLL_MODE is valid. */
 static RecompReturn BounceControl(CpuState *cpu) {
+    enum { SPEED = 0xb0 };
     LdaAbs(cpu, 0xda51, LIVE_PLAYER_INDEX);
     CmpAbs(cpu, 0xda54, TURN);
     if (!Beq(cpu, 0xda57)) return Rts(cpu, 0xda59);
@@ -2189,9 +2207,9 @@ static RecompReturn BounceControl(CpuState *cpu) {
     LdaAbs(cpu, 0xda66, SINKING);
     if (!Beq(cpu, 0xda69)) return Rts(cpu, 0xda6b);
     /* A press is being timed. */
-    LdaAbs(cpu, 0xda6c, BRAKE_TIME);
+    LdaAbs(cpu, 0xda6c, ROLL_MODE_WAIT);
     if (!Beq(cpu, 0xda6f)) {
-        DecAbs(cpu, 0xda71, BRAKE_TIME);
+        DecAbs(cpu, 0xda71, ROLL_MODE_WAIT);
         DecAbs(cpu, 0xda74, ROLL_MODE_TIME);
         if (!Bpl(cpu, 0xda77)) {
             IncAbs(cpu, 0xda79, ROLL_MODE_TIME);
@@ -2213,11 +2231,11 @@ static RecompReturn BounceControl(CpuState *cpu) {
             if (!Beq(cpu, 0xda9e)) {
                 LdaAbs(cpu, 0xdaa0, SPIN_Y);
                 OraAbs(cpu, 0xdaa3, SPIN_X);
-                if (Bne(cpu, 0xdaa6)) goto at_dab1;
+                if (Bne(cpu, 0xdaa6)) goto puff;
             }
             LdxAbs(cpu, 0xdaa8, LIVE_PLAYER);
             SetAbsX(cpu, 0xdaab, PLAYER_POSE, POSE_BOUNCING);
-        at_dab1:
+        puff:
             GUEST_CALL(CreateTask(cpu, 0xdab1, TASK_BRAKE_PUFF));
             LdaAbs(cpu, 0xdab8, LIVE_PLAYER);
             StaAbsY(cpu, 0xdabb, TASK_WORD_B);
@@ -2243,41 +2261,42 @@ static RecompReturn BounceControl(CpuState *cpu) {
         StaAbs(cpu, 0xdae0, ROLL_MODE);
         StyAbs(cpu, 0xdae3, ROLL_MODE_TIME);
         LdyImm(cpu, 0xdae6, 0x16);
-        StyAbs(cpu, 0xdae9, BRAKE_TIME);
+        StyAbs(cpu, 0xdae9, ROLL_MODE_WAIT);
         /* Too fast to control. */
         LdaAbs(cpu, 0xdaec, VELOCITY_X);
         NegateIfMinus(cpu, 0xdaef);
-        StaDp(cpu, 0xdaf5, 0xb0);
+        StaDp(cpu, 0xdaf5, SPEED);
         LdaAbs(cpu, 0xdaf7, VELOCITY_Y);
         NegateIfMinus(cpu, 0xdafa);
-        AddDp(cpu, 0xdb00, 0xb0);
+        AddDp(cpu, 0xdb00, SPEED);
         CmpImm(cpu, 0xdb03, 0x3001);
         if (!Bcs(cpu, 0xdb06)) {
             LdaAbs(cpu, 0xdb08, VELOCITY_Z);
             NegateIfMinus(cpu, 0xdb0b);
             CmpImm(cpu, 0xdb11, 0x3801);
             if (Bcc(cpu, 0xdb14)) {
-                LdaAbs(cpu, 0xdb1c, BRAKE_TIME);
+                LdaAbs(cpu, 0xdb1c, ROLL_MODE_WAIT);
                 return Rts(cpu, 0xdb1f);
             }
         }
         SetAbs(cpu, 0xdb16, ROLL_MODE, 0xffff);
     }
-    LdaAbs(cpu, 0xdb1c, BRAKE_TIME);
+    LdaAbs(cpu, 0xdb1c, ROLL_MODE_WAIT);
     return Rts(cpu, 0xdb1f);
 }
 
 /* $82:DB20: on a bounce add the chosen part of each velocity to it. */
 static RecompReturn BounceChange(CpuState *cpu) {
+    enum { CHANGE = 0x00 };
     LdaAbs(cpu, 0xdb20, LANDED);
     OraAbs(cpu, 0xdb23, HIT_WALL);
     OraAbs(cpu, 0xdb26, HIT_EDGE);
     if (!Beq(cpu, 0xdb29)) {
-        /* $DA76 is 0 for A, 2 for Y and negative for none. */
+        /* ROLL_MODE is 0 for A, 2 for Y and negative for none. */
         LdxAbs(cpu, 0xdb2b, ROLL_MODE);
         if (!Bmi(cpu, 0xdb2e)) {
             LdaLongX(cpu, 0xdb30, BOUNCE_CHANGES);
-            StaDp(cpu, 0xdb34, 0x00);
+            StaDp(cpu, 0xdb34, CHANGE);
             Tax(cpu, 0xdb36);
             LdaAbs(cpu, 0xdb37, VELOCITY_X);
             if (!Beq(cpu, 0xdb3a)) {
@@ -2288,7 +2307,7 @@ static RecompReturn BounceChange(CpuState *cpu) {
             }
             LdaAbs(cpu, 0xdb4a, VELOCITY_Y);
             if (!Beq(cpu, 0xdb4d)) {
-                LdxDp(cpu, 0xdb4f, 0x00);
+                LdxDp(cpu, 0xdb4f, CHANGE);
                 GUEST_CALL(JslGuest(cpu, 0xdb51, AT(KdcHleMultiplySignedByByte)));
                 LdaAbs(cpu, 0xdb55, PRODUCT_MID);
                 AddAbs(cpu, 0xdb58, VELOCITY_Y);
@@ -2296,7 +2315,7 @@ static RecompReturn BounceChange(CpuState *cpu) {
             }
             LdaAbs(cpu, 0xdb5f, VELOCITY_Z);
             if (!Beq(cpu, 0xdb62)) {
-                LdxDp(cpu, 0xdb64, 0x00);
+                LdxDp(cpu, 0xdb64, CHANGE);
                 GUEST_CALL(JslGuest(cpu, 0xdb66, AT(KdcHleMultiplySignedByByte)));
                 LdaAbs(cpu, 0xdb6a, PRODUCT_MID);
                 AddAbs(cpu, 0xdb6d, VELOCITY_Z);

@@ -24,26 +24,74 @@
 
 enum {
     /* Memory and tables. */
-   BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88,
-   BATTLE_STAGE = 0x69c4, 
-   BOSS_BODY = 0xed11, BOSS_BODY_SECOND = 0xed13,
+    POINT_X = 0x40, POINT_Z = 0x48,         /* point to project: fraction and cell of each */
+    DP_LAYOUT = 0xc0, DP_TASK_ENTRY = 0xde, DP_TASK_ENTRY_BANK = 0xe0,
+    FRAME_COUNTER = 0x4e, BG_SCROLL_X = 0x86, BG_SCROLL_Y = 0x88, PALETTES_CHANGED = 0xa0,
+    COLOR_73 = 0x04e6, COLOR_76 = 0x04ec, COLOR_78 = 0x04f0, BATTLE_STAGE = 0x69c4,
+    BOSS_BODY = 0xed11, BOSS_BODY_SECOND = 0xed13,
     BOSS_BODY_THIRD = 0xed15, BOSS_SHADOW = 0xed17, BOSS_BUCKET = 0xed19,
-   BOSS_SHADOW_X = 0xed27, BOSS_SHADOW_Y = 0xed29, 
-   BOSS_VELOCITY_X = 0xed3b, BOSS_VELOCITY_Y = 0xed3d,
-   BOSS_VELOCITY_Z = 0xed3f, 
-   STAGE_TIMES = 0x878951, MINION_INTERVALS = 0x878959,
+    BOSS_SHADOW_X = 0xed27, BOSS_SHADOW_Y = 0xed29,
+    BOSS_VELOCITY_X = 0xed3b, BOSS_VELOCITY_Y = 0xed3d, BOSS_VELOCITY_Z = 0xed3f,
+    SKY_SCROLL_TABLE = 0xa75c, SKY_SCROLL_TABLE_END = 0xa9fc,   /* three bytes a line */
+    FLOOR_COLOR_ORDER = 0x878689,           /* steps of FLOOR_COLORS, $FF at the end */
+    STAGE_TIMES = 0x878951, MINION_INTERVALS = 0x878959,
     GAIT_STEPS = 0x878969, GAIT_DELAYS = 0x878979, MINION_KINDS = 0x878989,
     GAIT_SPEEDS = 0x878999, KNOCK_SPEEDS = 0x8789a9, KNOCK_BRAKES = 0x8789c9,
     MINION_TASK_TYPES = 0x878b7b, BOSS_ARMS = 0x878b7f, BOSS_PALETTES = 0x878b83,
+    WON_COLOR_ORDER = 0x878a20,             /* steps of WON_COLORS, $FF at the end */
     EXPLOSION_PLACES_X = 0x879216, EXPLOSION_PLACES_Y = 0x879226, BOSS_PART_UPLOADS = 0x87ea24,
-   DEDEDE_POSES = 0x87ebe4, 
+    DEDEDE_POSES = 0x87ebe4, DIGIT_LAYOUTS = 0x89b247,
+    FLOOR_COLORS = 0x98edc4, WON_COLORS = 0x98ede4,
 
     /* Values. */
     MINION_GONE = 3, BATTLE_STAGES = 4, DEDEDE_POSE_COUNT = 0x24, BUTTON_X = 0x40,
     SOUND_BOSS_QUICK_STEP = 0x40, SOUND_BOSS_HIT = 0x41, SONG_BATTLE = 0x9a,
     SONG_BOSS_NEAR = 0x9b, SONG_BOSS_ENTERS = 0x9c, TASK_BATTLE_BOSS = 0xd9,
     TASK_BATTLE_HIT_FLASH = 0xda, TASK_BATTLE_BOSS_PARTS = 0xdb, TASK_BATTLE_EXPLOSION = 0xe0,
-    MINION_VANISH_PC = 0x950b,
+    PALETTE_DEDEDE = 0x1b, SLEEP_LONG = 0x7fff,
+
+    /* Pictures of the first part; an odd number asks for the upload. */
+    PART_A_NORMAL = 1, PART_A_HIT = 3, PART_A_QUICK_GAIT = 5,
+
+    /* Sprite layouts in bank $89, and the colors of a hit in bank $98. */
+    DEDEDE_LAYOUTS = 0xb34b, LAYOUTS_EXPLOSION = 0xb37b, LAYOUT_BOSS_SHADOW = 0xc4c8,
+    LAYOUT_BOSS_BODY = 0xc4f0, LAYOUT_BOSS_ARMS = 0xc58b, LAYOUT_HIT_FLASH_1 = 0xc5ae,
+    LAYOUT_HIT_FLASH_2 = 0xc5cc, LAYOUT_HIT_FLASH_3 = 0xc5ea, LAYOUT_HIT_FLASH_4 = 0xc608,
+    LAYOUT_LIVES_PANEL = 0xc653, BOSS_HIT_COLORS = 0xeb84,
+
+    /* Compressed pictures, and their places in $7F when decoded. */
+    MACHINE_STREAM_A = 0x8eec7f, MACHINE_STREAM_B = 0x8d9400, DEDEDE_STREAM = 0x8fe6a4,
+    MACHINE_PICTURES_A = 0x7800, MACHINE_PICTURES_B = 0xe000, DEDEDE_PICTURES = 0x1fc0,
+};
+
+#define STREAM_PLACE(stream) ((uint16_t)(stream))
+#define STREAM_BANK(stream) ((uint16_t)((uint32_t)(stream) >> 16))
+
+/* Work words of the tasks. */
+enum {
+    /* BattleBossTask while the battle lasts. */
+    BOSS_STAGE_TIME = TASK_WORD_B,          /* frames left of BATTLE_STAGE */
+    BOSS_BRAKE = TASK_WORD_C,               /* taken off the speed of the knock-back each frame */
+    BOSS_ARMS_TIME = TASK_WORD_E,           /* frames left with the other arms */
+    BOSS_GAIT = TASK_WORD_F,                /* 0 slow, 2 quick */
+    BOSS_STEP_TIME = TASK_WORD_G,           /* frames to the next step */
+    BOSS_INTERVAL_INDEX = TASK_WORD_H,      /* into MINION_INTERVALS; stays 0 */
+    BOSS_MINION_TIME = TASK_WORD_I,         /* frames to the next small machine */
+    BOSS_STEPS_LEFT = TASK_WORD_J,          /* of the gait */
+    BOSS_IS_NEAR = TASK_CLONE_PARENT,       /* 1: the music for a near machine plays */
+    BOSS_UNUSED_SWITCH = TASK_SPEED,
+    /* The same task when the machine has won. */
+    WON_COLOR_TIME = TASK_WORD_F, WON_COLOR_STEP = TASK_WORD_J,
+    /* The same task when the machine is destroyed. */
+    BOSS_SIGNAL = TASK_WORD_B,              /* set by BattleRun, and by the task at its end */
+    EXPLOSION_TIME = TASK_WORD_A,           /* frames to the next explosion */
+    FLICKER_TIMES = TASK_WORD_C, FLICKER_FRAMES = TASK_WORD_D,
+    /* BattleDisplayTask. */
+    FLOOR_COLOR_TIME = TASK_WORD_B, FLOOR_COLOR_STEP = TASK_WORD_A,
+    /* BattleHitFlashTask. */
+    HIT_COLORS_ON = TASK_WORD_B,
+    /* The small machines, src/decomp_battle_minions.c. */
+    MINION_PATH = TASK_WORD_A, MINION_SPEED_ROW = TASK_WORD_C,
 };
 
 static RecompReturn BattleBossStop(CpuState *cpu);
@@ -58,11 +106,11 @@ static RecompReturn BattleDededeDraw(CpuState *cpu);
 /* $87:85BD: Task $DE: the lives in the corner, the sky and the cycling colors of the battle.
  * All in its draw routine. */
 static RecompReturn BattleDisplayTask(CpuState *cpu) {
-    SetAbsY(cpu, 0x85bd, TASK_WORD_B, 0xffff);
-    StaAbsY(cpu, 0x85c3, TASK_WORD_A);
+    SetAbsY(cpu, 0x85bd, FLOOR_COLOR_TIME, 0xffff);
+    StaAbsY(cpu, 0x85c3, FLOOR_COLOR_STEP);
     SetTaskDraw(cpu, 0x85c6, AT(BattleDisplayDraw));
     LdyDp(cpu, 0x85d2, DP_TASK);
-    SetAbsY(cpu, 0x85d4, TASK_DELAY, 0x7fff);
+    SetAbsY(cpu, 0x85d4, TASK_DELAY, SLEEP_LONG);
     SetTaskResumeHere(cpu, 0x85da, BattleDisplayTask);
     return Rtl(cpu, 0x85e6);
 }
@@ -71,12 +119,13 @@ static RecompReturn BattleDisplayTask(CpuState *cpu) {
  * digits with their panel, and every six frames set two colors, probably of the floor, to
  * the next step of a cycle. */
 static RecompReturn BattleDisplayDraw(CpuState *cpu) {
-    LdaAbs(cpu, 0x85e7, 0x4e);
+    enum { TENS = 0x43, ONES = 0x44 };
+    LdaAbs(cpu, 0x85e7, FRAME_COUNTER);
     AndImm(cpu, 0x85ea, 1);
     if (!Beq(cpu, 0x85ed)) {
         /* One word of every entry in the sky's table, 224 lines. */
-        LdaImm(cpu, 0x85ef, 0xa9fc);
-        SubImm(cpu, 0x85f2, 0xa75c);
+        LdaImm(cpu, 0x85ef, SKY_SCROLL_TABLE_END);
+        SubImm(cpu, 0x85f2, SKY_SCROLL_TABLE);
         Tax(cpu, 0x85f6);
         Sep(cpu, 0x85f7, 0x20);
         do {
@@ -91,32 +140,32 @@ static RecompReturn BattleDisplayDraw(CpuState *cpu) {
     LdaAbs(cpu, 0x8603, LIVES);
     GUEST_CALL(JslBody(cpu, 0x8606, NumberToDigits));
     SetAbs(cpu, 0x860a, SPRITE_PRIORITY, 0);
-    LdaDp(cpu, 0x8610, 0x43);
+    LdaDp(cpu, 0x8610, TENS);
     AndImm(cpu, 0x8612, 0xff);
-    LdaWordTable(cpu, 0x8615, 0x89b247);
+    LdaWordTable(cpu, 0x8615, DIGIT_LAYOUTS);
     LdxImm(cpu, 0x861b, 0xdf);
     LdyImm(cpu, 0x861e, 0xc2);
     GUEST_CALL(JslGuest(cpu, 0x8621, AT(KdcSpriteQueueEnqueueStaged)));
-    LdaDp(cpu, 0x8625, 0x44);
+    LdaDp(cpu, 0x8625, ONES);
     AndImm(cpu, 0x8627, 0xff);
-    LdaWordTable(cpu, 0x862a, 0x89b247);
+    LdaWordTable(cpu, 0x862a, DIGIT_LAYOUTS);
     LdxImm(cpu, 0x8630, 0xe7);
     LdyImm(cpu, 0x8633, 0xc2);
     GUEST_CALL(JslGuest(cpu, 0x8636, AT(KdcSpriteQueueEnqueueStaged)));
-    LdaImm(cpu, 0x863a, 0xc653);
+    LdaImm(cpu, 0x863a, LAYOUT_LIVES_PANEL);
     LdxImm(cpu, 0x863d, 0xd8);
     LdyImm(cpu, 0x8640, 0xc0);
     GUEST_CALL(JslGuest(cpu, 0x8643, AT(KdcSpriteQueueEnqueueStaged)));
     /* Time for the next colors? */
     LdyDp(cpu, 0x8647, DP_TASK);
-    DecTask(cpu, 0x8649, TASK_WORD_B);
+    DecTask(cpu, 0x8649, FLOOR_COLOR_TIME);
     if (!Bpl(cpu, 0x864d)) {
-        LdaAbsY(cpu, 0x864f, TASK_WORD_A);
+        LdaAbsY(cpu, 0x864f, FLOOR_COLOR_STEP);
         IncA(cpu, 0x8652);
         for (;;) {
-            StaAbsY(cpu, 0x8653, TASK_WORD_A);
+            StaAbsY(cpu, 0x8653, FLOOR_COLOR_STEP);
             Tax(cpu, 0x8656);
-            LdaLongX(cpu, 0x8657, 0x878689);
+            LdaLongX(cpu, 0x8657, FLOOR_COLOR_ORDER);
             AndImm(cpu, 0x865b, 0xff);
             CmpImm(cpu, 0x865e, 0xff);
             if (Bne(cpu, 0x8661)) break;
@@ -125,49 +174,47 @@ static RecompReturn BattleDisplayDraw(CpuState *cpu) {
         }
         /* Two colors a step. */
         AslA(cpu, 0x8668);
-        LdaWordTable(cpu, 0x8669, 0x98edc4);
-        StaAbs(cpu, 0x866f, 0x04e6);
-        LdaLongX(cpu, 0x8672, 0x98edc6);
-        StaAbs(cpu, 0x8676, 0x04f0);
+        LdaWordTable(cpu, 0x8669, FLOOR_COLORS);
+        StaAbs(cpu, 0x866f, COLOR_73);
+        LdaLongX(cpu, 0x8672, FLOOR_COLORS + 2);
+        StaAbs(cpu, 0x8676, COLOR_78);
         LdaImm(cpu, 0x8679, 1);
-        OraAbs(cpu, 0x867c, 0xa0);
-        StaAbs(cpu, 0x867f, 0xa0);
-        SetAbsY(cpu, 0x8682, TASK_WORD_B, 5);
+        OraAbs(cpu, 0x867c, PALETTES_CHANGED);
+        StaAbs(cpu, 0x867f, PALETTES_CHANGED);
+        SetAbsY(cpu, 0x8682, FLOOR_COLOR_TIME, 5);
     }
     return Rtl(cpu, 0x8688);
 }
 
-/* $87:869B: Task $D9: the machine from the start of the battle to its end. TASK_WORD_B =
- * frames left of the stage, TASK_WORD_F = gait (0 or 2), TASK_WORD_J = steps left in it,
- * TASK_WORD_G = frames to the next step, TASK_WORD_H and TASK_WORD_I = the clock of the
- * small machines, TASK_WORD_C = braking after a hit. Goes on after the battle as the scene
- * of victory or defeat. */
+/* $87:869B: Task $D9: the machine from the start of the battle to its end. Goes on after
+ * the battle as the scene of victory or defeat. */
 static RecompReturn BattleBossTask(CpuState *cpu) {
+    enum { FORCE = 0xb0, BRAKE = 0xb0, BACK_FRACTION = 0xb2, BACK_CELL = 0xb4 };
     GUEST_RESUMABLE {
     /* Stage 0, at rest, slow gait. */
     StzAbs(cpu, 0x869b, BATTLE_STAGE);
     LdaLong(cpu, 0x869e, STAGE_TIMES);
-    StaAbsY(cpu, 0x86a2, TASK_WORD_B);
-    StzAbsX(cpu, 0x86a5, TASK_CLONE_PARENT);
-    StzAbsX(cpu, 0x86a8, TASK_SPEED);
+    StaAbsY(cpu, 0x86a2, BOSS_STAGE_TIME);
+    StzAbsX(cpu, 0x86a5, BOSS_IS_NEAR);
+    StzAbsX(cpu, 0x86a8, BOSS_UNUSED_SWITCH);
     GUEST_CALL(JsrBody(cpu, 0x86ab, BattleBossStop));
     StzAbs(cpu, 0x86ae, BOSS_READY);
     SetAbs(cpu, 0x86b1, BOSS_BUCKET, 4);
-    StzAbsX(cpu, 0x86b7, TASK_WORD_H);
+    StzAbsX(cpu, 0x86b7, BOSS_INTERVAL_INDEX);
     /* The first small machine comes after MINION_INTERVALS. */
     LdaLong(cpu, 0x86ba, MINION_INTERVALS);
-    StaAbsY(cpu, 0x86be, TASK_WORD_I);
-    StzAbsX(cpu, 0x86c1, TASK_WORD_E);
-    SetAbsY(cpu, 0x86c4, TASK_WORD_F, 0);
+    StaAbsY(cpu, 0x86be, BOSS_MINION_TIME);
+    StzAbsX(cpu, 0x86c1, BOSS_ARMS_TIME);
+    SetAbsY(cpu, 0x86c4, BOSS_GAIT, 0);
     LdaLong(cpu, 0x86ca, GAIT_STEPS);
-    StaAbsY(cpu, 0x86ce, TASK_WORD_J);
+    StaAbsY(cpu, 0x86ce, BOSS_STEPS_LEFT);
     LdaLong(cpu, 0x86d1, GAIT_DELAYS);
-    StaAbsY(cpu, 0x86d5, TASK_WORD_G);
+    StaAbsY(cpu, 0x86d5, BOSS_STEP_TIME);
     SetTaskUpdate(cpu, 0x86d8, AT(BattleBossUpdate));
     SetTaskDraw(cpu, 0x86e4, AT(BattleBossDraw));
     for (;;) {
         /* Not yet time for a step. */
-        DecAbsX(cpu, 0x86f0, TASK_WORD_G);
+        DecAbsX(cpu, 0x86f0, BOSS_STEP_TIME);
         if (!Beq(cpu, 0x86f3)) {
             JmpAbs(cpu, 0x86f5);
         } else {
@@ -175,7 +222,7 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
             LdaAbs(cpu, 0x86f8, BATTLE_STAGE);
             AslA(cpu, 0x86fb);
             AslA(cpu, 0x86fc);
-            AddAbsY(cpu, 0x86fd, TASK_WORD_F);
+            AddAbsY(cpu, 0x86fd, BOSS_GAIT);
             Tax(cpu, 0x8701);
             LdaLongX(cpu, 0x8702, GAIT_SPEEDS);
             StaAbs(cpu, 0x8706, BOSS_VELOCITY_Y);
@@ -187,18 +234,18 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
             }
             /* After so many steps change the gait. */
             LdyDp(cpu, 0x8711, DP_TASK);
-            DecTask(cpu, 0x8713, TASK_WORD_J);
+            DecTask(cpu, 0x8713, BOSS_STEPS_LEFT);
             if (!Bne(cpu, 0x8717)) {
-                LdaAbsY(cpu, 0x8719, TASK_WORD_F);
+                LdaAbsY(cpu, 0x8719, BOSS_GAIT);
                 EorImm(cpu, 0x871c, 2);
-                StaAbsY(cpu, 0x871f, TASK_WORD_F);
+                StaAbsY(cpu, 0x871f, BOSS_GAIT);
                 LdaAbs(cpu, 0x8722, BATTLE_STAGE);
                 AslA(cpu, 0x8725);
                 AslA(cpu, 0x8726);
-                AddAbsY(cpu, 0x8727, TASK_WORD_F);
+                AddAbsY(cpu, 0x8727, BOSS_GAIT);
                 Tax(cpu, 0x872b);
                 LdaLongX(cpu, 0x872c, GAIT_STEPS);
-                StaAbsY(cpu, 0x8730, TASK_WORD_J);
+                StaAbsY(cpu, 0x8730, BOSS_STEPS_LEFT);
                 if (!Beq(cpu, 0x8733)) {
                     GUEST_CALL(PlaySound(cpu, 0x8735, SOUND_BOSS_QUICK_STEP));
                     LdyDp(cpu, 0x873c, DP_TASK);
@@ -209,15 +256,15 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
             LdaAbs(cpu, 0x873e, BATTLE_STAGE);
             AslA(cpu, 0x8741);
             AslA(cpu, 0x8742);
-            AddAbsY(cpu, 0x8743, TASK_WORD_F);
+            AddAbsY(cpu, 0x8743, BOSS_GAIT);
             Tax(cpu, 0x8747);
             LdaLongX(cpu, 0x8748, GAIT_DELAYS);
-            StaAbsY(cpu, 0x874c, TASK_WORD_G);
-            LdxImm(cpu, 0x874f, 1);
-            LdaAbsY(cpu, 0x8752, TASK_WORD_F);
-            if (!Beq(cpu, 0x8755)) LdxImm(cpu, 0x8757, 5);
+            StaAbsY(cpu, 0x874c, BOSS_STEP_TIME);
+            LdxImm(cpu, 0x874f, PART_A_NORMAL);
+            LdaAbsY(cpu, 0x8752, BOSS_GAIT);
+            if (!Beq(cpu, 0x8755)) LdxImm(cpu, 0x8757, PART_A_QUICK_GAIT);
             StxAbs(cpu, 0x875a, BOSS_PART_A);
-            LdaAbsY(cpu, 0x875d, TASK_WORD_J);
+            LdaAbsY(cpu, 0x875d, BOSS_STEPS_LEFT);
             Pha(cpu, 0x8760);
             LdxImm(cpu, 0x8761, 7);
             LdyImm(cpu, 0x8764, 0xf);
@@ -242,15 +289,15 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
         LdaAbs(cpu, 0x878b, BOSS_HIT_FORCE);
         LdyAbs(cpu, 0x878e, EXTRA_COURSES);
         if (!Beq(cpu, 0x8791)) LsrA(cpu, 0x8793);
-        StaDp(cpu, 0x8794, 0xb0);
+        StaDp(cpu, 0x8794, FORCE);
         LdaAbs(cpu, 0x8796, BOSS_STRENGTH);
-        SubDp(cpu, 0x8799, 0xb0);
+        SubDp(cpu, 0x8799, FORCE);
         if (!Bpl(cpu, 0x879c)) LdaImm(cpu, 0x879e, 0);
         StaAbs(cpu, 0x87a1, BOSS_STRENGTH);
         /* The flash, and the face and arms of a hit. */
         GUEST_CALL(CreateTask(cpu, 0x87a4, TASK_BATTLE_HIT_FLASH));
-        SetAbsY(cpu, 0x87ab, TASK_WORD_B, 1);
-        SetAbs(cpu, 0x87b1, BOSS_PART_A, 3);
+        SetAbsY(cpu, 0x87ab, HIT_COLORS_ON, 1);
+        SetAbs(cpu, 0x87b1, BOSS_PART_A, PART_A_HIT);
         SetAbs(cpu, 0x87b7, BOSS_PART_B, 9);
         SetAbs(cpu, 0x87bd, BOSS_PART_C, 0x11);
         GUEST_CALL(JsrBody(cpu, 0x87c3, BattleBossPartsUpload));
@@ -258,7 +305,7 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
         LdaAbs(cpu, 0x87c6, BOSS_STRENGTH);
         if (!Bne(cpu, 0x87c9)) {
             JmpAbs(cpu, 0x87cb);
-            goto at_8f45;
+            goto defeated;
         }
         GUEST_CALL(PlaySound(cpu, 0x87ce, SOUND_BOSS_HIT));
         LdyDp(cpu, 0x87d5, DP_TASK);
@@ -272,17 +319,17 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
         LdaLongX(cpu, 0x87e2, KNOCK_SPEEDS);
         StaAbs(cpu, 0x87e6, BOSS_VELOCITY_Y);
         LdaLongX(cpu, 0x87e9, KNOCK_BRAKES);
-        StaAbsY(cpu, 0x87ed, TASK_WORD_C);
+        StaAbsY(cpu, 0x87ed, BOSS_BRAKE);
         do {
             GUEST_CALL(JsrBody(cpu, 0x87f0, BattleBossMove));
             /* Is there floor under his back? */
             LdaAbs(cpu, 0x87f3, BOSS_Y_FRACTION);
             AddLong(cpu, 0x87f6, BOSS_DEPTH_BACK);
-            StaDp(cpu, 0x87fb, 0xb2);
+            StaDp(cpu, 0x87fb, BACK_FRACTION);
             LdaAbs(cpu, 0x87fd, BOSS_Y_CELL);
             AdcImm(cpu, 0x8800, 0);
             AndImm(cpu, 0x8803, 0xff);
-            StaDp(cpu, 0x8806, 0xb4);
+            StaDp(cpu, 0x8806, BACK_CELL);
             Xba(cpu, 0x8808);
             OraAbs(cpu, 0x8809, COURSE_WIDTH);
             StaLong(cpu, 0x880c, WRMPYA);
@@ -293,7 +340,7 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
             AndImm(cpu, 0x881c, 0xff);
             if (!Bne(cpu, 0x881f)) {
                 /* No: stop at the edge of the cell in front of the hole. */
-                LdaDp(cpu, 0x8821, 0xb4);
+                LdaDp(cpu, 0x8821, BACK_CELL);
                 DecA(cpu, 0x8823);
                 StaAbs(cpu, 0x8824, BOSS_Y_CELL);
                 LdaImm(cpu, 0x8827, 0xffff);
@@ -303,34 +350,34 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
             }
             SLEEP(0x8833, 0);
             /* Slow down until the movement ends. */
-            LdaAbsY(cpu, 0x883a, TASK_WORD_C);
-            StaDp(cpu, 0x883d, 0xb0);
+            LdaAbsY(cpu, 0x883a, BOSS_BRAKE);
+            StaDp(cpu, 0x883d, BRAKE);
             LdaAbs(cpu, 0x883f, BOSS_VELOCITY_Y);
-            SubDp(cpu, 0x8842, 0xb0);
+            SubDp(cpu, 0x8842, BRAKE);
             StaAbs(cpu, 0x8845, BOSS_VELOCITY_Y);
         } while (Bpl(cpu, 0x8848));
         /* Blink three times, then walk on. */
         StzAbs(cpu, 0x884a, BOSS_VELOCITY_Y);
-        SetAbs(cpu, 0x884d, BOSS_PART_A, 1);
+        SetAbs(cpu, 0x884d, BOSS_PART_A, PART_A_NORMAL);
         GUEST_CALL(JsrBody(cpu, 0x8853, BattleBossPartsUpload));
         SLEEP(0x8856, 5);
-        SetAbs(cpu, 0x885d, BOSS_PART_A, 3);
+        SetAbs(cpu, 0x885d, BOSS_PART_A, PART_A_HIT);
         GUEST_CALL(JsrBody(cpu, 0x8863, BattleBossPartsUpload));
         SLEEP(0x8866, 2);
-        SetAbs(cpu, 0x886d, BOSS_PART_A, 1);
+        SetAbs(cpu, 0x886d, BOSS_PART_A, PART_A_NORMAL);
         GUEST_CALL(JsrBody(cpu, 0x8873, BattleBossPartsUpload));
         SLEEP(0x8876, 5);
-        SetAbs(cpu, 0x887d, BOSS_PART_A, 3);
+        SetAbs(cpu, 0x887d, BOSS_PART_A, PART_A_HIT);
         GUEST_CALL(JsrBody(cpu, 0x8883, BattleBossPartsUpload));
         SLEEP(0x8886, 2);
-        SetAbs(cpu, 0x888d, BOSS_PART_A, 1);
+        SetAbs(cpu, 0x888d, BOSS_PART_A, PART_A_NORMAL);
         GUEST_CALL(JsrBody(cpu, 0x8893, BattleBossPartsUpload));
         SLEEP(0x8896, 5);
-        SetAbs(cpu, 0x889d, BOSS_PART_A, 3);
+        SetAbs(cpu, 0x889d, BOSS_PART_A, PART_A_HIT);
         GUEST_CALL(JsrBody(cpu, 0x88a3, BattleBossPartsUpload));
         SLEEP(0x88a6, 9);
         /* The hit is over; the ball can hit again. */
-        SetAbs(cpu, 0x88ad, BOSS_PART_A, 1);
+        SetAbs(cpu, 0x88ad, BOSS_PART_A, PART_A_NORMAL);
         SetAbs(cpu, 0x88b3, BOSS_PART_C, 0xb);
         GUEST_CALL(JsrBody(cpu, 0x88b9, BattleBossPartsUpload));
         StzAbs(cpu, 0x88bc, BOSS_HIT);
@@ -343,24 +390,28 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
     /* Make the small machines vanish, unless they already do. */
     LdxAbs(cpu, 0x88cb, MINION_TASK);
     if (!Bmi(cpu, 0x88ce)) {
-        LdaAbsX(cpu, 0x88d0, TASK_WORD_B);
+        LdaAbsX(cpu, 0x88d0, MINION_STATE);
         CmpImm(cpu, 0x88d3, MINION_GONE);
-        if (!Bcs(cpu, 0x88d6)) SetAbsX(cpu, 0x88d8, TASK_RESUME_PC, MINION_VANISH_PC);
+        if (!Bcs(cpu, 0x88d6)) {
+            SetAbsX(cpu, 0x88d8, TASK_RESUME_PC, (uint16_t)AT(BattleMinionVanish));
+        }
     }
     LdxAbs(cpu, 0x88de, MINION_TASK_SECOND);
     if (!Bmi(cpu, 0x88e1)) {
-        LdaAbsX(cpu, 0x88e3, TASK_WORD_B);
+        LdaAbsX(cpu, 0x88e3, MINION_STATE);
         CmpImm(cpu, 0x88e6, MINION_GONE);
-        if (!Bcs(cpu, 0x88e9)) SetAbsX(cpu, 0x88eb, TASK_RESUME_PC, MINION_VANISH_PC);
+        if (!Bcs(cpu, 0x88e9)) {
+            SetAbsX(cpu, 0x88eb, TASK_RESUME_PC, (uint16_t)AT(BattleMinionVanish));
+        }
     }
     /* March on the spot for ever. */
     LdyDp(cpu, 0x88f1, DP_TASK);
     Tyx(cpu, 0x88f3);
-    SetAbsY(cpu, 0x88f4, TASK_WORD_F, 0xffff);
-    StaAbsY(cpu, 0x88fa, TASK_WORD_J);
+    SetAbsY(cpu, 0x88f4, WON_COLOR_TIME, 0xffff);
+    StaAbsY(cpu, 0x88fa, WON_COLOR_STEP);
     SetTaskUpdate(cpu, 0x88fd, AT(BattleBossWonColors));
     SetTaskDraw(cpu, 0x8909, AT(BattleBossDraw));
-    SetAbs(cpu, 0x8915, BOSS_PART_A, 1);
+    SetAbs(cpu, 0x8915, BOSS_PART_A, PART_A_NORMAL);
     for (;;) {
         /* One foot, eight frames. */
         SetAbs(cpu, 0x891b, BOSS_PART_B, 7);
@@ -375,11 +426,11 @@ static RecompReturn BattleBossTask(CpuState *cpu) {
         GUEST_CALL(PlaySound(cpu, 0x8947, SOUND_BOSS_QUICK_STEP));
         JmpAbs(cpu, 0x894e);
     }
-at_8f45:
-    /* Defeat. Explosions until the scene of the battle gives the signal in word B. */
+defeated:
+    /* Defeat. Explosions until the scene of the battle gives BOSS_SIGNAL. */
     LdyDp(cpu, 0x8f45, DP_TASK);
-    SetAbsY(cpu, 0x8f47, TASK_WORD_B, 0);
-    StaAbsY(cpu, 0x8f4d, TASK_WORD_A);
+    SetAbsY(cpu, 0x8f47, BOSS_SIGNAL, 0);
+    StaAbsY(cpu, 0x8f4d, EXPLOSION_TIME);
     SetTaskUpdate(cpu, 0x8f50, AT(BattleExplosionsUpdate));
     SetAbsY(cpu, 0x8f5c, TASK_VELOCITY_X, 0);
     StaAbsY(cpu, 0x8f62, TASK_VELOCITY_Y);
@@ -388,20 +439,24 @@ at_8f45:
     /* Make the small machines vanish. */
     LdyAbs(cpu, 0x8f6b, MINION_TASK);
     if (!Bmi(cpu, 0x8f6e)) {
-        LdaAbsY(cpu, 0x8f70, TASK_WORD_B);
+        LdaAbsY(cpu, 0x8f70, MINION_STATE);
         CmpImm(cpu, 0x8f73, MINION_GONE);
-        if (!Bcs(cpu, 0x8f76)) SetAbsY(cpu, 0x8f78, TASK_RESUME_PC, MINION_VANISH_PC);
+        if (!Bcs(cpu, 0x8f76)) {
+            SetAbsY(cpu, 0x8f78, TASK_RESUME_PC, (uint16_t)AT(BattleMinionVanish));
+        }
     }
     LdyAbs(cpu, 0x8f7e, MINION_TASK_SECOND);
     if (!Bmi(cpu, 0x8f81)) {
-        LdaAbsY(cpu, 0x8f83, TASK_WORD_B);
+        LdaAbsY(cpu, 0x8f83, MINION_STATE);
         CmpImm(cpu, 0x8f86, MINION_GONE);
-        if (!Bcs(cpu, 0x8f89)) SetAbsY(cpu, 0x8f8b, TASK_RESUME_PC, MINION_VANISH_PC);
+        if (!Bcs(cpu, 0x8f89)) {
+            SetAbsY(cpu, 0x8f8b, TASK_RESUME_PC, (uint16_t)AT(BattleMinionVanish));
+        }
     }
     do {
         /* BattleRun moves the camera here first. */
         SLEEP(0x8f91, 0);
-        LdaAbsY(cpu, 0x8f98, TASK_WORD_B);
+        LdaAbsY(cpu, 0x8f98, BOSS_SIGNAL);
     } while (Beq(cpu, 0x8f9b));
     /* Two and a half seconds more of explosions. */
     SLEEP(0x8f9d, 155);
@@ -416,7 +471,7 @@ at_8f45:
     LdaAbs(cpu, 0x8fc9, BOSS_SCREEN_Y);
     StaAbsY(cpu, 0x8fcc, TASK_SCREEN_Y);
     StaAbs(cpu, 0x8fcf, BOSS_SHADOW_Y);
-    LdaImm(cpu, 0x8fd2, 0x1b);
+    LdaImm(cpu, 0x8fd2, PALETTE_DEDEDE);
     JSL_AWAY(0x8fd5, AT(PaletteLoad));
     LdyDp(cpu, 0x8fd9, DP_TASK);
     /* He flickers between two poses, faster and faster: high byte = times, low byte = frames
@@ -424,27 +479,27 @@ at_8f45:
     LdxImm(cpu, 0x8fdb, 0x801);
     SetTaskReturnBehindJump(cpu, 0x8fde, BattleBossTask);
     JmpLong(cpu, 0x8fea, BANK_OF(BattleBossTask));
-    goto at_911a;
+    goto flicker;
 case 0x8fee:
     LdxImm(cpu, 0x8fee, 0x602);
     SetTaskReturnBehindJump(cpu, 0x8ff1, BattleBossTask);
     JmpLong(cpu, 0x8ffd, BANK_OF(BattleBossTask));
-    goto at_911a;
+    goto flicker;
 case 0x9001:
     LdxImm(cpu, 0x9001, 0x404);
     SetTaskReturnBehindJump(cpu, 0x9004, BattleBossTask);
     JmpLong(cpu, 0x9010, BANK_OF(BattleBossTask));
-    goto at_911a;
+    goto flicker;
 case 0x9014:
     LdxImm(cpu, 0x9014, 0x206);
     SetTaskReturnBehindJump(cpu, 0x9017, BattleBossTask);
     JmpLong(cpu, 0x9023, BANK_OF(BattleBossTask));
-    goto at_911a;
+    goto flicker;
 case 0x9027:
     LdxImm(cpu, 0x9027, 0x206);
     SetTaskReturnBehindJump(cpu, 0x902a, BattleBossTask);
     JmpLong(cpu, 0x9036, BANK_OF(BattleBossTask));
-    goto at_911a;
+    goto flicker;
     /* He comes to rest. */
 case 0x903a:
     SetAbs(cpu, 0x903a, BOSS_PICTURE_WANTED, 0x15);
@@ -489,35 +544,35 @@ case 0x903a:
     SetAbs(cpu, 0x90f5, BOSS_PICTURE_WANTED, 0xf);
     SLEEP(0x90fb, 59);
     /* Tell the scene of the battle that this is over. */
-    IncAbsX(cpu, 0x9102, TASK_WORD_B);
+    IncAbsX(cpu, 0x9102, BOSS_SIGNAL);
     LdyDp(cpu, 0x9105, DP_TASK);
-    SetAbsY(cpu, 0x9107, TASK_DELAY, 0x7fff);
+    SetAbsY(cpu, 0x9107, TASK_DELAY, SLEEP_LONG);
     SetTaskResumeHere(cpu, 0x910d, BattleBossTask);
     return Rtl(cpu, 0x9119);
-at_911a:
+flicker:
     /* A subroutine of the task: X = times and frames, returns to TASK_RETURN_PC. */
     Txa(cpu, 0x911a);
     Xba(cpu, 0x911b);
     AndImm(cpu, 0x911c, 0xff);
-    StaAbsY(cpu, 0x911f, TASK_WORD_C);
+    StaAbsY(cpu, 0x911f, FLICKER_TIMES);
     Txa(cpu, 0x9122);
     AndImm(cpu, 0x9123, 0xff);
-    StaAbsY(cpu, 0x9126, TASK_WORD_D);
+    StaAbsY(cpu, 0x9126, FLICKER_FRAMES);
     do {
         /* The first pose is taller and is drawn higher. */
         SetAbs(cpu, 0x9129, BOSS_PICTURE_WANTED, 0x15);
         GUEST_CALL(JsrBody(cpu, 0x912f, BattleDededeRise));
-        LdaAbsY(cpu, 0x9132, TASK_WORD_D);
+        LdaAbsY(cpu, 0x9132, FLICKER_FRAMES);
         JSL_AWAY(0x9135, AT(TaskSleep));
         SetAbs(cpu, 0x9139, BOSS_PICTURE_WANTED, 0x23);
         GUEST_CALL(JsrBody(cpu, 0x913f, BattleDededeSink));
         SLEEP(0x9142, 0);
-        DecAbsX(cpu, 0x9149, TASK_WORD_C);
+        DecAbsX(cpu, 0x9149, FLICKER_TIMES);
     } while (Bne(cpu, 0x914c));
     LdaAbsY(cpu, 0x914e, TASK_RETURN_PC);
-    StaDp(cpu, 0x9151, 0xde);
+    StaDp(cpu, 0x9151, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x9153, TASK_RETURN_BANK);
-    StaDp(cpu, 0x9156, 0xe0);
+    StaDp(cpu, 0x9156, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x9158, TASK_ENTRY);
     }
 }
@@ -525,37 +580,37 @@ at_911a:
 /* $87:89E9: Update routine after the machine has won: every two frames set one color to the
  * next step, probably that of the starting line, which turns red. */
 static RecompReturn BattleBossWonColors(CpuState *cpu) {
-    DecAbsX(cpu, 0x89e9, TASK_WORD_F);
+    DecAbsX(cpu, 0x89e9, WON_COLOR_TIME);
     if (!Bpl(cpu, 0x89ec)) {
         /* The next step; $FF starts over. */
-        LdaAbsY(cpu, 0x89ee, TASK_WORD_J);
+        LdaAbsY(cpu, 0x89ee, WON_COLOR_STEP);
         IncA(cpu, 0x89f1);
         for (;;) {
-            StaAbsY(cpu, 0x89f2, TASK_WORD_J);
+            StaAbsY(cpu, 0x89f2, WON_COLOR_STEP);
             Tax(cpu, 0x89f5);
-            LdaLongX(cpu, 0x89f6, 0x878a20);
+            LdaLongX(cpu, 0x89f6, WON_COLOR_ORDER);
             AndImm(cpu, 0x89fa, 0xff);
             CmpImm(cpu, 0x89fd, 0xff);
             if (Bne(cpu, 0x8a00)) break;
             LdaImm(cpu, 0x8a02, 0);
             Bra(cpu, 0x8a05);
         }
-        LdaWordTable(cpu, 0x8a07, 0x98ede4);
-        StaAbs(cpu, 0x8a0d, 0x04ec);
+        LdaWordTable(cpu, 0x8a07, WON_COLORS);
+        StaAbs(cpu, 0x8a0d, COLOR_76);
         LdaImm(cpu, 0x8a10, 1);
-        OraAbs(cpu, 0x8a13, 0xa0);
-        StaAbs(cpu, 0x8a16, 0xa0);
-        SetAbsY(cpu, 0x8a19, TASK_WORD_F, 1);
+        OraAbs(cpu, 0x8a13, PALETTES_CHANGED);
+        StaAbs(cpu, 0x8a16, PALETTES_CHANGED);
+        SetAbsY(cpu, 0x8a19, WON_COLOR_TIME, 1);
     }
     return Rtl(cpu, 0x8a1f);
 }
 
 /* $87:8A2C: Update routine: advance the stage of the battle when its time is over, and send
  * out a small machine when one is due and not both are out. X on the second pad flips a
- * switch in TASK_SPEED that nothing reads, probably left over from testing. */
+ * switch in BOSS_UNUSED_SWITCH that nothing reads, probably left over from testing. */
 static RecompReturn BattleBossUpdate(CpuState *cpu) {
     /* The last stage lasts until the end. */
-    DecAbsX(cpu, 0x8a2c, TASK_WORD_B);
+    DecAbsX(cpu, 0x8a2c, BOSS_STAGE_TIME);
     if (!Bne(cpu, 0x8a2f)) {
         LdaAbs(cpu, 0x8a31, BATTLE_STAGE);
         IncA(cpu, 0x8a34);
@@ -563,19 +618,19 @@ static RecompReturn BattleBossUpdate(CpuState *cpu) {
         if (!Bcs(cpu, 0x8a38)) {
             StaAbs(cpu, 0x8a3a, BATTLE_STAGE);
             LdaWordTable(cpu, 0x8a3d, STAGE_TIMES);
-            StaAbsY(cpu, 0x8a43, TASK_WORD_B);
+            StaAbsY(cpu, 0x8a43, BOSS_STAGE_TIME);
         }
     }
     /* Count the time of the other arms. */
-    LdaAbsY(cpu, 0x8a46, TASK_WORD_E);
+    LdaAbsY(cpu, 0x8a46, BOSS_ARMS_TIME);
     DecA(cpu, 0x8a49);
-    if (!Bmi(cpu, 0x8a4a)) StaAbsY(cpu, 0x8a4c, TASK_WORD_E);
-    DecAbsX(cpu, 0x8a4f, TASK_WORD_I);
+    if (!Bmi(cpu, 0x8a4a)) StaAbsY(cpu, 0x8a4c, BOSS_ARMS_TIME);
+    DecAbsX(cpu, 0x8a4f, BOSS_MINION_TIME);
     if (!Bne(cpu, 0x8a52)) {
-        /* Word H stays 0, so the interval is always the first of the table. */
-        LdxAbsY(cpu, 0x8a54, TASK_WORD_H);
+        /* The index stays 0, so the interval is always the first of the table. */
+        LdxAbsY(cpu, 0x8a54, BOSS_INTERVAL_INDEX);
         LdaLongX(cpu, 0x8a57, MINION_INTERVALS);
-        StaAbsY(cpu, 0x8a5b, TASK_WORD_I);
+        StaAbsY(cpu, 0x8a5b, BOSS_MINION_TIME);
         /* With no machine out, take either side by chance. */
         LdaAbs(cpu, 0x8a5e, MINION_TASK);
         CmpAbs(cpu, 0x8a61, MINION_TASK_SECOND);
@@ -593,7 +648,7 @@ static RecompReturn BattleBossUpdate(CpuState *cpu) {
                 LdaAbs(cpu, 0x8a7b, MINION_TASK_SECOND);
                 if (!Bmi(cpu, 0x8a7e)) {
                     Bra(cpu, 0x8a80);
-                    goto at_8aae;
+                    goto read_unused_switch;
                 }
             }
         }
@@ -607,21 +662,21 @@ static RecompReturn BattleBossUpdate(CpuState *cpu) {
         LdaAbs(cpu, 0x8a90, BATTLE_STAGE);
         AslA(cpu, 0x8a93);
         LdaWordTable(cpu, 0x8a94, MINION_KINDS);
-        StaAbsY(cpu, 0x8a9a, TASK_WORD_A);
-        LdaLongX(cpu, 0x8a9d, 0x87898b);
-        StaAbsY(cpu, 0x8aa1, TASK_WORD_C);
+        StaAbsY(cpu, 0x8a9a, MINION_PATH);
+        LdaLongX(cpu, 0x8a9d, MINION_KINDS + 2);
+        StaAbsY(cpu, 0x8aa1, MINION_SPEED_ROW);
         LdyDp(cpu, 0x8aa4, DP_TASK);
-        SetAbsY(cpu, 0x8aa6, TASK_WORD_E, 0x3c);
+        SetAbsY(cpu, 0x8aa6, BOSS_ARMS_TIME, 0x3c);
         LdyDp(cpu, 0x8aac, DP_TASK);
     }
-at_8aae:
+read_unused_switch:
     /* Left over: nothing reads this switch. */
     LdaAbs(cpu, 0x8aae, PAD_BUTTONS_PLAYER_2);
     AndImm(cpu, 0x8ab1, BUTTON_X);
     if (!Beq(cpu, 0x8ab4)) {
-        LdaAbsY(cpu, 0x8ab6, TASK_SPEED);
+        LdaAbsY(cpu, 0x8ab6, BOSS_UNUSED_SWITCH);
         EorImm(cpu, 0x8ab9, 1);
-        StaAbsY(cpu, 0x8abc, TASK_SPEED);
+        StaAbsY(cpu, 0x8abc, BOSS_UNUSED_SWITCH);
     }
     return Rtl(cpu, 0x8abf);
 }
@@ -631,13 +686,13 @@ at_8aae:
  * course. For 60 frames after a small machine was sent out it shows other arms. */
 static RecompReturn BattleBossDraw(CpuState *cpu) {
     /* Near: until he is six rows away again. */
-    LdaAbsY(cpu, 0x8ac0, TASK_CLONE_PARENT);
+    LdaAbsY(cpu, 0x8ac0, BOSS_IS_NEAR);
     if (!Beq(cpu, 0x8ac3)) {
         LdaAbs(cpu, 0x8ac5, TEE_Y);
         AddImm(cpu, 0x8ac8, 6);
         CmpAbs(cpu, 0x8acc, BOSS_Y_CELL);
         if (!Bne(cpu, 0x8acf)) {
-            StzAbsX(cpu, 0x8ad1, TASK_CLONE_PARENT);
+            StzAbsX(cpu, 0x8ad1, BOSS_IS_NEAR);
             LdaAbs(cpu, 0x8ad4, LIVES);
             if (!Beq(cpu, 0x8ad7)) {
                 GUEST_CALL(PlayMusic(cpu, 0x8ad9, SONG_BATTLE));
@@ -650,7 +705,7 @@ static RecompReturn BattleBossDraw(CpuState *cpu) {
         AddImm(cpu, 0x8ae5, 3);
         CmpAbs(cpu, 0x8ae9, BOSS_Y_CELL);
         if (!Bne(cpu, 0x8aec)) {
-            IncAbsX(cpu, 0x8aee, TASK_CLONE_PARENT);
+            IncAbsX(cpu, 0x8aee, BOSS_IS_NEAR);
             LdaAbs(cpu, 0x8af1, LIVES);
             if (!Beq(cpu, 0x8af4)) {
                 GUEST_CALL(PlayMusic(cpu, 0x8af6, SONG_BOSS_NEAR));
@@ -669,31 +724,31 @@ static RecompReturn BattleBossDraw(CpuState *cpu) {
     /* Project his place on the course to the screen. */
     for (unsigned i = 0; i < 4; ++i) {
         LdaAbs(cpu, (uint16_t)(0x8b13 + 5 * i), (uint16_t)(BOSS_X_FRACTION + 2 * i));
-        StaDp(cpu, (uint16_t)(0x8b16 + 5 * i), (uint16_t)(0x40 + 2 * i));
+        StaDp(cpu, (uint16_t)(0x8b16 + 5 * i), (uint16_t)(POINT_X + 2 * i));
     }
     LdaAbs(cpu, 0x8b27, BOSS_Z_FRACTION);
     AddImm(cpu, 0x8b2a, 0);
-    StaDp(cpu, 0x8b2e, 0x48);
+    StaDp(cpu, 0x8b2e, POINT_Z);
     LdaAbs(cpu, 0x8b30, BOSS_Z_LEVEL);
     AdcImm(cpu, 0x8b33, 0);
-    StaDp(cpu, 0x8b36, 0x4a);
+    StaDp(cpu, 0x8b36, POINT_Z + 2);
     GUEST_CALL(JslGuest(cpu, 0x8b38, AT(KdcHleProjectPosition)));
     LdaAbs(cpu, 0x8b3c, WORLD_X);
     StaAbs(cpu, 0x8b3f, BOSS_SCREEN_X);
     LdaAbs(cpu, 0x8b42, COURSE_PIXEL_HEIGHT);
     SubAbs(cpu, 0x8b45, WORLD_Y);
     StaAbs(cpu, 0x8b49, BOSS_SCREEN_Y);
-    SetDp(cpu, 0x8b4c, 0xc0, 0xc4f0);
+    SetDp(cpu, 0x8b4c, DP_LAYOUT, LAYOUT_BOSS_BODY);
     LdxAbs(cpu, 0x8b51, BOSS_SCREEN_X);
     LdyAbs(cpu, 0x8b54, BOSS_SCREEN_Y);
     LdaAbs(cpu, 0x8b57, BOSS_BUCKET);
     GUEST_CALL(JslGuest(cpu, 0x8b5a, AT(KdcHleSpriteSubmitWorld)));
     /* The arms, one of two pictures. */
     LdyDp(cpu, 0x8b5e, DP_TASK);
-    LdxAbsY(cpu, 0x8b60, TASK_WORD_E);
+    LdxAbsY(cpu, 0x8b60, BOSS_ARMS_TIME);
     if (!Beq(cpu, 0x8b63)) LdxImm(cpu, 0x8b65, 2);
     LdaLongX(cpu, 0x8b68, BOSS_ARMS);
-    StaDp(cpu, 0x8b6c, 0xc0);
+    StaDp(cpu, 0x8b6c, DP_LAYOUT);
     LdxAbs(cpu, 0x8b6e, BOSS_SCREEN_X);
     LdyAbs(cpu, 0x8b71, BOSS_SCREEN_Y);
     LdaAbs(cpu, 0x8b74, BOSS_BUCKET);
@@ -711,22 +766,23 @@ static RecompReturn BattleBossStop(CpuState *cpu) {
 /* $87:8B9B: Move the machine by its velocity. Carry set, without moving, when its front has
  * reached the row of the tee. Returns Y = task. */
 static RecompReturn BattleBossMove(CpuState *cpu) {
+    enum { HALF_DEPTH = 0xb0, SIGN = 0xb0, FRONT_FRACTION = 0xb2, FRONT_CELL = 0xb4 };
     /* The front edge plus half a depth. */
     LdaAbs(cpu, 0x8b9b, BOSS_Y_FRACTION);
     SubLong(cpu, 0x8b9e, BOSS_DEPTH_FRONT);
-    StaDp(cpu, 0x8ba3, 0xb2);
+    StaDp(cpu, 0x8ba3, FRONT_FRACTION);
     LdaAbs(cpu, 0x8ba5, BOSS_Y_CELL);
     SbcImm(cpu, 0x8ba8, 0);
-    StaDp(cpu, 0x8bab, 0xb4);
+    StaDp(cpu, 0x8bab, FRONT_CELL);
     LdaLong(cpu, 0x8bad, BOSS_DEPTH_FRONT);
     LsrA(cpu, 0x8bb1);
-    StaDp(cpu, 0x8bb2, 0xb0);
-    LdaDp(cpu, 0x8bb4, 0xb2);
-    SubDp(cpu, 0x8bb6, 0xb0);
-    StaDp(cpu, 0x8bb9, 0xb2);
-    LdaDp(cpu, 0x8bbb, 0xb4);
+    StaDp(cpu, 0x8bb2, HALF_DEPTH);
+    LdaDp(cpu, 0x8bb4, FRONT_FRACTION);
+    SubDp(cpu, 0x8bb6, HALF_DEPTH);
+    StaDp(cpu, 0x8bb9, FRONT_FRACTION);
+    LdaDp(cpu, 0x8bbb, FRONT_CELL);
     SbcImm(cpu, 0x8bbd, 0);
-    StaDp(cpu, 0x8bc0, 0xb4);
+    StaDp(cpu, 0x8bc0, FRONT_CELL);
     CmpAbs(cpu, 0x8bc2, TEE_Y);
     if (!Bne(cpu, 0x8bc5)) {
         LdyDp(cpu, 0x8bc7, DP_TASK);
@@ -734,36 +790,36 @@ static RecompReturn BattleBossMove(CpuState *cpu) {
         return Rts(cpu, 0x8bca);
     }
     /* X, Y, Z: fraction and cell, with the sign carried on. */
-    StzDp(cpu, 0x8bcb, 0xb0);
+    StzDp(cpu, 0x8bcb, SIGN);
     LdaAbs(cpu, 0x8bcd, BOSS_VELOCITY_X);
-    if (!Bpl(cpu, 0x8bd0)) DecDp(cpu, 0x8bd2, 0xb0);
+    if (!Bpl(cpu, 0x8bd0)) DecDp(cpu, 0x8bd2, SIGN);
     AddAbs(cpu, 0x8bd4, BOSS_X_FRACTION);
     StaAbs(cpu, 0x8bd8, BOSS_X_FRACTION);
     LdaAbs(cpu, 0x8bdb, BOSS_X_CELL);
-    AdcDp(cpu, 0x8bde, 0xb0);
+    AdcDp(cpu, 0x8bde, SIGN);
     StaAbs(cpu, 0x8be0, BOSS_X_CELL);
-    StzDp(cpu, 0x8be3, 0xb0);
+    StzDp(cpu, 0x8be3, SIGN);
     LdaAbs(cpu, 0x8be5, BOSS_VELOCITY_Y);
-    if (!Bpl(cpu, 0x8be8)) DecDp(cpu, 0x8bea, 0xb0);
+    if (!Bpl(cpu, 0x8be8)) DecDp(cpu, 0x8bea, SIGN);
     AddAbs(cpu, 0x8bec, BOSS_Y_FRACTION);
     StaAbs(cpu, 0x8bf0, BOSS_Y_FRACTION);
     LdaAbs(cpu, 0x8bf3, BOSS_Y_CELL);
-    AdcDp(cpu, 0x8bf6, 0xb0);
+    AdcDp(cpu, 0x8bf6, SIGN);
     StaAbs(cpu, 0x8bf8, BOSS_Y_CELL);
-    StzDp(cpu, 0x8bfb, 0xb0);
+    StzDp(cpu, 0x8bfb, SIGN);
     LdaAbs(cpu, 0x8bfd, BOSS_VELOCITY_Z);
-    if (!Bpl(cpu, 0x8c00)) DecDp(cpu, 0x8c02, 0xb0);
+    if (!Bpl(cpu, 0x8c00)) DecDp(cpu, 0x8c02, SIGN);
     AddAbs(cpu, 0x8c04, BOSS_Z_FRACTION);
     StaAbs(cpu, 0x8c08, BOSS_Z_FRACTION);
     LdaAbs(cpu, 0x8c0b, BOSS_Z_LEVEL);
-    AdcDp(cpu, 0x8c0e, 0xb0);
+    AdcDp(cpu, 0x8c0e, SIGN);
     StaAbs(cpu, 0x8c10, BOSS_Z_LEVEL);
     Clc(cpu, 0x8c13);
     return Rts(cpu, 0x8c14);
 }
 
 /* $87:8C15: Task $DA: the flash where the ball has hit the machine, four pictures.
- * TASK_WORD_B = 1 keeps the machine in the colors of a hit for the first four frames. */
+ * HIT_COLORS_ON = 1 keeps the machine in the colors of a hit for the first four frames. */
 static RecompReturn BattleHitFlashTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* At the ball, in front of the machine. */
@@ -777,32 +833,32 @@ static RecompReturn BattleHitFlashTask(CpuState *cpu) {
     AndImm(cpu, 0x8c29, 7);
     StaAbsY(cpu, 0x8c2c, TASK_SPRITE_BUCKET);
     SetTaskDraw(cpu, 0x8c2f, AT(BattleHitFlashDraw));
-    SetAbsY(cpu, 0x8c3b, TASK_LAYOUTS, 0xc5ae);
+    SetAbsY(cpu, 0x8c3b, TASK_LAYOUTS, LAYOUT_HIT_FLASH_1);
     SLEEP(0x8c41, 3);
     /* The palette for its strength comes back. */
-    StzAbsX(cpu, 0x8c48, TASK_WORD_B);
+    StzAbsX(cpu, 0x8c48, HIT_COLORS_ON);
     SLEEP(0x8c4b, 0);
-    SetAbsY(cpu, 0x8c52, TASK_LAYOUTS, 0xc5cc);
+    SetAbsY(cpu, 0x8c52, TASK_LAYOUTS, LAYOUT_HIT_FLASH_2);
     SLEEP(0x8c58, 1);
-    SetAbsY(cpu, 0x8c5f, TASK_LAYOUTS, 0xc5ea);
+    SetAbsY(cpu, 0x8c5f, TASK_LAYOUTS, LAYOUT_HIT_FLASH_3);
     SLEEP(0x8c65, 1);
-    SetAbsY(cpu, 0x8c6c, TASK_LAYOUTS, 0xc608);
+    SetAbsY(cpu, 0x8c6c, TASK_LAYOUTS, LAYOUT_HIT_FLASH_4);
     SLEEP(0x8c72, 1);
     LdyDp(cpu, 0x8c79, DP_TASK);
     return JmlBody(cpu, 0x8c7b, KdcHleTaskFree);
     }
 }
 
-/* $87:8C7F: Draw routine of the flash; also loads the palette of a hit while TASK_WORD_B is
+/* $87:8C7F: Draw routine of the flash; also loads the palette of a hit while HIT_COLORS_ON is
  * set. */
 static RecompReturn BattleHitFlashDraw(CpuState *cpu) {
-    LdaAbsY(cpu, 0x8c7f, TASK_WORD_B);
+    LdaAbsY(cpu, 0x8c7f, HIT_COLORS_ON);
     if (!Beq(cpu, 0x8c82)) {
-        GUEST_CALL(CopyPalette(cpu, 0x8c84, 0x20, 0xeb84, 0xf0));
+        GUEST_CALL(CopyPalette(cpu, 0x8c84, 0x20, BOSS_HIT_COLORS, 0xf0));
     }
     LdyDp(cpu, 0x8c91, DP_TASK);
     LdaAbsY(cpu, 0x8c93, TASK_LAYOUTS);
-    StaDp(cpu, 0x8c96, 0xc0);
+    StaDp(cpu, 0x8c96, DP_LAYOUT);
     LdxAbsY(cpu, 0x8c98, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8c9b, TASK_SPRITE_BUCKET);
     Pha(cpu, 0x8c9e);
@@ -828,7 +884,7 @@ static RecompReturn BattleEntranceTask(CpuState *cpu) {
     StaAbsY(cpu, 0x8cbf, TASK_SCREEN_Y);
     AddImm(cpu, 0x8cc2, 0x6e);
     StaAbs(cpu, 0x8cc6, BOSS_SHADOW_Y);
-    LdaImm(cpu, 0x8cc9, 0x1b);
+    LdaImm(cpu, 0x8cc9, PALETTE_DEDEDE);
     JSL_AWAY(0x8ccc, AT(PaletteLoad));
     LdyDp(cpu, 0x8cd0, DP_TASK);
     SetTaskDraw(cpu, 0x8cd2, AT(BattleEntranceDededeDraw));
@@ -947,17 +1003,17 @@ static RecompReturn BattleEntranceMachineDraw(CpuState *cpu) {
     LdxAbsY(cpu, 0x8eb0, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8eb3, TASK_SCREEN_Y);
     Tay(cpu, 0x8eb6);
-    SetDp(cpu, 0x8eb7, 0xc0, 0xc4f0);
+    SetDp(cpu, 0x8eb7, DP_LAYOUT, LAYOUT_BOSS_BODY);
     LdaAbs(cpu, 0x8ebc, BOSS_BUCKET);
     GUEST_CALL(JslGuest(cpu, 0x8ebf, AT(KdcHleSpriteSubmitWorld)));
     LdyDp(cpu, 0x8ec3, DP_TASK);
     LdxAbsY(cpu, 0x8ec5, TASK_SCREEN_X);
     LdaAbsY(cpu, 0x8ec8, TASK_SCREEN_Y);
     Tay(cpu, 0x8ecb);
-    SetDp(cpu, 0x8ecc, 0xc0, 0xc58b);
+    SetDp(cpu, 0x8ecc, DP_LAYOUT, LAYOUT_BOSS_ARMS);
     LdaAbs(cpu, 0x8ed1, BOSS_BUCKET);
     GUEST_CALL(JslGuest(cpu, 0x8ed4, AT(KdcHleSpriteSubmitWorld)));
-    SetDp(cpu, 0x8ed8, 0xc0, 0xc4c8);
+    SetDp(cpu, 0x8ed8, DP_LAYOUT, LAYOUT_BOSS_SHADOW);
     LdxAbs(cpu, 0x8edd, BOSS_SHADOW_X);
     LdyAbs(cpu, 0x8ee0, BOSS_SHADOW_Y);
     LdaImm(cpu, 0x8ee3, 9);
@@ -1036,9 +1092,9 @@ static RecompReturn BattleDededeShift(CpuState *cpu) {
 /* $87:916B: Update routine while the machine breaks: one more explosion (task $E0) every
  * nine frames. */
 static RecompReturn BattleExplosionsUpdate(CpuState *cpu) {
-    DecAbsX(cpu, 0x916b, TASK_WORD_A);
+    DecAbsX(cpu, 0x916b, EXPLOSION_TIME);
     if (!Bpl(cpu, 0x916e)) {
-        SetAbsX(cpu, 0x9170, TASK_WORD_A, 8);
+        SetAbsX(cpu, 0x9170, EXPLOSION_TIME, 8);
         LdaImm(cpu, 0x9176, TASK_BATTLE_EXPLOSION);
         GUEST_CALL(JslGuest(cpu, 0x9179, AT(KdcHleTaskCreateWorld)));
     }
@@ -1073,7 +1129,7 @@ static RecompReturn BattleExplosionTask(CpuState *cpu) {
     AddLongX(cpu, 0x91ad, EXPLOSION_PLACES_Y);
     StaAbsY(cpu, 0x91b2, TASK_SCREEN_Y);
     SetAbsY(cpu, 0x91b5, TASK_SPRITE_BUCKET, 1);
-    SetAbsY(cpu, 0x91bb, TASK_LAYOUTS, 0xb37b);
+    SetAbsY(cpu, 0x91bb, TASK_LAYOUTS, LAYOUTS_EXPLOSION);
     SetAbsY(cpu, 0x91c1, TASK_ANIMATION, 0);
     /* Seven pictures. */
     SLEEP(0x91c7, 4);
@@ -1111,6 +1167,7 @@ RecompReturn BattleBossPartQueue(CpuState *cpu) {
 /* $87:EACF: Draw Dedede in the pose BOSS_PICTURE_WANTED at BOSS_SCREEN_X and BOSS_SCREEN_Y:
  * the shadow at a place of its own, the body, and up to two more parts. */
 static RecompReturn BattleDededeDraw(CpuState *cpu) {
+    enum { LAYOUT_LIST = 0xbc, LAYOUT_LIST_BANK = 0xbe };
     /* Load the pictures only when the pose has changed. */
     LdaAbs(cpu, 0xeacf, BOSS_PICTURE_WANTED);
     CmpAbs(cpu, 0xead2, BOSS_PICTURE_SHOWN);
@@ -1119,14 +1176,14 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
         LdaAbs(cpu, 0xeadb, BOSS_PICTURE_WANTED);
         StaAbs(cpu, 0xeade, BOSS_PICTURE_SHOWN);
     }
-    SetDp(cpu, 0xeae1, 0xbc, 0xb34b);
-    SetDp(cpu, 0xeae6, 0xbe, 0x89);
+    SetDp(cpu, 0xeae1, LAYOUT_LIST, DEDEDE_LAYOUTS);
+    SetDp(cpu, 0xeae6, LAYOUT_LIST_BANK, 0x89);
     /* The shadow on the ground. */
     LdaAbs(cpu, 0xeaeb, BOSS_SHADOW);
     AslA(cpu, 0xeaee);
     Tay(cpu, 0xeaef);
-    LdaDpLongY(cpu, 0xeaf0, 0xbc);
-    StaDp(cpu, 0xeaf2, 0xc0);
+    LdaDpLongY(cpu, 0xeaf0, LAYOUT_LIST);
+    StaDp(cpu, 0xeaf2, DP_LAYOUT);
     LdxAbs(cpu, 0xeaf4, BOSS_SHADOW_X);
     LdyAbs(cpu, 0xeaf7, BOSS_SHADOW_Y);
     LdaImm(cpu, 0xeafa, 9);
@@ -1135,8 +1192,8 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
     LdaAbs(cpu, 0xeb01, BOSS_BODY);
     AslA(cpu, 0xeb04);
     Tay(cpu, 0xeb05);
-    LdaDpLongY(cpu, 0xeb06, 0xbc);
-    StaDp(cpu, 0xeb08, 0xc0);
+    LdaDpLongY(cpu, 0xeb06, LAYOUT_LIST);
+    StaDp(cpu, 0xeb08, DP_LAYOUT);
     LdxAbs(cpu, 0xeb0a, BOSS_SCREEN_X);
     LdyAbs(cpu, 0xeb0d, BOSS_SCREEN_Y);
     LdaAbs(cpu, 0xeb10, BOSS_BUCKET);
@@ -1146,8 +1203,8 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
     if (!Beq(cpu, 0xeb1a)) {
         AslA(cpu, 0xeb1c);
         Tay(cpu, 0xeb1d);
-        LdaDpLongY(cpu, 0xeb1e, 0xbc);
-        StaDp(cpu, 0xeb20, 0xc0);
+        LdaDpLongY(cpu, 0xeb1e, LAYOUT_LIST);
+        StaDp(cpu, 0xeb20, DP_LAYOUT);
         LdxAbs(cpu, 0xeb22, BOSS_SCREEN_X);
         LdyAbs(cpu, 0xeb25, BOSS_SCREEN_Y);
         LdaAbs(cpu, 0xeb28, BOSS_BUCKET);
@@ -1157,8 +1214,8 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
     if (!Beq(cpu, 0xeb32)) {
         AslA(cpu, 0xeb34);
         Tay(cpu, 0xeb35);
-        LdaDpLongY(cpu, 0xeb36, 0xbc);
-        StaDp(cpu, 0xeb38, 0xc0);
+        LdaDpLongY(cpu, 0xeb36, LAYOUT_LIST);
+        StaDp(cpu, 0xeb38, DP_LAYOUT);
         LdxAbs(cpu, 0xeb3a, BOSS_SCREEN_X);
         LdyAbs(cpu, 0xeb3d, BOSS_SCREEN_Y);
         LdaAbs(cpu, 0xeb40, BOSS_BUCKET);
@@ -1172,7 +1229,7 @@ static RecompReturn BattleDededeDraw(CpuState *cpu) {
 static RecompReturn BattleBossGraphicsDecode(CpuState *cpu) {
     GUEST_RESUMABLE {
     Pha(cpu, 0xeb48);
-    LdaImm(cpu, 0xeb49, 0x1b);
+    LdaImm(cpu, 0xeb49, PALETTE_DEDEDE);
     JSL_AWAY(0xeb4c, AT(PaletteLoad));
     Pla(cpu, 0xeb50);
     Pea(cpu, 0xeb51, 0x7e7f);
@@ -1181,13 +1238,13 @@ static RecompReturn BattleBossGraphicsDecode(CpuState *cpu) {
     if (!Beq(cpu, 0xeb56)) {
         /* The machine: tiles and pictures of its parts. */
         Pha(cpu, 0xeb58);
-        LdaImm(cpu, 0xeb59, 0x8e);
-        LdxImm(cpu, 0xeb5c, 0xec7f);
-        LdyImm(cpu, 0xeb5f, 0x7800);
+        LdaImm(cpu, 0xeb59, STREAM_BANK(MACHINE_STREAM_A));
+        LdxImm(cpu, 0xeb5c, STREAM_PLACE(MACHINE_STREAM_A));
+        LdyImm(cpu, 0xeb5f, MACHINE_PICTURES_A);
         JSL_AWAY(0xeb62, AT(KdcHleCourseStreamDecode));
-        LdaImm(cpu, 0xeb66, 0x8d);
-        LdxImm(cpu, 0xeb69, 0x9400);
-        LdyImm(cpu, 0xeb6c, 0xe000);
+        LdaImm(cpu, 0xeb66, STREAM_BANK(MACHINE_STREAM_B));
+        LdxImm(cpu, 0xeb69, STREAM_PLACE(MACHINE_STREAM_B));
+        LdyImm(cpu, 0xeb6c, MACHINE_PICTURES_B);
         JSL_AWAY(0xeb6f, AT(KdcHleCourseStreamDecode));
         Pla(cpu, 0xeb73);
         DecA(cpu, 0xeb74);
@@ -1197,9 +1254,9 @@ static RecompReturn BattleBossGraphicsDecode(CpuState *cpu) {
         }
     }
     /* Dedede himself. */
-    LdaImm(cpu, 0xeb77, 0x8f);
-    LdxImm(cpu, 0xeb7a, 0xe6a4);
-    LdyImm(cpu, 0xeb7d, 0x1fc0);
+    LdaImm(cpu, 0xeb77, STREAM_BANK(DEDEDE_STREAM));
+    LdxImm(cpu, 0xeb7a, STREAM_PLACE(DEDEDE_STREAM));
+    LdyImm(cpu, 0xeb7d, DEDEDE_PICTURES);
     JSL_AWAY(0xeb80, AT(KdcHleCourseStreamDecode));
     Plb(cpu, 0xeb84);
     return Rtl(cpu, 0xeb85);
@@ -1209,30 +1266,31 @@ static RecompReturn BattleBossGraphicsDecode(CpuState *cpu) {
 /* $87:EB86: A = pose ($00-$23), plus $100 or more to pick the second half of its pair of
  * entries. Queue the pictures of the pose and set the sprites of its shadow and parts. */
 RecompReturn BattleDededePoseLoad(CpuState *cpu) {
+    enum { POSE_OFFSET = 0xb0, POSE_DATA = 0xbc, POSE_DATA_BANK = 0xbe };
     Pha(cpu, 0xeb86);
     AndImm(cpu, 0xeb87, 0xff);
     /* The original hangs on a pose out of range. */
     CmpImm(cpu, 0xeb8a, DEDEDE_POSE_COUNT);
     while (Bcs(cpu, 0xeb8d)) {}
     AslA(cpu, 0xeb8f);
-    StaDp(cpu, 0xeb90, 0xb0);
+    StaDp(cpu, 0xeb90, POSE_OFFSET);
     Pla(cpu, 0xeb92);
     /* The high byte moves on in the list. */
     Xba(cpu, 0xeb93);
     AndImm(cpu, 0xeb94, 0xff);
-    AddDp(cpu, 0xeb97, 0xb0);
+    AddDp(cpu, 0xeb97, POSE_OFFSET);
     LdaWordTable(cpu, 0xeb9a, DEDEDE_POSES);
-    StaDp(cpu, 0xeba0, 0xbc);
-    SetDp(cpu, 0xeba2, 0xbe, 0x87);
+    StaDp(cpu, 0xeba0, POSE_DATA);
+    SetDp(cpu, 0xeba2, POSE_DATA_BANK, 0x87);
     LdyImm(cpu, 0xeba7, 1);
     /* First the number of uploads, then their lists. */
-    LdaDpLong(cpu, 0xebaa, 0xbc);
+    LdaDpLong(cpu, 0xebaa, POSE_DATA);
     AndImm(cpu, 0xebac, 0xff);
     if (!Beq(cpu, 0xebaf)) {
         do {
             Pha(cpu, 0xebb1);
             Phy(cpu, 0xebb2);
-            LdaDpLongY(cpu, 0xebb3, 0xbc);
+            LdaDpLongY(cpu, 0xebb3, POSE_DATA);
             GUEST_CALL(JslGuest(cpu, 0xebb5, AT(KdcHleUploadListQueue)));
             Ply(cpu, 0xebb9);
             Iny(cpu, 0xebba);
@@ -1242,12 +1300,12 @@ RecompReturn BattleDededePoseLoad(CpuState *cpu) {
         } while (Bne(cpu, 0xebbe));
     }
     /* Then four numbers of sprite layouts. */
-    LdaDpLongY(cpu, 0xebc0, 0xbc);
+    LdaDpLongY(cpu, 0xebc0, POSE_DATA);
     AndImm(cpu, 0xebc2, 0xff);
     StaAbs(cpu, 0xebc5, BOSS_SHADOW);
     for (unsigned i = 0; i < 3; ++i) {
         Iny(cpu, (uint16_t)(0xebc8 + 9 * i));
-        LdaDpLongY(cpu, (uint16_t)(0xebc9 + 9 * i), 0xbc);
+        LdaDpLongY(cpu, (uint16_t)(0xebc9 + 9 * i), POSE_DATA);
         AndImm(cpu, (uint16_t)(0xebcb + 9 * i), 0xff);
         StaAbs(cpu, (uint16_t)(0xebce + 9 * i), (uint16_t)(BOSS_BODY + 2 * i));
     }

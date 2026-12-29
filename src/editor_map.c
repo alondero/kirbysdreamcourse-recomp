@@ -1,5 +1,7 @@
 #include "editor_map.h"
 #include "course_wall_art.h"
+#include "course_view.h"
+#include "decomp_scene_memory.h"
 #include "hole_editor.h"
 #include <stdlib.h>
 #include <string.h>
@@ -7,6 +9,10 @@
 enum {
     N = KDC_EDITOR_SIZE, MAX_COLUMNS = KDC_EDITOR_CANVAS_COLUMNS, MAX_ROWS = KDC_EDITOR_CANVAS_ROWS,
     TILE_CAPACITY = 0x3400
+};
+/* Guest memory that the shared map does not name. */
+enum {
+    COURSE_TILE_COUNT = 0x8b96,      /* columns * rows of the picture, from the map's header */
 };
 typedef struct { int id, adjacent; uint16_t words[8][8]; } Metatile;
 #include "editor_metatiles.inc"
@@ -197,8 +203,8 @@ static bool Pack(uint8_t *ram, int right, int bottom, unsigned *out_used)
 {
     unsigned used = 0;
     if (ram) {
-        memset(ram + 0x8bb0, 0xff, 0x1800);
-        memset(ram + 0x13000, 0, 0xd000);
+        memset(ram + ROW_OFFSET, 0xff, 0x1800);
+        memset(ram + KDC_COURSE_TILES, 0, 2 * KDC_COURSE_LAYER_BYTES);
     }
     for (int row = 0; row < bottom; ++row) {
         int first = 0, last = right - 1;
@@ -213,14 +219,14 @@ static bool Pack(uint8_t *ram, int right, int bottom, unsigned *out_used)
         unsigned count = last - first + 1;
         if (used + count > TILE_CAPACITY) return false;
         if (ram) {
-            Word(ram + 0x93b0 + 2*row, first);
-            Word(ram + 0x9bb0 + 2*row, last);
-            Word(ram + 0x8bb0 + 2*row, used);
+            Word(ram + ROW_FIRST + 2*row, first);
+            Word(ram + ROW_LAST + 2*row, last);
+            Word(ram + ROW_OFFSET + 2*row, used);
             for (int col = first; col <= last; ++col) {
                 Tile tile = cropped.tiles[row][col];
                 unsigned offset = 2*(used + col - first);
-                Word(ram + 0x13000 + offset, tile.ground);
-                Word(ram + 0x19800 + offset, tile.overlay);
+                Word(ram + KDC_COURSE_TILES + offset, tile.ground);
+                Word(ram + KDC_COURSE_TILES + KDC_COURSE_LAYER_BYTES + offset, tile.overlay);
             }
         }
         used += count;
@@ -249,23 +255,23 @@ void KdcEditorLoadMap(uint8_t *ram, bool visual)
         return;
     }
 
-    memset(ram + 0x6b90, 0, 0x2020);
-    Word(ram + 0x8b90, p.width*p.height);
-    Word(ram + 0x8b92, p.width);
-    Word(ram + 0x8b94, p.height);
-    Word(ram + 0x8b96, columns*rows);
-    Word(ram + 0x8b98, columns*8);
-    Word(ram + 0x8b9a, rows*8);
-    Word(ram + 0x8b9e, 16*(p.height + p.peak + 2));
-    memset(ram + 0xa3b2, 0xff, 2*(p.width + p.height));
+    memset(ram + CELL_SHAPES, 0, ROW_OFFSET - CELL_SHAPES);
+    Word(ram + CELL_COUNT, p.width*p.height);
+    Word(ram + COURSE_WIDTH, p.width);
+    Word(ram + COURSE_HEIGHT, p.height);
+    Word(ram + COURSE_TILE_COUNT, columns*rows);
+    Word(ram + COURSE_PIXEL_WIDTH, columns*8);
+    Word(ram + COURSE_PIXEL_HEIGHT, rows*8);
+    Word(ram + COURSE_ORIGIN_Y, 16*(p.height + p.peak + 2));
+    memset(ram + OCCLUSION_RECORDS, 0xff, 2*(p.width + p.height));
     for (int y = 0; y < p.height; ++y)
         for (int x = 0; x < p.width; ++x) {
             int i = y*p.width + x;
             KdcEditorCell c = cropped.cells[y][x];
-            ram[0x6b90+i] = c.terrain;
-            ram[0x7390+i] = c.height;
-            ram[0x7b90+i] = c.edges;
-            ram[0x8390+i] = c.object;
+            ram[CELL_SHAPES+i] = c.terrain;
+            ram[CELL_ELEVATIONS+i] = c.height;
+            ram[CELL_FENCES+i] = c.edges;
+            ram[CELL_FLOOR_KINDS+i] = c.object;
         }
 }
 
@@ -305,11 +311,11 @@ bool KdcEditorMapExportData(KdcEditorMapData *out)
     size_t row_bytes = (size_t)rows * 2u;
     size_t tile_bytes = (size_t)used * 2u;
     size_t occlusion_bytes = 2u * (size_t)(p.width + p.height);
-    memcpy(out->row_first, ram + 0x93b0, row_bytes);
-    memcpy(out->row_last, ram + 0x9bb0, row_bytes);
-    memcpy(out->tile_offset, ram + 0x8bb0, row_bytes);
-    memcpy(out->ground, ram + 0x13000, tile_bytes);
-    memcpy(out->overlay, ram + 0x19800, tile_bytes);
+    memcpy(out->row_first, ram + ROW_FIRST, row_bytes);
+    memcpy(out->row_last, ram + ROW_LAST, row_bytes);
+    memcpy(out->tile_offset, ram + ROW_OFFSET, row_bytes);
+    memcpy(out->ground, ram + KDC_COURSE_TILES, tile_bytes);
+    memcpy(out->overlay, ram + KDC_COURSE_TILES + KDC_COURSE_LAYER_BYTES, tile_bytes);
     memset(out->occlusion, 0xff, occlusion_bytes);
     free(ram);
 

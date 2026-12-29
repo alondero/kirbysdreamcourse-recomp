@@ -7,6 +7,7 @@
 #include "course_sprites.h"
 #include "course_hud.h"
 #include "course_terrain.h"
+#include "decomp_scene_memory.h"
 #include "hd_textures.h"
 #include "hd_pack.h"
 #include "host_parallel.h"
@@ -22,6 +23,8 @@
 
 extern Snes *g_snes;
 extern uint8_t g_ram[0x20000];
+
+enum { TASK_BALL_STANCE = 0x1a };    /* type of the task that draws the ball before a shot */
 
 static KdcCourseCamera camera = {.zoom = 1};
 static unsigned map_id = ~0u;
@@ -237,8 +240,8 @@ static double BallCoordinate(unsigned player, unsigned low)
  * which one terrain step is $5A82 (23170) units, as in course_geometry.c. */
 static double BallHeight(unsigned player)
 {
-    return ((int16_t)KdcReadWord(g_ram, 0xd8be + player) * 65536.0 +
-            KdcReadWord(g_ram, 0xd8ba + player)) / 23170.0;
+    return ((int16_t)KdcReadWord(g_ram, PLAYER_Z_LEVEL + player) * 65536.0 +
+            KdcReadWord(g_ram, PLAYER_Z_FRACTION + player)) / 23170.0;
 }
 
 void KdcOrbitInput(int horizontal, int vertical, bool reset)
@@ -248,7 +251,7 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
         KdcOrbitReset();
         return;
     }
-    unsigned next_map = KdcReadWord(g_ram, 0xabb2);
+    unsigned next_map = KdcReadWord(g_ram, MAP_ID);
     if (next_map != map_id) {
         KdcOrbitReset();
         map_id = next_map;
@@ -259,12 +262,12 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
     if (reset) current.valid = previous.valid = continuous = false;
     if (high_refresh) camera.active = true;
     if (reset || (!was_active && camera.active)) focus_ready = false;
-    unsigned player = KdcReadWord(g_ram, 0x1803);
+    unsigned player = KdcReadWord(g_ram, TURN_PLAYER);
     if (!camera.active || (player != 0 && player != 2)) return;
-    unsigned proxy = KdcReadWord(g_ram, 0x6b4e);
-    bool ball_ready = (int16_t)KdcReadWord(g_ram, 0x87e + player) >= 0;
+    unsigned proxy = KdcReadWord(g_ram, METER_TASK);
+    bool ball_ready = (int16_t)KdcReadWord(g_ram, ACTOR_SCRIPT + player) >= 0;
     bool proxy_ready = proxy < 128 && !(proxy & 1) &&
-                       KdcReadWord(g_ram, 0x4e1c + proxy) == 0x1a;
+                       KdcReadWord(g_ram, TASK_TYPE + proxy) == TASK_BALL_STANCE;
     /* Course PPU registers appear before the hole loader has initialized
      * the ball. Do not adopt its temporary zero-height pivot. */
     if (!ball_ready && !proxy_ready) return;
@@ -276,8 +279,8 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
     KdcCourseGeometry geometry;
     if (g_snes->cart && KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
             g_snes->cart->rom, g_snes->cart->romImageSize) &&
-        KdcCourseGeometrySample(&geometry, BallCoordinate(player, 0xd8aa),
-                                BallCoordinate(player, 0xd8b2), &ground))
+        KdcCourseGeometrySample(&geometry, BallCoordinate(player, PLAYER_X_FRACTION),
+                                BallCoordinate(player, PLAYER_Y_FRACTION), &ground))
         z = ground;
     else if (focus_ready && player == focus_player)
         z = focus_height;
@@ -521,8 +524,8 @@ static bool MeshMatches(const KdcCourseGeometry *geometry)
     const size_t cells = (size_t)geometry->width * geometry->height;
     return mesh.valid && mesh.width == geometry->width && mesh.height == geometry->height &&
         mesh.origin_x == geometry->origin_x && mesh.origin_y == geometry->origin_y &&
-        !memcmp(mesh.shape, g_ram + 0x6b90, cells) &&
-        !memcmp(mesh.elevation, g_ram + 0x7390, cells);
+        !memcmp(mesh.shape, g_ram + CELL_SHAPES, cells) &&
+        !memcmp(mesh.elevation, g_ram + CELL_ELEVATIONS, cells);
 }
 
 static bool MeshUpdate(const KdcCourseGeometry *geometry)
@@ -628,8 +631,8 @@ static bool MeshUpdate(const KdcCourseGeometry *geometry)
     }
     mesh.width = geometry->width; mesh.height = geometry->height;
     mesh.origin_x = geometry->origin_x; mesh.origin_y = geometry->origin_y;
-    memcpy(mesh.shape, g_ram + 0x6b90, cells);
-    memcpy(mesh.elevation, g_ram + 0x7390, cells);
+    memcpy(mesh.shape, g_ram + CELL_SHAPES, cells);
+    memcpy(mesh.elevation, g_ram + CELL_ELEVATIONS, cells);
     mesh.valid = true;
     return true;
 }
@@ -1287,7 +1290,7 @@ static void HudRows(const Render *render, int row0, int row1)
             const unsigned u = (unsigned)(screen_x + scroll) & 255;
             const unsigned index = (v / 8) * 32 + u / 8;
             const unsigned tile = render->vram[0x3c00 + index];
-            if (tile == KdcReadWord(g_ram, 0xdadc + 2 * index)) {
+            if (tile == KdcReadWord(g_ram, KDC_SCENERY_TILES + 2 * index)) {
                 screen_x += 7 - (int)(u & 7); /* the rest of this clean tile */
                 continue;
             }
@@ -1347,7 +1350,7 @@ static void HudWindowRows(const Render *render, int row0, int row1)
         return;
     }
     if (render->ppu->windowsel != 0x220000 || render->ppu->fixedColor != 0x7fff) return;
-    const bool multi = KdcReadWord(g_ram, 0x17ff) == 1;
+    const bool multi = KdcReadWord(g_ram, TWO_PLAYER) == 1;
     const unsigned top_v = multi ? (render->vram[0x3c00 + 21 * 32 + 4] == 0x34e7 ? 172u : 196u) : 180u;
     for (int row = row0; row < row1; ++row) {
         const unsigned v = (unsigned)(row + render->ppu->vScroll[2] + 1) & 255;
@@ -1383,7 +1386,7 @@ static void PrepareHudArt(const Render *render)
     ++hud_art_gen;
     for (unsigned i = 0; i < 1024; ++i) {
         const uint16_t tile = render->vram[0x3c00 + i];
-        if (tile != KdcReadWord(g_ram, 0xdadc + 2 * i)) WarmHudTile(render, tile);
+        if (tile != KdcReadWord(g_ram, KDC_SCENERY_TILES + 2 * i)) WarmHudTile(render, tile);
     }
     /* Relocated HUD frame tiles that KdcHudSample may read directly. */
     static const uint8_t fixed_cells[][2] = {
@@ -1420,7 +1423,7 @@ static void HudBg3HdRows(const Render *render, int row0, int row1)
     const int extra = (native_width - 256) / 2;
     const uint16_t scroll = render->ppu->hScroll[2];
     const bool edge_hud = KdcHudActive(render->ppu);
-    const bool multi = KdcReadWord(g_ram, 0x17ff) == 1;
+    const bool multi = KdcReadWord(g_ram, TWO_PLAYER) == 1;
     const int inset = extra > 96 ? extra - 96 : 0;
     const int hud_left = -extra + inset + 12;
     const int hud_right = 256 + extra - inset - 12 - 32;
@@ -1465,7 +1468,7 @@ static void HudBg3HdRows(const Render *render, int row0, int row1)
                     if (screen_x < 0 || screen_x >= 256) continue;
                     const unsigned index = (((unsigned)y_line >> 3) & 31u) * 32u + ((unsigned)screen_x >> 3);
                     tile = render->vram[0x3c00 + index];
-                    if (tile == KdcReadWord(g_ram, 0xdadc + 2 * index)) {
+                    if (tile == KdcReadWord(g_ram, KDC_SCENERY_TILES + 2 * index)) {
                         x += 7 - (screen_x & 7);
                         continue;
                     }
@@ -1474,7 +1477,8 @@ static void HudBg3HdRows(const Render *render, int row0, int row1)
                 } else {
                     bool flip;
                     unsigned col_c = KdcReflectedColumn(screen_x, 0, &flip) & 31;
-                    uint16_t clean = KdcReadWord(g_ram, 0xdadc + 2 * ((((row + 1) >> 3) & 31) * 32 + col_c)) ^
+                    uint16_t clean = KdcReadWord(g_ram,
+                        KDC_SCENERY_TILES + 2 * ((((row + 1) >> 3) & 31) * 32 + col_c)) ^
                                      (flip ? 0x4000 : 0);
                     tile = (screen_x >= 0 && screen_x < 256) ?
                         render->vram[0x3c00 + (((row + 1) >> 3) & 31) * 32 + (screen_x >> 3)] : clean;
@@ -1488,7 +1492,7 @@ static void HudBg3HdRows(const Render *render, int row0, int row1)
                 const unsigned u = (unsigned)(screen_x + scroll) & 255;
                 const unsigned index = (v / 8) * 32 + u / 8;
                 tile = render->vram[0x3c00 + index];
-                if (tile == KdcReadWord(g_ram, 0xdadc + 2 * index)) {
+                if (tile == KdcReadWord(g_ram, KDC_SCENERY_TILES + 2 * index)) {
                     x += 7 - (int)(u & 7);
                     continue;
                 }
@@ -1570,12 +1574,12 @@ static void RestoreRows(const Render *render, int row0, int row1)
          * both counters into one span then restores a strip of native course
          * between them. These rows have no panel backing: keep only live BG3
          * ink, including when the HUD option is off or the view is narrow. */
-        if (KdcReadWord(g_ram, 0x17ff) == 1 && v >= 8 && v < 168) {
+        if (KdcReadWord(g_ram, TWO_PLAYER) == 1 && v >= 8 && v < 168) {
             for (int x = 0; x < 256; ++x) {
                 unsigned u = (x + render->ppu->hScroll[2]) & 255;
                 unsigned index = (v / 8) * 32 + u / 8;
                 unsigned tile = render->vram[0x3c00 + index];
-                if (tile != KdcReadWord(g_ram, 0xdadc + 2 * index) &&
+                if (tile != KdcReadWord(g_ram, KDC_SCENERY_TILES + 2 * index) &&
                     TilePixel(render->vram, tile, 0x4000, u & 7, v & 7, 2))
                     CopyField(render, row, x + extra, x + extra);
             }
@@ -1943,10 +1947,10 @@ static KdcCourseCamera ViewCamera(Render *render)
 {
     int width = render->width, height = render->height;
     KdcCourseCamera view = camera;
-    double cx = KdcCourseScroll(render->ppu->hScroll[0], KdcReadWord(g_ram, 0x86)) + 128;
+    double cx = KdcCourseScroll(render->ppu->hScroll[0], KdcReadWord(g_ram, SCREEN_LEFT)) + 128;
     /* Visible SNES scanlines begin at one, while the output rows begin at
      * zero. Preserve that phase for terrain and billboard origins. */
-    double cy = KdcCourseScroll(render->ppu->vScroll[0], KdcReadWord(g_ram, 0x88)) + 113;
+    double cy = KdcCourseScroll(render->ppu->vScroll[0], KdcReadWord(g_ram, SCREEN_TOP)) + 113;
     double horizontal = (cx - render->geometry.origin_x) / 32;
     double vertical = (cy - render->geometry.origin_y) / 16;
     /* The native view center, on the plane beneath the player. */
@@ -1960,13 +1964,13 @@ static KdcCourseCamera ViewCamera(Render *render)
      * $81:BA8A follows (target_x - 128, target_y + 112) in $38AC/$38AE;
      * the latter's vertical axis is opposite to PPU scroll. Include the
      * live raster phase, since WRAM can already describe the next frame. */
-    bool panning = KdcReadWord(g_ram, 0x6aae) != 0;
+    bool panning = KdcReadWord(g_ram, LOOKING) != 0;
     double pan_x = 0, pan_y = 0;
     if (panning) {
-        double dx = cx - (int16_t)KdcReadWord(g_ram, 0x6aaa);
-        double dy = cy - 113 - (int16_t)KdcReadWord(g_ram, 0x88) +
-            (int16_t)KdcReadWord(g_ram, 0x6aac) + 112 -
-            (int16_t)KdcReadWord(g_ram, 0x38ae);
+        double dx = cx - (int16_t)KdcReadWord(g_ram, FIRST_MARKER_SCREEN_X);
+        double dy = cy - 113 - (int16_t)KdcReadWord(g_ram, SCREEN_TOP) +
+            (int16_t)KdcReadWord(g_ram, FIRST_MARKER_SCREEN_Y) + 112 -
+            (int16_t)KdcReadWord(g_ram, CAMERA_Y);
         pan_x = dx / 64 + dy / 32;
         pan_y = dx / 64 - dy / 32;
         center_x -= pan_x;
@@ -1979,8 +1983,8 @@ static KdcCourseCamera ViewCamera(Render *render)
      * where its screen-space intent no longer applies: from a quarter turn
      * onwards the player is centered. At 1x and the original angle this is
      * exactly the native framing. */
-    double ball_x = BallCoordinate(focus_player, 0xd8aa);
-    double ball_y = BallCoordinate(focus_player, 0xd8b2);
+    double ball_x = BallCoordinate(focus_player, PLAYER_X_FRACTION);
+    double ball_y = BallCoordinate(focus_player, PLAYER_Y_FRACTION);
     double lead = fmax(0, cos(view.yaw)) * fmin(1, view.zoom);
     view.target_x = ball_x + pan_x;
     view.target_y = ball_y + pan_y;
@@ -2065,7 +2069,7 @@ bool KdcOrbitCanSkipNativeRaster(int width, int height)
     if (!KdcHdEnabled() || !KdcHdPackAvailable() || !CanCompose(width, height))
         return false;
     if (high_refresh && (!current.valid || current.width != width || current.height != height ||
-        KdcReadWord(g_ram, 0xabb2) != map_id || KdcReadWord(g_ram, 0x1803) != focus_player))
+        KdcReadWord(g_ram, MAP_ID) != map_id || KdcReadWord(g_ram, TURN_PLAYER) != focus_player))
         return false;
     KdcCourseGeometry geometry;
     if (!KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
@@ -2122,8 +2126,8 @@ void KdcOrbitCapture(unsigned frame, int width, int height)
         KdcHasCourseTerrain(g_snes->ppu, g_ram) && !PPU_forcedBlank(g_snes->ppu))
         KdcTerrainUpdate(g_snes->ppu, g_ram, true);
     if (!Ready() || width < 1 || width > kPpuBufWidth || height < 1 || height > 240) return;
-    if (KdcReadWord(g_ram, 0xabb2) != map_id ||
-        KdcReadWord(g_ram, 0x1803) != focus_player) return;
+    if (KdcReadWord(g_ram, MAP_ID) != map_id ||
+        KdcReadWord(g_ram, TURN_PLAYER) != focus_player) return;
     Render render = {.width = width, .height = height, .ppu = g_snes->ppu};
     if (prepared_geometry_valid) {
         render.geometry = prepared_geometry;
@@ -2133,8 +2137,8 @@ void KdcOrbitCapture(unsigned frame, int width, int height)
     }
     current.camera = ViewCamera(&render);
     current.frame = frame;
-    current.map = KdcReadWord(g_ram, 0xabb2);
-    current.player = KdcReadWord(g_ram, 0x1803);
+    current.map = KdcReadWord(g_ram, MAP_ID);
+    current.player = KdcReadWord(g_ram, TURN_PLAYER);
     current.width = width; current.height = height;
     sprite_count = 0;
     KdcVisitOrbitSprites(render.ppu, g_ram, CollectSprite, NULL);
@@ -2555,7 +2559,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
                                            native_w, scale);
                 }
             } else if (render->ppu->windowsel == 0x220000 && render->ppu->fixedColor == 0x7fff) {
-                const bool multi = KdcReadWord(g_ram, 0x17ff) == 1;
+                const bool multi = KdcReadWord(g_ram, TWO_PLAYER) == 1;
                 const unsigned top_v = multi ? (render->vram[0x3c00 + 21 * 32 + 4] == 0x34e7 ? 172u : 196u) : 180u;
                 for (int row = 0; row < native_h; ++row) {
                     const unsigned v = (unsigned)(row + render->ppu->vScroll[2] + 1) & 255;
@@ -2578,7 +2582,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
             render->ppu->bgXsc[2] == 0x3c && PPU_bgTileAdr(render->ppu, 2) == 0x4000) {
             const uint16_t scroll = render->ppu->hScroll[2];
             const bool edge_hud = KdcHudActive(render->ppu);
-            const bool multi = KdcReadWord(g_ram, 0x17ff) == 1;
+            const bool multi = KdcReadWord(g_ram, TWO_PLAYER) == 1;
             const int inset = extra > 96 ? extra - 96 : 0;
             const int hud_left = -extra + inset + 12;
             const int hud_right = 256 + extra - inset - 12 - 32;
@@ -2620,7 +2624,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
                             if (screen_x < 0 || screen_x >= 256) continue;
                             const unsigned index = (((unsigned)y_line >> 3) & 31u) * 32u + ((unsigned)screen_x >> 3);
                             tile = render->vram[0x3c00 + index];
-                            if (tile == KdcReadWord(g_ram, 0xdadc + 2 * index)) {
+                            if (tile == KdcReadWord(g_ram, KDC_SCENERY_TILES + 2 * index)) {
                                 x += 7 - (screen_x & 7);
                                 continue;
                             }
@@ -2629,7 +2633,8 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
                         } else {
                             bool flip;
                             unsigned col_c = KdcReflectedColumn(screen_x, 0, &flip) & 31;
-                            uint16_t clean = KdcReadWord(g_ram, 0xdadc + 2 * ((((row + 1) >> 3) & 31) * 32 + col_c)) ^
+                            uint16_t clean = KdcReadWord(g_ram,
+                                KDC_SCENERY_TILES + 2 * ((((row + 1) >> 3) & 31) * 32 + col_c)) ^
                                              (flip ? 0x4000 : 0);
                             tile = (screen_x >= 0 && screen_x < 256) ?
                                 render->vram[0x3c00 + (((row + 1) >> 3) & 31) * 32 + (screen_x >> 3)] : clean;
@@ -2643,7 +2648,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
                         const unsigned u = (unsigned)(screen_x + scroll) & 255;
                         const unsigned index = (v / 8) * 32 + u / 8;
                         tile = render->vram[0x3c00 + index];
-                        if (tile == KdcReadWord(g_ram, 0xdadc + 2 * index)) {
+                        if (tile == KdcReadWord(g_ram, KDC_SCENERY_TILES + 2 * index)) {
                             x += 7 - (int)(u & 7);
                             continue;
                         }
@@ -2699,7 +2704,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
                 const unsigned u = (unsigned)(screen_x + scroll) & 255;
                 const unsigned index = (v / 8) * 32 + u / 8;
                 const unsigned tile = render->vram[0x3c00 + index];
-                if (tile == KdcReadWord(g_ram, 0xdadc + 2 * index)) {
+                if (tile == KdcReadWord(g_ram, KDC_SCENERY_TILES + 2 * index)) {
                     screen_x += 7 - (int)(u & 7);
                     continue;
                 }
@@ -2748,7 +2753,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
                 }
             }
         } else {
-            const bool multi = KdcReadWord(g_ram, 0x17ff) == 1;
+            const bool multi = KdcReadWord(g_ram, TWO_PLAYER) == 1;
             for (int row = 0; row < native_h; ++row) {
                 const unsigned v = (unsigned)(row + render->ppu->vScroll[2] + 1) & 255;
                 uint32_t *dst_row = restore_buf + (size_t)row * native_w;
@@ -2759,7 +2764,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
                         unsigned u = (x + render->ppu->hScroll[2]) & 255;
                         unsigned index = (v / 8) * 32 + u / 8;
                         unsigned tile = render->vram[0x3c00 + index];
-                        if (tile != KdcReadWord(g_ram, 0xdadc + 2 * index) &&
+                        if (tile != KdcReadWord(g_ram, KDC_SCENERY_TILES + 2 * index) &&
                             TilePixel(render->vram, tile, 0x4000, (int)(u & 7), (int)(v & 7), 2)) {
                             if (!touched[row]) {
                                 memset(m_row, 0, (size_t)native_w);

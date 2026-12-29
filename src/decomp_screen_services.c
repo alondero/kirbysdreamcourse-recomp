@@ -16,7 +16,7 @@
 
 enum {
     /* Memory and tables. */
-   DISPLAY_SHADOW = 0x7d, FADE_REQUEST = 0x7f, OBSEL_SHADOW = 0x82,
+    DISPLAY_SHADOW = 0x7d, FADE_REQUEST = 0x7f, FADE_STEP = 0x80, OBSEL_SHADOW = 0x82,
     BGMODE_SHADOW = 0x83, BG12NBA_SHADOW = 0x84, BG34NBA_SHADOW = 0x85, BG_SCROLL_X = 0x86,
     BG_SCROLL_Y = 0x88, BG2_SCROLL_X = 0x8a, BG2_SCROLL_Y = 0x8c, BG3_SCROLL_X = 0x8e,
     BG3_SCROLL_Y = 0x90, BG4_SCROLL_X = 0x92, BG4_SCROLL_Y = 0x94, LAYER_1_TILES = 0x0820,
@@ -24,6 +24,19 @@ enum {
     LAYER_2_MAP = 0x082a, LAYER_3_MAP = 0x082c, LAYER_4_MAP = 0x082e, LAYER_1_MAP_SIZE = 0x0830,
     LAYER_2_MAP_SIZE = 0x0831, LAYER_3_MAP_SIZE = 0x0832, LAYER_4_MAP_SIZE = 0x0833,
     RANDOM_ORDER = 0x379a, WARM_BOOT_MARK_LOW = 0x808ecc, WARM_BOOT_MARK_HIGH = 0x808ed2,
+
+    WORK_RAM_START = 0x0000, WORK_RAM_LAST_WORDS = 0x7efffa,        /* for the warm boot mark */
+
+    /* Direct page. */
+    MAP_SIZE = 0xb6,
+
+    /* DisplayLayoutApply: the fields of a layout record. */
+    LAYOUT_MODE = 0x00, LAYOUT_SPRITES = 0x01, LAYOUT_1_MAP = 0x02, LAYOUT_1_TILES = 0x04,
+    LAYOUT_2_MAP = 0x06, LAYOUT_2_TILES = 0x08, LAYOUT_3_MAP = 0x0a, LAYOUT_3_TILES = 0x0c,
+    LAYOUT_4_MAP = 0x0e, LAYOUT_4_TILES = 0x10,
+
+    /* RandomOrderMake and RandomOrderPlace. */
+    ORDER_ENTRY = 0x40, ORDER_COUNT = 0x42, /* less 1 at first */ ORDER_FIRST_NUMBER = 0x43,
 
     /* Values. */
     FULL_BRIGHTNESS = 0xf, FORCED_BLANK = 0x80, PALETTE_LIST_END = 0xff, FADE_IN = 0x101,
@@ -41,7 +54,7 @@ static RecompReturn Layer1Setup(CpuState *cpu) {
     Php(cpu, 0x8542);
     Sep(cpu, 0x8543, 0x20);
     AndImm(cpu, 0x8545, 3);
-    StaDp(cpu, 0x8547, 0xb6);
+    StaDp(cpu, 0x8547, MAP_SIZE);
     StaAbs(cpu, 0x8549, LAYER_1_MAP_SIZE);
     LdaAbs(cpu, 0x854c, BG12NBA_SHADOW);
     AndImm(cpu, 0x854f, 0xf0);
@@ -64,7 +77,7 @@ static RecompReturn Layer1Setup(CpuState *cpu) {
     Sep(cpu, 0x8571, 0x20);
     Xba(cpu, 0x8573);
     AndImm(cpu, 0x8574, 0xfc);
-    OraDp(cpu, 0x8576, 0xb6);
+    OraDp(cpu, 0x8576, MAP_SIZE);
     StaLong(cpu, 0x8578, BG1SC);
     /* Scroll to zero, register and shadow. */
     LdaImm(cpu, 0x857c, 0);
@@ -86,7 +99,7 @@ static RecompReturn Layer2Setup(CpuState *cpu) {
     Php(cpu, 0x8598);
     Sep(cpu, 0x8599, 0x20);
     AndImm(cpu, 0x859b, 3);
-    StaDp(cpu, 0x859d, 0xb6);
+    StaDp(cpu, 0x859d, MAP_SIZE);
     StaAbs(cpu, 0x859f, LAYER_2_MAP_SIZE);
     LdaAbs(cpu, 0x85a2, BG12NBA_SHADOW);
     AndImm(cpu, 0x85a5, 0xf);
@@ -108,7 +121,7 @@ static RecompReturn Layer2Setup(CpuState *cpu) {
     Sep(cpu, 0x85c5, 0x20);
     Xba(cpu, 0x85c7);
     AndImm(cpu, 0x85c8, 0xfc);
-    OraDp(cpu, 0x85ca, 0xb6);
+    OraDp(cpu, 0x85ca, MAP_SIZE);
     StaLong(cpu, 0x85cc, BG2SC);
     /* Scroll to zero, register and shadow. */
     LdaImm(cpu, 0x85d0, 0);
@@ -130,7 +143,7 @@ RecompReturn Layer3Setup(CpuState *cpu) {
     Php(cpu, 0x85ec);
     Sep(cpu, 0x85ed, 0x20);
     AndImm(cpu, 0x85ef, 3);
-    StaDp(cpu, 0x85f1, 0xb6);
+    StaDp(cpu, 0x85f1, MAP_SIZE);
     StaAbs(cpu, 0x85f3, LAYER_3_MAP_SIZE);
     LdaAbs(cpu, 0x85f6, BG34NBA_SHADOW);
     AndImm(cpu, 0x85f9, 0xf0);
@@ -153,7 +166,7 @@ RecompReturn Layer3Setup(CpuState *cpu) {
     Sep(cpu, 0x861b, 0x20);
     Xba(cpu, 0x861d);
     AndImm(cpu, 0x861e, 0xfc);
-    OraDp(cpu, 0x8620, 0xb6);
+    OraDp(cpu, 0x8620, MAP_SIZE);
     StaLong(cpu, 0x8622, BG3SC);
     /* Scroll to zero, register and shadow. */
     LdaImm(cpu, 0x8626, 0);
@@ -175,7 +188,7 @@ static RecompReturn Layer4Setup(CpuState *cpu) {
     Php(cpu, 0x8642);
     Sep(cpu, 0x8643, 0x20);
     AndImm(cpu, 0x8645, 3);
-    StaDp(cpu, 0x8647, 0xb6);
+    StaDp(cpu, 0x8647, MAP_SIZE);
     StaAbs(cpu, 0x8649, LAYER_4_MAP_SIZE);
     LdaAbs(cpu, 0x864c, BG34NBA_SHADOW);
     AndImm(cpu, 0x864f, 0xf);
@@ -197,7 +210,7 @@ static RecompReturn Layer4Setup(CpuState *cpu) {
     Sep(cpu, 0x866f, 0x20);
     Xba(cpu, 0x8671);
     AndImm(cpu, 0x8672, 0xfc);
-    OraDp(cpu, 0x8674, 0xb6);
+    OraDp(cpu, 0x8674, MAP_SIZE);
     StaLong(cpu, 0x8676, BG4SC);
     /* Scroll to zero, register and shadow. */
     LdaImm(cpu, 0x867a, 0);
@@ -227,14 +240,14 @@ RecompReturn WarmBootMarkWrite(CpuState *cpu) {
     LdxImm(cpu, 0x8eac, 4);
     do {
         LdaLongX(cpu, 0x8eaf, WARM_BOOT_MARK_LOW);
-        StaAbsX(cpu, 0x8eb3, 0x00);
+        StaAbsX(cpu, 0x8eb3, WORK_RAM_START);
         Dex(cpu, 0x8eb6);
         Dex(cpu, 0x8eb7);
     } while (Bpl(cpu, 0x8eb8));
     LdxImm(cpu, 0x8eba, 4);
     do {
         LdaLongX(cpu, 0x8ebd, WARM_BOOT_MARK_HIGH);
-        StaLongX(cpu, 0x8ec1, 0x7efffa);
+        StaLongX(cpu, 0x8ec1, WORK_RAM_LAST_WORDS);
         Dex(cpu, 0x8ec5);
         Dex(cpu, 0x8ec6);
     } while (Bpl(cpu, 0x8ec7));
@@ -247,24 +260,24 @@ RecompReturn WarmBootMarkWrite(CpuState *cpu) {
  * RandomOrderPlace has a fault. */
 static RecompReturn RandomOrderMake(CpuState *cpu) {
     GUEST_RESUMABLE {
-    StaDp(cpu, 0x8edd, 0x42);
+    StaDp(cpu, 0x8edd, ORDER_COUNT);
     AndImm(cpu, 0x8edf, 0xff);
     StaLong(cpu, 0x8ee2, WRMPYA);
     /* Clear the table: the first byte is 0, and the move copies it on. */
     StzAbs(cpu, 0x8ee6, RANDOM_ORDER);
     LdaImm(cpu, 0x8ee9, 0xfe);
-    LdxImm(cpu, 0x8eec, 0x379a);
-    LdyImm(cpu, 0x8eef, 0x379b);
+    LdxImm(cpu, 0x8eec, RANDOM_ORDER);
+    LdyImm(cpu, 0x8eef, RANDOM_ORDER + 1);
     Mvn(cpu, 0x8ef2, 0x7e, 0x7e);
     Sep(cpu, 0x8ef5, 0x30);
-    LdaDp(cpu, 0x8ef7, 0x42);
+    LdaDp(cpu, 0x8ef7, ORDER_COUNT);
     if (!Beq(cpu, 0x8ef9)) {
-        StzDp(cpu, 0x8efb, 0x40);
+        StzDp(cpu, 0x8efb, ORDER_ENTRY);
         /* A full table of 256 needs no multiplication. */
-        LdaDp(cpu, 0x8efd, 0x42);
+        LdaDp(cpu, 0x8efd, ORDER_COUNT);
         CmpImm(cpu, 0x8eff, 0xff);
         if (!Beq(cpu, 0x8f01)) {
-            IncDp(cpu, 0x8f03, 0x42);
+            IncDp(cpu, 0x8f03, ORDER_COUNT);
             do {
                 /* A random cell below the count. */
                 GUEST_CALL(JslGuest(cpu, 0x8f05, AT(KdcHleRandom)));
@@ -272,18 +285,18 @@ static RecompReturn RandomOrderMake(CpuState *cpu) {
                 Nop(cpu, 0x8f0d);
                 Nop(cpu, 0x8f0e);
                 Nop(cpu, 0x8f0f);
-                LdaLong(cpu, 0x8f10, 0x004217);
+                LdaLong(cpu, 0x8f10, RDMPYL + 1);
                 JSR_AWAY(0x8f14, AT(RandomOrderPlace));
-                IncDp(cpu, 0x8f17, 0x40);
-                LdaDp(cpu, 0x8f19, 0x40);
-                CmpDp(cpu, 0x8f1b, 0x42);
+                IncDp(cpu, 0x8f17, ORDER_ENTRY);
+                LdaDp(cpu, 0x8f19, ORDER_ENTRY);
+                CmpDp(cpu, 0x8f1b, ORDER_COUNT);
             } while (Bcc(cpu, 0x8f1d));
             Bra(cpu, 0x8f1f);
         } else {
             do {
                 GUEST_CALL(JslGuest(cpu, 0x8f21, AT(KdcHleRandom)));
                 JSR_AWAY(0x8f25, AT(RandomOrderPlace));
-                IncDp(cpu, 0x8f28, 0x40);
+                IncDp(cpu, 0x8f28, ORDER_ENTRY);
             } while (Bne(cpu, 0x8f2a));
         }
     }
@@ -292,7 +305,7 @@ static RecompReturn RandomOrderMake(CpuState *cpu) {
     }
 }
 
-/* $80:8F2F: A = cell to start at, $40 = number of the entry, $43 = first number. Store their
+/* $80:8F2F: A = cell to start at, ORDER_ENTRY, ORDER_FIRST_NUMBER. Store their
  * sum in the next free cell. It should go on at cell 0 behind the last one, but the
  * instruction for that was assembled for 16-bit X and runs with 8-bit X, so the game would
  * meet a BRK there. */
@@ -300,19 +313,19 @@ static RecompReturn RandomOrderPlace(CpuState *cpu) {
     Tax(cpu, 0x8f2f);
     for (;;) {
         LdaAbsX(cpu, 0x8f30, RANDOM_ORDER);
-        if (Beq(cpu, 0x8f33)) goto at_8f41;
+        if (Beq(cpu, 0x8f33)) goto cell_free;
         Inx(cpu, 0x8f35);
         if (!Beq(cpu, 0x8f36)) {
-            CpxDp(cpu, 0x8f38, 0x42);
+            CpxDp(cpu, 0x8f38, ORDER_COUNT);
             if (!Bcc(cpu, 0x8f3a)) break;
         }
     }
     LdxImm(cpu, 0x8f3c, 0);
     return GuestResumeOriginal(cpu, 0x8f3e);   /* BRK */
-at_8f41:
-    LdaDp(cpu, 0x8f41, 0x40);
+cell_free:
+    LdaDp(cpu, 0x8f41, ORDER_ENTRY);
     Clc(cpu, 0x8f43);
-    AdcDp(cpu, 0x8f44, 0x43);
+    AdcDp(cpu, 0x8f44, ORDER_FIRST_NUMBER);
     StaAbsX(cpu, 0x8f46, RANDOM_ORDER);
     return Rts(cpu, 0x8f49);
 }
@@ -443,12 +456,12 @@ static RecompReturn ScreenFadeOutWait(CpuState *cpu) {
  * brightness. No caller was found. */
 static RecompReturn CourseFadeIn(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbs(cpu, 0x8fe8, FADE_REQUEST, 0x101);
+    SetAbs(cpu, 0x8fe8, FADE_REQUEST, FADE_IN);
     do {
         JSL_AWAY(0x8fee, AT(WaitForFrame));
         LdaAbs(cpu, 0x8ff2, BRIGHTNESS);
         AndImm(cpu, 0x8ff5, 0xff);
-        CmpImm(cpu, 0x8ff8, 0xf);
+        CmpImm(cpu, 0x8ff8, FULL_BRIGHTNESS);
     } while (Bne(cpu, 0x8ffb));
     return Rtl(cpu, 0x8ffd);
     }
@@ -473,10 +486,10 @@ static RecompReturn CourseFadeOut(CpuState *cpu) {
 static RecompReturn FadeInProgress(CpuState *cpu) {
     LdxImm(cpu, 0x900e, 1);
     Sep(cpu, 0x9011, 0x20);
-    LdaAbs(cpu, 0x9013, 0x80);
+    LdaAbs(cpu, 0x9013, FADE_STEP);
     if (!Bmi(cpu, 0x9016)) {
         LdaAbs(cpu, 0x9018, BRIGHTNESS);
-        CmpImm(cpu, 0x901b, 0xf);
+        CmpImm(cpu, 0x901b, FULL_BRIGHTNESS);
         if (!Bne(cpu, 0x901d)) {
             Dex(cpu, 0x901f);
             Bra(cpu, 0x9020);
@@ -516,38 +529,38 @@ RecompReturn DisplayLayoutApply(CpuState *cpu) {
     Plb(cpu, 0x9043);
     Tyx(cpu, 0x9044);
     /* Screen mode and sprite size. */
-    LdaAbsX(cpu, 0x9045, 0x00);
+    LdaAbsX(cpu, 0x9045, LAYOUT_MODE);
     StaAbs(cpu, 0x9048, BGMODE_SHADOW);
     StaLong(cpu, 0x904b, BGMODE);
-    LdaAbsX(cpu, 0x904f, 0x01);
+    LdaAbsX(cpu, 0x904f, LAYOUT_SPRITES);
     StaAbs(cpu, 0x9052, OBSEL_SHADOW);
     StaLong(cpu, 0x9055, OBSEL);
     Rep(cpu, 0x9059, 0x20);
     /* Background 1: tilemap address in Y, tile address and map size in A and X. */
     Phx(cpu, 0x905b);
-    LdyAbsX(cpu, 0x905c, 0x02);
-    LdaAbsX(cpu, 0x905f, 0x04);
+    LdyAbsX(cpu, 0x905c, LAYOUT_1_MAP);
+    LdaAbsX(cpu, 0x905f, LAYOUT_1_TILES);
     Tax(cpu, 0x9062);
     GUEST_CALL(JslBody(cpu, 0x9063, Layer1Setup));
     Plx(cpu, 0x9067);
     /* Background 2. */
     Phx(cpu, 0x9068);
-    LdyAbsX(cpu, 0x9069, 0x06);
-    LdaAbsX(cpu, 0x906c, 0x08);
+    LdyAbsX(cpu, 0x9069, LAYOUT_2_MAP);
+    LdaAbsX(cpu, 0x906c, LAYOUT_2_TILES);
     Tax(cpu, 0x906f);
     GUEST_CALL(JslBody(cpu, 0x9070, Layer2Setup));
     Plx(cpu, 0x9074);
     /* Background 3. */
     Phx(cpu, 0x9075);
-    LdyAbsX(cpu, 0x9076, 0x0a);
-    LdaAbsX(cpu, 0x9079, 0x0c);
+    LdyAbsX(cpu, 0x9076, LAYOUT_3_MAP);
+    LdaAbsX(cpu, 0x9079, LAYOUT_3_TILES);
     Tax(cpu, 0x907c);
     GUEST_CALL(JslBody(cpu, 0x907d, Layer3Setup));
     Plx(cpu, 0x9081);
     /* Background 4. */
     Phx(cpu, 0x9082);
-    LdyAbsX(cpu, 0x9083, 0x0e);
-    LdaAbsX(cpu, 0x9086, 0x10);
+    LdyAbsX(cpu, 0x9083, LAYOUT_4_MAP);
+    LdaAbsX(cpu, 0x9086, LAYOUT_4_TILES);
     Tax(cpu, 0x9089);
     GUEST_CALL(JslBody(cpu, 0x908a, Layer4Setup));
     Plx(cpu, 0x908e);
@@ -556,8 +569,9 @@ RecompReturn DisplayLayoutApply(CpuState *cpu) {
 }
 
 /* $80:90E7: A = address of a list in the caller's bank. Each entry has three words: number
- * of bytes, source in bank $7E, first color in the palette. The word $00FF ends the list. */
+ * of bytes, source in bank $98, first color in the palette. The word $00FF ends the list. */
 RecompReturn CopyCoursePalette(CpuState *cpu) {
+    enum { LIST_WORD = 0 /* at Y */, BYTES = 0xb6, NEXT_WORD = 0xba };
     /* The data bank becomes the caller's, from the return address. */
     Tay(cpu, 0x90e7);
     Plx(cpu, 0x90e8);
@@ -570,31 +584,31 @@ RecompReturn CopyCoursePalette(CpuState *cpu) {
     Plb(cpu, 0x90f0);
     Rep(cpu, 0x90f1, 0x20);
     for (;;) {
-        LdaAbsY(cpu, 0x90f3, 0x00);
+        LdaAbsY(cpu, 0x90f3, LIST_WORD);
         CmpImm(cpu, 0x90f6, PALETTE_LIST_END);
         if (Beq(cpu, 0x90f9)) break;
         /* Number of bytes, source, and place in the palette. */
-        StaDp(cpu, 0x90fb, 0xb6);
+        StaDp(cpu, 0x90fb, BYTES);
         Iny(cpu, 0x90fd);
         Iny(cpu, 0x90fe);
-        LdaAbsY(cpu, 0x90ff, 0x00);
+        LdaAbsY(cpu, 0x90ff, LIST_WORD);
         Tax(cpu, 0x9102);
         Iny(cpu, 0x9103);
         Iny(cpu, 0x9104);
-        LdaAbsY(cpu, 0x9105, 0x00);
+        LdaAbsY(cpu, 0x9105, LIST_WORD);
         Iny(cpu, 0x9108);
         Iny(cpu, 0x9109);
-        StyDp(cpu, 0x910a, 0xba);
-        /* Copy from bank $7E and mark the palette for upload. */
+        StyDp(cpu, 0x910a, NEXT_WORD);
+        /* Copy, and mark the palette for upload. */
         Tay(cpu, 0x910c);
         Phb(cpu, 0x910d);
         Pea(cpu, 0x910e, 0x7e7e);
         Plb(cpu, 0x9111);
         Plb(cpu, 0x9112);
-        LdaDp(cpu, 0x9113, 0xb6);
+        LdaDp(cpu, 0x9113, BYTES);
         GUEST_CALL(JslGuest(cpu, 0x9115, AT(KdcHlePaletteCopy)));
         Plb(cpu, 0x9119);
-        LdyDp(cpu, 0x911a, 0xba);
+        LdyDp(cpu, 0x911a, NEXT_WORD);
         Bra(cpu, 0x911c);
     }
     Plb(cpu, 0x911e);

@@ -10,7 +10,7 @@ A picture has 32 by 24 pixels. The outer two on each side are a border, so 28 by
 | Form | Where | Layout |
 | --- | --- | --- |
 | Saved | `$70:002E`, `$60` bytes per file | one bit per pixel, four bytes per row |
-| Expanded | `$39DA` while editing | 12 tiles of 16 colors, column by column |
+| Expanded | `$39DA` while editing | 12 tiles of 16 colors, row by row |
 | Enlarged | `$3DDA` | each pixel twice in both directions |
 
 `PictureExpand` takes three colors: drawn, empty and border. The editor uses 1, `$A` and `$B`. The lowest

@@ -13,7 +13,7 @@ The course setup starts the tasks that the hole needs (`src/decomp_course_object
 
 | Type | Routine | Colors | What drives it |
 | --- | --- | --- | --- |
-| `$6E` | `CupGlow` | `$FA`-`$FE` | time; other colors once `LESSON_END` is set |
+| `$6E` | `CupGlow` | `$FA`-`$FE` | time; other colors once `CUP_OPEN` is set |
 | `$6F` | `CourseGlow` | `$7F`, `$71` | time, two scales that go back and forth |
 | `$70` | `BeltColors` | `$41`-`$44` | time |
 | `$71` | `WaterColors` | `$41`-`$47` | time, day or night, `WATER_OFF`, `WATER_FROZEN` |

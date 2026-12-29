@@ -12,21 +12,24 @@
  *
  * docs/hole-flow.md. */
 #include "decomp_course_scenes.h"
+#include "decomp_player_state.h"
 #include "decomp_scene_memory.h"
 #include "decomp_scene_ops.h"
 
 enum {
     /* Memory and tables. */
-   DISPLAY_SHADOW = 0x7d, 
-   SCENERY_TASK = 0x4e1a, 
-   START_LIVES = 0xd7f8,
-   DEFAULT_FRICTION = 0xda2e,
-    DEFAULT_WALL_RESTITUTION = 0xda34, DEFAULT_WALL_RESTITUTION_Z = 0xda36, GRAVITY = 0xda38,
-   BALL_SCRIPTS = 0x80c451,
-   SHADOW_SCRIPTS = 0x80c455, BALL_STOP_SPEED = 0x80dd01,
+    DISPLAY_SHADOW = 0x7d,
+    SCENERY_TASK = 0x4e1a,
+    START_LIVES = 0xd7f8,
+    GRAVITY = 0xda38,
+    BALL_SCRIPTS = 0x80c451,
+    SHADOW_SCRIPTS = 0x80c455, BALL_STOP_SPEED = 0x80dd01,
     BALL_FRICTION = 0x80dd0d, BALL_BOUNCE_SPEED = 0x80dd0f, BALL_BOUNCE_HEIGHT = 0x80dd11,
     BALL_WALL_RESTITUTION = 0x80dd13, BALL_WALL_RESTITUTION_Z = 0x80dd15,
     ENERGY_REFILL_COUNT = 0x80dd5c, EFFECT_ENDS_WITH_TURN = 0x80defd,
+
+    /* Priority of the sprites in the layouts of objects, 0 to 3; foe stars have their own. */
+    FRAME_FLAGS = 0x6942,                        /* twelve words: images queued this frame */
 
     /* Direct page. */
     PLACED_PLAYER = 0x02,
@@ -217,19 +220,19 @@ static RecompReturn HoleStateReset(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0xc175, DisplayLayoutLoad));
     /* Numbers of players, objects and tasks: none yet. */
     SetAbs(cpu, 0xc179, PLAYER_LOFT, NONE);
-    StaAbs(cpu, 0xc17f, 0xd834);
+    StaAbs(cpu, 0xc17f, PLAYER_LOFT + PLAYER_2);
     StaAbs(cpu, 0xc182, CUP_SCENE_TASK);
     StaAbs(cpu, 0xc185, LAST_FOE_OBJECT);
     StaAbs(cpu, 0xc188, LAST_FOE_TASK);
     StaAbs(cpu, 0xc18b, CUP_OPEN);
-    StaAbs(cpu, 0xc18e, 0x6940);
+    StaAbs(cpu, 0xc18e, IMPACT_STAR_REPEATS);
     StaAbs(cpu, 0xc191, HOLE_WINNER);
     StaAbs(cpu, 0xc194, NO_ENERGY_MARK);
-    StaAbs(cpu, 0xc197, 0x6930);
+    StaAbs(cpu, 0xc197, NO_ENERGY_MARK + PLAYER_2);
     StaAbs(cpu, 0xc19a, DISSOLVE_SLOT);
-    StaAbs(cpu, 0xc19d, 0x085a);
+    StaAbs(cpu, 0xc19d, DISSOLVE_SLOT + 2);
     StaAbs(cpu, 0xc1a0, OVERLAY_SIDE);
-    StaAbs(cpu, 0xc1a3, 0x6a9a);
+    StaAbs(cpu, 0xc1a3, OVERLAY_SIDE + PLAYER_2);
     /* Nobody is knocked out. */
     for (unsigned i = 0; i < 4; ++i)
         StzAbs(cpu, (uint16_t)(0xc1a6 + 3 * i), (uint16_t)(OUT_OF_ACTION + 2 * i));
@@ -248,14 +251,14 @@ static RecompReturn HoleStateReset(CpuState *cpu) {
     StaAbs(cpu, 0xc1d3, PLAYER_2_STOPPED);
     StzAbs(cpu, 0xc1d6, IN_COURSE_SELECT);
     SetAbs(cpu, 0xc1d9, PLAYER_SHOT_NUMBER, 1);
-    StaAbs(cpu, 0xc1df, 0xd82c);
+    StaAbs(cpu, 0xc1df, PLAYER_SHOT_NUMBER + PLAYER_2);
     SetAbs(cpu, 0xc1e2, PLAYER_FELL_OUT, NOT_ON_COURSE);
     StaAbs(cpu, 0xc1e8, PLAYER_2_FELL_OUT);
     /* Nothing is in the cup. */
     StzAbs(cpu, 0xc1eb, PLAYER_SINKING);
-    StzAbs(cpu, 0xc1ee, 0xd958);
-    StzAbs(cpu, 0xc1f1, 0xd84e);
-    StzAbs(cpu, 0xc1f4, 0xd850);
+    StzAbs(cpu, 0xc1ee, PLAYER_2_SINKING);
+    StzAbs(cpu, 0xc1f1, PLAYER_CUP_DEPTH);
+    StzAbs(cpu, 0xc1f4, PLAYER_CUP_DEPTH + PLAYER_2);
     StzAbs(cpu, 0xc1f7, CUP_DEPTH);
     StzAbs(cpu, 0xc1fa, SINKING);
     StzAbs(cpu, 0xc1fd, START_X);
@@ -277,7 +280,7 @@ static RecompReturn HoleStateReset(CpuState *cpu) {
     } while (Bpl(cpu, 0xc223));
     /* A ball that falls off the course does it for the first time. */
     SetAbs(cpu, 0xc225, FALL_TIME, FALL_STARTS);
-    StaAbs(cpu, 0xc22b, 0x6a8a);
+    StaAbs(cpu, 0xc22b, FALL_TIME + PLAYER_2);
     /* Abilities come back as they were at the return point. */
     LdaAbs(cpu, 0xc22e, RETURN_ABILITY);
     StaAbs(cpu, 0xc231, PLAYER_ABILITY);
@@ -285,46 +288,46 @@ static RecompReturn HoleStateReset(CpuState *cpu) {
     StaAbs(cpu, 0xc237, PLAYER_2_ABILITY);
     /* No misses, effects, reactions or ice. */
     StzAbs(cpu, 0xc23a, PLAYER_MISSES);
-    StzAbs(cpu, 0xc23d, 0xd76e);
+    StzAbs(cpu, 0xc23d, PLAYER_MISSES + PLAYER_2);
     StzAbs(cpu, 0xc240, PLAYER_EFFECT);
-    StzAbs(cpu, 0xc243, 0xd85c);
+    StzAbs(cpu, 0xc243, PLAYER_EFFECT + PLAYER_2);
     StzAbs(cpu, 0xc246, PLAYER_REACTION);
     StzAbs(cpu, 0xc249, PLAYER_2_REACTION);
     StzAbs(cpu, 0xc24c, IN_ICE_BLOCK);
-    StzAbs(cpu, 0xc24f, 0xd79c);
+    StzAbs(cpu, 0xc24f, IN_ICE_BLOCK + PLAYER_2);
     /* Floors that move or act on a ball are at rest. */
     StzAbs(cpu, 0xc252, MOVING_FLOOR);
     StzAbs(cpu, 0xc255, PLAYER_VENT_EFFECT);
-    StzAbs(cpu, 0xc258, 0x6a1c);
+    StzAbs(cpu, 0xc258, PLAYER_VENT_EFFECT + PLAYER_2);
     StzAbs(cpu, 0xc25b, PLAYER_SKY_SWITCH);
-    StzAbs(cpu, 0xc25e, 0x6a34);
+    StzAbs(cpu, 0xc25e, PLAYER_SKY_SWITCH + PLAYER_2);
     StzAbs(cpu, 0xc261, LAST_SKY);
     StzAbs(cpu, 0xc264, PLAYER_ON_WARP);
-    StzAbs(cpu, 0xc267, 0x6a44);
+    StzAbs(cpu, 0xc267, PLAYER_ON_WARP + PLAYER_2);
     StzAbs(cpu, 0xc26a, WARPING);
     SetAbs(cpu, 0xc26d, PAUSED_TASKS_TOP, 0xfffe);
-    StaAbs(cpu, 0xc273, CUP_FLAG_TASK);
+    StaAbs(cpu, 0xc273, GOAL_STAR_TASK);
     StzAbs(cpu, 0xc276, WATER_FROZEN);
     StzAbs(cpu, 0xc279, STAR_COLORS_SWAPPED);
-    SetAbs(cpu, 0xc27c, 0x697a, 3);
+    SetAbs(cpu, 0xc27c, FOE_STAR_PRIORITY, 3);
     StzAbs(cpu, 0xc282, STARS_CHANGED_HANDS);
     StzAbs(cpu, 0xc285, PLAYER_HIDDEN);
-    StzAbs(cpu, 0xc288, 0x6a40);
+    StzAbs(cpu, 0xc288, PLAYER_HIDDEN + PLAYER_2);
     StzAbs(cpu, 0xc28b, WHISPY_COUNT);
     StzAbs(cpu, 0xc28e, PLAYER_IN_VENT);
     StzAbs(cpu, 0xc291, PLAYER_2_IN_VENT);
     /* No stars taken on this hole. */
     for (unsigned i = 0; i < 4; ++i)
-        StzAbs(cpu, (uint16_t)(0xc294 + 3 * i), (uint16_t)(0x6a10 + 2 * i));
+        StzAbs(cpu, (uint16_t)(0xc294 + 3 * i), (uint16_t)(PLAYER_STARS + 2 * i));
     StzAbs(cpu, 0xc2a0, SHOT_HOLD);
     StzAbs(cpu, 0xc2a3, ROULETTE_RUNNING);
-    SetAbs(cpu, 0xc2a6, 0xeceb, 3);
+    SetAbs(cpu, 0xc2a6, LAYOUT_PRIORITY, 3);
     StzAbs(cpu, 0xc2ac, INTRO_RUNNING);
     StzAbs(cpu, 0xc2af, READY_SIGN_DONE);
     SetAbs(cpu, 0xc2b2, PLAYER_OCCLUSION, 3);
     StaAbs(cpu, 0xc2b8, OTHER_PLAYER_OCCLUSION);
-    StzAbs(cpu, 0xc2bb, 0xd9a2);
-    StzAbs(cpu, 0xc2be, 0xd9a4);
+    StzAbs(cpu, 0xc2bb, PLAYER_BEHIND_TERRAIN);
+    StzAbs(cpu, 0xc2be, PLAYER_BEHIND_TERRAIN + PLAYER_2);
     /* Load the floor, find the tee, and limit the view to the course. */
     JSL_AWAY(0xc2c1, AT(KdcHleCourseCollisionLoad));
     GUEST_CALL(JslGuest(cpu, 0xc2c5, AT(KdcHleFloorFindTee)));
@@ -334,11 +337,11 @@ static RecompReturn HoleStateReset(CpuState *cpu) {
     }
 }
 
-/* $80:C2D0: Clear the twelve words from $6942, the flags that hold for one frame. Every
+/* $80:C2D0: Clear the twelve words of FRAME_FLAGS, which hold for one frame. Every
  * frame step ends with this. */
 RecompReturn FrameFlagsClear(CpuState *cpu) {
     for (unsigned i = 0; i < 12; ++i)
-        StzAbs(cpu, (uint16_t)(0xc2d0 + 3 * i), (uint16_t)(0x6942 + 2 * i));
+        StzAbs(cpu, (uint16_t)(0xc2d0 + 3 * i), (uint16_t)(FRAME_FLAGS + 2 * i));
     return Rtl(cpu, 0xc2f4);
 }
 
@@ -396,6 +399,7 @@ RecompReturn HoleBallsPlace(CpuState *cpu) {
 /* $80:C35B: PLACED_PLAYER = word offset of a player. Create the actors of the ball, in the
  * slot of that number, and of its shadow, four slots on. Both start hidden. */
 static RecompReturn BallActorsCreate(CpuState *cpu) {
+    enum { VIEW_X = 0x04, SCREEN_Y = 0x06, SCRIPT = 0x08 };
     /* The ball goes to the slot with the player's number. The script gets the number as its
      * first variable. */
     LdyDp(cpu, 0xc35b, PLACED_PLAYER);
@@ -410,15 +414,15 @@ static RecompReturn BallActorsCreate(CpuState *cpu) {
     StaAbs(cpu, 0xc36c, ACTOR_NEW_BUCKET);
     Tyx(cpu, 0xc36f);
     LdaLongX(cpu, 0xc370, BALL_SCRIPTS);
-    StaDp(cpu, 0xc374, 0x08);
+    StaDp(cpu, 0xc374, SCRIPT);
     LdxAbsY(cpu, 0xc376, PLAYER_VIEW_X);
-    StxDp(cpu, 0xc379, 0x04);
+    StxDp(cpu, 0xc379, VIEW_X);
     LdaAbs(cpu, 0xc37b, COURSE_PIXEL_HEIGHT);
     SubAbsY(cpu, 0xc37e, PLAYER_VIEW_Y);
     Tay(cpu, 0xc382);
-    StyDp(cpu, 0xc383, 0x06);
+    StyDp(cpu, 0xc383, SCREEN_Y);
     /* Create it, hidden. */
-    LdaDp(cpu, 0xc385, 0x08);
+    LdaDp(cpu, 0xc385, SCRIPT);
     GUEST_CALL(JslBody(cpu, 0xc387, ActorCreate));
     Tax(cpu, 0xc38b);
     LdyDp(cpu, 0xc38c, PLACED_PLAYER);
@@ -433,8 +437,8 @@ static RecompReturn BallActorsCreate(CpuState *cpu) {
     StaAbs(cpu, 0xc3a2, ACTOR_SLOT_LIMIT);
     LdxDp(cpu, 0xc3a5, PLACED_PLAYER);
     LdaLongX(cpu, 0xc3a7, SHADOW_SCRIPTS);
-    LdxDp(cpu, 0xc3ab, 0x04);
-    LdyDp(cpu, 0xc3ad, 0x06);
+    LdxDp(cpu, 0xc3ab, VIEW_X);
+    LdyDp(cpu, 0xc3ad, SCREEN_Y);
     GUEST_CALL(JslBody(cpu, 0xc3af, ActorCreate));
     Tax(cpu, 0xc3b3);
     /* Hidden as well. */
@@ -442,9 +446,9 @@ static RecompReturn BallActorsCreate(CpuState *cpu) {
     SetAbsY(cpu, 0xc3b6, SHADOW_SHAPE, NONE);
     StaAbsX(cpu, 0xc3bc, ACTOR_POSE);
     /* Keep the place of the tee in the picture. */
-    LdaDp(cpu, 0xc3bf, 0x04);
+    LdaDp(cpu, 0xc3bf, VIEW_X);
     StaAbs(cpu, 0xc3c1, TEE_PICTURE_X);
-    LdaDp(cpu, 0xc3c4, 0x06);
+    LdaDp(cpu, 0xc3c4, SCREEN_Y);
     DecA(cpu, 0xc3c6);
     StaAbs(cpu, 0xc3c7, TEE_PICTURE_Y);
     return Rts(cpu, 0xc3ca);
@@ -453,22 +457,26 @@ static RecompReturn BallActorsCreate(CpuState *cpu) {
 /* $80:C3CB: PLACED_PLAYER = word offset of a player. Put the ball in the middle of the tee's
  * cell, at the height of its floor, and work out its place in the picture. */
 static RecompReturn BallPlaceOnTee(CpuState *cpu) {
+    enum {
+        PROJECT_X_FRACTION = 0x40, PROJECT_X_CELL = 0x42, PROJECT_Y_FRACTION = 0x44,
+        PROJECT_Y_CELL = 0x46, PROJECT_Z_FRACTION = 0x48, PROJECT_Z_LEVEL = 0x4a,
+    };
     /* The middle of the cell, for the record, the live ball and the projection below. */
     LdyDp(cpu, 0xc3cb, PLACED_PLAYER);
     SetAbsY(cpu, 0xc3cd, PLAYER_X_FRACTION, CELL_MIDDLE);
     StaAbs(cpu, 0xc3d3, X_FRACTION);
-    StaDp(cpu, 0xc3d6, 0x40);
+    StaDp(cpu, 0xc3d6, PROJECT_X_FRACTION);
     StaAbsY(cpu, 0xc3d8, PLAYER_Y_FRACTION);
     StaAbs(cpu, 0xc3db, Y_FRACTION);
-    StaDp(cpu, 0xc3de, 0x44);
+    StaDp(cpu, 0xc3de, PROJECT_Y_FRACTION);
     LdaAbs(cpu, 0xc3e0, TEE_X);
     StaAbsY(cpu, 0xc3e3, PLAYER_X_CELL);
     StaAbs(cpu, 0xc3e6, X_CELL);
-    StaDp(cpu, 0xc3e9, 0x42);
+    StaDp(cpu, 0xc3e9, PROJECT_X_CELL);
     LdaAbs(cpu, 0xc3eb, TEE_Y);
     StaAbsY(cpu, 0xc3ee, PLAYER_Y_CELL);
     StaAbs(cpu, 0xc3f1, Y_CELL);
-    StaDp(cpu, 0xc3f4, 0x46);
+    StaDp(cpu, 0xc3f4, PROJECT_Y_CELL);
     /* Number of the cell: row times the width of the course, plus column. */
     LdaAbs(cpu, 0xc3f6, TEE_Y);
     Xba(cpu, 0xc3f9);
@@ -482,15 +490,15 @@ static RecompReturn BallPlaceOnTee(CpuState *cpu) {
     LdaWordTable(cpu, 0xc40f, ELEVATION_FRACTIONS);
     StaAbsY(cpu, 0xc415, PLAYER_Z_FRACTION);
     StaAbs(cpu, 0xc418, Z_FRACTION);
-    StaDp(cpu, 0xc41b, 0x48);
+    StaDp(cpu, 0xc41b, PROJECT_Z_FRACTION);
     LdaLongX(cpu, 0xc41d, ELEVATION_LEVELS);
     StaAbsY(cpu, 0xc421, PLAYER_Z_LEVEL);
     StaAbs(cpu, 0xc424, Z_LEVEL);
-    StaDp(cpu, 0xc427, 0x4a);
+    StaDp(cpu, 0xc427, PROJECT_Z_LEVEL);
     /* Drawn in front of the floor. */
     SetAbsY(cpu, 0xc429, 0xd966, 0);
     SetAbsY(cpu, 0xc42f, PLAYER_PRIORITY, 1);
-    StaAbsY(cpu, 0xc435, 0xd99a);
+    StaAbsY(cpu, 0xc435, PLAYER_SHADOW_PRIORITY);
     /* Project the place; ball and shadow are at the same spot. */
     GUEST_CALL(JslGuest(cpu, 0xc438, AT(KdcHleProjectPosition)));
     LdyDp(cpu, 0xc43c, PLACED_PLAYER);
@@ -522,7 +530,7 @@ static RecompReturn HoleObjectsBuild(CpuState *cpu) {
     GUEST_CALL(JslBody(cpu, 0xc47e, SceneryTaskStart));
     JSL_AWAY(0xc482, AT(StatusBarOpen));
     SetAbs(cpu, 0xc486, PLAYER_AIM, NONE);
-    StaAbs(cpu, 0xc48c, 0xd830);
+    StaAbs(cpu, 0xc48c, PLAYER_AIM + PLAYER_2);
     return Rtl(cpu, 0xc48f);
     }
 }
@@ -617,7 +625,7 @@ RecompReturn TurnPrepare(CpuState *cpu) {
     StaAbs(cpu, 0xc535, BALL_OCCLUSION);
     /* No ability runs and nothing is left of the last effect. */
     LdxAbs(cpu, 0xc538, TURN_PLAYER);
-    StzAbsX(cpu, 0xc53b, PLAYER_EFFECT_TIMER);
+    StzAbsX(cpu, 0xc53b, PLAYER_LAST_EFFECT);
     StzAbsX(cpu, 0xc53e, PLAYER_EFFECT);
     StzAbsX(cpu, 0xc541, PLAYER_ABILITY_SPENT);
     StzAbs(cpu, 0xc544, LAST_EFFECT);
@@ -626,15 +634,15 @@ RecompReturn TurnPrepare(CpuState *cpu) {
     StzAbs(cpu, 0xc54d, CONTACTS_OFF);
     StzAbs(cpu, 0xc550, BALL_CONTACT);
     SetAbs(cpu, 0xc553, PLAYER_ROLL_MODE, NONE);
-    StaAbs(cpu, 0xc559, 0xd9a8);
+    StaAbs(cpu, 0xc559, PLAYER_ROLL_MODE + PLAYER_2);
     /* No floor, contact or foe from the last shot. */
     StzAbs(cpu, 0xc55c, PLAYER_ON_FLOOR);
-    StzAbs(cpu, 0xc55f, 0x6a6a);
+    StzAbs(cpu, 0xc55f, PLAYER_ON_FLOOR + PLAYER_2);
     StzAbs(cpu, 0xc562, SAND_CLOUD_ENDS);
     StzAbs(cpu, 0xc565, FLOOR_STATE);
     StzAbs(cpu, 0xc568, SEAM_STEPS);
     StzAbs(cpu, 0xc56b, PLAYER_TOOK_FOE);
-    StzAbs(cpu, 0xc56e, 0x6a0e);
+    StzAbs(cpu, 0xc56e, PLAYER_TOOK_FOE + PLAYER_2);
     StzAbs(cpu, 0xc571, SKY_CHANGING);
     /* The camera is with the ball and does not trail. */
     SetAbs(cpu, 0xc574, CAMERA_FOLLOW_PHASE, CAMERA_LOCKED);
@@ -644,15 +652,15 @@ RecompReturn TurnPrepare(CpuState *cpu) {
     StzAbs(cpu, 0xc583, CAMERA_TRAIL_Y);
     StzAbs(cpu, 0xc586, CAMERA_OFFSET_Y);
     StzAbs(cpu, 0xc589, SLOW_FRAMES);
-    StzAbs(cpu, 0xc58c, 0xd846);
-    StzAbs(cpu, 0xc58f, 0xd848);
+    StzAbs(cpu, 0xc58c, PLAYER_SLOW_FRAMES);
+    StzAbs(cpu, 0xc58f, PLAYER_SLOW_FRAMES + PLAYER_2);
     LdaAbs(cpu, 0xc592, FINAL_BATTLE);
     if (!Beq(cpu, 0xc595)) {
         /* The final battle: aim straight at the target, whose place is copied to that of the
          * cup. */
         for (unsigned i = 0; i < 4; ++i) {
-            LdaAbs(cpu, (uint16_t)(0xc597 + 6 * i), (uint16_t)(0xed2f + 2 * i));
-            StaAbs(cpu, (uint16_t)(0xc59a + 6 * i), (uint16_t)(0x6b6c + 2 * i));
+            LdaAbs(cpu, (uint16_t)(0xc597 + 6 * i), (uint16_t)(BOSS_X_FRACTION + 2 * i));
+            StaAbs(cpu, (uint16_t)(0xc59a + 6 * i), (uint16_t)(CUP_X_FRACTION + 2 * i));
         }
         GUEST_CALL(JslGuest(cpu, 0xc5af, AT(KdcHleFloorCupDirection)));
         StaAbs(cpu, 0xc5b3, AIM_ANGLE);
@@ -669,7 +677,7 @@ RecompReturn TurnPrepare(CpuState *cpu) {
         SetAbs(cpu, 0xc5d8, CHOSEN_SPIN_AHEAD, MIDDLE_SPIN);
         /* Nothing in the cup and no contact. */
         StzAbs(cpu, 0xc5de, PLAYER_SINKING);
-        StzAbs(cpu, 0xc5e1, 0xd958);
+        StzAbs(cpu, 0xc5e1, PLAYER_2_SINKING);
         SetAbs(cpu, 0xc5e4, CUP_BALL_TASK, NONE);
         StaAbs(cpu, 0xc5ea, EDGE_SIDE);
         StaAbs(cpu, 0xc5ed, CONTACT_SOUND);
@@ -719,8 +727,8 @@ RecompReturn ShotBallPrepare(CpuState *cpu) {
     /* Nothing has ended the shot, and the figures are at rest. */
     StzAbs(cpu, 0xc642, SHOT_CUT_SHORT);
     StzAbs(cpu, 0xc645, HIT_EFFECT_OBJECT);
-    StzAbs(cpu, 0xc648, PLAYER_ANIMATION);
-    StzAbs(cpu, 0xc64b, 0xd84c);
+    StzAbs(cpu, 0xc648, PLAYER_HIT_EFFECT_OBJECT);
+    StzAbs(cpu, 0xc64b, PLAYER_HIT_EFFECT_OBJECT + PLAYER_2);
     /* The live ball is that of the player on turn. */
     LdaAbs(cpu, 0xc64e, TURN);
     StaAbs(cpu, 0xc651, LIVE_PLAYER_INDEX);
@@ -752,43 +760,43 @@ static RecompReturn BallPhysicsDefault(CpuState *cpu) {
     /* Friction. */
     LdaLong(cpu, 0xc688, BALL_FRICTION);
     StaAbs(cpu, 0xc68c, DEFAULT_FRICTION);
-    StaAbs(cpu, 0xc68f, 0xd91e);
-    StaAbs(cpu, 0xc692, 0xd920);
+    StaAbs(cpu, 0xc68f, PLAYER_DEFAULT_FRICTION);
+    StaAbs(cpu, 0xc692, PLAYER_DEFAULT_FRICTION + PLAYER_2);
     StaAbs(cpu, 0xc695, FRICTION);
-    StaAbs(cpu, 0xc698, 0xd936);
-    StaAbs(cpu, 0xc69b, 0xd938);
+    StaAbs(cpu, 0xc698, PLAYER_FRICTION);
+    StaAbs(cpu, 0xc69b, PLAYER_FRICTION + PLAYER_2);
     /* Speed kept after a bounce. */
     LdaLong(cpu, 0xc69e, BALL_BOUNCE_SPEED);
     StaAbs(cpu, 0xc6a2, DEFAULT_BOUNCE_SPEED);
-    StaAbs(cpu, 0xc6a5, PLAYER_BOUNCE_SPEED);
-    StaAbs(cpu, 0xc6a8, 0xd924);
+    StaAbs(cpu, 0xc6a5, PLAYER_DEFAULT_BOUNCE_SPEED);
+    StaAbs(cpu, 0xc6a8, PLAYER_DEFAULT_BOUNCE_SPEED + PLAYER_2);
     StaAbs(cpu, 0xc6ab, BOUNCE_SPEED);
-    StaAbs(cpu, 0xc6ae, 0xd93a);
-    StaAbs(cpu, 0xc6b1, 0xd93c);
+    StaAbs(cpu, 0xc6ae, PLAYER_BOUNCE_SPEED);
+    StaAbs(cpu, 0xc6b1, PLAYER_BOUNCE_SPEED + PLAYER_2);
     /* Height kept after a bounce. */
     LdaLong(cpu, 0xc6b4, BALL_BOUNCE_HEIGHT);
     StaAbs(cpu, 0xc6b8, DEFAULT_BOUNCE_HEIGHT);
-    StaAbs(cpu, 0xc6bb, PLAYER_BOUNCE_HEIGHT);
-    StaAbs(cpu, 0xc6be, 0xd928);
+    StaAbs(cpu, 0xc6bb, PLAYER_DEFAULT_BOUNCE_HEIGHT);
+    StaAbs(cpu, 0xc6be, PLAYER_DEFAULT_BOUNCE_HEIGHT + PLAYER_2);
     StaAbs(cpu, 0xc6c1, BOUNCE_HEIGHT);
-    StaAbs(cpu, 0xc6c4, 0xd93e);
-    StaAbs(cpu, 0xc6c7, 0xd940);
+    StaAbs(cpu, 0xc6c4, PLAYER_BOUNCE_HEIGHT);
+    StaAbs(cpu, 0xc6c7, PLAYER_BOUNCE_HEIGHT + PLAYER_2);
     /* Speed kept along a wall that was hit. */
     LdaLong(cpu, 0xc6ca, BALL_WALL_RESTITUTION);
     StaAbs(cpu, 0xc6ce, DEFAULT_WALL_RESTITUTION);
-    StaAbs(cpu, 0xc6d1, 0xd92a);
-    StaAbs(cpu, 0xc6d4, 0xd92c);
+    StaAbs(cpu, 0xc6d1, PLAYER_DEFAULT_WALL_RESTITUTION);
+    StaAbs(cpu, 0xc6d4, PLAYER_DEFAULT_WALL_RESTITUTION + PLAYER_2);
     StaAbs(cpu, 0xc6d7, WALL_RESTITUTION);
-    StaAbs(cpu, 0xc6da, 0xd942);
-    StaAbs(cpu, 0xc6dd, 0xd944);
+    StaAbs(cpu, 0xc6da, PLAYER_WALL_RESTITUTION);
+    StaAbs(cpu, 0xc6dd, PLAYER_WALL_RESTITUTION + PLAYER_2);
     /* Speed kept upward at a wall. */
     LdaLong(cpu, 0xc6e0, BALL_WALL_RESTITUTION_Z);
     StaAbs(cpu, 0xc6e4, DEFAULT_WALL_RESTITUTION_Z);
-    StaAbs(cpu, 0xc6e7, PLAYER_FRICTION);
-    StaAbs(cpu, 0xc6ea, 0xd930);
+    StaAbs(cpu, 0xc6e7, PLAYER_DEFAULT_WALL_RESTITUTION_Z);
+    StaAbs(cpu, 0xc6ea, PLAYER_DEFAULT_WALL_RESTITUTION_Z + PLAYER_2);
     StaAbs(cpu, 0xc6ed, WALL_RESTITUTION_Z);
-    StaAbs(cpu, 0xc6f0, 0xd946);
-    StaAbs(cpu, 0xc6f3, 0xd948);
+    StaAbs(cpu, 0xc6f0, PLAYER_WALL_RESTITUTION_Z);
+    StaAbs(cpu, 0xc6f3, PLAYER_WALL_RESTITUTION_Z + PLAYER_2);
     /* Nothing that was found reads this one. */
     LdaLong(cpu, 0xc6f6, 0x80dcff);
     StaAbs(cpu, 0xc6fa, 0xda44);
@@ -797,13 +805,13 @@ static RecompReturn BallPhysicsDefault(CpuState *cpu) {
     /* The speed below which a ball stops. */
     LdaLong(cpu, 0xc703, BALL_STOP_SPEED);
     StaAbs(cpu, 0xc707, STOP_SPEED);
-    StaAbs(cpu, 0xc70a, 0xd94e);
-    StaAbs(cpu, 0xc70d, 0xd950);
+    StaAbs(cpu, 0xc70a, PLAYER_STOP_SPEED);
+    StaAbs(cpu, 0xc70d, PLAYER_STOP_SPEED + PLAYER_2);
     /* Gravity. */
     LdaLong(cpu, 0xc710, BALL_GRAVITY);
     StaAbs(cpu, 0xc714, GRAVITY);
     StaAbs(cpu, 0xc717, PLAYER_GRAVITY);
-    StaAbs(cpu, 0xc71a, 0xd934);
+    StaAbs(cpu, 0xc71a, PLAYER_GRAVITY + PLAYER_2);
     return Rts(cpu, 0xc71d);
 }
 
@@ -818,13 +826,13 @@ RecompReturn WaitingPlayerReset(CpuState *cpu) {
     if (!Bne(cpu, 0xc727)) {
         LdaAbsX(cpu, 0xc729, PLAYER_SHOT_NUMBER);
         DecA(cpu, 0xc72c);
-        if (Bne(cpu, 0xc72d)) goto at_c734;
+        if (Bne(cpu, 0xc72d)) goto on_course;
     }
     LdaImm(cpu, 0xc72f, 0);
     Bra(cpu, 0xc732);
     StaAbsX(cpu, 0xc756, PLAYER_POSE);
     return Rtl(cpu, 0xc759);
-at_c734:
+on_course:
     /* Does the effect that is on the ball end with the turn? */
     Txy(cpu, 0xc734);
     LdaAbsX(cpu, 0xc735, PLAYER_EFFECT);
@@ -833,7 +841,7 @@ at_c734:
         /* Yes: clear it and let the figure wait by its ball. */
         Tyx(cpu, 0xc740);
         StzAbsX(cpu, 0xc741, PLAYER_EFFECT);
-        StzAbsX(cpu, 0xc744, PLAYER_EFFECT_TIMER);
+        StzAbsX(cpu, 0xc744, PLAYER_LAST_EFFECT);
         StzAbsX(cpu, 0xc747, PLAYER_ABILITY_SPENT);
         SetAbsX(cpu, 0xc74a, PLAYER_LAYER, 0);
         StaAbsX(cpu, 0xc750, ACTOR_POSE);
@@ -877,7 +885,7 @@ static RecompReturn TurnStart(CpuState *cpu) {
         LdaAbsX(cpu, 0xc787, PLAYER_ENERGY);
         if (Bne(cpu, 0xc78a)) return TurnStartTired(cpu);
         LdaAbsX(cpu, 0xc78c, OUT_OF_ACTION);
-        if (Beq(cpu, 0xc78f)) goto at_c7d4;
+        if (Beq(cpu, 0xc78f)) goto knocked_out;
         LdxAbs(cpu, 0xc791, TURN_PLAYER);
         JSR_AWAY(0xc794, AT(CameraToPlayerWait));
         JSR_AWAY(0xc797, AT(EnergyRefill));
@@ -887,13 +895,13 @@ static RecompReturn TurnStart(CpuState *cpu) {
     StaAbsX(cpu, 0xc7cf, IN_ICE_BLOCK);
     Clc(cpu, 0xc7d2);
     return Rtl(cpu, 0xc7d3);
-at_c7d4:
+knocked_out:
     /* Knocked out: show it, with its mark, for four seconds. */
     JSR_AWAY(0xc7d4, AT(CameraToPlayerWait));
     LdxAbs(cpu, 0xc7d7, TURN_PLAYER);
     IncAbsX(cpu, 0xc7da, OUT_OF_ACTION);
     IncAbsX(cpu, 0xc7dd, KNOCKED_OUT);
-    StzAbsX(cpu, 0xc7e0, PLAYER_EFFECT_TIMER);
+    StzAbsX(cpu, 0xc7e0, PLAYER_LAST_EFFECT);
     SetAbsX(cpu, 0xc7e3, PLAYER_POSE, POSE_KNOCKED_OUT);
     SetAbsX(cpu, 0xc7e9, ACTOR_POSE, 0);
     StaAbsX(cpu, 0xc7ef, PLAYER_LAYER);
@@ -979,14 +987,14 @@ static RecompReturn TurnReactionEnd(CpuState *cpu) {
     CmpImm(cpu, 0xc846, FIRST_REACTION);
     if (!Bcc(cpu, 0xc849)) {
         CmpImm(cpu, 0xc84b, REACTIONS_END);
-        if (Bcc(cpu, 0xc84e)) goto at_c853;
+        if (Bcc(cpu, 0xc84e)) goto in_reaction;
         return Halt(cpu, 0xc850);
     }
     for (;;) {
         return Rts(cpu, 0xc852);
-    at_c853:
+    in_reaction:
         CmpImm(cpu, 0xc853, FROZEN);
-        if (Beq(cpu, 0xc856)) goto at_c88f;
+        if (Beq(cpu, 0xc856)) goto thaws;
         CmpImm(cpu, 0xc858, RUN_OVER);
         if (Beq(cpu, 0xc85b)) break;
         Bra(cpu, 0xc85d);
@@ -1009,7 +1017,7 @@ static RecompReturn TurnReactionEnd(CpuState *cpu) {
         LdaAbs(cpu, 0xc889, FLAT_STEP);
     } while (Beq(cpu, 0xc88c));
     return Rts(cpu, 0xc88e);
-at_c88f:
+thaws:
     /* Frozen: the figure thaws. FLAT_STEP says when it is done. */
     JSR_AWAY(0xc88f, AT(CameraToPlayerWait));
     LdxAbs(cpu, 0xc892, TURN_PLAYER);

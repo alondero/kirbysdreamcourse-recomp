@@ -16,14 +16,15 @@
 
 enum {
     /* Memory and tables. */
-   DECODE_STREAM = 0xa2, DECODE_STREAM_BANK = 0xa4, DECODE_OUTPUT = 0xa5, 
+    DECODE_STREAM = 0xa2, DECODE_STREAM_BANK = 0xa4, DECODE_OUTPUT = 0xa5,
     DECODE_OUTPUT_PLACE = 0xad, DECODE_STREAM_PLACE = 0xaf, STREAM_CHUNK = 0xb1,
     STREAM_UPLOAD_LIST = 0xb5, STREAM_VRAM = 0xb7, DISSOLVE_MODE = 0x083c,
     DISSOLVE_TILE_BYTES = 0x0840, DISSOLVE_TILES = 0x0844, DISSOLVE_SOURCE = 0x0848,
     DISSOLVE_SOURCE_BANK = 0x084c, DISSOLVE_LIST = 0x0850, DISSOLVE_STEP = 0x0854,
-   DISSOLVE_LIST_BYTES = 0x4ddb, DISSOLVE_LIST_SOURCE = 0x4ddd,
-   DISSOLVE_LIST_VRAM = 0x4de0, TASK_STREAM_BANK = 0x539c,
-   DISSOLVE_LIST_PLACES = 0x809200,
+    DISSOLVE_LISTS = 0x4dda, DISSOLVE_LIST_BYTES = 0x4ddb, DISSOLVE_LIST_SOURCE = 0x4ddd,
+    DISSOLVE_LIST_VRAM = 0x4de0, TASK_STREAM_BANK = 0x539c,
+    DISSOLVE_BUFFER = 0xb746,               /* the memory of the aim preview's points */
+    DISSOLVE_LIST_TEMPLATE = 0x91f7, DISSOLVE_LIST_PLACES = 0x809200,
     DISSOLVE_BUFFER_PLACES = 0x809204, DISSOLVE_ORDER = 0x809271, DISSOLVE_PIXEL_SET = 0x80931c,
     DISSOLVE_PIXEL_CLEAR = 0x80932c,
 
@@ -32,12 +33,14 @@ enum {
     DISSOLVE_TILES_HERE = 0x46, DISSOLVE_BYTES_HERE = 0x48, DISSOLVE_LIST_HERE = 0x4a,
     DISSOLVE_PIXEL_HERE = 0x4c, DISSOLVE_COLUMN = 0x4e, DISSOLVE_ROW = 0x50,
     DISSOLVE_SOURCE_WORD = 0x52, DISSOLVE_BUFFER_WORD = 0x54, DISSOLVE_BUFFER_HERE = 0x56,
+    DISSOLVE_PLACE = 0xba,                  /* of the row, in the picture */
+    DISSOLVE_PICTURE = 0xbc,                /* long pointer */
 
     /* Values. */
     TASK_PACED_DECODE = 0, TASK_PACED_UPLOAD = 1, TILE_BYTES_TWO_PLANES = 0x10,
     DISSOLVE_STEPS = 0x40, SOUND_DRIVER_BANK = 0x80, MOST_TILES_PLUS_ONE = 0x81,
-    BOOT_START = 0xcc, UPLOAD_LIST_END = 0xff, DECODE_BYTES = 0x200, LIST_ADDRESS = 0x4dda,
-    LIST_TEMPLATE = 0x91f7, SOUND_DRIVER = 0xaa99, BUFFER_ADDRESS = 0xb746, NO_SLOT = 0xffff,
+    BOOT_START = 0xcc, UPLOAD_LIST_END = 0xff, DECODE_BYTES = 0x200,
+    SOUND_DRIVER = 0xaa99, NO_SLOT = 0xffff,
 };
 
 static RecompReturn DissolvePixel(CpuState *cpu);
@@ -50,55 +53,56 @@ static RecompReturn DivideNear(CpuState *cpu);
  * long address, VRAM word address. Returns A = the slot for DissolveStep, 0 or 2, or $FFFF
  * if both are in use. */
 static RecompReturn DissolveStart(CpuState *cpu) {
-    StxDp(cpu, 0x9120, 0xbc);
-    StyDp(cpu, 0x9122, 0xbe);
+    enum { RECORD = DISSOLVE_PICTURE, CLEAR_FROM = DISSOLVE_PICTURE };
+    StxDp(cpu, 0x9120, RECORD);
+    StyDp(cpu, 0x9122, RECORD + 2);
     /* Find a free slot; negative is free. */
     LdxImm(cpu, 0x9124, 0);
     do {
         LdyAbsX(cpu, 0x9127, DISSOLVE_SLOT);
-        if (Bmi(cpu, 0x912a)) goto at_9137;
+        if (Bmi(cpu, 0x912a)) goto slot_found;
         Inx(cpu, 0x912c);
         Inx(cpu, 0x912d);
         CpxImm(cpu, 0x912e, 4);
     } while (Bcc(cpu, 0x9131));
     LdaImm(cpu, 0x9133, NO_SLOT);
     return Rtl(cpu, 0x9136);
-at_9137:
+slot_found:
     /* Take the slot and read the record. */
     StxDp(cpu, 0x9137, DISSOLVE_SLOT_HERE);
     StaAbsX(cpu, 0x9139, DISSOLVE_MODE);
     Txa(cpu, 0x913c);
     StaAbsX(cpu, 0x913d, DISSOLVE_SLOT);
     LdyImm(cpu, 0x9140, 0);
-    LdaDpLongY(cpu, 0x9143, 0xbc);
+    LdaDpLongY(cpu, 0x9143, RECORD);
     AndImm(cpu, 0x9145, 0xff);
     StaAbsX(cpu, 0x9148, DISSOLVE_TILE_BYTES);
     Iny(cpu, 0x914b);
-    LdaDpLongY(cpu, 0x914c, 0xbc);
+    LdaDpLongY(cpu, 0x914c, RECORD);
     CmpImm(cpu, 0x914e, MOST_TILES_PLUS_ONE);
     /* Too many tiles for the buffer: hang here. */
     while (Bcs(cpu, 0x9151)) {}
     StaAbsX(cpu, 0x9153, DISSOLVE_TILES);
     Iny(cpu, 0x9156);
     Iny(cpu, 0x9157);
-    LdaDpLongY(cpu, 0x9158, 0xbc);
+    LdaDpLongY(cpu, 0x9158, RECORD);
     StaAbsX(cpu, 0x915a, DISSOLVE_SOURCE);
     Iny(cpu, 0x915d);
     Iny(cpu, 0x915e);
-    LdaDpLongY(cpu, 0x915f, 0xbc);
+    LdaDpLongY(cpu, 0x915f, RECORD);
     AndImm(cpu, 0x9161, 0xff);
     StaAbsX(cpu, 0x9164, DISSOLVE_SOURCE_BANK);
     Iny(cpu, 0x9167);
-    LdaDpLongY(cpu, 0x9168, 0xbc);
+    LdaDpLongY(cpu, 0x9168, RECORD);
     StaDp(cpu, 0x916a, DISSOLVE_MODE_HERE);
     /* Each slot has an upload list of its own. Start from the template. */
     LdaLongX(cpu, 0x916c, DISSOLVE_LIST_PLACES);
     StaDp(cpu, 0x9170, DISSOLVE_STEP_HERE);
-    AddImm(cpu, 0x9172, LIST_ADDRESS);
+    AddImm(cpu, 0x9172, DISSOLVE_LISTS);
     StaAbsX(cpu, 0x9176, DISSOLVE_LIST);
     Tay(cpu, 0x9179);
     LdaImm(cpu, 0x917a, 8);
-    LdxImm(cpu, 0x917d, LIST_TEMPLATE);
+    LdxImm(cpu, 0x917d, DISSOLVE_LIST_TEMPLATE);
     Phb(cpu, 0x9180);
     Mvn(cpu, 0x9181, 0x80, 0x7e);
     Plb(cpu, 0x9184);
@@ -118,37 +122,37 @@ at_9137:
     LdxDp(cpu, 0x91a2, DISSOLVE_SLOT_HERE);
     LdaLongX(cpu, 0x91a4, DISSOLVE_BUFFER_PLACES);
     StaDp(cpu, 0x91a8, DISSOLVE_BYTES_HERE);
-    AddImm(cpu, 0x91aa, BUFFER_ADDRESS);
+    AddImm(cpu, 0x91aa, DISSOLVE_BUFFER);
     StaAbsY(cpu, 0x91ae, DISSOLVE_LIST_SOURCE);
     /* The buffer starts empty for a picture that appears, and as a copy of the picture for
      * one that vanishes. */
     LdxDp(cpu, 0x91b1, DISSOLVE_SLOT_HERE);
     LdaAbsX(cpu, 0x91b3, DISSOLVE_MODE);
     if (!Beq(cpu, 0x91b6)) {
-        LdaImm(cpu, 0x91b8, BUFFER_ADDRESS);
+        LdaImm(cpu, 0x91b8, DISSOLVE_BUFFER);
         AddDp(cpu, 0x91bb, DISSOLVE_BYTES_HERE);
-        StaDp(cpu, 0x91be, 0xbc);
-        SetDp(cpu, 0x91c0, 0xbe, 0x7e);
+        StaDp(cpu, 0x91be, CLEAR_FROM);
+        SetDp(cpu, 0x91c0, CLEAR_FROM + 2, 0x7e);
         LdaImm(cpu, 0x91c5, 0);
         LdyDp(cpu, 0x91c8, DISSOLVE_TILES_HERE);
         Dey(cpu, 0x91ca);
         Dey(cpu, 0x91cb);
         do {
-            StaDpLongY(cpu, 0x91cc, 0xbc);
+            StaDpLongY(cpu, 0x91cc, CLEAR_FROM);
             Dey(cpu, 0x91ce);
             Dey(cpu, 0x91cf);
         } while (Bpl(cpu, 0x91d0));
         Bra(cpu, 0x91d2);
     } else {
         LdaAbsX(cpu, 0x91d4, DISSOLVE_SOURCE);
-        StaDp(cpu, 0x91d7, 0xbc);
+        StaDp(cpu, 0x91d7, DISSOLVE_PICTURE);
         LdaAbsX(cpu, 0x91d9, DISSOLVE_SOURCE_BANK);
-        StaDp(cpu, 0x91dc, 0xbe);
+        StaDp(cpu, 0x91dc, DISSOLVE_PICTURE + 2);
         LdyImm(cpu, 0x91de, 0);
         LdxDp(cpu, 0x91e1, DISSOLVE_BYTES_HERE);
         do {
-            LdaDpLongY(cpu, 0x91e3, 0xbc);
-            StaAbsX(cpu, 0x91e5, POINT_X_FRACTION);
+            LdaDpLongY(cpu, 0x91e3, DISSOLVE_PICTURE);
+            StaAbsX(cpu, 0x91e5, DISSOLVE_BUFFER);
             Inx(cpu, 0x91e8);
             Inx(cpu, 0x91e9);
             Iny(cpu, 0x91ea);
@@ -169,9 +173,9 @@ static RecompReturn DissolveStep(CpuState *cpu) {
     /* Bring the state of the slot to the direct page. */
     StxDp(cpu, 0x9208, DISSOLVE_SLOT_HERE);
     LdaAbsX(cpu, 0x920a, DISSOLVE_SOURCE);
-    StaDp(cpu, 0x920d, 0xbc);
+    StaDp(cpu, 0x920d, DISSOLVE_PICTURE);
     LdaAbsX(cpu, 0x920f, DISSOLVE_SOURCE_BANK);
-    StaDp(cpu, 0x9212, 0xbe);
+    StaDp(cpu, 0x9212, DISSOLVE_PICTURE + 2);
     LdaAbsX(cpu, 0x9214, DISSOLVE_MODE);
     StaDp(cpu, 0x9217, DISSOLVE_MODE_HERE);
     LdaAbsX(cpu, 0x9219, DISSOLVE_TILES);
@@ -233,35 +237,35 @@ static RecompReturn DissolveTiles(CpuState *cpu) {
         StaLong(cpu, 0x92b6, WRMPYA);
         LdaDp(cpu, 0x92ba, DISSOLVE_ROW);
         AddLong(cpu, 0x92bc, RDMPYL);
-        StaDp(cpu, 0x92c1, 0xba);
+        StaDp(cpu, 0x92c1, DISSOLVE_PLACE);
         Tay(cpu, 0x92c3);
         AddDp(cpu, 0x92c4, DISSOLVE_BUFFER_HERE);
         Tax(cpu, 0x92c7);
-        LdaDpLongY(cpu, 0x92c8, 0xbc);
+        LdaDpLongY(cpu, 0x92c8, DISSOLVE_PICTURE);
         StaDp(cpu, 0x92ca, DISSOLVE_SOURCE_WORD);
-        LdaAbsX(cpu, 0x92cc, POINT_X_FRACTION);
+        LdaAbsX(cpu, 0x92cc, DISSOLVE_BUFFER);
         StaDp(cpu, 0x92cf, DISSOLVE_BUFFER_WORD);
         Phx(cpu, 0x92d1);
         GUEST_CALL(JsrBody(cpu, 0x92d2, DissolveWord));
         Plx(cpu, 0x92d5);
-        StaAbsX(cpu, 0x92d6, POINT_X_FRACTION);
+        StaAbsX(cpu, 0x92d6, DISSOLVE_BUFFER);
         LdaDp(cpu, 0x92d9, DISSOLVE_BYTES_HERE);
         CmpImm(cpu, 0x92db, TILE_BYTES_TWO_PLANES);
         if (!Beq(cpu, 0x92de)) {
             /* The second pair of bit planes is 16 bytes on. */
-            LdaDp(cpu, 0x92e0, 0xba);
+            LdaDp(cpu, 0x92e0, DISSOLVE_PLACE);
             AddImm(cpu, 0x92e2, 0x10);
             Tay(cpu, 0x92e6);
             AddDp(cpu, 0x92e7, DISSOLVE_BUFFER_HERE);
             Tax(cpu, 0x92ea);
-            LdaDpLongY(cpu, 0x92eb, 0xbc);
+            LdaDpLongY(cpu, 0x92eb, DISSOLVE_PICTURE);
             StaDp(cpu, 0x92ed, DISSOLVE_SOURCE_WORD);
-            LdaAbsX(cpu, 0x92ef, POINT_X_FRACTION);
+            LdaAbsX(cpu, 0x92ef, DISSOLVE_BUFFER);
             StaDp(cpu, 0x92f2, DISSOLVE_BUFFER_WORD);
             Phx(cpu, 0x92f4);
             GUEST_CALL(JsrBody(cpu, 0x92f5, DissolveWord));
             Plx(cpu, 0x92f8);
-            StaAbsX(cpu, 0x92f9, POINT_X_FRACTION);
+            StaAbsX(cpu, 0x92f9, DISSOLVE_BUFFER);
         }
         DecDp(cpu, 0x92fc, DISSOLVE_TILES_HERE);
         if (Beq(cpu, 0x92fe)) break;
@@ -293,6 +297,7 @@ static RecompReturn DissolveWord(CpuState *cpu) {
  * the output. STREAM_UPLOAD_LIST = nine bytes in bank 0 for the task's upload list,
  * STREAM_VRAM = VRAM word address, STREAM_CHUNK = bytes per frame. */
 RecompReturn PacedUploadStart(CpuState *cpu) {
+    enum { NEW_LIST = 0xbc /* long pointer */ };
     Rep(cpu, 0xa032, 0x30);
     Phy(cpu, 0xa034);
     Phx(cpu, 0xa035);
@@ -318,53 +323,54 @@ RecompReturn PacedUploadStart(CpuState *cpu) {
     LdyImm(cpu, 0xa05a, 0);
     LdaAbs(cpu, 0xa05d, STREAM_UPLOAD_LIST);
     StaAbsX(cpu, 0xa060, TASK_UPLOAD_LIST);
-    StaDp(cpu, 0xa063, 0xbc);
-    SetDp(cpu, 0xa065, 0xbe, 0);
+    StaDp(cpu, 0xa063, NEW_LIST);
+    SetDp(cpu, 0xa065, NEW_LIST + 2, 0);
     LdaImm(cpu, 0xa06a, 0);
-    StaDpLongY(cpu, 0xa06d, 0xbc);
+    StaDpLongY(cpu, 0xa06d, NEW_LIST);
     Iny(cpu, 0xa06f);
     LdaAbs(cpu, 0xa070, STREAM_CHUNK);
     StaAbsX(cpu, 0xa073, TASK_PART_BYTES);
-    StaDpLongY(cpu, 0xa076, 0xbc);
+    StaDpLongY(cpu, 0xa076, NEW_LIST);
     Iny(cpu, 0xa078);
     Iny(cpu, 0xa079);
     LdaAbsX(cpu, 0xa07a, TASK_OUTPUT);
-    StaDpLongY(cpu, 0xa07d, 0xbc);
+    StaDpLongY(cpu, 0xa07d, NEW_LIST);
     Iny(cpu, 0xa07f);
     Iny(cpu, 0xa080);
     LdaAbsX(cpu, 0xa081, TASK_OUTPUT_BANK);
-    StaDpLongY(cpu, 0xa084, 0xbc);
+    StaDpLongY(cpu, 0xa084, NEW_LIST);
     Iny(cpu, 0xa086);
     LdaAbs(cpu, 0xa087, STREAM_VRAM);
     StaAbsX(cpu, 0xa08a, TASK_VRAM);
-    StaDpLongY(cpu, 0xa08d, 0xbc);
+    StaDpLongY(cpu, 0xa08d, NEW_LIST);
     Iny(cpu, 0xa08f);
     Iny(cpu, 0xa090);
     LdaImm(cpu, 0xa091, UPLOAD_LIST_END);
-    StaDpLongY(cpu, 0xa094, 0xbc);
+    StaDpLongY(cpu, 0xa094, NEW_LIST);
     return Rtl(cpu, 0xa096);
 }
 
 /* $80:A097: Task $01, made by PacedUploadStart. Each frame, decode STREAM_CHUNK bytes and
  * upload them behind the last ones. Three frames after the end of the stream the task ends. */
 static RecompReturn PacedUploadTask(CpuState *cpu) {
+    enum { FIRST_BANK = 0xb6, FIRST_OUTPUT = 0xb8, LIST = 0xbc /* long pointer */ };
     GUEST_RESUMABLE {
     /* The first part starts the decoder. */
     StzAbs(cpu, 0xa097, FADE_BUSY);
     LdxAbsY(cpu, 0xa09a, TASK_STREAM);
     LdaAbsY(cpu, 0xa09d, TASK_STREAM_BANK);
-    StaDp(cpu, 0xa0a0, 0xb6);
+    StaDp(cpu, 0xa0a0, FIRST_BANK);
     LdaAbsY(cpu, 0xa0a2, TASK_OUTPUT);
-    StaDp(cpu, 0xa0a5, 0xb8);
+    StaDp(cpu, 0xa0a5, FIRST_OUTPUT);
     LdaAbsY(cpu, 0xa0a7, TASK_OUTPUT_BANK);
     Pha(cpu, 0xa0aa);
     Plb(cpu, 0xa0ab);
-    LdaDp(cpu, 0xa0ac, 0xb6);
-    LdyDp(cpu, 0xa0ae, 0xb8);
+    LdaDp(cpu, 0xa0ac, FIRST_BANK);
+    LdyDp(cpu, 0xa0ae, FIRST_OUTPUT);
     GUEST_CALL(JslGuest(cpu, 0xa0b0, AT(KdcHlePacedStreamDecode)));
     Plb(cpu, 0xa0b4);
     Bra(cpu, 0xa0b5);
-    goto at_a0ed;
+    goto part_made;
     for (;;) {
         /* Every later part: the decoder has one state for all tasks, so give it back what
          * this task saved. */
@@ -388,7 +394,7 @@ static RecompReturn PacedUploadTask(CpuState *cpu) {
         Plb(cpu, 0xa0e7);
         GUEST_CALL(JslGuest(cpu, 0xa0e8, AT(KdcHlePacedStreamDecode)));
         Plb(cpu, 0xa0ec);
-    at_a0ed:
+    part_made:
         /* Save the decoder's state and upload the part. */
         LdyDp(cpu, 0xa0ed, DP_TASK);
         LdaAbs(cpu, 0xa0ef, DECODE_OUTPUT_PLACE);
@@ -400,18 +406,18 @@ static RecompReturn PacedUploadTask(CpuState *cpu) {
         /* Move the list on to the next part. VRAM addresses count words. */
         LdxDp(cpu, 0xa102, DP_TASK);
         LdaAbsX(cpu, 0xa104, TASK_UPLOAD_LIST);
-        StaDp(cpu, 0xa107, 0xbc);
-        SetDp(cpu, 0xa109, 0xbe, 0);
+        StaDp(cpu, 0xa107, LIST);
+        SetDp(cpu, 0xa109, LIST + 2, 0);
         LdyImm(cpu, 0xa10e, 3);
-        LdaDpLongY(cpu, 0xa111, 0xbc);
+        LdaDpLongY(cpu, 0xa111, LIST);
         AddAbs(cpu, 0xa113, STREAM_CHUNK);
-        StaDpLongY(cpu, 0xa117, 0xbc);
+        StaDpLongY(cpu, 0xa117, LIST);
         LdyImm(cpu, 0xa119, 6);
         LdaAbs(cpu, 0xa11c, STREAM_CHUNK);
         LsrA(cpu, 0xa11f);
         Clc(cpu, 0xa120);
-        AdcDpLongY(cpu, 0xa121, 0xbc);
-        StaDpLongY(cpu, 0xa123, 0xbc);
+        AdcDpLongY(cpu, 0xa121, LIST);
+        StaDpLongY(cpu, 0xa123, LIST);
         /* Go on until the decoder says that the stream has ended. */
         LdaAbs(cpu, 0xa125, FADE_BUSY);
         StaAbsX(cpu, 0xa128, TASK_DECODE_BUSY);
@@ -463,23 +469,24 @@ RecompReturn PacedDecodeStartAt(CpuState *cpu) {
 /* $80:A17A: Task $00, made by PacedDecodeStart. Decode a part of the stream each frame.
  * Three frames after its end the task ends. */
 static RecompReturn PacedDecodeTask(CpuState *cpu) {
+    enum { FIRST_BANK = 0xb6, FIRST_OUTPUT = 0xb8 };
     GUEST_RESUMABLE {
     /* The first part starts the decoder. */
     StzAbs(cpu, 0xa17a, FADE_BUSY);
     LdxAbsY(cpu, 0xa17d, TASK_STREAM);
     LdaAbsY(cpu, 0xa180, TASK_STREAM_BANK);
-    StaDp(cpu, 0xa183, 0xb6);
+    StaDp(cpu, 0xa183, FIRST_BANK);
     LdaAbsY(cpu, 0xa185, TASK_OUTPUT);
-    StaDp(cpu, 0xa188, 0xb8);
+    StaDp(cpu, 0xa188, FIRST_OUTPUT);
     LdaAbsY(cpu, 0xa18a, TASK_OUTPUT_BANK);
     Pha(cpu, 0xa18d);
     Plb(cpu, 0xa18e);
-    LdaDp(cpu, 0xa18f, 0xb6);
-    LdyDp(cpu, 0xa191, 0xb8);
+    LdaDp(cpu, 0xa18f, FIRST_BANK);
+    LdyDp(cpu, 0xa191, FIRST_OUTPUT);
     GUEST_CALL(JslGuest(cpu, 0xa193, AT(KdcHlePacedStreamDecode)));
     Plb(cpu, 0xa197);
     Bra(cpu, 0xa198);
-    goto at_a1d0;
+    goto part_made;
     for (;;) {
         /* Every later part: give the decoder back what this task saved. */
         LdyDp(cpu, 0xa19a, DP_TASK);
@@ -502,7 +509,7 @@ static RecompReturn PacedDecodeTask(CpuState *cpu) {
         Plb(cpu, 0xa1ca);
         GUEST_CALL(JslGuest(cpu, 0xa1cb, AT(KdcHlePacedStreamDecode)));
         Plb(cpu, 0xa1cf);
-    at_a1d0:
+    part_made:
         /* Save the decoder's state. */
         LdyDp(cpu, 0xa1d0, DP_TASK);
         LdaAbs(cpu, 0xa1d2, DECODE_OUTPUT_PLACE);
@@ -549,6 +556,7 @@ static RecompReturn DivideNear(CpuState *cpu) {
  * and start it. The data are blocks of size, address and bytes; a block of size 0 has the
  * start address. Returns when the driver answers with 0. */
 RecompReturn SoundDriverBoot(CpuState *cpu) {
+    enum { DATA = 0xa0 /* long pointer */ };
     /* The hardware registers are in bank 0. */
     Rep(cpu, 0xaa28, 0x30);
     Phb(cpu, 0xaa2a);
@@ -556,30 +564,30 @@ RecompReturn SoundDriverBoot(CpuState *cpu) {
     Plb(cpu, 0xaa2e);
     Plb(cpu, 0xaa2f);
     LdyImm(cpu, 0xaa30, 0);
-    SetDp(cpu, 0xaa33, 0xa2, SOUND_DRIVER_BANK);
-    SetDp(cpu, 0xaa38, 0xa0, SOUND_DRIVER);
+    SetDp(cpu, 0xaa33, DATA + 2, SOUND_DRIVER_BANK);
+    SetDp(cpu, 0xaa38, DATA, SOUND_DRIVER);
     Sep(cpu, 0xaa3d, 0x20);
     LdaImm(cpu, 0xaa3f, BOOT_START);
     Bra(cpu, 0xaa41);
-    goto at_aa69;
+    goto next_block;
     do {
         /* Send a block, byte by byte. The processor echoes the counter of each byte. */
-        LdaDpLongY(cpu, 0xaa43, 0xa0);
+        LdaDpLongY(cpu, 0xaa43, DATA);
         Iny(cpu, 0xaa45);
         Xba(cpu, 0xaa46);
         LdaImm(cpu, 0xaa47, 0);
         Bra(cpu, 0xaa49);
-        goto at_aa56;
+        goto send_byte;
         do {
             Xba(cpu, 0xaa4b);
-            LdaDpLongY(cpu, 0xaa4c, 0xa0);
+            LdaDpLongY(cpu, 0xaa4c, DATA);
             Iny(cpu, 0xaa4e);
             Xba(cpu, 0xaa4f);
             do {
                 CmpAbs(cpu, 0xaa50, APU_COMMAND);
             } while (Bne(cpu, 0xaa53));
             IncA(cpu, 0xaa55);
-        at_aa56:
+        send_byte:
             Rep(cpu, 0xaa56, 0x20);
             StaAbs(cpu, 0xaa58, APU_COMMAND);
             Sep(cpu, 0xaa5b, 0x20);
@@ -592,16 +600,16 @@ RecompReturn SoundDriverBoot(CpuState *cpu) {
         do {
             AdcImm(cpu, 0xaa65, 3);
         } while (Beq(cpu, 0xaa67));
-    at_aa69:
+    next_block:
         /* The next block: its size, then its address. The overflow flag says whether it has
          * any bytes. */
         Pha(cpu, 0xaa69);
         Rep(cpu, 0xaa6a, 0x20);
-        LdaDpLongY(cpu, 0xaa6c, 0xa0);
+        LdaDpLongY(cpu, 0xaa6c, DATA);
         Iny(cpu, 0xaa6e);
         Iny(cpu, 0xaa6f);
         Tax(cpu, 0xaa70);
-        LdaDpLongY(cpu, 0xaa71, 0xa0);
+        LdaDpLongY(cpu, 0xaa71, DATA);
         Iny(cpu, 0xaa73);
         Iny(cpu, 0xaa74);
         StaAbs(cpu, 0xaa75, APU_DATA);

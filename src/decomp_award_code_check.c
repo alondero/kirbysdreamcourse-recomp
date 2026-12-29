@@ -12,18 +12,20 @@
 
 enum {
     /* Memory and tables. */
-   CHECKED_CODE = 0x818000,
+    REQUEST_WRITE = 0x24,                   /* where the next request goes in VRAM_REQUESTS */
+    LAG = 0x4b,                             /* zero: the frame interrupt does its work */
+    LAYOUT_BANK = 0x9e,                     /* for the sprite queue */
+    CHECKED_CODE = 0x818000,
     CHECKED_CODE_SUM = 0x878039,
 
     /* Values. */
     LAST_CHECKED_BYTE = 0x19, LAST_SAVE_WORD = 0x1ffe,
 };
 
-
 /* $87:8000: Called when the star of the award ceremony bursts. Adds up the routine at
  * $81:8000 as 26 overlapping words and compares the sum with the word at $87:8039. If it
- * differs, or ROM_CHECK is set, it clears all 8 KB of save memory, writes $1234 to $24 and
- * $0200, and halts. */
+ * differs, or ROM_CHECK is set, it clears all 8 KB of save memory, writes $1234 to
+ * REQUEST_WRITE and the first of VRAM_REQUESTS, and halts. */
 RecompReturn AwardCodeCheck(CpuState *cpu) {
     LdaAbs(cpu, 0x8000, ROM_CHECK);
     if (!Bne(cpu, 0x8003)) {
@@ -45,12 +47,12 @@ RecompReturn AwardCodeCheck(CpuState *cpu) {
         Dex(cpu, 0x8023);
         Dex(cpu, 0x8024);
     } while (Bpl(cpu, 0x8025));
-    /* The meaning of the two values is not known; probably they stop the frame interrupt's
-     * work. */
-    SetAbs(cpu, 0x8027, 0x24, 0x1234);
+    /* What this is for is not known: a senseless place and first word in the ring of video
+     * memory requests, and LAG at zero, so that the next frame interrupt works on them. */
+    SetAbs(cpu, 0x8027, REQUEST_WRITE, 0x1234);
     StaAbs(cpu, 0x802d, VRAM_REQUESTS);
-    StzAbs(cpu, 0x8030, 0x9e);
-    StzAbs(cpu, 0x8033, 0x4b);
+    StzAbs(cpu, 0x8030, LAYOUT_BANK);
+    StzAbs(cpu, 0x8033, LAG);
     return Halt(cpu, 0x8036);
 }
 

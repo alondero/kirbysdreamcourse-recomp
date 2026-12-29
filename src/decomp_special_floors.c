@@ -3,18 +3,19 @@
  *
  * A physics step (decomp_ball_physics.c) jumps to one of two handlers by the kind
  * of the cell under the ball: one for a ball in the air, one for a rolling ball.
- * A handler returns to end the step, or jumps back to the plain code: AT(KdcHleBallLanding) and
- * AT(KdcHleBallRoll) answer the floor as usual, AT(KdcHleBallLandingContact) lands without testing the height,
- * and AT(KdcHleBallGravity) stays in the air. Most handlers change the friction, the bounce
- * or the velocity first. Floors are named as in the hole editor (editor_parts.c).
+ * A handler returns to end the step, or jumps back to the plain code: KdcHleBallLanding and
+ * KdcHleBallRoll answer the floor as usual, KdcHleBallLandingContact lands without testing
+ * the height, and KdcHleBallGravity stays in the air. Most handlers change the friction, the
+ * bounce or the velocity first. Floors are named as in the hole editor (editor_parts.c).
  *
  * Several handlers wait for frames or call code that does. Those calls go to the
- * interpreter: the C function ends there, and the function for the next address,
- * named after the routine with the address appended, goes on after the wait. */
+ * interpreter: the C function ends there, and another function, listed in ENTRIES with the
+ * address after the call, goes on after the wait. Its comment has no address. */
 #include "decomp_special_floors.h"
 
 #include "decomp_ball_state.h"
 #include "decomp_scene_memory.h"
+#include "decomp_shot_state.h"
 
 /* Bodies that this unit calls directly, for JslBody and JmlBody. */
 enum {
@@ -39,6 +40,90 @@ enum {                                           /* direct page */
     OBSTACLE_X = 0x20, OBSTACLE_Y = 0x24, OBSTACLE_Z = 0x28, OBSTACLE_RADIUS = 0x2c,
     MASS_B = 0x2e, OBJ_X = 0x30, OBJ_Y = 0x32, OBJ_Z = 0x34, OBJ_OUT_X = 0x36, OBJ_OUT_Y = 0x38,
     OBJ_OUT_Z = 0x3a, POINT_X = 0x40, POINT_Y = 0x44, POINT_Z = 0x48,
+
+    FOE_TASK = 0x00,                             /* of the foe or star that the ball touches */
+
+    BUMPER_HERE = 0x00, BUMPER_THERE = 0x02,     /* of the ball's cell and of its old cell */
+    SIDE_X = 0x04, SIDE_Y = 0x08,                /* the point that BumperSide looks at */
+    HIT_OLD_CELL = 0x0e, BUMPER_HIT = 0x10, BALL_SIDE = 0x12,
+
+    VENT_LIFT = 0x00, CURRENT_FORCE = 0x00,
+    GORDO_WAY = 0x3e,                            /* its direction, times 2 */
+    APART_X = 0x40, APART_Y = 0x44,              /* from the ball to the obstacle */
+    SPEED_X = 0xb0, SPEED_Y = 0xb2,              /* without signs, while they are scaled up */
+    SPEED_STEP_X = 0xb6, SPEED_STEP_Y = 0xb8,
+    SPOT_X = 0xbc, SPOT_Y = 0xbe,                /* a place in a cell, to look up in a bitmap */
+    ROLL_STRENGTH = 0xb6,                        /* SpinnerDiscTest overwrites it */
+    LAST_WARP = 0xba, PICK_LIST = 0xbc,
+    TARGET_X = 0x00, TARGET_Y = 0x02,            /* for SquaredDistance, in 1/256 cells */
+};
+
+enum {                                           /* words of the tasks that this unit meets */
+    EFFECT_PLAYER = TASK_WORD_B,                 /* skips, splashes, bubbles, vent sound */
+    BUBBLES_DELAY = TASK_WORD_A,                 /* frames before the first bubble */
+    KRACKO_STATE = TASK_WORD_D, KRACKO_HIT = TASK_WORD_F, KRACKO_DESTROYED = TASK_WORD_G,
+    FOE_HIT_BY = TASK_WORD_A,                    /* 0, 1 or NOBODY: the owner of its star */
+    FOE_ABILITY = TASK_WORD_B, FOE_HIT = TASK_WORD_E,
+    FOE_CUP_STEP = TASK_WORD_C,                  /* of the last foe while it becomes the cup */
+    SCORE_FOE = TASK_WORD_B,                     /* the foe's task */
+    FALL_HEIGHT = TASK_WORD_B, FALL_STEPS = TASK_WORD_A, FALL_END_Y = TASK_WORD_C,
+    FALL_FRAMES = TASK_WORD_D,
+    HIT_MARK_BUMPER = TASK_WORD_B,
+    TREE_ORDER = TASK_WORD_B,                    /* 1 or 2 a face, negative: it falls */
+    TREE_FACE_SHOWS = TASK_WORD_D,
+    GORDO_DIRECTION = TASK_WORD_D,
+    SKY_FIGURE_NIGHT = TASK_WORD_B,
+    GOAL_STAR_PLAYER = TASK_WORD_A, GOAL_STAR_TOUCHED = TASK_WORD_B,
+    REWARD_DELAY = TASK_WORD_B,
+};
+
+enum {
+    /* Floor kinds. */
+    KIND_SAND = 0x04, KIND_CUP = 0x08, KIND_TEE = 0x0c, KIND_CURRENT = 0x10, KIND_ARROW = 0x14,
+    KIND_BOOSTER = 0x18, KIND_BUMPER = 0x28, KIND_BUMPER_END = 0x2e, KIND_BELT = 0x30,
+    KIND_FOE = 0x40, KIND_FOE_END = 0x58, KIND_WATER = 0x60, KIND_PLAIN_WATER = 0x61,
+    KIND_WATER_END = 0x70,
+    KIND_SWITCHED_SPINNER = 0x74, KIND_SWITCHED_SPINNER_END = 0x7c,
+    KIND_GORDO = 0x80, KIND_WARP = 0xb0, KIND_WARP_TWO = 0xb4, KIND_WARP_PLAIN = 0xb8,
+    KIND_TEE_OTHER = 0xc3,
+
+    /* Tasks. */
+    TASK_SKIP_LOW = 0x35, TASK_SKIP_HIGH = 0x36, TASK_SPLASH_SLOW = 0x37,
+    TASK_SPLASH_MIDDLE = 0x38, TASK_SPLASH_FAST = 0x39, TASK_KRACKO_BURST = 0x3c,
+    TASK_BOOSTER_STARS = 0x3d, TASK_WARP_VANISH = 0x3f, TASK_WARP_APPEAR = 0x40,
+    TASK_BUBBLES = 0x43, TASK_HIT_MARK = 0x47, TASK_CUP_RIM = 0x4a, TASK_CUP_PART = 0x4b,
+    TASK_CUP_MAKER = 0x4e, TASK_CUP_COVER = 0x4f, TASK_LAST_FOE_FALLS = 0x5c,
+    TASK_CUP_REWARD = 0x5e, TASK_GOAL_STAR = 0x61, TASK_SKY_FIGURE = 0x65, TASK_CUP_GLOW = 0x6e,
+    TASK_VENT_SOUND = 0x7b,
+
+    /* Sets of BackdropDecodeStart, GraphicsLoad, PaletteLoad and SwitchTilesLoad. */
+    BACKDROP_CUP_SCENE = 0, BACKDROP_SKY_CHANGE = 2,
+    GRAPHICS_COURSE_PART = 1, GRAPHICS_SKY_CHANGE = 0x0c, GRAPHICS_CUP_LIGHT = 0x0d,
+    GRAPHICS_CUP_SCENE = 0x0e,
+    PALETTE_BALL_ONE = 3, PALETTE_BALL_TWO = 4, PALETTE_SKY_CHANGE = 0x13, PALETTE_EFFECTS = 0x14,
+    SWITCH_SKY = 0, SWITCH_SPINNER = 1, SWITCH_WATER = 2,
+
+    /* Values. */
+    KRACKO_WARNS = 1, NOBODY = 2,
+    FOE_TRANSFORMER = 0x0b,                      /* FOE_ABILITY of the foe that offers them all */
+    WRAM_BANK = 0x7e,
+    CUP_START_X = 0x8c00, CUP_START_Y = 0x7800,  /* in its cell */
+    SKIP_SPEED_KEPT = 0xe180, SKIP_LIFT_KEPT = 0xe800,   /* of $10000 */
+};
+
+enum {
+    /* Tables of code in bank $82, by floor kind or side. */
+    WATER_SHAPE_CASES = 0x83ee, CLOUD_SIDE_CASES = 0x890f, BUMPER_CROSS_CASES = 0x911c,
+    BUMPER_HIT_CASES = 0x913e, BUMPER_SIDE_CASES = 0x92d0, GORDO_ZONE_CASES = 0x9992,
+    BELT_HALF_CASES = 0x9eab, BOOSTER_CASES = 0xa629, CURRENT_LAND_CASES = 0xa843,
+    CURRENT_ROLL_CASES = 0xa8b3, WARP_PICK_CASES = 0xabda,
+
+    /* Data in bank $82. */
+    WATER_DISSOLVE = 0xa538,                     /* record for DissolveStart: 44 tiles of water */
+    PICKS_NOT_0 = 0xac0c, PICKS_NOT_1 = 0xac1c,  /* 16 warp numbers each, all but the one named */
+    PICKS_NOT_2 = 0xac2c, PICKS_NOT_3 = 0xac3c,
+
+    /* Columns and rows of the warps of each kind; WRAM, a negative word ends a list. */
 };
 
 #define WATER_DRAG_SINKING 0x80dd69u
@@ -163,10 +248,10 @@ static RecompReturn CloudReflect135(CpuState *cpu);
 static RecompReturn CloudReflectHorizontal(CpuState *cpu);
 static RecompReturn FoeTouchTest(CpuState *cpu);
 static RecompReturn FoeCollect(CpuState *cpu);
-static RecompReturn FoeTouch_897a(CpuState *cpu);
+static RecompReturn FoeTouchCollected(CpuState *cpu);
 static RecompReturn FoeHeightTest(CpuState *cpu);
 static RecompReturn FoeNotTouched(CpuState *cpu);
-static RecompReturn FoeCollect_8a67(CpuState *cpu);
+static RecompReturn FoeTakeAbility(CpuState *cpu);
 static RecompReturn AbilityRoulette(CpuState *cpu);
 static RecompReturn FoeToStar(CpuState *cpu);
 static RecompReturn FoeScore(CpuState *cpu);
@@ -175,11 +260,11 @@ static RecompReturn FindLastFoe(CpuState *cpu);
 static RecompReturn CupAppear(CpuState *cpu);
 static RecompReturn HudEventPlayer(CpuState *cpu);
 static RecompReturn CupSceneScroll(CpuState *cpu);
-static RecompReturn CupAppear_8be9(CpuState *cpu);
+static RecompReturn CupAppearScrolled(CpuState *cpu);
 static RecompReturn CupSceneFlash(CpuState *cpu);
-static RecompReturn CupAppear_8bfc(CpuState *cpu);
+static RecompReturn CupAppearFlashed(CpuState *cpu);
 static RecompReturn CupSceneOpen(CpuState *cpu);
-static RecompReturn CupAppear_8c0f(CpuState *cpu);
+static RecompReturn CupAppearOpened(CpuState *cpu);
 static RecompReturn CupSceneWait(CpuState *cpu);
 static RecompReturn CupSceneReturn(CpuState *cpu);
 static RecompReturn CupSceneFlashStart(CpuState *cpu);
@@ -285,16 +370,16 @@ static RecompReturn SwitchInside(CpuState *cpu);
 static RecompReturn SkySwitchPressed(CpuState *cpu);
 static RecompReturn PlainOrSpark(CpuState *cpu);
 static RecompReturn SkyChange(CpuState *cpu);
-static RecompReturn SkySwitchLandChange_a2e3(CpuState *cpu);
+static RecompReturn SkySwitchLandChanged(CpuState *cpu);
 static RecompReturn SkyChangeStart(CpuState *cpu);
-static RecompReturn SkyChange_a360(CpuState *cpu);
+static RecompReturn SkyChangeFigureShown(CpuState *cpu);
 static RecompReturn WaterSwitchInside(CpuState *cpu);
 static RecompReturn WaterToggle(CpuState *cpu);
-static RecompReturn WaterSwitchLandHit_a432(CpuState *cpu);
-static RecompReturn WaterSwitchRoll_a451(CpuState *cpu);
-static RecompReturn WaterFade(CpuState *cpu);
-static RecompReturn WaterFadeEarly(CpuState *cpu);
-static RecompReturn WaterFadeLate(CpuState *cpu);
+static RecompReturn WaterSwitchLandDone(CpuState *cpu);
+static RecompReturn WaterSwitchRollDone(CpuState *cpu);
+static RecompReturn WaterDissolve(CpuState *cpu);
+static RecompReturn WaterDissolveEarly(CpuState *cpu);
+static RecompReturn WaterDissolveLate(CpuState *cpu);
 static RecompReturn SpikesRoll(CpuState *cpu);
 static RecompReturn BoosterTest(CpuState *cpu);
 static RecompReturn Boost(CpuState *cpu);
@@ -320,14 +405,14 @@ static RecompReturn CurrentForce(CpuState *cpu);
 static RecompReturn CurrentForceAt(CpuState *cpu);
 static RecompReturn WarpInside(CpuState *cpu);
 static RecompReturn Warp(CpuState *cpu);
-static RecompReturn WarpLandGo_a9cf(CpuState *cpu);
-static RecompReturn WarpRoll_a9f6(CpuState *cpu);
+static RecompReturn WarpLandDone(CpuState *cpu);
+static RecompReturn WarpRollDone(CpuState *cpu);
 static RecompReturn WarpPairTwo(CpuState *cpu);
 static RecompReturn WarpPlainOne(CpuState *cpu);
 static RecompReturn WarpMove(CpuState *cpu);
-static RecompReturn Warp_aa2a(CpuState *cpu);
+static RecompReturn WarpLaunchOne(CpuState *cpu);
 static RecompReturn WarpTurnSpin(CpuState *cpu);
-static RecompReturn WarpPairTwo_aa47(CpuState *cpu);
+static RecompReturn WarpLaunchTwo(CpuState *cpu);
 static RecompReturn WarpPick(CpuState *cpu);
 static RecompReturn ResumePausedTasks(CpuState *cpu);
 static RecompReturn PickNot0(CpuState *cpu);
@@ -385,16 +470,16 @@ static RecompReturn WaterRoll(CpuState *cpu) {
     LdaAbs(cpu, 0x801b, WATER_FROZEN);
     if (Bne(cpu, 0x801e)) return IceRoll(cpu);
     LdaAbs(cpu, 0x8020, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x8023, 6);
+    CmpImm(cpu, 0x8023, WHEEL);
     if (Beq(cpu, 0x8026)) return IceRoll(cpu);
-    CmpImm(cpu, 0x8028, 0x000a);
+    CmpImm(cpu, 0x8028, UFO);
     if (!Bne(cpu, 0x802b)) {
         LdaAbs(cpu, 0x802d, UFO_CONTACT);
         if (Beq(cpu, 0x8030)) return IceRoll(cpu);
         Bra(cpu, 0x8032);
         return WaterEnterRolling(cpu);
     }
-    CmpImm(cpu, 0x8034, 9);
+    CmpImm(cpu, 0x8034, FREEZE);
     if (Bne(cpu, 0x8037)) return WaterEnterRolling(cpu);
     LdaImm(cpu, 0x8039, 1);
     StaAbs(cpu, 0x803c, WATER_FROZEN);
@@ -403,7 +488,7 @@ static RecompReturn WaterRoll(CpuState *cpu) {
     LdxAbs(cpu, 0x8045, OTHER_PLAYER);
     LdaAbsX(cpu, 0x8048, PLAYER_IN_WATER);
     if (Beq(cpu, 0x804b)) return IceRoll(cpu);
-    LdaImm(cpu, 0x804d, 0x0015);
+    LdaImm(cpu, 0x804d, ICED_IN);
     StaAbsX(cpu, 0x8050, PLAYER_REACTION);
     return IceRoll(cpu);
 }
@@ -435,9 +520,9 @@ static RecompReturn IceRoll(CpuState *cpu) {
 /* $82:8083 */
 static RecompReturn WaterEnterRolling(CpuState *cpu) {
     LdaAbs(cpu, 0x8083, OLD_FLOOR_KIND);
-    CmpImm(cpu, 0x8086, 0x0060);
+    CmpImm(cpu, 0x8086, KIND_WATER);
     if (!Bcc(cpu, 0x8089)) {
-        CmpImm(cpu, 0x808b, 0x0070);
+        CmpImm(cpu, 0x808b, KIND_WATER_END);
         if (!Bcs(cpu, 0x808e)) {
             LdaImm(cpu, 0x8090, 0xffff);
             StaAbs(cpu, 0x8093, SKIPS_LEFT);
@@ -490,9 +575,9 @@ static RecompReturn WaterFly(CpuState *cpu) {
     LdaAbs(cpu, 0x810b, SURFACE);
     StaAbs(cpu, 0x810e, BED_SURFACE);
     LdaAbs(cpu, 0x8111, OLD_FLOOR_KIND);
-    CmpImm(cpu, 0x8114, 0x0060);
+    CmpImm(cpu, 0x8114, KIND_WATER);
     if (!Bcc(cpu, 0x8117)) {
-        CmpImm(cpu, 0x8119, 0x0070);
+        CmpImm(cpu, 0x8119, KIND_WATER_END);
         if (Bcc(cpu, 0x811c)) return WaterFlySurface(cpu);
     }
     GUEST_CALL(JsrBody(cpu, 0x811e, SkipsFromSpin));
@@ -509,9 +594,9 @@ static RecompReturn WaterFlySurface(CpuState *cpu) {
         return IceLand(cpu);
     }
     LdaAbs(cpu, 0x812d, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x8130, 6);
+    CmpImm(cpu, 0x8130, WHEEL);
     if (Beq(cpu, 0x8133)) return IceLand(cpu);
-    CmpImm(cpu, 0x8135, 0x000a);
+    CmpImm(cpu, 0x8135, UFO);
     if (Bne(cpu, 0x8138)) return WaterCrossSurface(cpu);
     LdaAbs(cpu, 0x813a, UFO_CONTACT);
     if (Bne(cpu, 0x813d)) return WaterCrossSurface(cpu);
@@ -555,7 +640,7 @@ static RecompReturn WaterCrossSurface(CpuState *cpu) {
     }
     LdaAbs(cpu, 0x8191, ACTIVE_EFFECT);
     if (!Beq(cpu, 0x8194)) {
-        CmpImm(cpu, 0x8196, 9);
+        CmpImm(cpu, 0x8196, FREEZE);
         if (Bne(cpu, 0x8199)) return WaterFallIn(cpu);
         LdaImm(cpu, 0x819b, 1);
         StaAbs(cpu, 0x819e, WATER_FROZEN);
@@ -564,7 +649,7 @@ static RecompReturn WaterCrossSurface(CpuState *cpu) {
         LdxAbs(cpu, 0x81a7, OTHER_PLAYER);
         LdaAbsX(cpu, 0x81aa, PLAYER_IN_WATER);
         if (Beq(cpu, 0x81ad)) return IceLand(cpu);
-        LdaImm(cpu, 0x81af, 0x0015);
+        LdaImm(cpu, 0x81af, ICED_IN);
         StaAbsX(cpu, 0x81b2, PLAYER_REACTION);
         Bra(cpu, 0x81b5);
         return IceLand(cpu);
@@ -643,6 +728,7 @@ static RecompReturn SkipsFromSpin(CpuState *cpu) {
 
 /* $82:8256. Carry set: the ball has bounced off the surface. */
 static RecompReturn SkipOnSpin(CpuState *cpu) {
+    enum { SPEED = 0x00 };
     LdaAbs(cpu, 0x8256, SKIPS_LEFT);
     if (!Beq(cpu, 0x8259)) {
         if (Bmi(cpu, 0x825b)) return SkipRefused(cpu);
@@ -653,33 +739,33 @@ static RecompReturn SkipOnSpin(CpuState *cpu) {
         CmpImm(cpu, 0x8265, 7);
         if (!Bcs(cpu, 0x8268)) {
             LdaLongX(cpu, 0x826a, SKIP_LOW_SPEED);
-            StaDp(cpu, 0x826e, 0x00);
+            StaDp(cpu, 0x826e, SPEED);
             LdaLongX(cpu, 0x8270, SKIP_LOW_LIFT);
             Bra(cpu, 0x8274);
         } else {
             LdaLongX(cpu, 0x8276, SKIP_HIGH_SPEED);
-            StaDp(cpu, 0x827a, 0x00);
+            StaDp(cpu, 0x827a, SPEED);
             LdaLongX(cpu, 0x827c, SKIP_HIGH_LIFT);
         }
         StaAbs(cpu, 0x8280, VELOCITY_Z);
         LdaAbs(cpu, 0x8283, HEADING);
         GUEST_CALL(JslGuest(cpu, 0x8286, AT(KdcHleCosine)));
-        LdxDp(cpu, 0x828a, 0x00);
+        LdxDp(cpu, 0x828a, SPEED);
         GUEST_CALL(JslGuest(cpu, 0x828c, AT(KdcHleBallFixedMultiply)));
         StaAbs(cpu, 0x8290, VELOCITY_X);
         LdaAbs(cpu, 0x8293, HEADING);
         GUEST_CALL(JslGuest(cpu, 0x8296, AT(KdcHleSine)));
-        LdxDp(cpu, 0x829a, 0x00);
+        LdxDp(cpu, 0x829a, SPEED);
         GUEST_CALL(JslGuest(cpu, 0x829c, AT(KdcHleBallFixedMultiply)));
         StaAbs(cpu, 0x82a0, VELOCITY_Y);
-        LdaImm(cpu, 0x82a3, 0x0036);
+        LdaImm(cpu, 0x82a3, TASK_SKIP_HIGH);
         GUEST_CALL(JslGuest(cpu, 0x82a6, AT(KdcHleTaskCreateWorld)));
         LdaAbs(cpu, 0x82aa, LIVE_PLAYER);
-        StaAbsY(cpu, 0x82ad, TASK_WORD_B);
+        StaAbsY(cpu, 0x82ad, EFFECT_PLAYER);
         LdaImm(cpu, 0x82b0, 0x0048);
         StaAbs(cpu, 0x82b3, CONTACT_SOUND);
         LdxAbs(cpu, 0x82b6, LIVE_PLAYER);
-        LdaImm(cpu, 0x82b9, 0x000e);
+        LdaImm(cpu, 0x82b9, POSE_ROLLING);
         StaAbsX(cpu, 0x82bc, PLAYER_POSE);
         StopSpin(cpu, 0x82bf);
         DecAbs(cpu, 0x82c8, SKIPS_LEFT);
@@ -699,25 +785,26 @@ static RecompReturn SkipRefused(CpuState *cpu) {
 
 /* $82:82D4 */
 static RecompReturn SkipApply(CpuState *cpu) {
+    enum { SPEED_KEPT = 0x00, LIFT_KEPT = 0x02 };
     LdaLongX(cpu, 0x82d4, SPIN_SKIP_SPEED);
-    StaDp(cpu, 0x82d8, 0x00);
+    StaDp(cpu, 0x82d8, SPEED_KEPT);
     LdaLongX(cpu, 0x82da, SPIN_SKIP_LIFT);
-    StaDp(cpu, 0x82de, 0x02);
+    StaDp(cpu, 0x82de, LIFT_KEPT);
     LdxAbs(cpu, 0x82e0, VELOCITY_X);
     GUEST_CALL(JslGuest(cpu, 0x82e3, AT(KdcHleMultiplyMixed)));
     StaAbs(cpu, 0x82e7, VELOCITY_X);
-    LdaDp(cpu, 0x82ea, 0x00);
+    LdaDp(cpu, 0x82ea, SPEED_KEPT);
     LdxAbs(cpu, 0x82ec, VELOCITY_Y);
     GUEST_CALL(JslGuest(cpu, 0x82ef, AT(KdcHleMultiplyMixed)));
-    LdaDp(cpu, 0x82f3, 0x02);
+    LdaDp(cpu, 0x82f3, LIFT_KEPT);
     LdxAbs(cpu, 0x82f5, VELOCITY_Z);
     GUEST_CALL(JslGuest(cpu, 0x82f8, AT(KdcHleMultiplyMixed)));
     NegateA(cpu, 0x82fc);
     StaAbs(cpu, 0x8300, VELOCITY_Z);
-    LdaImm(cpu, 0x8303, 0x0035);
+    LdaImm(cpu, 0x8303, TASK_SKIP_LOW);
     GUEST_CALL(JslGuest(cpu, 0x8306, AT(KdcHleTaskCreateWorld)));
     LdaAbs(cpu, 0x830a, LIVE_PLAYER);
-    StaAbsY(cpu, 0x830d, TASK_WORD_B);
+    StaAbsY(cpu, 0x830d, EFFECT_PLAYER);
     LdaImm(cpu, 0x8310, 0x0048);
     StaAbs(cpu, 0x8313, CONTACT_SOUND);
     return SkipDone(cpu);
@@ -787,7 +874,7 @@ static RecompReturn WaterDragSinking(CpuState *cpu) {
 static RecompReturn SavedWaterHeight(CpuState *cpu) {
     LdaAbsX(cpu, 0x83ab, PLAYER_ELEVATION);
     LdyAbsX(cpu, 0x83ae, PLAYER_FLOOR_KIND);
-    CpyImm(cpu, 0x83b1, 0x0061);
+    CpyImm(cpu, 0x83b1, KIND_PLAIN_WATER);
     if (Bne(cpu, 0x83b4)) return WaterHeightAt(cpu);
     IncA(cpu, 0x83b6);
     Bra(cpu, 0x83b7);
@@ -799,7 +886,7 @@ static RecompReturn SavedWaterHeight(CpuState *cpu) {
 static RecompReturn WaterHeight(CpuState *cpu) {
     LdaAbs(cpu, 0x83b9, ELEVATION);
     LdxAbs(cpu, 0x83bc, FLOOR_KIND);
-    CpxImm(cpu, 0x83bf, 0x0061);
+    CpxImm(cpu, 0x83bf, KIND_PLAIN_WATER);
     if (Bne(cpu, 0x83c2)) return WaterHeightAt(cpu);
     IncA(cpu, 0x83c4);
     return WaterHeightAt(cpu);
@@ -824,12 +911,12 @@ static RecompReturn WaterHeightAt(CpuState *cpu) {
 static RecompReturn WaterDepth(CpuState *cpu) {
     LdaAbs(cpu, 0x83dd, FLOOR_KIND);
     Sec(cpu, 0x83e0);
-    SbcImm(cpu, 0x83e1, 0x0060);
+    SbcImm(cpu, 0x83e1, KIND_WATER);
     CmpImm(cpu, 0x83e4, 0x0010);
     if (Bcs(cpu, 0x83e7)) return GuestResumeOriginal(cpu, 0x83e7);  /* hangs */
     AslA(cpu, 0x83e9);
     Tax(cpu, 0x83ea);
-    switch (JmpTableX(cpu, 0x83eb, 0x83ee)) {
+    switch (JmpTableX(cpu, 0x83eb, WATER_SHAPE_CASES)) {
     case 0x840e: return WaterDepthNone(cpu);
     case 0x848c: return DepthInside(cpu);
     case 0x8410: return BankLowY(cpu);
@@ -1026,17 +1113,18 @@ static RecompReturn InnerCornerDistance(CpuState *cpu) {
 
 /* $82:84DB. A flat and fast ball skips without spin. Zero: it did not. */
 static RecompReturn SkipOnSpeed(CpuState *cpu) {
+    enum { ABS_VELOCITY_X = 0xb0 };
     LdaAbs(cpu, 0x84db, VELOCITY_Z);
     NegateIfMinus(cpu, 0x84de);
     CmpImm(cpu, 0x84e4, 0x0980);
     if (!Bcs(cpu, 0x84e7)) {
         LdaAbs(cpu, 0x84e9, VELOCITY_X);
         NegateIfMinus(cpu, 0x84ec);
-        StaDp(cpu, 0x84f2, 0xb0);
+        StaDp(cpu, 0x84f2, ABS_VELOCITY_X);
         LdaAbs(cpu, 0x84f4, VELOCITY_Y);
         NegateIfMinus(cpu, 0x84f7);
         Clc(cpu, 0x84fd);
-        AdcDp(cpu, 0x84fe, 0xb0);
+        AdcDp(cpu, 0x84fe, ABS_VELOCITY_X);
         CmpImm(cpu, 0x8500, 0x07c0);
         if (Bcs(cpu, 0x8503)) return SkipBounce(cpu);
     }
@@ -1046,19 +1134,19 @@ static RecompReturn SkipOnSpeed(CpuState *cpu) {
 
 /* $82:8509 */
 static RecompReturn SkipBounce(CpuState *cpu) {
-    LdxImm(cpu, 0x8509, 0x0036);
+    LdxImm(cpu, 0x8509, TASK_SKIP_HIGH);
     CmpImm(cpu, 0x850c, 0x0b00);
     if (!Bcs(cpu, 0x850f)) {
-        LdxImm(cpu, 0x8511, 0x0035);
+        LdxImm(cpu, 0x8511, TASK_SKIP_LOW);
     }
     Txa(cpu, 0x8514);
     GUEST_CALL(JslGuest(cpu, 0x8515, AT(KdcHleTaskCreateWorld)));
     LdaAbs(cpu, 0x8519, LIVE_PLAYER);
-    StaAbsY(cpu, 0x851c, TASK_WORD_B);
+    StaAbsY(cpu, 0x851c, EFFECT_PLAYER);
     LdaImm(cpu, 0x851f, 0x0048);
     StaAbs(cpu, 0x8522, CONTACT_SOUND);
     StzAbs(cpu, 0x8525, SURFACE);
-    LdaImm(cpu, 0x8528, 0xe180);
+    LdaImm(cpu, 0x8528, SKIP_SPEED_KEPT);
     LdxAbs(cpu, 0x852b, ROLL_MODE);
     if (!Bmi(cpu, 0x852e)) {
         LdaLongX(cpu, 0x8530, ROLL_MODE_SKIP);
@@ -1066,7 +1154,7 @@ static RecompReturn SkipBounce(CpuState *cpu) {
     LdxAbs(cpu, 0x8534, VELOCITY_X);
     GUEST_CALL(JslGuest(cpu, 0x8537, AT(KdcHleMultiplyMixed)));
     StaAbs(cpu, 0x853b, VELOCITY_X);
-    LdaImm(cpu, 0x853e, 0xe180);
+    LdaImm(cpu, 0x853e, SKIP_SPEED_KEPT);
     LdxAbs(cpu, 0x8541, ROLL_MODE);
     if (!Bmi(cpu, 0x8544)) {
         LdaLongX(cpu, 0x8546, ROLL_MODE_SKIP);
@@ -1074,7 +1162,7 @@ static RecompReturn SkipBounce(CpuState *cpu) {
     LdxAbs(cpu, 0x854a, VELOCITY_Y);
     GUEST_CALL(JslGuest(cpu, 0x854d, AT(KdcHleMultiplyMixed)));
     StaAbs(cpu, 0x8551, VELOCITY_Y);
-    LdaImm(cpu, 0x8554, 0xe800);
+    LdaImm(cpu, 0x8554, SKIP_LIFT_KEPT);
     LdxAbs(cpu, 0x8557, VELOCITY_Z);
     GUEST_CALL(JslGuest(cpu, 0x855a, AT(KdcHleMultiplyMixed)));
     NegateA(cpu, 0x855e);
@@ -1140,18 +1228,18 @@ static RecompReturn EighthOf(CpuState *cpu) {
 
 /* $82:85DD */
 static RecompReturn SplashRipples(CpuState *cpu) {
-    LdaImm(cpu, 0x85dd, 0x0043);
+    LdaImm(cpu, 0x85dd, TASK_BUBBLES);
     GUEST_CALL(JslGuest(cpu, 0x85e0, AT(KdcHleTaskCreateWorld)));
     LdaAbs(cpu, 0x85e4, LIVE_PLAYER);
-    StaAbsY(cpu, 0x85e7, TASK_WORD_B);
+    StaAbsY(cpu, 0x85e7, EFFECT_PLAYER);
     LdaImm(cpu, 0x85ea, 4);
-    StaAbsY(cpu, 0x85ed, TASK_WORD_A);
-    LdaImm(cpu, 0x85f0, 0x0043);
+    StaAbsY(cpu, 0x85ed, BUBBLES_DELAY);
+    LdaImm(cpu, 0x85f0, TASK_BUBBLES);
     GUEST_CALL(JslGuest(cpu, 0x85f3, AT(KdcHleTaskCreateWorld)));
     LdaAbs(cpu, 0x85f7, LIVE_PLAYER);
-    StaAbsY(cpu, 0x85fa, TASK_WORD_B);
+    StaAbsY(cpu, 0x85fa, EFFECT_PLAYER);
     LdaImm(cpu, 0x85fd, 0x000c);
-    StaAbsY(cpu, 0x8600, TASK_WORD_A);
+    StaAbsY(cpu, 0x8600, BUBBLES_DELAY);
     return Rts(cpu, 0x8603);
 }
 
@@ -1159,19 +1247,19 @@ static RecompReturn SplashRipples(CpuState *cpu) {
 static RecompReturn Splash(CpuState *cpu) {
     LdaAbs(cpu, 0x8604, VELOCITY_Z);
     NegateIfMinus(cpu, 0x8607);
-    LdxImm(cpu, 0x860d, 0x0039);
+    LdxImm(cpu, 0x860d, TASK_SPLASH_FAST);
     CmpImm(cpu, 0x8610, 0x01f0);
     if (!Bcs(cpu, 0x8613)) {
-        LdxImm(cpu, 0x8615, 0x0038);
+        LdxImm(cpu, 0x8615, TASK_SPLASH_MIDDLE);
         CmpImm(cpu, 0x8618, 0x0110);
         if (!Bcs(cpu, 0x861b)) {
-            LdxImm(cpu, 0x861d, 0x0037);
+            LdxImm(cpu, 0x861d, TASK_SPLASH_SLOW);
         }
     }
     Txa(cpu, 0x8620);
     GUEST_CALL(JslGuest(cpu, 0x8621, AT(KdcHleTaskCreateWorld)));
     LdaAbs(cpu, 0x8625, LIVE_PLAYER);
-    StaAbsY(cpu, 0x8628, TASK_WORD_B);
+    StaAbsY(cpu, 0x8628, EFFECT_PLAYER);
     LdaAbs(cpu, 0x862b, IN_WATER);
     AslA(cpu, 0x862e);
     Tax(cpu, 0x862f);
@@ -1200,9 +1288,9 @@ static RecompReturn KrackoRoll(CpuState *cpu) {
     if (!Bcc(cpu, 0x8660)) {
         LoadCellObject(cpu, 0x8662);
         LdyAbsX(cpu, 0x866c, OBJECT_TASK);
-        LdaAbsY(cpu, 0x866f, TASK_WORD_D);
+        LdaAbsY(cpu, 0x866f, KRACKO_STATE);
         if (!Beq(cpu, 0x8672)) {
-            CmpImm(cpu, 0x8674, 1);
+            CmpImm(cpu, 0x8674, KRACKO_WARNS);
             if (!Bne(cpu, 0x8677)) {
                 LdaImm(cpu, 0x8679, 1);
                 StaAbs(cpu, 0x867c, HIT_EFFECT_OBJECT);
@@ -1210,17 +1298,17 @@ static RecompReturn KrackoRoll(CpuState *cpu) {
                 return JumpOut(cpu, 0x86b5, AT(KdcHleBallRoll));
             }
             LdaAbs(cpu, 0x8681, ACTIVE_EFFECT);
-            CmpImm(cpu, 0x8684, 7);
+            CmpImm(cpu, 0x8684, SPARK);
             if (!Beq(cpu, 0x8687)) {
-                CmpImm(cpu, 0x8689, 1);
+                CmpImm(cpu, 0x8689, STONE);
                 if (!Beq(cpu, 0x868c)) {
-                    CmpImm(cpu, 0x868e, 0x000a);
+                    CmpImm(cpu, 0x868e, UFO);
                     if (!Beq(cpu, 0x8691)) {
                         LdxAbs(cpu, 0x8693, LIVE_PLAYER);
                         LdaAbsX(cpu, 0x8696, PLAYER_AT_KRACKO);
                         if (Bne(cpu, 0x8699)) return JumpOut(cpu, 0x86b5, AT(KdcHleBallRoll));
                         IncAbsX(cpu, 0x869b, PLAYER_AT_KRACKO);
-                        LdaImm(cpu, 0x869e, 0x000f);
+                        LdaImm(cpu, 0x869e, SHOCKED);
                         StaAbsX(cpu, 0x86a1, PLAYER_REACTION);
                         LdaAbs(cpu, 0x86a4, LIVE_PLAYER);
                         GUEST_CALL(JslBody(cpu, 0x86a7, HudEventHurt));
@@ -1238,8 +1326,9 @@ static RecompReturn KrackoRoll(CpuState *cpu) {
 
 /* $82:86B9. In the air the cloud itself is solid. */
 static RecompReturn KrackoFly(CpuState *cpu) {
+    enum { CLOUD_BOTTOM = 0xb2 };
     LdaAbs(cpu, 0x86b9, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x86bc, 1);
+    CmpImm(cpu, 0x86bc, STONE);
     if (!Bne(cpu, 0x86bf)) {
         return JumpOut(cpu, 0x86c1, AT(KdcHleBallLanding));
     }
@@ -1252,9 +1341,9 @@ static RecompReturn KrackoFly(CpuState *cpu) {
             GUEST_CALL(JslGuest(cpu, 0x86d3, AT(KdcHleObstacleSparkDestroyObject)));
             if (!Bcc(cpu, 0x86d7)) {
                 LdaImm(cpu, 0x86d9, 1);
-                StaAbsY(cpu, 0x86dc, TASK_WORD_G);
+                StaAbsY(cpu, 0x86dc, KRACKO_DESTROYED);
                 Phy(cpu, 0x86df);
-                LdaImm(cpu, 0x86e0, 0x003c);
+                LdaImm(cpu, 0x86e0, TASK_KRACKO_BURST);
                 GUEST_CALL(JslGuest(cpu, 0x86e3, AT(KdcHleTaskCreateWorld)));
                 Plx(cpu, 0x86e7);
                 LdaAbsX(cpu, 0x86e8, TASK_SCREEN_X);
@@ -1271,20 +1360,20 @@ static RecompReturn KrackoFly(CpuState *cpu) {
                 AndImm(cpu, 0x8705, 0x00ff);
                 Tay(cpu, 0x8708);
                 LdxAbsY(cpu, 0x8709, OBJECT_TASK);
-                IncAbsX(cpu, 0x870c, TASK_WORD_F);
+                IncAbsX(cpu, 0x870c, KRACKO_HIT);
                 StzAbs(cpu, 0x870f, SPINNING);
                 GUEST_CALL(JslGuest(cpu, 0x8712, AT(KdcHleBallStateRestore)));
                 StzAbs(cpu, 0x8716, HIT_EFFECT_OBJECT);
                 LdaAbs(cpu, 0x8719, ACTIVE_EFFECT);
-                CmpImm(cpu, 0x871c, 0x000a);
+                CmpImm(cpu, 0x871c, UFO);
                 if (!Beq(cpu, 0x871f)) {
-                    CmpImm(cpu, 0x8721, 3);
+                    CmpImm(cpu, 0x8721, FIREBALL);
                     if (!Beq(cpu, 0x8724)) {
-                        CmpImm(cpu, 0x8726, 4);
+                        CmpImm(cpu, 0x8726, NEEDLE);
                         if (!Beq(cpu, 0x8729)) {
                             GUEST_CALL(JslGuest(cpu, 0x872b, AT(KdcHleObstacleImpactEffect)));
                             LdxAbs(cpu, 0x872f, LIVE_PLAYER);
-                            LdaImm(cpu, 0x8732, 0x0014);
+                            LdaImm(cpu, 0x8732, KNOCKED);
                             StaAbsX(cpu, 0x8735, PLAYER_REACTION);
                             LdaAbs(cpu, 0x8738, LIVE_PLAYER);
                             GUEST_CALL(JslBody(cpu, 0x873b, HudEventHurt));
@@ -1307,21 +1396,21 @@ static RecompReturn KrackoFly(CpuState *cpu) {
         LdaAbs(cpu, 0x875a, FLOOR_FRACTION);
         Clc(cpu, 0x875d);
         AdcImm(cpu, 0x875e, 0x4800);
-        StaDp(cpu, 0x8761, 0xb2);
+        StaDp(cpu, 0x8761, CLOUD_BOTTOM);
         LdaAbs(cpu, 0x8763, FLOOR_LEVEL);
         AdcImm(cpu, 0x8766, 0);
-        StaDp(cpu, 0x8769, 0xb4);
+        StaDp(cpu, 0x8769, CLOUD_BOTTOM + 2);
         CmpAbs(cpu, 0x876b, Z_LEVEL);
         if (!Bne(cpu, 0x876e)) {
-            LdaDp(cpu, 0x8770, 0xb2);
+            LdaDp(cpu, 0x8770, CLOUD_BOTTOM);
             CmpAbs(cpu, 0x8772, Z_FRACTION);
         }
         if (!Bcc(cpu, 0x8775)) {
             LoadCellObject(cpu, 0x8777);
             LdyAbsX(cpu, 0x8781, OBJECT_TASK);
-            LdaAbsY(cpu, 0x8784, TASK_WORD_D);
+            LdaAbsY(cpu, 0x8784, KRACKO_STATE);
             if (!Beq(cpu, 0x8787)) {
-                CmpImm(cpu, 0x8789, 1);
+                CmpImm(cpu, 0x8789, KRACKO_WARNS);
                 if (!Bne(cpu, 0x878c)) {
                     LdaImm(cpu, 0x878e, 1);
                     StaAbs(cpu, 0x8791, HIT_EFFECT_OBJECT);
@@ -1329,15 +1418,15 @@ static RecompReturn KrackoFly(CpuState *cpu) {
                     return JumpOut(cpu, 0x87c5, AT(KdcHleBallLanding));
                 }
                 LdaAbs(cpu, 0x8796, ACTIVE_EFFECT);
-                CmpImm(cpu, 0x8799, 7);
+                CmpImm(cpu, 0x8799, SPARK);
                 if (!Beq(cpu, 0x879c)) {
-                    CmpImm(cpu, 0x879e, 0x000a);
+                    CmpImm(cpu, 0x879e, UFO);
                     if (!Beq(cpu, 0x87a1)) {
                         LdxAbs(cpu, 0x87a3, LIVE_PLAYER);
                         LdaAbsX(cpu, 0x87a6, PLAYER_AT_KRACKO);
                         if (Bne(cpu, 0x87a9)) return JumpOut(cpu, 0x87c5, AT(KdcHleBallLanding));
                         IncAbsX(cpu, 0x87ab, PLAYER_AT_KRACKO);
-                        LdaImm(cpu, 0x87ae, 0x000f);
+                        LdaImm(cpu, 0x87ae, SHOCKED);
                         StaAbsX(cpu, 0x87b1, PLAYER_REACTION);
                         LdaAbs(cpu, 0x87b4, LIVE_PLAYER);
                         GUEST_CALL(JslBody(cpu, 0x87b7, HudEventHurt));
@@ -1355,61 +1444,62 @@ static RecompReturn KrackoFly(CpuState *cpu) {
 
 /* $82:87C9. Carry set inside the cloud's octagon, by four diagonal lines. */
 static RecompReturn CloudOutlineTest(CpuState *cpu) {
+    enum { LINE_Y = 0xb2 };
     LdaAbs(cpu, 0x87c9, X_FRACTION);
     Sec(cpu, 0x87cc);
     SbcImm(cpu, 0x87cd, 0x6000);
-    StaDp(cpu, 0x87d0, 0xb2);
+    StaDp(cpu, 0x87d0, LINE_Y);
     LdaImm(cpu, 0x87d2, 1);
     SbcImm(cpu, 0x87d5, 0);
-    StaDp(cpu, 0x87d8, 0xb4);
+    StaDp(cpu, 0x87d8, LINE_Y + 2);
     LdaImm(cpu, 0x87da, 1);
-    CmpDp(cpu, 0x87dd, 0xb4);
+    CmpDp(cpu, 0x87dd, LINE_Y + 2);
     if (!Bne(cpu, 0x87df)) {
         LdaAbs(cpu, 0x87e1, Y_FRACTION);
-        CmpDp(cpu, 0x87e4, 0xb2);
+        CmpDp(cpu, 0x87e4, LINE_Y);
     }
     if (!Bcc(cpu, 0x87e6)) {
         LdaImm(cpu, 0x87e8, 0xa000);
         Sec(cpu, 0x87eb);
         SbcAbs(cpu, 0x87ec, X_FRACTION);
-        StaDp(cpu, 0x87ef, 0xb2);
+        StaDp(cpu, 0x87ef, LINE_Y);
         LdaImm(cpu, 0x87f1, 1);
         SbcImm(cpu, 0x87f4, 0);
-        StaDp(cpu, 0x87f7, 0xb4);
+        StaDp(cpu, 0x87f7, LINE_Y + 2);
         LdaImm(cpu, 0x87f9, 0);
-        CmpDp(cpu, 0x87fc, 0xb4);
+        CmpDp(cpu, 0x87fc, LINE_Y + 2);
         if (!Bne(cpu, 0x87fe)) {
             LdaAbs(cpu, 0x8800, Y_FRACTION);
-            CmpDp(cpu, 0x8803, 0xb2);
+            CmpDp(cpu, 0x8803, LINE_Y);
         }
         if (!Bcs(cpu, 0x8805)) {
             LdaAbs(cpu, 0x8807, X_FRACTION);
             Clc(cpu, 0x880a);
             AdcImm(cpu, 0x880b, 0x6000);
-            StaDp(cpu, 0x880e, 0xb2);
+            StaDp(cpu, 0x880e, LINE_Y);
             LdaImm(cpu, 0x8810, 0);
             AdcImm(cpu, 0x8813, 0);
-            StaDp(cpu, 0x8816, 0xb4);
+            StaDp(cpu, 0x8816, LINE_Y + 2);
             LdaImm(cpu, 0x8818, 0);
-            CmpDp(cpu, 0x881b, 0xb4);
+            CmpDp(cpu, 0x881b, LINE_Y + 2);
             if (!Bne(cpu, 0x881d)) {
                 LdaAbs(cpu, 0x881f, Y_FRACTION);
-                CmpDp(cpu, 0x8822, 0xb2);
+                CmpDp(cpu, 0x8822, LINE_Y);
             }
             if (!Bcs(cpu, 0x8824)) {
                 LdaImm(cpu, 0x8826, 0x6000);
                 Sec(cpu, 0x8829);
                 SbcAbs(cpu, 0x882a, X_FRACTION);
-                StaDp(cpu, 0x882d, 0xb2);
+                StaDp(cpu, 0x882d, LINE_Y);
                 LdaImm(cpu, 0x882f, 0);
                 SbcImm(cpu, 0x8832, 0);
                 IncA(cpu, 0x8835);
-                StaDp(cpu, 0x8836, 0xb4);
+                StaDp(cpu, 0x8836, LINE_Y + 2);
                 LdaImm(cpu, 0x8838, 1);
-                CmpDp(cpu, 0x883b, 0xb4);
+                CmpDp(cpu, 0x883b, LINE_Y + 2);
                 if (!Bne(cpu, 0x883d)) {
                     LdaAbs(cpu, 0x883f, Y_FRACTION);
-                    CmpDp(cpu, 0x8842, 0xb2);
+                    CmpDp(cpu, 0x8842, LINE_Y);
                 }
                 if (!Bcc(cpu, 0x8844)) {
                     Sec(cpu, 0x8846);
@@ -1424,30 +1514,31 @@ static RecompReturn CloudOutlineTest(CpuState *cpu) {
 
 /* $82:884A. Carry set between the cloud's top and bottom. */
 static RecompReturn CloudHeightTest(CpuState *cpu) {
+    enum { CLOUD_BOTTOM = 0xb2, CLOUD_TOP = 0xb2 };
     LdxImm(cpu, 0x884a, 1);
     LdaAbs(cpu, 0x884d, FLOOR_FRACTION);
     Clc(cpu, 0x8850);
     AdcImm(cpu, 0x8851, 0x4800);
-    StaDp(cpu, 0x8854, 0xb2);
+    StaDp(cpu, 0x8854, CLOUD_BOTTOM);
     LdaAbs(cpu, 0x8856, FLOOR_LEVEL);
     AdcImm(cpu, 0x8859, 0);
-    StaDp(cpu, 0x885c, 0xb4);
+    StaDp(cpu, 0x885c, CLOUD_BOTTOM + 2);
     CmpAbs(cpu, 0x885e, Z_LEVEL);
     if (!Bne(cpu, 0x8861)) {
-        LdaDp(cpu, 0x8863, 0xb2);
+        LdaDp(cpu, 0x8863, CLOUD_BOTTOM);
         CmpAbs(cpu, 0x8865, Z_FRACTION);
     }
     if (!Bcs(cpu, 0x8868)) {
         LdaAbs(cpu, 0x886a, FLOOR_FRACTION);
         Clc(cpu, 0x886d);
         AdcImm(cpu, 0x886e, 0xf000);
-        StaDp(cpu, 0x8871, 0xb2);
+        StaDp(cpu, 0x8871, CLOUD_TOP);
         LdaAbs(cpu, 0x8873, FLOOR_LEVEL);
         AdcImm(cpu, 0x8876, 0);
-        StaDp(cpu, 0x8879, 0xb4);
+        StaDp(cpu, 0x8879, CLOUD_TOP + 2);
         CmpAbs(cpu, 0x887b, Z_LEVEL);
         if (!Bne(cpu, 0x887e)) {
-            LdaDp(cpu, 0x8880, 0xb2);
+            LdaDp(cpu, 0x8880, CLOUD_TOP);
             CmpAbs(cpu, 0x8882, Z_FRACTION);
         }
         if (Bcc(cpu, 0x8885)) return OutsideHeight(cpu);
@@ -1520,7 +1611,7 @@ static RecompReturn CloudSide(CpuState *cpu) {
 /* $82:88F1 */
 static RecompReturn CloudReflect(CpuState *cpu) {
     LdxAbs(cpu, 0x88f1, ACTIVE_EFFECT);
-    CpxImm(cpu, 0x88f4, 6);
+    CpxImm(cpu, 0x88f4, WHEEL);
     if (!Beq(cpu, 0x88f7)) {
         IncAbs(cpu, 0x88f9, SPECIAL_FLOOR_EVENT);
     }
@@ -1531,7 +1622,7 @@ static RecompReturn CloudReflect(CpuState *cpu) {
     if (Bcs(cpu, 0x8908)) return GuestResumeOriginal(cpu, 0x8908);  /* hangs */
     AslA(cpu, 0x890a);
     Tax(cpu, 0x890b);
-    switch (JmpTableX(cpu, 0x890c, 0x890f)) {
+    switch (JmpTableX(cpu, 0x890c, CLOUD_SIDE_CASES)) {
     case 0x8919: return CloudReflectVertical(cpu);
     case 0x8944: return CloudReflect45(cpu);
     default: return CloudReflect135(cpu);
@@ -1598,7 +1689,7 @@ static RecompReturn FoeTouch(CpuState *cpu) {
         if (!Bne(cpu, 0x8972)) {
             IncAbsX(cpu, 0x8974, PLAYER_ON_FLOOR);
             GUEST_CALL(JsrBody(cpu, 0x8977, FoeCollect));
-            return FoeTouch_897a(cpu);
+            return FoeTouchCollected(cpu);
         }
     }
     LdaAbs(cpu, 0x8983, AIRBORNE);
@@ -1608,8 +1699,8 @@ static RecompReturn FoeTouch(CpuState *cpu) {
     return JumpOut(cpu, 0x898c, AT(KdcHleBallRoll));
 }
 
-/* $897A */
-static RecompReturn FoeTouch_897a(CpuState *cpu) {
+/* After FoeCollect: remember it until the ball leaves the foe. */
+static RecompReturn FoeTouchCollected(CpuState *cpu) {
     LdxAbs(cpu, 0x897a, LIVE_PLAYER);
     LdaImm(cpu, 0x897d, 1);
     StaAbsX(cpu, 0x8980, PLAYER_TOOK_FOE);
@@ -1642,14 +1733,16 @@ static RecompReturn FoeTouchTest(CpuState *cpu) {
 
 /* $82:89AD */
 static RecompReturn FoeHeightTest(CpuState *cpu) {
+    /* FOE_BOTTOM starts as the floor, then holds the foe's middle, then its lower end. */
+    enum { FOE_BOTTOM = 0x00, FOE_TOP = 0x04 };
     LdxAbs(cpu, 0x89ad, AIRBORNE);
     if (!Bne(cpu, 0x89b0)) {
         JmpAbs(cpu, 0x89b2);
     } else {
         LdaAbs(cpu, 0x89b5, FLOOR_FRACTION);
-        StaDp(cpu, 0x89b8, 0x00);
+        StaDp(cpu, 0x89b8, FOE_BOTTOM);
         LdaAbs(cpu, 0x89ba, FLOOR_LEVEL);
-        StaDp(cpu, 0x89bd, 0x02);
+        StaDp(cpu, 0x89bd, FOE_BOTTOM + 2);
         LoadCellObject(cpu, 0x89bf);
         LdaAbsX(cpu, 0x89c9, OBJECT_TASK);
         Tay(cpu, 0x89cc);
@@ -1658,37 +1751,37 @@ static RecompReturn FoeHeightTest(CpuState *cpu) {
         Tax(cpu, 0x89d1);
         LdaLongX(cpu, 0x89d2, ELEVATION_FRACTIONS);
         Clc(cpu, 0x89d6);
-        AdcDp(cpu, 0x89d7, 0x00);
-        StaDp(cpu, 0x89d9, 0x00);
+        AdcDp(cpu, 0x89d7, FOE_BOTTOM);
+        StaDp(cpu, 0x89d9, FOE_BOTTOM);
         LdaLongX(cpu, 0x89db, ELEVATION_LEVELS);
-        AdcDp(cpu, 0x89df, 0x02);
-        StaDp(cpu, 0x89e1, 0x02);
-        LdaDp(cpu, 0x89e3, 0x00);
+        AdcDp(cpu, 0x89df, FOE_BOTTOM + 2);
+        StaDp(cpu, 0x89e1, FOE_BOTTOM + 2);
+        LdaDp(cpu, 0x89e3, FOE_BOTTOM);
         Clc(cpu, 0x89e5);
         AdcImm(cpu, 0x89e6, 0x5a82);
-        StaDp(cpu, 0x89e9, 0x04);
-        LdaDp(cpu, 0x89eb, 0x02);
+        StaDp(cpu, 0x89e9, FOE_TOP);
+        LdaDp(cpu, 0x89eb, FOE_BOTTOM + 2);
         AdcImm(cpu, 0x89ed, 0);
-        StaDp(cpu, 0x89f0, 0x06);
-        LdaDp(cpu, 0x89f2, 0x00);
+        StaDp(cpu, 0x89f0, FOE_TOP + 2);
+        LdaDp(cpu, 0x89f2, FOE_BOTTOM);
         Sec(cpu, 0x89f4);
         SbcImm(cpu, 0x89f5, 0x2d41);
-        StaDp(cpu, 0x89f8, 0x00);
-        LdaDp(cpu, 0x89fa, 0x02);
+        StaDp(cpu, 0x89f8, FOE_BOTTOM);
+        LdaDp(cpu, 0x89fa, FOE_BOTTOM + 2);
         SbcImm(cpu, 0x89fc, 0);
-        StaDp(cpu, 0x89ff, 0x02);
+        StaDp(cpu, 0x89ff, FOE_BOTTOM + 2);
         LdaAbs(cpu, 0x8a01, Z_LEVEL);
-        CmpDp(cpu, 0x8a04, 0x06);
+        CmpDp(cpu, 0x8a04, FOE_TOP + 2);
         if (!Bne(cpu, 0x8a06)) {
             LdaAbs(cpu, 0x8a08, Z_FRACTION);
-            CmpDp(cpu, 0x8a0b, 0x04);
+            CmpDp(cpu, 0x8a0b, FOE_TOP);
         }
         if (Bcs(cpu, 0x8a0d)) return FoeNotTouched(cpu);
         LdaAbs(cpu, 0x8a0f, Z_LEVEL);
-        CmpDp(cpu, 0x8a12, 0x02);
+        CmpDp(cpu, 0x8a12, FOE_BOTTOM + 2);
         if (!Bne(cpu, 0x8a14)) {
             LdaAbs(cpu, 0x8a16, Z_FRACTION);
-            CmpDp(cpu, 0x8a19, 0x00);
+            CmpDp(cpu, 0x8a19, FOE_BOTTOM);
         }
         if (Bcc(cpu, 0x8a1b)) return FoeNotTouched(cpu);
     }
@@ -1710,46 +1803,46 @@ static RecompReturn FoeNotTouched(CpuState *cpu) {
 static RecompReturn FoeCollect(CpuState *cpu) {
     LoadCellObject(cpu, 0x8a2e);
     LdaAbsX(cpu, 0x8a38, OBJECT_TASK);
-    StaDp(cpu, 0x8a3b, 0x00);
+    StaDp(cpu, 0x8a3b, FOE_TASK);
     Tax(cpu, 0x8a3d);
-    LdaAbsX(cpu, 0x8a3e, TASK_WORD_A);
-    CmpImm(cpu, 0x8a41, 2);
+    LdaAbsX(cpu, 0x8a3e, FOE_HIT_BY);
+    CmpImm(cpu, 0x8a41, NOBODY);
     if (!Beq(cpu, 0x8a44)) {
         LdaImm(cpu, 0x8a46, 0xffff);
-        StaAbsX(cpu, 0x8a49, TASK_WORD_E);
+        StaAbsX(cpu, 0x8a49, FOE_HIT);
         JmpAbs(cpu, 0x8a4c);
     } else {
-        LdaAbsX(cpu, 0x8a4f, TASK_WORD_B);
+        LdaAbsX(cpu, 0x8a4f, FOE_ABILITY);
         if (!Bne(cpu, 0x8a52)) {
             LdyAbs(cpu, 0x8a54, LIVE_PLAYER);
             LdaImm(cpu, 0x8a57, 0x001e);
             StaAbsY(cpu, 0x8a5a, PLAYER_ABILITY_TIMER);
             Bra(cpu, 0x8a5d);
         } else {
-            CmpImm(cpu, 0x8a5f, 0x000b);
-            if (Bne(cpu, 0x8a62)) return FoeCollect_8a67(cpu);
+            CmpImm(cpu, 0x8a5f, FOE_TRANSFORMER);
+            if (Bne(cpu, 0x8a62)) return FoeTakeAbility(cpu);
             GUEST_CALL(JsrBody(cpu, 0x8a64, AbilityRoulette));
-            return FoeCollect_8a67(cpu);
+            return FoeTakeAbility(cpu);
         }
         LdaImm(cpu, 0x8a8f, 0x004f);
         GUEST_CALL(JslGuest(cpu, 0x8a92, AT(KdcHleSoundEffectPlay)));
-        LdxDp(cpu, 0x8a96, 0x00);
+        LdxDp(cpu, 0x8a96, FOE_TASK);
         return FoeToStar(cpu);
     }
     LdaAbs(cpu, 0x8b0f, LIVE_PLAYER_INDEX);
     if (!Bne(cpu, 0x8b12)) {
-        CmpAbsX(cpu, 0x8b14, TASK_WORD_A);
+        CmpAbsX(cpu, 0x8b14, FOE_HIT_BY);
         if (Beq(cpu, 0x8b17)) return GuestResumeOriginal(cpu, 0x8b38);
         LdaImm(cpu, 0x8b19, 0);
-        StaAbsX(cpu, 0x8b1c, TASK_WORD_A);
+        StaAbsX(cpu, 0x8b1c, FOE_HIT_BY);
         IncAbs(cpu, 0x8b1f, PLAYER_STARS);
         DecAbs(cpu, 0x8b22, PLAYER_STARS + 2);
         Bra(cpu, 0x8b25);
     } else {
-        CmpAbsX(cpu, 0x8b27, TASK_WORD_A);
+        CmpAbsX(cpu, 0x8b27, FOE_HIT_BY);
         if (!Beq(cpu, 0x8b2a)) {
             LdaImm(cpu, 0x8b2c, 1);
-            StaAbsX(cpu, 0x8b2f, TASK_WORD_A);
+            StaAbsX(cpu, 0x8b2f, FOE_HIT_BY);
             DecAbs(cpu, 0x8b32, PLAYER_STARS);
             IncAbs(cpu, 0x8b35, PLAYER_STARS + 2);
         }
@@ -1757,8 +1850,8 @@ static RecompReturn FoeCollect(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0x8b38);  /* star count */
 }
 
-/* $8A67 */
-static RecompReturn FoeCollect_8a67(CpuState *cpu) {
+/* A = the foe's ability, or what the roulette stopped at. The ball gets it. */
+static RecompReturn FoeTakeAbility(CpuState *cpu) {
     StaAbs(cpu, 0x8a67, ABILITY);
     StzAbs(cpu, 0x8a6a, ABILITY_SPENT);
     LdyAbs(cpu, 0x8a6d, LIVE_PLAYER);
@@ -1767,21 +1860,21 @@ static RecompReturn FoeCollect_8a67(CpuState *cpu) {
     if (!Beq(cpu, 0x8a74)) {
         LdaImm(cpu, 0x8a76, 0x0050);
         GUEST_CALL(JslGuest(cpu, 0x8a79, AT(KdcHleSoundEffectPlay)));
-        LdaDp(cpu, 0x8a7d, 0x00);
+        LdaDp(cpu, 0x8a7d, FOE_TASK);
         Pha(cpu, 0x8a7f);
         LdaImm(cpu, 0x8a80, 4);
         return GuestResumeOriginal(cpu, 0x8a83);
     }
     LdaImm(cpu, 0x8a8f, 0x004f);
     GUEST_CALL(JslGuest(cpu, 0x8a92, AT(KdcHleSoundEffectPlay)));
-    LdxDp(cpu, 0x8a96, 0x00);
+    LdxDp(cpu, 0x8a96, FOE_TASK);
     return FoeToStar(cpu);
 }
 
-/* $8A87 */
-static RecompReturn FoeCollect_8a87(CpuState *cpu) {
+/* Four frames later. */
+static RecompReturn FoeAbilityTaken(CpuState *cpu) {
     Plx(cpu, 0x8a87);
-    StxDp(cpu, 0x8a88, 0x00);
+    StxDp(cpu, 0x8a88, FOE_TASK);
     StzAbs(cpu, 0x8a8a, ABILITY_SPENT);
     Bra(cpu, 0x8a8d);
     return FoeToStar(cpu);
@@ -1790,21 +1883,22 @@ static RecompReturn FoeCollect_8a87(CpuState *cpu) {
 /* $82:8A98 */
 static RecompReturn FoeToStar(CpuState *cpu) {
     LdaAbs(cpu, 0x8a98, LIVE_PLAYER_INDEX);
-    StaAbsX(cpu, 0x8a9b, TASK_WORD_A);
+    StaAbsX(cpu, 0x8a9b, FOE_HIT_BY);
     AslA(cpu, 0x8a9e);
     Tax(cpu, 0x8a9f);
     IncAbsX(cpu, 0x8aa0, PLAYER_STARS);
-    LdxDp(cpu, 0x8aa3, 0x00);
+    LdxDp(cpu, 0x8aa3, FOE_TASK);
     LdaImm(cpu, 0x8aa5, 0);
-    StaAbsX(cpu, 0x8aa8, TASK_WORD_B);
+    StaAbsX(cpu, 0x8aa8, FOE_ABILITY);
     LdaImm(cpu, 0x8aab, 0xffff);
-    StaAbsX(cpu, 0x8aae, TASK_WORD_E);
+    StaAbsX(cpu, 0x8aae, FOE_HIT);
     GUEST_CALL(JsrBody(cpu, 0x8ab1, FoeScore));
     return GuestResumeOriginal(cpu, 0x8ab4);  /* star count */
 }
 
-/* $8ABC */
-static RecompReturn FoeToStar_8abc(CpuState *cpu) {
+/* After the star columns of the status bar are built and uploaded: was that the last foe
+ * but one? Then the last one becomes the cup. */
+static RecompReturn FoeStarsCounted(CpuState *cpu) {
     LdaAbs(cpu, 0x8abc, LAST_FOE_TASK);
     if (!Bpl(cpu, 0x8abf)) {
         GUEST_CALL(JsrBody(cpu, 0x8ac1, FoesLeft));
@@ -1819,24 +1913,25 @@ static RecompReturn FoeToStar_8abc(CpuState *cpu) {
 
 /* $82:8ACE */
 static RecompReturn FoesLeft(CpuState *cpu) {
+    enum { FOES = 0xb0 };
     LdxImm(cpu, 0x8ace, 0);
-    StzDp(cpu, 0x8ad1, 0xb0);
+    StzDp(cpu, 0x8ad1, FOES);
     for (;;) {
         LdaAbsX(cpu, 0x8ad3, FOE_OBJECTS);
         if (Bmi(cpu, 0x8ad6)) break;
         Tay(cpu, 0x8ad8);
         LdaAbsY(cpu, 0x8ad9, OBJECT_TASK);
         Tay(cpu, 0x8adc);
-        LdaAbsY(cpu, 0x8add, TASK_WORD_A);
-        CmpImm(cpu, 0x8ae0, 2);
+        LdaAbsY(cpu, 0x8add, FOE_HIT_BY);
+        CmpImm(cpu, 0x8ae0, NOBODY);
         if (!Bne(cpu, 0x8ae3)) {
-            IncDp(cpu, 0x8ae5, 0xb0);
+            IncDp(cpu, 0x8ae5, FOES);
         }
         Inx(cpu, 0x8ae7);
         Inx(cpu, 0x8ae8);
         Bra(cpu, 0x8ae9);
     }
-    LdaDp(cpu, 0x8aeb, 0xb0);
+    LdaDp(cpu, 0x8aeb, FOES);
     return Rts(cpu, 0x8aed);
 }
 
@@ -1848,8 +1943,8 @@ static RecompReturn FindLastFoe(CpuState *cpu) {
         Tay(cpu, 0x8af4);
         LdaAbsY(cpu, 0x8af5, OBJECT_TASK);
         Tay(cpu, 0x8af8);
-        LdaAbsY(cpu, 0x8af9, TASK_WORD_A);
-        CmpImm(cpu, 0x8afc, 2);
+        LdaAbsY(cpu, 0x8af9, FOE_HIT_BY);
+        CmpImm(cpu, 0x8afc, NOBODY);
         if (Beq(cpu, 0x8aff)) break;
         Inx(cpu, 0x8b01);
         Inx(cpu, 0x8b02);
@@ -1867,11 +1962,11 @@ static RecompReturn FoeScore(CpuState *cpu) {
     if (!Bne(cpu, 0x8b44)) {
         LdaImm(cpu, 0x8b46, 0x005d);
         GUEST_CALL(JslGuest(cpu, 0x8b49, AT(KdcHleTaskCreate)));
-        LdaDp(cpu, 0x8b4d, 0x00);
-        StaAbsY(cpu, 0x8b4f, TASK_WORD_B);
+        LdaDp(cpu, 0x8b4d, FOE_TASK);
+        StaAbsY(cpu, 0x8b4f, SCORE_FOE);
         LdaAbs(cpu, 0x8b52, LIVE_PLAYER);
         GUEST_CALL(JslBody(cpu, 0x8b55, HudEventPlayer));
-        LdxDp(cpu, 0x8b59, 0x00);
+        LdxDp(cpu, 0x8b59, FOE_TASK);
     }
     return Rts(cpu, 0x8b5b);
 }
@@ -1888,7 +1983,7 @@ static RecompReturn CupAppear(CpuState *cpu) {
     LdaAbs(cpu, 0x8b6e, CAMERA_Y);
     StaAbs(cpu, 0x8b71, SAVED_CENTER_Y);
     LdxAbs(cpu, 0x8b74, LAST_FOE_OBJECT);
-    LdaImm(cpu, 0x8b77, 8);
+    LdaImm(cpu, 0x8b77, KIND_CUP);
     StaAbsX(cpu, 0x8b7a, OBJECT_KIND);
     LdaAbsX(cpu, 0x8b7d, OBJECT_X);
     StaAbs(cpu, 0x8b80, CUP_X_CELL);
@@ -1898,9 +1993,9 @@ static RecompReturn CupAppear(CpuState *cpu) {
     StaAbs(cpu, 0x8b8c, CUP_Z_FRACTION);
     LdaAbsX(cpu, 0x8b8f, OBJECT_Z_LEVEL);
     StaAbs(cpu, 0x8b92, CUP_Z_LEVEL);
-    LdaImm(cpu, 0x8b95, 0x8c00);
+    LdaImm(cpu, 0x8b95, CUP_START_X);
     StaAbs(cpu, 0x8b98, CUP_X_FRACTION);
-    LdaImm(cpu, 0x8b9b, 0x7800);
+    LdaImm(cpu, 0x8b9b, CUP_START_Y);
     StaAbs(cpu, 0x8b9e, CUP_Y_FRACTION);
     IncAbs(cpu, 0x8ba1, SCENE_HOLD_C);
     LdyAbs(cpu, 0x8ba4, LAST_FOE_OBJECT);
@@ -1912,7 +2007,7 @@ static RecompReturn CupAppear(CpuState *cpu) {
     Clc(cpu, 0x8bb5);
     AdcLong(cpu, 0x8bb6, RDMPYL);
     Tax(cpu, 0x8bba);
-    LdaImm(cpu, 0x8bbb, 8);
+    LdaImm(cpu, 0x8bbb, KIND_CUP);
     Sep(cpu, 0x8bbe, 0x20);
     StaAbsX(cpu, 0x8bc0, CELL_FLOOR_KINDS);
     LdaAbsX(cpu, 0x8bc3, CELL_SHAPES);
@@ -1923,48 +2018,48 @@ static RecompReturn CupAppear(CpuState *cpu) {
     Tax(cpu, 0x8bce);
     LdaLongX(cpu, 0x8bcf, CUP_SHAPES);
     StaAbs(cpu, 0x8bd3, CUP_SHAPE);
-    LdaImm(cpu, 0x8bd6, 0);
-    return GuestResumeOriginal(cpu, 0x8bd9);  /* scenery change */
+    LdaImm(cpu, 0x8bd6, BACKDROP_CUP_SCENE);
+    return GuestResumeOriginal(cpu, 0x8bd9);  /* BackdropDecodeStart */
 }
 
-/* $8BE1 */
-static RecompReturn CupAppear_8be1(CpuState *cpu) {
+/* Once a frame: wait until the pictures of the cup scene are decoded, then scroll there. */
+static RecompReturn CupAppearDecodeWait(CpuState *cpu) {
     LdaAbs(cpu, 0x8be1, FADE_BUSY);
     if (Bne(cpu, 0x8be4)) return GuestResumeOriginal(cpu, 0x8bdd);
     GUEST_CALL(JsrBody(cpu, 0x8be6, CupSceneScroll));
-    return CupAppear_8be9(cpu);
+    return CupAppearScrolled(cpu);
 }
 
-/* $8BE9 */
-static RecompReturn CupAppear_8be9(CpuState *cpu) {
-    LdaImm(cpu, 0x8be9, 0x000e);
-    return GuestResumeOriginal(cpu, 0x8bec);  /* scene change */
+/* After the scrolling: load the sprite tiles of the cup scene. */
+static RecompReturn CupAppearScrolled(CpuState *cpu) {
+    LdaImm(cpu, 0x8be9, GRAPHICS_CUP_SCENE);
+    return GuestResumeOriginal(cpu, 0x8bec);  /* GraphicsLoad */
 }
 
-/* $8BF0 */
-static RecompReturn CupAppear_8bf0(CpuState *cpu) {
+/* Now the foe may fall. */
+static RecompReturn CupAppearTilesLoaded(CpuState *cpu) {
     LdyAbs(cpu, 0x8bf0, LAST_FOE_TASK);
     LdaImm(cpu, 0x8bf3, 1);
-    StaAbsY(cpu, 0x8bf6, TASK_WORD_C);
+    StaAbsY(cpu, 0x8bf6, FOE_CUP_STEP);
     GUEST_CALL(JsrBody(cpu, 0x8bf9, CupSceneFlash));
-    return CupAppear_8bfc(cpu);
+    return CupAppearFlashed(cpu);
 }
 
-/* $8BFC */
-static RecompReturn CupAppear_8bfc(CpuState *cpu) {
+/* After the fall: the foe opens into the cup. */
+static RecompReturn CupAppearFlashed(CpuState *cpu) {
     LdxAbs(cpu, 0x8bfc, LAST_FOE_TASK);
     LdaImm(cpu, 0x8bff, 2);
-    StaAbsX(cpu, 0x8c02, TASK_WORD_C);
-    LdaAbsX(cpu, 0x8c05, TASK_WORD_A);
+    StaAbsX(cpu, 0x8c02, FOE_CUP_STEP);
+    LdaAbsX(cpu, 0x8c05, FOE_HIT_BY);
     AslA(cpu, 0x8c08);
     StaAbs(cpu, 0x8c09, LAST_FOE_KIND);
     GUEST_CALL(JsrBody(cpu, 0x8c0c, CupSceneOpen));
-    return CupAppear_8c0f(cpu);
+    return CupAppearOpened(cpu);
 }
 
-/* $8C0F */
-static RecompReturn CupAppear_8c0f(CpuState *cpu) {
-    LdaImm(cpu, 0x8c0f, 0x006e);
+/* After CupSceneOpen. */
+static RecompReturn CupAppearOpened(CpuState *cpu) {
+    LdaImm(cpu, 0x8c0f, TASK_CUP_GLOW);
     GUEST_CALL(JslGuest(cpu, 0x8c12, AT(KdcHleTaskCreate)));
     StyAbs(cpu, 0x8c16, CUP_SCENE_TASK);
     IncAbs(cpu, 0x8c19, CUP_SCENE_C);
@@ -1978,8 +2073,8 @@ static RecompReturn CupSceneWait(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0x8c21);
 }
 
-/* $8C25 */
-static RecompReturn CupSceneWait_8c25(CpuState *cpu) {
+/* A frame later. */
+static RecompReturn CupSceneWaitAgain(CpuState *cpu) {
     Bra(cpu, 0x8c25);
     return CupSceneWait(cpu);
 }
@@ -2004,8 +2099,8 @@ static RecompReturn CupSceneReturn(CpuState *cpu) {
     return Rts(cpu, 0x8c4e);
 }
 
-/* $8C43 */
-static RecompReturn CupSceneReturn_8c43(CpuState *cpu) {
+/* A frame later. */
+static RecompReturn CupSceneReturnAgain(CpuState *cpu) {
     Bra(cpu, 0x8c43);
     return CupSceneReturn(cpu);
 }
@@ -2047,11 +2142,11 @@ static RecompReturn CupSceneFlashStart(CpuState *cpu) {
         if (Bcs(cpu, 0x8c85)) return CupSceneFlashNone(cpu);
     }
     Tax(cpu, 0x8c87);
-    LdaImm(cpu, 0x8c88, 0x005c);
+    LdaImm(cpu, 0x8c88, TASK_LAST_FOE_FALLS);
     GUEST_CALL(JslGuest(cpu, 0x8c8b, AT(KdcHleTaskCreateScreen)));
     LdxAbs(cpu, 0x8c8f, LAST_FOE_TASK);
     LdaAbsX(cpu, 0x8c92, TASK_HEIGHT);
-    StaAbsY(cpu, 0x8c95, TASK_WORD_B);
+    StaAbsY(cpu, 0x8c95, FALL_HEIGHT);
     Xba(cpu, 0x8c98);
     Sep(cpu, 0x8c99, 0x20);
     LdaImm(cpu, 0x8c9b, 0x10);
@@ -2060,14 +2155,14 @@ static RecompReturn CupSceneFlashStart(CpuState *cpu) {
     LdaAbsY(cpu, 0x8ca3, TASK_SCREEN_Y);
     Clc(cpu, 0x8ca6);
     AdcLong(cpu, 0x8ca7, RDMPYL);
-    StaAbsY(cpu, 0x8cab, TASK_WORD_C);
-    LdaAbsY(cpu, 0x8cae, TASK_WORD_B);
+    StaAbsY(cpu, 0x8cab, FALL_END_Y);
+    LdaAbsY(cpu, 0x8cae, FALL_HEIGHT);
     Tax(cpu, 0x8cb1);
     LdaLongX(cpu, 0x8cb2, CUP_FLASH_FRAMES);
     AndImm(cpu, 0x8cb6, 0x00ff);
-    StaAbsY(cpu, 0x8cb9, TASK_WORD_A);
+    StaAbsY(cpu, 0x8cb9, FALL_STEPS);
     LdaImm(cpu, 0x8cbc, 0);
-    StaAbsY(cpu, 0x8cbf, TASK_WORD_D);
+    StaAbsY(cpu, 0x8cbf, FALL_FRAMES);
     LdxAbs(cpu, 0x8cc2, LAST_FOE_TASK);
     LdaImm(cpu, 0x8cc5, 0xffff);
     StaAbsX(cpu, 0x8cc8, TASK_ANIMATION);
@@ -2081,8 +2176,8 @@ static RecompReturn CupSceneFlashStart(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0x8cde);
 }
 
-/* $8CE2 */
-static RecompReturn CupSceneFlashWait_8ce2(CpuState *cpu) {
+/* Once a frame: wait until the task of the fall clears CUP_SCENE_A. */
+static RecompReturn CupSceneFlashWait(CpuState *cpu) {
     LdaAbs(cpu, 0x8ce2, CUP_SCENE_A);
     if (Bne(cpu, 0x8ce5)) return GuestResumeOriginal(cpu, 0x8cde);
     return Rts(cpu, 0x8ce7);
@@ -2094,13 +2189,13 @@ static RecompReturn CupSceneOpen(CpuState *cpu) {
     StzAbs(cpu, 0x8cf3, CUP_SCENE_B);
     StzAbs(cpu, 0x8cf6, CUP_SCENE_C);
     StzAbs(cpu, 0x8cf9, CUP_SCENE_D);
-    LdaImm(cpu, 0x8cfc, 0x000d);
-    return GuestResumeOriginal(cpu, 0x8cff);  /* scene change */
+    LdaImm(cpu, 0x8cfc, GRAPHICS_CUP_LIGHT);
+    return GuestResumeOriginal(cpu, 0x8cff);  /* GraphicsLoad */
 }
 
-/* $8D03 */
-static RecompReturn CupSceneOpen_8d03(CpuState *cpu) {
-    LdaImm(cpu, 0x8d03, 0x004a);
+/* After the tiles of the light are loaded: create the parts of the cup and its goal star. */
+static RecompReturn CupSceneOpenTasks(CpuState *cpu) {
+    LdaImm(cpu, 0x8d03, TASK_CUP_RIM);
     GUEST_CALL(JslGuest(cpu, 0x8d06, AT(KdcHleTaskCreateWorld)));
     LdxAbs(cpu, 0x8d0a, LAST_FOE_TASK);
     LdaAbsX(cpu, 0x8d0d, TASK_Z_FRACTION);
@@ -2113,21 +2208,21 @@ static RecompReturn CupSceneOpen_8d03(CpuState *cpu) {
     LdaAbsX(cpu, 0x8d20, TASK_Z_FRACTION);
     Pha(cpu, 0x8d23);
     Tax(cpu, 0x8d24);
-    LdaImm(cpu, 0x8d25, 0x004e);
+    LdaImm(cpu, 0x8d25, TASK_CUP_MAKER);
     GUEST_CALL(JslGuest(cpu, 0x8d28, AT(KdcHleTaskCreateWorld)));
-    LdaImm(cpu, 0x8d2c, 0x0061);
+    LdaImm(cpu, 0x8d2c, TASK_GOAL_STAR);
     GUEST_CALL(JslGuest(cpu, 0x8d2f, AT(KdcHleTaskCreateWorld)));
-    StyAbs(cpu, 0x8d33, CUP_FLAG_TASK);
+    StyAbs(cpu, 0x8d33, GOAL_STAR_TASK);
     Plx(cpu, 0x8d36);
     Ply(cpu, 0x8d37);
-    LdaImm(cpu, 0x8d38, 0x004f);
+    LdaImm(cpu, 0x8d38, TASK_CUP_COVER);
     GUEST_CALL(JslGuest(cpu, 0x8d3b, AT(KdcHleTaskCreateWorld)));
     LdaImm(cpu, 0x8d3f, 0x001e);
     return GuestResumeOriginal(cpu, 0x8d42);
 }
 
-/* $8D46 */
-static RecompReturn CupSceneOpen_8d46(CpuState *cpu) {
+/* 30 frames later. */
+static RecompReturn CupSceneOpenSound(CpuState *cpu) {
     LdaImm(cpu, 0x8d46, 0x001c);
     GUEST_CALL(JslGuest(cpu, 0x8d49, AT(KdcHleSoundEffectPlay)));
     return Rts(cpu, 0x8d4d);
@@ -2167,8 +2262,8 @@ static RecompReturn CupSceneScroll(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0x8d8f);
 }
 
-/* $8D93 */
-static RecompReturn CupSceneScrollStep_8d93(CpuState *cpu) {
+/* Once a frame, until the camera is there. */
+static RecompReturn CupSceneScrollStep(CpuState *cpu) {
     LdaAbs(cpu, 0x8d93, CAMERA_GOAL_X);
     LdxAbs(cpu, 0x8d96, CAMERA_GOAL_Y);
     GUEST_CALL(JslGuest(cpu, 0x8d99, AT(KdcHleCameraEase)));
@@ -2223,8 +2318,8 @@ static RecompReturn RouletteFrame(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0x8de2);
 }
 
-/* $8DE6 */
-static RecompReturn RouletteFrame_8de6(CpuState *cpu) {
+/* A frame later: B stops the roulette, otherwise the ability changes when its time is up. */
+static RecompReturn RouletteButtonTest(CpuState *cpu) {
     LdxAbs(cpu, 0x8de6, LIVE_PLAYER);
     LdaAbsX(cpu, 0x8de9, PAD_BUTTONS);
     AndImm(cpu, 0x8dec, 0x0080);
@@ -2252,7 +2347,7 @@ static RecompReturn RouletteNext(CpuState *cpu) {
     LdxAbs(cpu, 0x8e03, LIVE_PLAYER);
     LdaAbs(cpu, 0x8e06, ABILITY);
     IncA(cpu, 0x8e09);
-    CmpImm(cpu, 0x8e0a, 0x000b);
+    CmpImm(cpu, 0x8e0a, ABILITY_COUNT_ALL);
     if (!Bcc(cpu, 0x8e0d)) {
         LdaImm(cpu, 0x8e0f, 0);
     }
@@ -2263,7 +2358,7 @@ static RecompReturn RouletteNext(CpuState *cpu) {
     if (Bne(cpu, 0x8e1a)) return RouletteAbility(cpu);
     Pla(cpu, 0x8e1c);
     IncA(cpu, 0x8e1d);
-    CmpImm(cpu, 0x8e1e, 0x000b);
+    CmpImm(cpu, 0x8e1e, ABILITY_COUNT_ALL);
     if (!Bcc(cpu, 0x8e21)) {
         LdaImm(cpu, 0x8e23, 0);
     }
@@ -2280,7 +2375,7 @@ static RecompReturn RouletteDone(CpuState *cpu) {
         StaAbsX(cpu, 0x8e34, PLAYER_ABILITY_TIMER);
     }
     Plx(cpu, 0x8e37);
-    StxDp(cpu, 0x8e38, 0x00);
+    StxDp(cpu, 0x8e38, FOE_TASK);
     StzAbs(cpu, 0x8e3a, ROULETTE_RUNNING);
     LdaAbs(cpu, 0x8e3d, ABILITY);
     return Rts(cpu, 0x8e40);
@@ -2319,7 +2414,7 @@ static RecompReturn SandRoll(CpuState *cpu) {
     LdaLongX(cpu, 0x8f35, SAND_CLASS_GROUND);
     GUEST_CALL(JsrBody(cpu, 0x8f39, SandApply));
     LdaAbs(cpu, 0x8f3c, OLD_FLOOR_KIND);
-    CmpImm(cpu, 0x8f3f, 4);
+    CmpImm(cpu, 0x8f3f, KIND_SAND);
     if (!Beq(cpu, 0x8f42)) {
         LdaImm(cpu, 0x8f44, 0x0060);
         StaAbs(cpu, 0x8f47, CONTACT_SOUND);
@@ -2334,7 +2429,7 @@ static RecompReturn SandApply(CpuState *cpu) {
     Tax(cpu, 0x8f4e);
     LdaLongX(cpu, 0x8f4f, SAND_FRICTION);
     LdyAbs(cpu, 0x8f53, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x8f56, 5);
+    CmpImm(cpu, 0x8f56, TORNADO);
     if (!Bne(cpu, 0x8f59)) {
         LsrA(cpu, 0x8f5b);
     }
@@ -2371,7 +2466,7 @@ static RecompReturn BouncePadRoll(CpuState *cpu) {
 /* $82:8FA4 */
 static RecompReturn BouncePadApply(CpuState *cpu) {
     LdaAbs(cpu, 0x8fa4, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x8fa7, 0x000a);
+    CmpImm(cpu, 0x8fa7, UFO);
     if (!Beq(cpu, 0x8faa)) {
         LdaLong(cpu, 0x8fac, PAD_FRICTION);
         StaAbs(cpu, 0x8fb0, FRICTION);
@@ -2387,7 +2482,7 @@ static RecompReturn BouncePadApply(CpuState *cpu) {
             StaAbs(cpu, 0x8fcc, BOUNCE_SPEED);
             LdaLong(cpu, 0x8fcf, SLOPE_PAD_BOUNCE_HEIGHT);
             LdxAbs(cpu, 0x8fd3, ACTIVE_EFFECT);
-            CpxImm(cpu, 0x8fd6, 6);
+            CpxImm(cpu, 0x8fd6, WHEEL);
             if (!Bne(cpu, 0x8fd9)) {
                 LdaLong(cpu, 0x8fdb, SLOPE_PAD_WHEEL_HEIGHT);
             }
@@ -2439,55 +2534,56 @@ static RecompReturn BumperFlyOn(CpuState *cpu) {
  * The ball hits it by changing sides, within the cell or from one bumper to the next that
  * continues it. */
 static RecompReturn BumperTest(CpuState *cpu) {
+    enum { CROSSING_WAY = 0x0c, ROW_STEP = 0xb6, SIDE_NOW = 0xb6 };
     LdaAbs(cpu, 0x9019, FLOOR_KIND);
     Sec(cpu, 0x901c);
-    SbcImm(cpu, 0x901d, 0x0028);
-    StaDp(cpu, 0x9020, 0x00);
+    SbcImm(cpu, 0x901d, KIND_BUMPER);
+    StaDp(cpu, 0x9020, BUMPER_HERE);
     LdaAbs(cpu, 0x9022, CELL);
     CmpAbs(cpu, 0x9025, OLD_CELL);
     if (!Beq(cpu, 0x9028)) {
         LdaAbs(cpu, 0x902a, OLD_FLOOR_KIND);
-        CmpImm(cpu, 0x902d, 0x0028);
+        CmpImm(cpu, 0x902d, KIND_BUMPER);
         if (Bcc(cpu, 0x9030)) return BumperMiss(cpu);
-        CmpImm(cpu, 0x9032, 0x002e);
+        CmpImm(cpu, 0x9032, KIND_BUMPER_END);
         if (Bcs(cpu, 0x9035)) return BumperMiss(cpu);
         Sec(cpu, 0x9037);
-        SbcImm(cpu, 0x9038, 0x0028);
-        StaDp(cpu, 0x903b, 0x02);
+        SbcImm(cpu, 0x9038, KIND_BUMPER);
+        StaDp(cpu, 0x903b, BUMPER_THERE);
         LdaAbs(cpu, 0x903d, Y_CELL);
         Sec(cpu, 0x9040);
         SbcAbs(cpu, 0x9041, OLD_Y_CELL);
         IncA(cpu, 0x9044);
-        StaDp(cpu, 0x9045, 0xb6);
+        StaDp(cpu, 0x9045, ROW_STEP);
         AslA(cpu, 0x9047);
         Clc(cpu, 0x9048);
-        AdcDp(cpu, 0x9049, 0xb6);
-        StaDp(cpu, 0x904b, 0xb6);
+        AdcDp(cpu, 0x9049, ROW_STEP);
+        StaDp(cpu, 0x904b, ROW_STEP);
         LdaAbs(cpu, 0x904d, X_CELL);
         Sec(cpu, 0x9050);
         SbcAbs(cpu, 0x9051, OLD_X_CELL);
         IncA(cpu, 0x9054);
         Clc(cpu, 0x9055);
-        AdcDp(cpu, 0x9056, 0xb6);
+        AdcDp(cpu, 0x9056, ROW_STEP);
         LsrA(cpu, 0x9058);
         if (Bcc(cpu, 0x9059)) return BumperMiss(cpu);
-        StaDp(cpu, 0x905b, 0x0c);
-        LdaDp(cpu, 0x905d, 0x00);
+        StaDp(cpu, 0x905b, CROSSING_WAY);
+        LdaDp(cpu, 0x905d, BUMPER_HERE);
         AslA(cpu, 0x905f);
         AslA(cpu, 0x9060);
         Clc(cpu, 0x9061);
-        AdcDp(cpu, 0x9062, 0x0c);
+        AdcDp(cpu, 0x9062, CROSSING_WAY);
         Tax(cpu, 0x9064);
         Sep(cpu, 0x9065, 0x20);
         LdaLongX(cpu, 0x9067, BUMPER_CONTINUES);
         if (Beq(cpu, 0x906b)) return BumperMiss(cpu);
         Rep(cpu, 0x906d, 0x20);
-        LdaDp(cpu, 0x906f, 0x0c);
+        LdaDp(cpu, 0x906f, CROSSING_WAY);
         AslA(cpu, 0x9071);
         AslA(cpu, 0x9072);
         Tax(cpu, 0x9073);
         Sep(cpu, 0x9074, 0x20);
-        LdaDp(cpu, 0x9076, 0x02);
+        LdaDp(cpu, 0x9076, BUMPER_THERE);
         CmpLongX(cpu, 0x9078, BUMPER_NEIGHBORS);
         if (Beq(cpu, 0x907c)) return BumperCross(cpu);
         CmpLongX(cpu, 0x907e, BUMPER_NEIGHBORS + 1);
@@ -2497,24 +2593,24 @@ static RecompReturn BumperTest(CpuState *cpu) {
         return BumperMiss(cpu);
     }
     LdaAbs(cpu, 0x9090, X_FRACTION);
-    StaDp(cpu, 0x9093, 0x04);
+    StaDp(cpu, 0x9093, SIDE_X);
     LdaAbs(cpu, 0x9095, Y_FRACTION);
-    StaDp(cpu, 0x9098, 0x08);
-    LdaDp(cpu, 0x909a, 0x00);
+    StaDp(cpu, 0x9098, SIDE_Y);
+    LdaDp(cpu, 0x909a, BUMPER_HERE);
     GUEST_CALL(JsrBody(cpu, 0x909c, BumperSide));
-    StaDp(cpu, 0x909f, 0xb6);
+    StaDp(cpu, 0x909f, SIDE_NOW);
     LdaAbs(cpu, 0x90a1, OLD_X_FRACTION);
-    StaDp(cpu, 0x90a4, 0x04);
+    StaDp(cpu, 0x90a4, SIDE_X);
     LdaAbs(cpu, 0x90a6, OLD_Y_FRACTION);
-    StaDp(cpu, 0x90a9, 0x08);
-    LdaDp(cpu, 0x90ab, 0x00);
+    StaDp(cpu, 0x90a9, SIDE_Y);
+    LdaDp(cpu, 0x90ab, BUMPER_HERE);
     GUEST_CALL(JsrBody(cpu, 0x90ad, BumperSide));
-    LdxDp(cpu, 0x90b0, 0x00);
-    CmpDp(cpu, 0x90b2, 0xb6);
+    LdxDp(cpu, 0x90b0, BUMPER_HERE);
+    CmpDp(cpu, 0x90b2, SIDE_NOW);
     if (Beq(cpu, 0x90b4)) return BumperMiss(cpu);
-    StaDp(cpu, 0x90b6, 0x12);
+    StaDp(cpu, 0x90b6, BALL_SIDE);
     LdaImm(cpu, 0x90b8, 1);
-    StaDp(cpu, 0x90bb, 0x0e);
+    StaDp(cpu, 0x90bb, HIT_OLD_CELL);
     Bra(cpu, 0x90bd);
     return BumperHit(cpu);
 }
@@ -2528,37 +2624,38 @@ static RecompReturn BumperMiss(CpuState *cpu) {
 
 /* $82:90BF */
 static RecompReturn BumperCross(CpuState *cpu) {
+    enum { OLD_SIDE_BIT = 0xb6, PAIR_TABLE = 0xbc };
     Rep(cpu, 0x90bf, 0x20);
     LdaAbs(cpu, 0x90c1, OLD_X_FRACTION);
-    StaDp(cpu, 0x90c4, 0x04);
+    StaDp(cpu, 0x90c4, SIDE_X);
     LdaAbs(cpu, 0x90c6, OLD_Y_FRACTION);
-    StaDp(cpu, 0x90c9, 0x08);
-    LdaDp(cpu, 0x90cb, 0x02);
+    StaDp(cpu, 0x90c9, SIDE_Y);
+    LdaDp(cpu, 0x90cb, BUMPER_THERE);
     GUEST_CALL(JsrBody(cpu, 0x90cd, BumperSide));
-    StaDp(cpu, 0x90d0, 0x12);
+    StaDp(cpu, 0x90d0, BALL_SIDE);
     AslA(cpu, 0x90d2);
-    StaDp(cpu, 0x90d3, 0xb6);
+    StaDp(cpu, 0x90d3, OLD_SIDE_BIT);
     LdaAbs(cpu, 0x90d5, X_FRACTION);
-    StaDp(cpu, 0x90d8, 0x04);
+    StaDp(cpu, 0x90d8, SIDE_X);
     LdaAbs(cpu, 0x90da, Y_FRACTION);
-    StaDp(cpu, 0x90dd, 0x08);
-    LdaDp(cpu, 0x90df, 0x00);
+    StaDp(cpu, 0x90dd, SIDE_Y);
+    LdaDp(cpu, 0x90df, BUMPER_HERE);
     GUEST_CALL(JsrBody(cpu, 0x90e1, BumperSide));
     Pha(cpu, 0x90e4);
-    OraDp(cpu, 0x90e5, 0xb6);
+    OraDp(cpu, 0x90e5, OLD_SIDE_BIT);
     AslA(cpu, 0x90e7);
     Tax(cpu, 0x90e8);
     LdaLongX(cpu, 0x90e9, BUMPER_PAIRS);
-    StaDp(cpu, 0x90ed, 0xbc);
+    StaDp(cpu, 0x90ed, PAIR_TABLE);
     LdaImm(cpu, 0x90ef, 0x0082);
-    StaDp(cpu, 0x90f2, 0xbe);
-    LdaDp(cpu, 0x90f4, 0x02);
+    StaDp(cpu, 0x90f2, PAIR_TABLE + 2);
+    LdaDp(cpu, 0x90f4, BUMPER_THERE);
     AslA(cpu, 0x90f6);
-    AdcDp(cpu, 0x90f7, 0x02);
+    AdcDp(cpu, 0x90f7, BUMPER_THERE);
     AslA(cpu, 0x90f9);
-    AdcDp(cpu, 0x90fa, 0x00);
+    AdcDp(cpu, 0x90fa, BUMPER_HERE);
     Tay(cpu, 0x90fc);
-    LdaDpLongY(cpu, 0x90fd, 0xbc);
+    LdaDpLongY(cpu, 0x90fd, PAIR_TABLE);
     AndImm(cpu, 0x90ff, 0x00ff);
     if (Beq(cpu, 0x9102)) return BumperSideChanged(cpu);
     CmpAbs(cpu, 0x9104, LAST_BUMPER_SIDE);
@@ -2581,7 +2678,7 @@ static RecompReturn BumperCrossed(CpuState *cpu) {
     if (Bcs(cpu, 0x9115)) return GuestResumeOriginal(cpu, 0x9115);  /* hangs */
     AslA(cpu, 0x9117);
     Tax(cpu, 0x9118);
-    switch (JmpTableX(cpu, 0x9119, 0x911c)) {
+    switch (JmpTableX(cpu, 0x9119, BUMPER_CROSS_CASES)) {
     case 0x908a: return BumperMiss(cpu);
     case 0x9122: return BumperHitHere(cpu);
     default: return BumperHitThere(cpu);
@@ -2590,30 +2687,30 @@ static RecompReturn BumperCrossed(CpuState *cpu) {
 
 /* $82:9122 */
 static RecompReturn BumperHitHere(CpuState *cpu) {
-    LdxDp(cpu, 0x9122, 0x00);
-    StzDp(cpu, 0x9124, 0x0e);
+    LdxDp(cpu, 0x9122, BUMPER_HERE);
+    StzDp(cpu, 0x9124, HIT_OLD_CELL);
     Bra(cpu, 0x9126);
     return BumperHit(cpu);
 }
 
 /* $82:9128 */
 static RecompReturn BumperHitThere(CpuState *cpu) {
-    StyDp(cpu, 0x9128, 0x12);
-    LdxDp(cpu, 0x912a, 0x02);
+    StyDp(cpu, 0x9128, BALL_SIDE);
+    LdxDp(cpu, 0x912a, BUMPER_THERE);
     LdaImm(cpu, 0x912c, 1);
-    StaDp(cpu, 0x912f, 0x0e);
+    StaDp(cpu, 0x912f, HIT_OLD_CELL);
     return BumperHit(cpu);
 }
 
 /* $82:9131 */
 static RecompReturn BumperHit(CpuState *cpu) {
-    StxDp(cpu, 0x9131, 0x10);
+    StxDp(cpu, 0x9131, BUMPER_HIT);
     Txa(cpu, 0x9133);
     CmpImm(cpu, 0x9134, 6);
     if (Bcs(cpu, 0x9137)) return GuestResumeOriginal(cpu, 0x9137);  /* hangs */
     AslA(cpu, 0x9139);
     Tax(cpu, 0x913a);
-    switch (JmpTableX(cpu, 0x913b, 0x913e)) {
+    switch (JmpTableX(cpu, 0x913b, BUMPER_HIT_CASES)) {
     case 0x914a: return BumperMirrorX(cpu);
     case 0x9156: return BumperMirrorY(cpu);
     case 0x9162: return BumperMirrorDown(cpu);
@@ -2670,13 +2767,13 @@ static RecompReturn BumperBounced(CpuState *cpu) {
         GUEST_CALL(JslGuest(cpu, 0x9191, AT(KdcHleBallHeadingUpdate)));
         return Rtl(cpu, 0x9195);
     }
-    StzDp(cpu, 0x9196, 0x40);
-    StzDp(cpu, 0x9198, 0x44);
+    StzDp(cpu, 0x9196, POINT_X);
+    StzDp(cpu, 0x9198, POINT_Y);
     LdxAbs(cpu, 0x919a, FLOOR_FRACTION);
-    StxDp(cpu, 0x919d, 0x48);
+    StxDp(cpu, 0x919d, POINT_Z);
     LdxAbs(cpu, 0x919f, FLOOR_LEVEL);
-    StxDp(cpu, 0x91a2, 0x4a);
-    LdaDp(cpu, 0x91a4, 0x0e);
+    StxDp(cpu, 0x91a2, POINT_Z + 2);
+    LdaDp(cpu, 0x91a4, HIT_OLD_CELL);
     if (!Bne(cpu, 0x91a6)) {
         LdxAbs(cpu, 0x91a8, X_CELL);
         LdyAbs(cpu, 0x91ab, Y_CELL);
@@ -2685,18 +2782,18 @@ static RecompReturn BumperBounced(CpuState *cpu) {
         LdxAbs(cpu, 0x91b0, OLD_X_CELL);
         LdyAbs(cpu, 0x91b3, OLD_Y_CELL);
     }
-    StxDp(cpu, 0x91b6, 0x42);
-    StyDp(cpu, 0x91b8, 0x46);
+    StxDp(cpu, 0x91b6, POINT_X + 2);
+    StyDp(cpu, 0x91b8, POINT_Y + 2);
     GUEST_CALL(JslGuest(cpu, 0x91ba, AT(KdcHleProjectPosition)));
     LdxAbs(cpu, 0x91be, WORLD_X);
     LdyAbs(cpu, 0x91c1, WORLD_Y);
-    LdaImm(cpu, 0x91c4, 0x0047);
+    LdaImm(cpu, 0x91c4, TASK_HIT_MARK);
     GUEST_CALL(JslGuest(cpu, 0x91c7, AT(KdcHleTaskCreateWorldFlipped)));
-    LdaDp(cpu, 0x91cb, 0x10);
-    StaAbsY(cpu, 0x91cd, TASK_WORD_B);
+    LdaDp(cpu, 0x91cb, BUMPER_HIT);
+    StaAbsY(cpu, 0x91cd, HIT_MARK_BUMPER);
     AslA(cpu, 0x91d0);
     Tax(cpu, 0x91d1);
-    LdaDp(cpu, 0x91d2, 0x12);
+    LdaDp(cpu, 0x91d2, BALL_SIDE);
     if (!Beq(cpu, 0x91d4)) {
         Inx(cpu, 0x91d6);
     }
@@ -2713,15 +2810,15 @@ static RecompReturn BumperBounced(CpuState *cpu) {
     return Rtl(cpu, 0x91f5);
 }
 
-/* $82:92C2. Which side of bumper A the point (4, 8) is on. */
+/* $82:92C2. Which side of bumper A the point (SIDE_X, SIDE_Y) is on. */
 static RecompReturn BumperSide(CpuState *cpu) {
-    StzDp(cpu, 0x92c2, 0x06);
-    StzDp(cpu, 0x92c4, 0x0a);
+    StzDp(cpu, 0x92c2, SIDE_X + 2);
+    StzDp(cpu, 0x92c4, SIDE_Y + 2);
     CmpImm(cpu, 0x92c6, 6);
     if (Bcs(cpu, 0x92c9)) return GuestResumeOriginal(cpu, 0x92c9);  /* hangs */
     AslA(cpu, 0x92cb);
     Tax(cpu, 0x92cc);
-    switch (JmpTableX(cpu, 0x92cd, 0x92d0)) {
+    switch (JmpTableX(cpu, 0x92cd, BUMPER_SIDE_CASES)) {
     case 0x92dc: return SideOfX(cpu);
     case 0x92e4: return SideOfY(cpu);
     case 0x92ec: return SideOfSum(cpu);
@@ -2733,7 +2830,7 @@ static RecompReturn BumperSide(CpuState *cpu) {
 
 /* $82:92DC */
 static RecompReturn SideOfX(CpuState *cpu) {
-    LdaDp(cpu, 0x92dc, 0x04);
+    LdaDp(cpu, 0x92dc, SIDE_X);
     Sec(cpu, 0x92de);
     SbcImm(cpu, 0x92df, 0x8000);
     Bra(cpu, 0x92e2);
@@ -2742,7 +2839,7 @@ static RecompReturn SideOfX(CpuState *cpu) {
 
 /* $82:92E4 */
 static RecompReturn SideOfY(CpuState *cpu) {
-    LdaDp(cpu, 0x92e4, 0x08);
+    LdaDp(cpu, 0x92e4, SIDE_Y);
     Sec(cpu, 0x92e6);
     SbcImm(cpu, 0x92e7, 0x8000);
     Bra(cpu, 0x92ea);
@@ -2751,24 +2848,24 @@ static RecompReturn SideOfY(CpuState *cpu) {
 
 /* $82:92EC */
 static RecompReturn SideOfSum(CpuState *cpu) {
-    LdaDp(cpu, 0x92ec, 0x04);
+    LdaDp(cpu, 0x92ec, SIDE_X);
     Clc(cpu, 0x92ee);
-    AdcDp(cpu, 0x92ef, 0x08);
+    AdcDp(cpu, 0x92ef, SIDE_Y);
     Tax(cpu, 0x92f1);
-    LdaDp(cpu, 0x92f2, 0x06);
-    AdcDp(cpu, 0x92f4, 0x0a);
+    LdaDp(cpu, 0x92f2, SIDE_X + 2);
+    AdcDp(cpu, 0x92f4, SIDE_Y + 2);
     Bra(cpu, 0x92f6);
     return SideOfHalf(cpu);
 }
 
 /* $82:92F8 */
 static RecompReturn SideOfDifference(CpuState *cpu) {
-    LdaDp(cpu, 0x92f8, 0x08);
+    LdaDp(cpu, 0x92f8, SIDE_Y);
     Sec(cpu, 0x92fa);
-    SbcDp(cpu, 0x92fb, 0x04);
+    SbcDp(cpu, 0x92fb, SIDE_X);
     Tax(cpu, 0x92fd);
-    LdaDp(cpu, 0x92fe, 0x0a);
-    SbcDp(cpu, 0x9300, 0x06);
+    LdaDp(cpu, 0x92fe, SIDE_Y + 2);
+    SbcDp(cpu, 0x9300, SIDE_X + 2);
     return SideOfHalf(cpu);
 }
 
@@ -2786,12 +2883,12 @@ static RecompReturn SideOfHalf(CpuState *cpu) {
 
 /* $82:930E */
 static RecompReturn SideOfSumHigh(CpuState *cpu) {
-    LdaDp(cpu, 0x930e, 0x04);
+    LdaDp(cpu, 0x930e, SIDE_X);
     Clc(cpu, 0x9310);
-    AdcDp(cpu, 0x9311, 0x08);
+    AdcDp(cpu, 0x9311, SIDE_Y);
     Tax(cpu, 0x9313);
-    LdaDp(cpu, 0x9314, 0x06);
-    AdcDp(cpu, 0x9316, 0x0a);
+    LdaDp(cpu, 0x9314, SIDE_X + 2);
+    AdcDp(cpu, 0x9316, SIDE_Y + 2);
     Tay(cpu, 0x9318);
     Txa(cpu, 0x9319);
     Sec(cpu, 0x931a);
@@ -2804,12 +2901,12 @@ static RecompReturn SideOfSumHigh(CpuState *cpu) {
 
 /* $82:9324 */
 static RecompReturn SideOfDifferenceLow(CpuState *cpu) {
-    LdaDp(cpu, 0x9324, 0x08);
+    LdaDp(cpu, 0x9324, SIDE_Y);
     Sec(cpu, 0x9326);
-    SbcDp(cpu, 0x9327, 0x04);
+    SbcDp(cpu, 0x9327, SIDE_X);
     Tax(cpu, 0x9329);
-    LdaDp(cpu, 0x932a, 0x0a);
-    SbcDp(cpu, 0x932c, 0x06);
+    LdaDp(cpu, 0x932a, SIDE_Y + 2);
+    SbcDp(cpu, 0x932c, SIDE_X + 2);
     Tay(cpu, 0x932e);
     Txa(cpu, 0x932f);
     Clc(cpu, 0x9330);
@@ -2838,7 +2935,7 @@ static RecompReturn VentXFly(CpuState *cpu) {
     Tax(cpu, 0x9346);
     LdaLongX(cpu, 0x9347, VENT_LIFT_AIR);
     if (!Beq(cpu, 0x934b)) {
-        StaDp(cpu, 0x934d, 0x00);
+        StaDp(cpu, 0x934d, VENT_LIFT);
         GUEST_CALL(JsrBody(cpu, 0x934f, VentXBlow));
     }
     return JumpOut(cpu, 0x9352, AT(KdcHleBallLanding));
@@ -2851,7 +2948,7 @@ static RecompReturn VentXRoll(CpuState *cpu) {
     Tax(cpu, 0x935a);
     LdaLongX(cpu, 0x935b, VENT_LIFT_GROUND);
     if (!Beq(cpu, 0x935f)) {
-        StaDp(cpu, 0x9361, 0x00);
+        StaDp(cpu, 0x9361, VENT_LIFT);
         GUEST_CALL(JsrBody(cpu, 0x9363, VentXBlow));
     }
     return JumpOut(cpu, 0x9366, AT(KdcHleBallRoll));
@@ -2875,7 +2972,7 @@ static RecompReturn VentYFly(CpuState *cpu) {
     Tax(cpu, 0x9392);
     LdaLongX(cpu, 0x9393, VENT_LIFT_AIR);
     if (!Beq(cpu, 0x9397)) {
-        StaDp(cpu, 0x9399, 0x00);
+        StaDp(cpu, 0x9399, VENT_LIFT);
         GUEST_CALL(JsrBody(cpu, 0x939b, VentYBlow));
     }
     return JumpOut(cpu, 0x939e, AT(KdcHleBallLanding));
@@ -2888,7 +2985,7 @@ static RecompReturn VentYRoll(CpuState *cpu) {
     Tax(cpu, 0x93a6);
     LdaLongX(cpu, 0x93a7, VENT_LIFT_GROUND);
     if (!Beq(cpu, 0x93ab)) {
-        StaDp(cpu, 0x93ad, 0x00);
+        StaDp(cpu, 0x93ad, VENT_LIFT);
         GUEST_CALL(JsrBody(cpu, 0x93af, VentYBlow));
     }
     return JumpOut(cpu, 0x93b2, AT(KdcHleBallRoll));
@@ -2908,43 +3005,49 @@ static RecompReturn VentYBlow(CpuState *cpu) {
 /* $82:93DA. The lift grows with the ball's speed and shrinks with its height, to nothing
  * at $4B000/$10000 above the floor. */
 static RecompReturn VentBlow(CpuState *cpu) {
+    enum {
+        HEIGHT_LEVEL = 0x02, HEIGHT_FRACTION = 0x04,
+        BELOW_TOP = 0x06, BELOW_TOP_FRACTION = 0x08,         /* times 16 in the end */
+        ABS_VELOCITY_X = 0x0a, LIFT_FACTOR = 0x0a, SPEED_UNREAD = 0x0c,
+        ABS_VELOCITY_X_LATER = 0xb0,
+    };
     LdxAbs(cpu, 0x93da, LIVE_PLAYER);
     LdaImm(cpu, 0x93dd, 1);
     StaAbsX(cpu, 0x93e0, PLAYER_IN_VENT);
     LdaAbs(cpu, 0x93e3, Z_FRACTION);
     Sec(cpu, 0x93e6);
     SbcAbs(cpu, 0x93e7, FLOOR_FRACTION);
-    StaDp(cpu, 0x93ea, 0x04);
+    StaDp(cpu, 0x93ea, HEIGHT_FRACTION);
     LdaAbs(cpu, 0x93ec, Z_LEVEL);
     SbcAbs(cpu, 0x93ef, FLOOR_LEVEL);
-    StaDp(cpu, 0x93f2, 0x02);
+    StaDp(cpu, 0x93f2, HEIGHT_LEVEL);
     LdxImm(cpu, 0x93f4, 6);
     LdaLongX(cpu, 0x93f7, ELEVATION_FRACTIONS);
     Sec(cpu, 0x93fb);
-    SbcDp(cpu, 0x93fc, 0x04);
-    StaDp(cpu, 0x93fe, 0x08);
+    SbcDp(cpu, 0x93fc, HEIGHT_FRACTION);
+    StaDp(cpu, 0x93fe, BELOW_TOP_FRACTION);
     LdaLongX(cpu, 0x9400, ELEVATION_LEVELS);
-    SbcDp(cpu, 0x9404, 0x02);
+    SbcDp(cpu, 0x9404, HEIGHT_LEVEL);
     if (!Bpl(cpu, 0x9406)) {
         JmpAbs(cpu, 0x9408);
     } else {
-        StaDp(cpu, 0x940b, 0x06);
-        AslDp(cpu, 0x940d, 0x08);
-        RolDp(cpu, 0x940f, 0x06);
-        AslDp(cpu, 0x9411, 0x08);
-        RolDp(cpu, 0x9413, 0x06);
-        AslDp(cpu, 0x9415, 0x08);
-        RolDp(cpu, 0x9417, 0x06);
-        AslDp(cpu, 0x9419, 0x08);
-        RolDp(cpu, 0x941b, 0x06);
+        StaDp(cpu, 0x940b, BELOW_TOP);
+        AslDp(cpu, 0x940d, BELOW_TOP_FRACTION);
+        RolDp(cpu, 0x940f, BELOW_TOP);
+        AslDp(cpu, 0x9411, BELOW_TOP_FRACTION);
+        RolDp(cpu, 0x9413, BELOW_TOP);
+        AslDp(cpu, 0x9415, BELOW_TOP_FRACTION);
+        RolDp(cpu, 0x9417, BELOW_TOP);
+        AslDp(cpu, 0x9419, BELOW_TOP_FRACTION);
+        RolDp(cpu, 0x941b, BELOW_TOP);
         LdaAbs(cpu, 0x941d, VELOCITY_X);
         NegateIfMinus(cpu, 0x9420);
-        StaDp(cpu, 0x9426, 0x0a);
+        StaDp(cpu, 0x9426, ABS_VELOCITY_X);
         LdaAbs(cpu, 0x9428, VELOCITY_Y);
         NegateIfMinus(cpu, 0x942b);
         Clc(cpu, 0x9431);
-        AdcDp(cpu, 0x9432, 0x0a);
-        StaDp(cpu, 0x9434, 0x0c);
+        AdcDp(cpu, 0x9432, ABS_VELOCITY_X);
+        StaDp(cpu, 0x9434, SPEED_UNREAD);
         Xba(cpu, 0x9436);
         AndImm(cpu, 0x9437, 0x00ff);
         CmpImm(cpu, 0x943a, 8);
@@ -2956,10 +3059,10 @@ static RecompReturn VentBlow(CpuState *cpu) {
         GUEST_CALL(JslGuest(cpu, 0x9447, AT(KdcHleMultiplyByByte)));
         LdaAbs(cpu, 0x944b, PRODUCT_MID);
         Clc(cpu, 0x944e);
-        AdcDp(cpu, 0x944f, 0x06);
-        StaDp(cpu, 0x9451, 0x0a);
-        LdaDp(cpu, 0x9453, 0x00);
-        LdxDp(cpu, 0x9455, 0x0a);
+        AdcDp(cpu, 0x944f, BELOW_TOP);
+        StaDp(cpu, 0x9451, LIFT_FACTOR);
+        LdaDp(cpu, 0x9453, VENT_LIFT);
+        LdxDp(cpu, 0x9455, LIFT_FACTOR);
         GUEST_CALL(JslGuest(cpu, 0x9457, AT(KdcHleMultiplyByByte)));
         LdaAbs(cpu, 0x945b, PRODUCT);
         Clc(cpu, 0x945e);
@@ -2978,20 +3081,20 @@ static RecompReturn VentBlow(CpuState *cpu) {
                 LdaAbsX(cpu, 0x947f, PLAYER_VENT_EFFECT);
                 if (!Bne(cpu, 0x9482)) {
                     IncAbsX(cpu, 0x9484, PLAYER_VENT_EFFECT);
-                    LdaImm(cpu, 0x9487, 0x007b);
+                    LdaImm(cpu, 0x9487, TASK_VENT_SOUND);
                     GUEST_CALL(JslGuest(cpu, 0x948a, AT(KdcHleTaskCreate)));
                     LdaAbs(cpu, 0x948e, LIVE_PLAYER);
-                    StaAbsY(cpu, 0x9491, TASK_WORD_B);
+                    StaAbsY(cpu, 0x9491, EFFECT_PLAYER);
                 }
             }
         }
         LdaAbs(cpu, 0x9494, VELOCITY_X);
         NegateIfMinus(cpu, 0x9497);
-        StaDp(cpu, 0x949d, 0xb0);
+        StaDp(cpu, 0x949d, ABS_VELOCITY_X_LATER);
         LdaAbs(cpu, 0x949f, VELOCITY_Y);
         NegateIfMinus(cpu, 0x94a2);
         Clc(cpu, 0x94a8);
-        AdcDp(cpu, 0x94a9, 0xb0);
+        AdcDp(cpu, 0x94a9, ABS_VELOCITY_X_LATER);
         CmpImm(cpu, 0x94ab, 0x0140);
         if (!Bcs(cpu, 0x94ae)) {
             LdaAbs(cpu, 0x94b0, HEADING);
@@ -3014,20 +3117,21 @@ static RecompReturn VentBlow(CpuState *cpu) {
 /* $82:94D3. Kind 2. The tree is three levels high; from above the ball bounces off its
  * top. */
 static RecompReturn WhispyFly(CpuState *cpu) {
+    enum { TREE_TOP_LEVEL = 0x00, TREE_TOP_FRACTION = 0x02 };
     LdaImm(cpu, 0x94d3, 3);
     AslA(cpu, 0x94d6);
     Tax(cpu, 0x94d7);
     LdaLongX(cpu, 0x94d8, ELEVATION_FRACTIONS);
     Clc(cpu, 0x94dc);
     AdcAbs(cpu, 0x94dd, FLOOR_FRACTION);
-    StaDp(cpu, 0x94e0, 0x02);
+    StaDp(cpu, 0x94e0, TREE_TOP_FRACTION);
     LdaLongX(cpu, 0x94e2, ELEVATION_LEVELS);
     AdcAbs(cpu, 0x94e6, FLOOR_LEVEL);
-    StaDp(cpu, 0x94e9, 0x00);
-    LdaDp(cpu, 0x94eb, 0x00);
+    StaDp(cpu, 0x94e9, TREE_TOP_LEVEL);
+    LdaDp(cpu, 0x94eb, TREE_TOP_LEVEL);
     CmpAbs(cpu, 0x94ed, Z_LEVEL);
     if (!Bne(cpu, 0x94f0)) {
-        LdaDp(cpu, 0x94f2, 0x02);
+        LdaDp(cpu, 0x94f2, TREE_TOP_FRACTION);
         CmpAbs(cpu, 0x94f4, Z_FRACTION);
     }
     if (Bcc(cpu, 0x94f7)) return WhispyFlyClear(cpu);
@@ -3039,10 +3143,10 @@ static RecompReturn WhispyFly(CpuState *cpu) {
         GUEST_CALL(JsrBody(cpu, 0x9506, WhispyFell));
         if (Bcs(cpu, 0x9509)) return WhispyFlyClear(cpu);
         StopSpin(cpu, 0x950b);
-        LdaDp(cpu, 0x9514, 0x00);
+        LdaDp(cpu, 0x9514, TREE_TOP_LEVEL);
         CmpAbs(cpu, 0x9516, OLD_Z_LEVEL);
         if (!Bne(cpu, 0x9519)) {
-            LdaDp(cpu, 0x951b, 0x02);
+            LdaDp(cpu, 0x951b, TREE_TOP_FRACTION);
             CmpAbs(cpu, 0x951d, OLD_Z_FRACTION);
         }
         if (!Bcc(cpu, 0x9520)) {
@@ -3156,7 +3260,7 @@ static RecompReturn WhispyFell(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0x961b, AT(KdcHleObstacleSparkDestroyObject)));
     if (!Bcc(cpu, 0x961f)) {
         LdaImm(cpu, 0x9621, 0xffff);
-        StaAbsY(cpu, 0x9624, TASK_WORD_B);
+        StaAbsY(cpu, 0x9624, TREE_ORDER);
         LdaImm(cpu, 0x9627, 0x003a);
         GUEST_CALL(JslGuest(cpu, 0x962a, AT(KdcHleSoundEffectPlay)));
     }
@@ -3165,18 +3269,19 @@ static RecompReturn WhispyFell(CpuState *cpu) {
 
 /* $82:962F */
 static RecompReturn WhispyFace(CpuState *cpu) {
+    enum { TREE_TASK = 0xba };                    /* never read */
     LoadCellObject(cpu, 0x962f);
     LdaAbsX(cpu, 0x9639, OBJECT_TASK);
-    StaDp(cpu, 0x963c, 0xba);
+    StaDp(cpu, 0x963c, TREE_TASK);
     Tax(cpu, 0x963e);
-    LdaAbsX(cpu, 0x963f, TASK_WORD_D);
+    LdaAbsX(cpu, 0x963f, TREE_FACE_SHOWS);
     if (!Bne(cpu, 0x9642)) {
         LdaImm(cpu, 0x9644, 2);
         LdyAbs(cpu, 0x9647, ACTIVE_EFFECT);
         if (!Beq(cpu, 0x964a)) {
             LdaImm(cpu, 0x964c, 1);
         }
-        StaAbsX(cpu, 0x964f, TASK_WORD_B);
+        StaAbsX(cpu, 0x964f, TREE_ORDER);
     }
     return Rts(cpu, 0x9652);
 }
@@ -3270,7 +3375,7 @@ static RecompReturn BobbingGordoTest(CpuState *cpu) {
     return Rts(cpu, 0x9727);
 }
 
-/* $82:9728. (VX, VY) copied to ($10, $12), scaled up to a speed of $800 or more. */
+/* $82:9728. (VX, VY) copied to (IN_X, IN_Y), scaled up to a speed of $800 or more. */
 static RecompReturn AtLeastSpeed8(CpuState *cpu) {
     LdaAbs(cpu, 0x9728, VELOCITY_X);
     StaDp(cpu, 0x972b, IN_X);
@@ -3278,12 +3383,12 @@ static RecompReturn AtLeastSpeed8(CpuState *cpu) {
     StaDp(cpu, 0x9730, IN_Y);
     LdaAbs(cpu, 0x9732, VELOCITY_X);
     NegateIfMinus(cpu, 0x9735);
-    StaDp(cpu, 0x973b, 0xb0);
+    StaDp(cpu, 0x973b, SPEED_X);
     LdaAbs(cpu, 0x973d, VELOCITY_Y);
     NegateIfMinus(cpu, 0x9740);
-    StaDp(cpu, 0x9746, 0xb2);
+    StaDp(cpu, 0x9746, SPEED_Y);
     Clc(cpu, 0x9748);
-    AdcDp(cpu, 0x9749, 0xb0);
+    AdcDp(cpu, 0x9749, SPEED_X);
     CmpImm(cpu, 0x974b, 0x0800);
     if (!Bcs(cpu, 0x974e)) {
         CmpImm(cpu, 0x9750, 0);
@@ -3302,26 +3407,26 @@ static RecompReturn AtLeastSpeed8(CpuState *cpu) {
             StaDp(cpu, 0x9779, IN_Y);
             Bra(cpu, 0x977b);
         } else {
-            LdaDp(cpu, 0x977d, 0xb0);
-            StaDp(cpu, 0x977f, 0xb6);
-            LdaDp(cpu, 0x9781, 0xb2);
-            StaDp(cpu, 0x9783, 0xb8);
+            LdaDp(cpu, 0x977d, SPEED_X);
+            StaDp(cpu, 0x977f, SPEED_STEP_X);
+            LdaDp(cpu, 0x9781, SPEED_Y);
+            StaDp(cpu, 0x9783, SPEED_STEP_Y);
             Clc(cpu, 0x9785);
             do {
-                LdaDp(cpu, 0x9786, 0xb0);
-                AdcDp(cpu, 0x9788, 0xb6);
-                StaDp(cpu, 0x978a, 0xb0);
-                LdaDp(cpu, 0x978c, 0xb2);
-                AdcDp(cpu, 0x978e, 0xb8);
-                StaDp(cpu, 0x9790, 0xb2);
-                AdcDp(cpu, 0x9792, 0xb0);
+                LdaDp(cpu, 0x9786, SPEED_X);
+                AdcDp(cpu, 0x9788, SPEED_STEP_X);
+                StaDp(cpu, 0x978a, SPEED_X);
+                LdaDp(cpu, 0x978c, SPEED_Y);
+                AdcDp(cpu, 0x978e, SPEED_STEP_Y);
+                StaDp(cpu, 0x9790, SPEED_Y);
+                AdcDp(cpu, 0x9792, SPEED_X);
                 CmpImm(cpu, 0x9794, 0x0800);
             } while (Bcc(cpu, 0x9797));
-            LdaDp(cpu, 0x9799, 0xb0);
+            LdaDp(cpu, 0x9799, SPEED_X);
             LdxAbs(cpu, 0x979b, VELOCITY_X);
             NegateIfMinus(cpu, 0x979e);
             StaDp(cpu, 0x97a4, IN_X);
-            LdaDp(cpu, 0x97a6, 0xb2);
+            LdaDp(cpu, 0x97a6, SPEED_Y);
             LdxAbs(cpu, 0x97a8, VELOCITY_Y);
             NegateIfMinus(cpu, 0x97ab);
             StaDp(cpu, 0x97b1, IN_Y);
@@ -3525,8 +3630,8 @@ static RecompReturn PathGordoRoll(CpuState *cpu) {
         LdaDp(cpu, 0x995b, IN_Y);
         StaAbs(cpu, 0x995d, VELOCITY_Y);
         StzAbs(cpu, 0x9960, VELOCITY_Z);
-        LdaDp(cpu, 0x9963, 0x40);
-        LdxDp(cpu, 0x9965, 0x44);
+        LdaDp(cpu, 0x9963, APART_X);
+        LdxDp(cpu, 0x9965, APART_Y);
         GUEST_CALL(JslGuest(cpu, 0x9967, AT(KdcHleObstacleReflectFromPoint)));
         LdaAbs(cpu, 0x996b, LIVE_PLAYER);
         GUEST_CALL(JslBody(cpu, 0x996e, HudEventHurt));
@@ -3542,13 +3647,13 @@ static RecompReturn PathGordoRoll(CpuState *cpu) {
 static RecompReturn PathGordoZone(CpuState *cpu) {
     LdaAbs(cpu, 0x997e, FLOOR_KIND);
     Sec(cpu, 0x9981);
-    SbcImm(cpu, 0x9982, 0x0080);
+    SbcImm(cpu, 0x9982, KIND_GORDO);
     Tax(cpu, 0x9985);
     LdaLongX(cpu, 0x9986, GORDO_ZONES);
     AndImm(cpu, 0x998a, 0x00ff);
     AslA(cpu, 0x998d);
     Tax(cpu, 0x998e);
-    switch (JmpTableX(cpu, 0x998f, 0x9992)) {
+    switch (JmpTableX(cpu, 0x998f, GORDO_ZONE_CASES)) {
     case 0x99a6: return ZoneAlongY(cpu);
     case 0x99b5: return ZoneAlongX(cpu);
     case 0x99ef: return ZoneCornerA(cpu);
@@ -3627,9 +3732,9 @@ static RecompReturn ZoneEndHighX(CpuState *cpu) {
 /* $82:99E2 */
 static RecompReturn ZoneEndCap(CpuState *cpu) {
     LdaAbs(cpu, 0x99e2, X_FRACTION);
-    StaDp(cpu, 0x99e5, 0xbc);
+    StaDp(cpu, 0x99e5, SPOT_X);
     LdaAbs(cpu, 0x99e7, Y_FRACTION);
-    StaDp(cpu, 0x99ea, 0xbe);
+    StaDp(cpu, 0x99ea, SPOT_Y);
     JmpAbs(cpu, 0x99ec);
     return ZoneRound(cpu);
 }
@@ -3638,9 +3743,9 @@ static RecompReturn ZoneEndCap(CpuState *cpu) {
 static RecompReturn ZoneCornerA(CpuState *cpu) {
     LdaAbs(cpu, 0x99ef, X_FRACTION);
     EorImm(cpu, 0x99f2, 0xffff);
-    StaDp(cpu, 0x99f5, 0xbc);
+    StaDp(cpu, 0x99f5, SPOT_X);
     LdaAbs(cpu, 0x99f7, Y_FRACTION);
-    StaDp(cpu, 0x99fa, 0xbe);
+    StaDp(cpu, 0x99fa, SPOT_Y);
     Bra(cpu, 0x99fc);
     return ZoneCorner(cpu);
 }
@@ -3649,10 +3754,10 @@ static RecompReturn ZoneCornerA(CpuState *cpu) {
 static RecompReturn ZoneCornerB(CpuState *cpu) {
     LdaAbs(cpu, 0x99fe, X_FRACTION);
     EorImm(cpu, 0x9a01, 0xffff);
-    StaDp(cpu, 0x9a04, 0xbc);
+    StaDp(cpu, 0x9a04, SPOT_X);
     LdaAbs(cpu, 0x9a06, Y_FRACTION);
     EorImm(cpu, 0x9a09, 0xffff);
-    StaDp(cpu, 0x9a0c, 0xbe);
+    StaDp(cpu, 0x9a0c, SPOT_Y);
     Bra(cpu, 0x9a0e);
     return ZoneCorner(cpu);
 }
@@ -3660,10 +3765,10 @@ static RecompReturn ZoneCornerB(CpuState *cpu) {
 /* $82:9A10 */
 static RecompReturn ZoneCornerC(CpuState *cpu) {
     LdaAbs(cpu, 0x9a10, X_FRACTION);
-    StaDp(cpu, 0x9a13, 0xbc);
+    StaDp(cpu, 0x9a13, SPOT_X);
     LdaAbs(cpu, 0x9a15, Y_FRACTION);
     EorImm(cpu, 0x9a18, 0xffff);
-    StaDp(cpu, 0x9a1b, 0xbe);
+    StaDp(cpu, 0x9a1b, SPOT_Y);
     Bra(cpu, 0x9a1d);
     return ZoneCorner(cpu);
 }
@@ -3671,35 +3776,36 @@ static RecompReturn ZoneCornerC(CpuState *cpu) {
 /* $82:9A1F */
 static RecompReturn ZoneCornerD(CpuState *cpu) {
     LdaAbs(cpu, 0x9a1f, X_FRACTION);
-    StaDp(cpu, 0x9a22, 0xbc);
+    StaDp(cpu, 0x9a22, SPOT_X);
     LdaAbs(cpu, 0x9a24, Y_FRACTION);
-    StaDp(cpu, 0x9a27, 0xbe);
+    StaDp(cpu, 0x9a27, SPOT_Y);
     return ZoneCorner(cpu);
 }
 
 /* $82:9A29 */
 static RecompReturn ZoneCorner(CpuState *cpu) {
-    LdaDp(cpu, 0x9a29, 0xbc);
+    LdaDp(cpu, 0x9a29, SPOT_X);
     CmpImm(cpu, 0x9a2b, 0xd800);
     if (Bcs(cpu, 0x9a2e)) return ZoneOut(cpu);
-    LdaDp(cpu, 0x9a30, 0xbe);
+    LdaDp(cpu, 0x9a30, SPOT_Y);
     CmpImm(cpu, 0x9a32, 0xd800);
     if (Bcs(cpu, 0x9a35)) return ZoneOut(cpu);
     CmpImm(cpu, 0x9a37, 0x2800);
     if (!Bcs(cpu, 0x9a3a)) {
-        LdaDp(cpu, 0x9a3c, 0xbc);
+        LdaDp(cpu, 0x9a3c, SPOT_X);
         CmpImm(cpu, 0x9a3e, 0x2800);
         if (Bcc(cpu, 0x9a41)) return ZoneOut(cpu);
     }
-    LdaDp(cpu, 0x9a43, 0xbc);
-    AndDp(cpu, 0x9a45, 0xbe);
+    LdaDp(cpu, 0x9a43, SPOT_X);
+    AndDp(cpu, 0x9a45, SPOT_Y);
     if (Bpl(cpu, 0x9a47)) return ZoneHit(cpu);
     return ZoneRound(cpu);
 }
 
 /* $82:9A49. Look the point up in a 16 by 16 bitmap of a quarter disc. */
 static RecompReturn ZoneRound(CpuState *cpu) {
-    LdaDp(cpu, 0x9a49, 0xbe);
+    enum { MASK_COLUMN = 0xb0, MASK_BYTE = 0xb6, MASK_ROW = 0xba };
+    LdaDp(cpu, 0x9a49, SPOT_Y);
     if (!Bne(cpu, 0x9a4b)) {
         IncA(cpu, 0x9a4d);
     }
@@ -3712,8 +3818,8 @@ static RecompReturn ZoneRound(CpuState *cpu) {
     AslA(cpu, 0x9a5d);
     AslA(cpu, 0x9a5e);
     AslA(cpu, 0x9a5f);
-    StaDp(cpu, 0x9a60, 0xba);
-    LdaDp(cpu, 0x9a62, 0xbc);
+    StaDp(cpu, 0x9a60, MASK_ROW);
+    LdaDp(cpu, 0x9a62, SPOT_X);
     if (!Bne(cpu, 0x9a64)) {
         IncA(cpu, 0x9a66);
     }
@@ -3723,22 +3829,22 @@ static RecompReturn ZoneRound(CpuState *cpu) {
     Xba(cpu, 0x9a71);
     AndImm(cpu, 0x9a72, 0x00ff);
     LsrA(cpu, 0x9a75);
-    StaDp(cpu, 0x9a76, 0xb0);
+    StaDp(cpu, 0x9a76, MASK_COLUMN);
     LsrA(cpu, 0x9a78);
     LsrA(cpu, 0x9a79);
     LsrA(cpu, 0x9a7a);
     Clc(cpu, 0x9a7b);
-    AdcDp(cpu, 0x9a7c, 0xba);
+    AdcDp(cpu, 0x9a7c, MASK_ROW);
     Tax(cpu, 0x9a7e);
     LdaLongX(cpu, 0x9a7f, GORDO_CORNER_MASK);
     AndImm(cpu, 0x9a83, 0x00ff);
-    StaDp(cpu, 0x9a86, 0xb6);
-    LdaDp(cpu, 0x9a88, 0xb0);
+    StaDp(cpu, 0x9a86, MASK_BYTE);
+    LdaDp(cpu, 0x9a88, MASK_COLUMN);
     AndImm(cpu, 0x9a8a, 7);
     Tax(cpu, 0x9a8d);
     LdaLongX(cpu, 0x9a8e, BIT_MASKS);
     AndImm(cpu, 0x9a92, 0x00ff);
-    AndDp(cpu, 0x9a95, 0xb6);
+    AndDp(cpu, 0x9a95, MASK_BYTE);
     if (Beq(cpu, 0x9a97)) return ZoneOut(cpu);
     return ZoneHit(cpu);
 }
@@ -3778,7 +3884,7 @@ static RecompReturn PathGordoFind(CpuState *cpu) {
         StaDp(cpu, 0x9ae7, OBSTACLE_Z + 2);
         LdaImm(cpu, 0x9ae9, 0x30e0);
         StaDp(cpu, 0x9aec, OBSTACLE_RADIUS);
-        LdaAbsX(cpu, 0x9aee, TASK_WORD_D);
+        LdaAbsX(cpu, 0x9aee, GORDO_DIRECTION);
         StaDp(cpu, 0x9af1, OBJ_X);
         LdaAbs(cpu, 0x9af3, X_FRACTION);
         StaDp(cpu, 0x9af6, BALL_X);
@@ -3824,32 +3930,33 @@ static RecompReturn PathGordoFound(CpuState *cpu) {
     return Rts(cpu, 0x9b3a);
 }
 
-/* $82:9B3B. The velocity to leave with, at ($10, $12): pushed ahead of the Gordo if slow
+/* $82:9B3B. The velocity to leave with, at (IN_X, IN_Y): pushed ahead of the Gordo if slow
  * or in its way, otherwise at a speed of at least $900. */
 static RecompReturn PathGordoPush(CpuState *cpu) {
-    StxDp(cpu, 0x9b3b, 0x3c);
-    LdaAbsX(cpu, 0x9b3d, TASK_WORD_D);
+    enum { GORDO_TASK = 0x3c };
+    StxDp(cpu, 0x9b3b, GORDO_TASK);
+    LdaAbsX(cpu, 0x9b3d, GORDO_DIRECTION);
     AslA(cpu, 0x9b40);
-    StaDp(cpu, 0x9b41, 0x3e);
+    StaDp(cpu, 0x9b41, GORDO_WAY);
     LdaAbs(cpu, 0x9b43, VELOCITY_X);
     StaDp(cpu, 0x9b46, IN_X);
     LdaAbs(cpu, 0x9b48, VELOCITY_Y);
     StaDp(cpu, 0x9b4b, IN_Y);
     LdaAbs(cpu, 0x9b4d, VELOCITY_X);
     NegateIfMinus(cpu, 0x9b50);
-    StaDp(cpu, 0x9b56, 0xb0);
+    StaDp(cpu, 0x9b56, SPEED_X);
     LdaAbs(cpu, 0x9b58, VELOCITY_Y);
     NegateIfMinus(cpu, 0x9b5b);
-    StaDp(cpu, 0x9b61, 0xb2);
+    StaDp(cpu, 0x9b61, SPEED_Y);
     Clc(cpu, 0x9b63);
-    AdcDp(cpu, 0x9b64, 0xb0);
+    AdcDp(cpu, 0x9b64, SPEED_X);
     if (Bne(cpu, 0x9b66)) return PathGordoWayOut(cpu);
     return PathGordoShove(cpu);
 }
 
 /* $82:9B68 */
 static RecompReturn PathGordoShove(CpuState *cpu) {
-    LdxDp(cpu, 0x9b68, 0x3e);
+    LdxDp(cpu, 0x9b68, GORDO_WAY);
     LdaLongX(cpu, 0x9b6a, GORDO_PUSH_X);
     StaDp(cpu, 0x9b6e, IN_X);
     LdaLongX(cpu, 0x9b70, GORDO_PUSH_Y);
@@ -3859,24 +3966,25 @@ static RecompReturn PathGordoShove(CpuState *cpu) {
 
 /* $82:9B77 */
 static RecompReturn PathGordoWayOut(CpuState *cpu) {
+    enum { CELL_QUARTER = 0x3c };
     LdaAbs(cpu, 0x9b77, AIRBORNE);
     if (!Bne(cpu, 0x9b7a)) {
-        StzDp(cpu, 0x9b7c, 0x3c);
-        LdaDp(cpu, 0x9b7e, 0x44);
+        StzDp(cpu, 0x9b7c, CELL_QUARTER);
+        LdaDp(cpu, 0x9b7e, APART_Y);
         AslA(cpu, 0x9b80);
-        RolDp(cpu, 0x9b81, 0x3c);
-        LdaDp(cpu, 0x9b83, 0x40);
+        RolDp(cpu, 0x9b81, CELL_QUARTER);
+        LdaDp(cpu, 0x9b83, APART_X);
         AslA(cpu, 0x9b85);
-        RolDp(cpu, 0x9b86, 0x3c);
-        LdaDp(cpu, 0x9b88, 0x3e);
+        RolDp(cpu, 0x9b86, CELL_QUARTER);
+        LdaDp(cpu, 0x9b88, GORDO_WAY);
         AslA(cpu, 0x9b8a);
         Clc(cpu, 0x9b8b);
-        AdcDp(cpu, 0x9b8c, 0x3c);
+        AdcDp(cpu, 0x9b8c, CELL_QUARTER);
         Tax(cpu, 0x9b8e);
         LdaLongX(cpu, 0x9b8f, GORDO_QUARTER_PUSH);
         AndImm(cpu, 0x9b93, 0x00ff);
         if (!Bne(cpu, 0x9b96)) {
-            LdaDp(cpu, 0x9b98, 0x3e);
+            LdaDp(cpu, 0x9b98, GORDO_WAY);
             AslA(cpu, 0x9b9a);
             AslA(cpu, 0x9b9b);
             AslA(cpu, 0x9b9c);
@@ -3889,31 +3997,31 @@ static RecompReturn PathGordoWayOut(CpuState *cpu) {
             if (Bne(cpu, 0x9baa)) return PathGordoShove(cpu);
         }
     }
-    LdaDp(cpu, 0x9bac, 0xb2);
+    LdaDp(cpu, 0x9bac, SPEED_Y);
     Clc(cpu, 0x9bae);
-    AdcDp(cpu, 0x9baf, 0xb0);
+    AdcDp(cpu, 0x9baf, SPEED_X);
     CmpImm(cpu, 0x9bb1, 0x0900);
     if (!Bcs(cpu, 0x9bb4)) {
-        LdaDp(cpu, 0x9bb6, 0xb0);
-        StaDp(cpu, 0x9bb8, 0xb6);
-        LdaDp(cpu, 0x9bba, 0xb2);
-        StaDp(cpu, 0x9bbc, 0xb8);
+        LdaDp(cpu, 0x9bb6, SPEED_X);
+        StaDp(cpu, 0x9bb8, SPEED_STEP_X);
+        LdaDp(cpu, 0x9bba, SPEED_Y);
+        StaDp(cpu, 0x9bbc, SPEED_STEP_Y);
         Clc(cpu, 0x9bbe);
         do {
-            LdaDp(cpu, 0x9bbf, 0xb0);
-            AdcDp(cpu, 0x9bc1, 0xb6);
-            StaDp(cpu, 0x9bc3, 0xb0);
-            LdaDp(cpu, 0x9bc5, 0xb2);
-            AdcDp(cpu, 0x9bc7, 0xb8);
-            StaDp(cpu, 0x9bc9, 0xb2);
-            AdcDp(cpu, 0x9bcb, 0xb0);
+            LdaDp(cpu, 0x9bbf, SPEED_X);
+            AdcDp(cpu, 0x9bc1, SPEED_STEP_X);
+            StaDp(cpu, 0x9bc3, SPEED_X);
+            LdaDp(cpu, 0x9bc5, SPEED_Y);
+            AdcDp(cpu, 0x9bc7, SPEED_STEP_Y);
+            StaDp(cpu, 0x9bc9, SPEED_Y);
+            AdcDp(cpu, 0x9bcb, SPEED_X);
             CmpImm(cpu, 0x9bcd, 0x0900);
         } while (Bcc(cpu, 0x9bd0));
-        LdaDp(cpu, 0x9bd2, 0xb0);
+        LdaDp(cpu, 0x9bd2, SPEED_X);
         LdxAbs(cpu, 0x9bd4, VELOCITY_X);
         NegateIfMinus(cpu, 0x9bd7);
         StaDp(cpu, 0x9bdd, IN_X);
-        LdaDp(cpu, 0x9bdf, 0xb2);
+        LdaDp(cpu, 0x9bdf, SPEED_Y);
         LdxAbs(cpu, 0x9be1, VELOCITY_Y);
         NegateIfMinus(cpu, 0x9be4);
         StaDp(cpu, 0x9bea, IN_Y);
@@ -3925,7 +4033,7 @@ static RecompReturn PathGordoWayOut(CpuState *cpu) {
 static RecompReturn GordoHurt(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0x9c8d, AT(KdcHleObstacleImpactEffect)));
     LdxAbs(cpu, 0x9c91, LIVE_PLAYER);
-    LdaImm(cpu, 0x9c94, 0x0014);
+    LdaImm(cpu, 0x9c94, KNOCKED);
     StaAbsX(cpu, 0x9c97, PLAYER_REACTION);
     LdaImm(cpu, 0x9c9a, 0x006f);
     GUEST_CALL(JslGuest(cpu, 0x9c9d, AT(KdcHleSoundEffectPlay)));
@@ -4179,11 +4287,11 @@ static RecompReturn BallReachesFloor(CpuState *cpu) {
 /* $82:9E85. Z set for the abilities Wheel, Tornado and UFO. */
 static RecompReturn BeltIgnored(CpuState *cpu) {
     LdaAbs(cpu, 0x9e85, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x9e88, 6);
+    CmpImm(cpu, 0x9e88, WHEEL);
     if (!Beq(cpu, 0x9e8b)) {
-        CmpImm(cpu, 0x9e8d, 5);
+        CmpImm(cpu, 0x9e8d, TORNADO);
         if (!Beq(cpu, 0x9e90)) {
-            CmpImm(cpu, 0x9e92, 0x000a);
+            CmpImm(cpu, 0x9e92, UFO);
         }
     }
     return Rts(cpu, 0x9e95);
@@ -4193,12 +4301,12 @@ static RecompReturn BeltIgnored(CpuState *cpu) {
 static RecompReturn BeltHalf(CpuState *cpu) {
     LdaAbs(cpu, 0x9e9a, FLOOR_KIND);
     Sec(cpu, 0x9e9d);
-    SbcImm(cpu, 0x9e9e, 0x0030);
+    SbcImm(cpu, 0x9e9e, KIND_BELT);
     CmpImm(cpu, 0x9ea1, 0x000c);
     if (Bcs(cpu, 0x9ea4)) return GuestResumeOriginal(cpu, 0x9ea4);  /* hangs */
     AslA(cpu, 0x9ea6);
     Tax(cpu, 0x9ea7);
-    switch (JmpTableX(cpu, 0x9ea8, 0x9eab)) {
+    switch (JmpTableX(cpu, 0x9ea8, BELT_HALF_CASES)) {
     case 0x9ec3: return BeltHalfA(cpu);
     case 0x9ecb: return BeltHalfB(cpu);
     case 0x9ed3: return BeltHalfC(cpu);
@@ -4338,19 +4446,19 @@ static RecompReturn SpinnerRoll73(CpuState *cpu) {
 
 /* $82:9F5D */
 static RecompReturn SpinnerRollClockwise(CpuState *cpu) {
-    StaDp(cpu, 0x9f5d, 0xb6);
+    StaDp(cpu, 0x9f5d, ROLL_STRENGTH);
     GUEST_CALL(JsrBody(cpu, 0x9f5f, SpinnerDiscTest));
     CmpImm(cpu, 0x9f62, 0);
     if (!Beq(cpu, 0x9f65)) {
-        LdaDp(cpu, 0x9f67, 0xb6);
+        LdaDp(cpu, 0x9f67, ROLL_STRENGTH);
         LdxAbs(cpu, 0x9f69, ACTIVE_EFFECT);
-        CpxImm(cpu, 0x9f6c, 3);
+        CpxImm(cpu, 0x9f6c, FIREBALL);
         if (!Beq(cpu, 0x9f6f)) {
-            CpxImm(cpu, 0x9f71, 6);
+            CpxImm(cpu, 0x9f71, WHEEL);
             if (!Beq(cpu, 0x9f74)) {
-                CpxImm(cpu, 0x9f76, 0x000a);
+                CpxImm(cpu, 0x9f76, UFO);
                 if (!Beq(cpu, 0x9f79)) {
-                    CpxImm(cpu, 0x9f7b, 5);
+                    CpxImm(cpu, 0x9f7b, TORNADO);
                     if (!Bne(cpu, 0x9f7e)) {
                         LsrA(cpu, 0x9f80);
                     }
@@ -4366,19 +4474,19 @@ static RecompReturn SpinnerRollClockwise(CpuState *cpu) {
 
 /* $82:9F8B */
 static RecompReturn SpinnerRollCounter(CpuState *cpu) {
-    StaDp(cpu, 0x9f8b, 0xb6);
+    StaDp(cpu, 0x9f8b, ROLL_STRENGTH);
     GUEST_CALL(JsrBody(cpu, 0x9f8d, SpinnerDiscTest));
     CmpImm(cpu, 0x9f90, 0);
     if (!Beq(cpu, 0x9f93)) {
-        LdaDp(cpu, 0x9f95, 0xb6);
+        LdaDp(cpu, 0x9f95, ROLL_STRENGTH);
         LdxAbs(cpu, 0x9f97, ACTIVE_EFFECT);
-        CpxImm(cpu, 0x9f9a, 3);
+        CpxImm(cpu, 0x9f9a, FIREBALL);
         if (!Beq(cpu, 0x9f9d)) {
-            CpxImm(cpu, 0x9f9f, 6);
+            CpxImm(cpu, 0x9f9f, WHEEL);
             if (!Beq(cpu, 0x9fa2)) {
-                CpxImm(cpu, 0x9fa4, 0x000a);
+                CpxImm(cpu, 0x9fa4, UFO);
                 if (!Beq(cpu, 0x9fa7)) {
-                    CpxImm(cpu, 0x9fa9, 5);
+                    CpxImm(cpu, 0x9fa9, TORNADO);
                     if (!Bne(cpu, 0x9fac)) {
                         LsrA(cpu, 0x9fae);
                     }
@@ -4391,22 +4499,22 @@ static RecompReturn SpinnerRollCounter(CpuState *cpu) {
     return JumpOut(cpu, 0x9fcd, AT(KdcHleBallRoll));
 }
 
-/* $82:9FB2. With Stone, Needle, Parasol or effect $10 the step ends here. */
+/* $82:9FB2. With Stone, Needle, Parasol or a frozen ball the step ends here. */
 static RecompReturn SpinnerRolled(CpuState *cpu) {
     LdaAbs(cpu, 0x9fb2, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x9fb5, 1);
+    CmpImm(cpu, 0x9fb5, STONE);
     if (!Bne(cpu, 0x9fb8)) {
         return Rtl(cpu, 0x9fba);
     }
-    CmpImm(cpu, 0x9fbb, 4);
+    CmpImm(cpu, 0x9fbb, NEEDLE);
     if (!Bne(cpu, 0x9fbe)) {
         return Rtl(cpu, 0x9fc0);
     }
-    CmpImm(cpu, 0x9fc1, 2);
+    CmpImm(cpu, 0x9fc1, PARASOL);
     if (!Bne(cpu, 0x9fc4)) {
         return Rtl(cpu, 0x9fc6);
     }
-    CmpImm(cpu, 0x9fc7, 0x0010);
+    CmpImm(cpu, 0x9fc7, FROZEN);
     if (!Bne(cpu, 0x9fca)) {
         return Rtl(cpu, 0x9fcc);
     }
@@ -4503,24 +4611,25 @@ static RecompReturn SpinnerFly73(CpuState *cpu) {
 
 /* $82:A03F. A = strength, X = direction. */
 static RecompReturn SpinnerFly(CpuState *cpu) {
-    StaDp(cpu, 0xa03f, 0x00);
-    StxDp(cpu, 0xa041, 0x02);
+    enum { STRENGTH = 0x00, COUNTER = 0x02 };
+    StaDp(cpu, 0xa03f, STRENGTH);
+    StxDp(cpu, 0xa041, COUNTER);
     CompareLong(cpu, 0xa043, Z_LEVEL, FLOOR_LEVEL, Z_FRACTION, FLOOR_FRACTION);
     if (!Bcs(cpu, 0xa051)) {
         GUEST_CALL(JsrBody(cpu, 0xa053, SpinnerDiscTest));
         CmpImm(cpu, 0xa056, 0);
         if (!Beq(cpu, 0xa059)) {
-            LdaDp(cpu, 0xa05b, 0x00);
+            LdaDp(cpu, 0xa05b, STRENGTH);
             LdxAbs(cpu, 0xa05d, ACTIVE_EFFECT);
-            CpxImm(cpu, 0xa060, 3);
+            CpxImm(cpu, 0xa060, FIREBALL);
             if (!Beq(cpu, 0xa063)) {
-                CpxImm(cpu, 0xa065, 6);
+                CpxImm(cpu, 0xa065, WHEEL);
                 if (!Beq(cpu, 0xa068)) {
-                    CpxImm(cpu, 0xa06a, 5);
+                    CpxImm(cpu, 0xa06a, TORNADO);
                     if (!Bne(cpu, 0xa06d)) {
                         LsrA(cpu, 0xa06f);
                     }
-                    LdxDp(cpu, 0xa070, 0x02);
+                    LdxDp(cpu, 0xa070, COUNTER);
                     if (!Bne(cpu, 0xa072)) {
                         GUEST_CALL(JsrBody(cpu, 0xa074, SpinClockwise));
                         return JumpOut(cpu, 0xa077, AT(KdcHleBallLandingContact));
@@ -4537,15 +4646,16 @@ static RecompReturn SpinnerFly(CpuState *cpu) {
 /* $82:A086. Zero outside the disc, from a 32 by 32 bitmap of a quarter of it. */
 static RecompReturn SpinnerDiscTest(CpuState *cpu) {
     LdaAbs(cpu, 0xa086, X_FRACTION);
-    StaDp(cpu, 0xa089, 0xbc);
+    StaDp(cpu, 0xa089, SPOT_X);
     LdaAbs(cpu, 0xa08b, Y_FRACTION);
-    StaDp(cpu, 0xa08e, 0xbe);
+    StaDp(cpu, 0xa08e, SPOT_Y);
     return SpinnerDiscAt(cpu);
 }
 
 /* $82:A090 */
 static RecompReturn SpinnerDiscAt(CpuState *cpu) {
-    LdaDp(cpu, 0xa090, 0xbe);
+    enum { MASK_COLUMN = 0xb0, MASK_BYTE = 0xb6, MASK_ROW = 0xba };
+    LdaDp(cpu, 0xa090, SPOT_Y);
     Sec(cpu, 0xa092);
     SbcImm(cpu, 0xa093, 0x8000);
     NegateIfMinus(cpu, 0xa096);
@@ -4555,30 +4665,30 @@ static RecompReturn SpinnerDiscAt(CpuState *cpu) {
     AslA(cpu, 0xa0a1);
     AslA(cpu, 0xa0a2);
     AslA(cpu, 0xa0a3);
-    StaDp(cpu, 0xa0a4, 0xba);
-    LdaDp(cpu, 0xa0a6, 0xbc);
+    StaDp(cpu, 0xa0a4, MASK_ROW);
+    LdaDp(cpu, 0xa0a6, SPOT_X);
     Sec(cpu, 0xa0a8);
     SbcImm(cpu, 0xa0a9, 0x8000);
     NegateIfMinus(cpu, 0xa0ac);
     Xba(cpu, 0xa0b2);
     AndImm(cpu, 0xa0b3, 0x00ff);
     LsrA(cpu, 0xa0b6);
-    StaDp(cpu, 0xa0b7, 0xb0);
+    StaDp(cpu, 0xa0b7, MASK_COLUMN);
     LsrA(cpu, 0xa0b9);
     LsrA(cpu, 0xa0ba);
     LsrA(cpu, 0xa0bb);
     Clc(cpu, 0xa0bc);
-    AdcDp(cpu, 0xa0bd, 0xba);
+    AdcDp(cpu, 0xa0bd, MASK_ROW);
     Tax(cpu, 0xa0bf);
     LdaLongX(cpu, 0xa0c0, SPINNER_DISC);
     AndImm(cpu, 0xa0c4, 0x00ff);
-    StaDp(cpu, 0xa0c7, 0xb6);
-    LdaDp(cpu, 0xa0c9, 0xb0);
+    StaDp(cpu, 0xa0c7, MASK_BYTE);
+    LdaDp(cpu, 0xa0c9, MASK_COLUMN);
     AndImm(cpu, 0xa0cb, 7);
     Tax(cpu, 0xa0ce);
     LdaLongX(cpu, 0xa0cf, BIT_MASKS);
     AndImm(cpu, 0xa0d3, 0x00ff);
-    AndDp(cpu, 0xa0d6, 0xb6);
+    AndDp(cpu, 0xa0d6, MASK_BYTE);
     return Rts(cpu, 0xa0d8);
 }
 
@@ -4617,44 +4727,48 @@ static RecompReturn SpinCounter(CpuState *cpu) {
 /* $82:A111. (X, Y) = strength A, scaled by the distance from the center, at a right angle
  * to the direction to it. */
 static RecompReturn SpinnerForce(CpuState *cpu) {
-    StaDp(cpu, 0xa111, 0x04);
+    enum {
+        FORCE = 0x04, ACROSS_X = 0x06, ACROSS_Y = 0x08, DIRECTION = 0x0a, OFFSET_X = 0x0c,
+        OFFSET_Y = 0x0e,
+    };
+    StaDp(cpu, 0xa111, FORCE);
     LdaAbs(cpu, 0xa113, Y_FRACTION);
     EorImm(cpu, 0xa116, 0x8000);
-    StaDp(cpu, 0xa119, 0x0e);
+    StaDp(cpu, 0xa119, OFFSET_Y);
     Tax(cpu, 0xa11b);
     LdaAbs(cpu, 0xa11c, X_FRACTION);
     EorImm(cpu, 0xa11f, 0x8000);
-    StaDp(cpu, 0xa122, 0x0c);
+    StaDp(cpu, 0xa122, OFFSET_X);
     GUEST_CALL(JslGuest(cpu, 0xa124, AT(KdcHleDirection)));
-    StaDp(cpu, 0xa128, 0x0a);
+    StaDp(cpu, 0xa128, DIRECTION);
     GUEST_CALL(JslGuest(cpu, 0xa12a, AT(KdcHleSine)));
     NegateA(cpu, 0xa12e);
-    StaDp(cpu, 0xa132, 0x06);
-    LdaDp(cpu, 0xa134, 0x0a);
+    StaDp(cpu, 0xa132, ACROSS_X);
+    LdaDp(cpu, 0xa134, DIRECTION);
     GUEST_CALL(JslGuest(cpu, 0xa136, AT(KdcHleCosine)));
-    StaDp(cpu, 0xa13a, 0x08);
-    LdaDp(cpu, 0xa13c, 0x0c);
+    StaDp(cpu, 0xa13a, ACROSS_Y);
+    LdaDp(cpu, 0xa13c, OFFSET_X);
     if (!Bpl(cpu, 0xa13e)) {
         NegateA(cpu, 0xa140);
-        StaDp(cpu, 0xa144, 0x0c);
+        StaDp(cpu, 0xa144, OFFSET_X);
     }
-    LdaDp(cpu, 0xa146, 0x0e);
+    LdaDp(cpu, 0xa146, OFFSET_Y);
     NegateIfMinus(cpu, 0xa148);
     Clc(cpu, 0xa14e);
-    AdcDp(cpu, 0xa14f, 0x0c);
-    LdxDp(cpu, 0xa151, 0x04);
+    AdcDp(cpu, 0xa14f, OFFSET_X);
+    LdxDp(cpu, 0xa151, FORCE);
     GUEST_CALL(JslGuest(cpu, 0xa153, AT(KdcHleMultiplyMixed)));
     LdaAbs(cpu, 0xa157, PRODUCT_HIGH);
-    StaDp(cpu, 0xa15a, 0x04);
-    LdxDp(cpu, 0xa15c, 0x06);
+    StaDp(cpu, 0xa15a, FORCE);
+    LdxDp(cpu, 0xa15c, ACROSS_X);
     GUEST_CALL(JslGuest(cpu, 0xa15e, AT(KdcHleMultiplySigned)));
     LdaAbs(cpu, 0xa162, PRODUCT_HIGH);
-    StaDp(cpu, 0xa165, 0x06);
-    LdaDp(cpu, 0xa167, 0x04);
-    LdxDp(cpu, 0xa169, 0x08);
+    StaDp(cpu, 0xa165, ACROSS_X);
+    LdaDp(cpu, 0xa167, FORCE);
+    LdxDp(cpu, 0xa169, ACROSS_Y);
     GUEST_CALL(JslGuest(cpu, 0xa16b, AT(KdcHleMultiplySigned)));
     LdyAbs(cpu, 0xa16f, PRODUCT_HIGH);
-    LdxDp(cpu, 0xa172, 0x06);
+    LdxDp(cpu, 0xa172, ACROSS_X);
     return Rts(cpu, 0xa174);
 }
 
@@ -4678,15 +4792,15 @@ static RecompReturn SpinnerSwitchRoll(CpuState *cpu) {
         StaAbs(cpu, 0xa18f, SPINNERS_ON);
         LdaImm(cpu, 0xa192, 0x006b);
         GUEST_CALL(JslGuest(cpu, 0xa195, AT(KdcHleSoundEffectPlay)));
-        LdaImm(cpu, 0xa199, 1);
-        return GuestResumeOriginal(cpu, 0xa19c);  /* switch artwork */
+        LdaImm(cpu, 0xa199, SWITCH_SPINNER);
+        return GuestResumeOriginal(cpu, 0xa19c);  /* SwitchTilesLoad */
     }
     StzAbs(cpu, 0xa1aa, ON_SPINNER_SWITCH);
     return JumpOut(cpu, 0xa1ad, AT(KdcHleBallRoll));
 }
 
-/* $A1A0 */
-static RecompReturn SpinnerSwitchRollHit_a1a0(CpuState *cpu) {
+/* After the switch's new tiles are uploaded. */
+static RecompReturn SpinnerSwitchRollHit(CpuState *cpu) {
     IncAbs(cpu, 0xa1a0, ON_SPINNER_SWITCH);
     GUEST_CALL(JsrBody(cpu, 0xa1a3, SpinnerWakeOther));
     return JumpOut(cpu, 0xa1a6, AT(KdcHleBallRoll));
@@ -4712,15 +4826,15 @@ static RecompReturn SpinnerSwitchLand(CpuState *cpu) {
         StaAbs(cpu, 0xa1db, SPINNERS_ON);
         LdaImm(cpu, 0xa1de, 0x006b);
         GUEST_CALL(JslGuest(cpu, 0xa1e1, AT(KdcHleSoundEffectPlay)));
-        LdaImm(cpu, 0xa1e5, 1);
-        return GuestResumeOriginal(cpu, 0xa1e8);  /* switch artwork */
+        LdaImm(cpu, 0xa1e5, SWITCH_SPINNER);
+        return GuestResumeOriginal(cpu, 0xa1e8);  /* SwitchTilesLoad */
     }
     StzAbs(cpu, 0xa1f6, ON_SPINNER_SWITCH);
     return JumpOut(cpu, 0xa1f9, AT(KdcHleBallLanding));
 }
 
-/* $A1EC */
-static RecompReturn SpinnerSwitchLandHit_a1ec(CpuState *cpu) {
+/* After the switch's new tiles are uploaded. */
+static RecompReturn SpinnerSwitchLandHit(CpuState *cpu) {
     IncAbs(cpu, 0xa1ec, ON_SPINNER_SWITCH);
     GUEST_CALL(JsrBody(cpu, 0xa1ef, SpinnerWakeOther));
     return JumpOut(cpu, 0xa1f2, AT(KdcHleBallLanding));
@@ -4748,14 +4862,14 @@ static RecompReturn SpinnerWakeOther(CpuState *cpu) {
         Tay(cpu, 0xa219);
         LdaAbsY(cpu, 0xa21a, CELL_FLOOR_KINDS);
         AndImm(cpu, 0xa21d, 0x00ff);
-        CmpImm(cpu, 0xa220, 0x0074);
+        CmpImm(cpu, 0xa220, KIND_SWITCHED_SPINNER);
         if (!Bcc(cpu, 0xa223)) {
-            CmpImm(cpu, 0xa225, 0x007c);
+            CmpImm(cpu, 0xa225, KIND_SWITCHED_SPINNER_END);
             if (!Bcs(cpu, 0xa228)) {
                 LdaAbsX(cpu, 0xa22a, PLAYER_X_FRACTION);
-                StaDp(cpu, 0xa22d, 0xbc);
+                StaDp(cpu, 0xa22d, SPOT_X);
                 LdaAbsX(cpu, 0xa22f, PLAYER_Y_FRACTION);
-                StaDp(cpu, 0xa232, 0xbe);
+                StaDp(cpu, 0xa232, SPOT_Y);
                 GUEST_CALL(JsrBody(cpu, 0xa234, SpinnerDiscAt));
                 if (!Beq(cpu, 0xa237)) {
                     LdxAbs(cpu, 0xa239, WAITING_PLAYER);
@@ -4763,13 +4877,13 @@ static RecompReturn SpinnerWakeOther(CpuState *cpu) {
                     if (!Beq(cpu, 0xa23f)) {
                         StzAbsX(cpu, 0xa241, PLAYER_STOPPED);
                         LdaAbsX(cpu, 0xa244, PLAYER_EFFECT);
-                        CmpImm(cpu, 0xa247, 1);
+                        CmpImm(cpu, 0xa247, STONE);
                         if (!Beq(cpu, 0xa24a)) {
-                            CmpImm(cpu, 0xa24c, 4);
+                            CmpImm(cpu, 0xa24c, NEEDLE);
                             if (!Beq(cpu, 0xa24f)) {
-                                CmpImm(cpu, 0xa251, 0x0010);
+                                CmpImm(cpu, 0xa251, FROZEN);
                                 if (!Beq(cpu, 0xa254)) {
-                                    LdaImm(cpu, 0xa256, 0x000e);
+                                    LdaImm(cpu, 0xa256, POSE_ROLLING);
                                     StaAbsX(cpu, 0xa259, PLAYER_POSE);
                                 }
                             }
@@ -4800,9 +4914,9 @@ static RecompReturn SkySwitchLand(CpuState *cpu) {
                     GUEST_CALL(JsrBody(cpu, 0xa282, SwitchInside));
                     if (!Bne(cpu, 0xa285)) {
                         LdaAbs(cpu, 0xa287, ACTIVE_EFFECT);
-                        CmpImm(cpu, 0xa28a, 2);
+                        CmpImm(cpu, 0xa28a, PARASOL);
                         if (Beq(cpu, 0xa28d)) return SkySwitchPressed(cpu);
-                        CmpImm(cpu, 0xa28f, 0x000a);
+                        CmpImm(cpu, 0xa28f, UFO);
                         if (Beq(cpu, 0xa292)) return SkySwitchPressed(cpu);
                         LdaAbs(cpu, 0xa294, VELOCITY_Z);
                         CmpImm(cpu, 0xa297, 0xfdc0);
@@ -4834,7 +4948,7 @@ static RecompReturn SkySwitchLand(CpuState *cpu) {
         }
     }
     GUEST_CALL(JsrBody(cpu, 0xa2e0, SkyChange));
-    return SkySwitchLandChange_a2e3(cpu);
+    return SkySwitchLandChanged(cpu);
 }
 
 /* $82:A2AA */
@@ -4846,12 +4960,12 @@ static RecompReturn SkySwitchPressed(CpuState *cpu) {
     return JumpOut(cpu, 0xa2b6, AT(KdcHleBallLanding));
 }
 
-/* $A2E3 */
-static RecompReturn SkySwitchLandChange_a2e3(CpuState *cpu) {
+/* After SkyChange: a ball without an ability, or with Spark, rolls again. */
+static RecompReturn SkySwitchLandChanged(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xa2e3, PlainOrSpark));
     if (!Bne(cpu, 0xa2e6)) {
         LdxAbs(cpu, 0xa2e8, LIVE_PLAYER);
-        LdaImm(cpu, 0xa2eb, 0x000e);
+        LdaImm(cpu, 0xa2eb, POSE_ROLLING);
         StaAbsX(cpu, 0xa2ee, PLAYER_POSE);
     }
     return JumpOut(cpu, 0xa2f1, AT(KdcHleBallLanding));
@@ -4894,58 +5008,58 @@ static RecompReturn SkyChange(CpuState *cpu) {
     LdaAbs(cpu, 0xa338, IS_NIGHT);
     EorImm(cpu, 0xa33b, 1);
     StaAbs(cpu, 0xa33e, IS_NIGHT);
-    LdaImm(cpu, 0xa341, 0);
-    return GuestResumeOriginal(cpu, 0xa344);  /* switch artwork */
+    LdaImm(cpu, 0xa341, SWITCH_SKY);
+    return GuestResumeOriginal(cpu, 0xa344);  /* SwitchTilesLoad */
 }
 
-/* $A348 */
-static RecompReturn SkyChange_a348(CpuState *cpu) {
+/* After the switch's new tiles are uploaded: start to decode the new sky. */
+static RecompReturn SkyChangeDecode(CpuState *cpu) {
     LdaImm(cpu, 0xa348, 0x006a);
     GUEST_CALL(JslGuest(cpu, 0xa34b, AT(KdcHleSoundEffectPlay)));
-    LdaImm(cpu, 0xa34f, 2);
-    return GuestResumeOriginal(cpu, 0xa352);  /* scenery change */
+    LdaImm(cpu, 0xa34f, BACKDROP_SKY_CHANGE);
+    return GuestResumeOriginal(cpu, 0xa352);  /* BackdropDecodeStart */
 }
 
-/* $A356 */
-static RecompReturn SkyChange_a356(CpuState *cpu) {
+/* Ten frames before the figure. */
+static RecompReturn SkyChangePause(CpuState *cpu) {
     LdaImm(cpu, 0xa356, 0x000a);
     return GuestResumeOriginal(cpu, 0xa359);
 }
 
-/* $A35D */
-static RecompReturn SkyChange_a35d(CpuState *cpu) {
+/* After the pause. */
+static RecompReturn SkyChangeShowFigure(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xa35d, SkyChangeStart));
-    return SkyChange_a360(cpu);
+    return SkyChangeFigureShown(cpu);
 }
 
-/* $A360 */
-static RecompReturn SkyChange_a360(CpuState *cpu) {
+/* The figure clears SKY_CHANGE_STEP when it is done. */
+static RecompReturn SkyChangeFigureShown(CpuState *cpu) {
     IncAbs(cpu, 0xa360, SKY_CHANGE_STEP);
     return GuestResumeOriginal(cpu, 0xa363);
 }
 
-/* $A367 */
-static RecompReturn SkyChangeWait_a367(CpuState *cpu) {
+/* Once a frame until then; then put the sprite tiles of the course back. */
+static RecompReturn SkyChangeWait(CpuState *cpu) {
     LdaAbs(cpu, 0xa367, SKY_CHANGE_STEP);
     if (Bne(cpu, 0xa36a)) return GuestResumeOriginal(cpu, 0xa363);
-    LdaImm(cpu, 0xa36c, 1);
-    return GuestResumeOriginal(cpu, 0xa36f);  /* scene change */
+    LdaImm(cpu, 0xa36c, GRAPHICS_COURSE_PART);
+    return GuestResumeOriginal(cpu, 0xa36f);  /* GraphicsLoad */
 }
 
-/* $A373 */
-static RecompReturn SkyChangeWait_a373(CpuState *cpu) {
-    LdaImm(cpu, 0xa373, 0x0014);
-    return GuestResumeOriginal(cpu, 0xa376);  /* announcement */
+/* After the tiles: the ordinary effect colors. */
+static RecompReturn SkyChangeColorsBack(CpuState *cpu) {
+    LdaImm(cpu, 0xa373, PALETTE_EFFECTS);
+    return GuestResumeOriginal(cpu, 0xa376);  /* PaletteLoad */
 }
 
-/* $A37A */
-static RecompReturn SkyChangeWait_a37a(CpuState *cpu) {
+/* 16 frames more. */
+static RecompReturn SkyChangeLastPause(CpuState *cpu) {
     LdaImm(cpu, 0xa37a, 0x0010);
     return GuestResumeOriginal(cpu, 0xa37d);
 }
 
-/* $A381 */
-static RecompReturn SkyChangeWait_a381(CpuState *cpu) {
+/* After the last pause. */
+static RecompReturn SkyChangeDone(CpuState *cpu) {
     StzAbs(cpu, 0xa381, SKY_CHANGING);
     return Rts(cpu, 0xa384);
 }
@@ -4962,24 +5076,24 @@ static RecompReturn SwitchInside(CpuState *cpu) {
 
 /* $82:A3C0 */
 static RecompReturn SkyChangeStart(CpuState *cpu) {
-    LdaImm(cpu, 0xa3c0, 0x000c);
-    return GuestResumeOriginal(cpu, 0xa3c3);  /* scene change */
+    LdaImm(cpu, 0xa3c0, GRAPHICS_SKY_CHANGE);
+    return GuestResumeOriginal(cpu, 0xa3c3);  /* GraphicsLoad */
 }
 
-/* $A3C7 */
-static RecompReturn SkyChangeStart_a3c7(CpuState *cpu) {
-    LdaImm(cpu, 0xa3c7, 0x0013);
-    return GuestResumeOriginal(cpu, 0xa3ca);  /* announcement */
+/* After the tiles of the sun and the moon: their colors. */
+static RecompReturn SkyChangeStartColors(CpuState *cpu) {
+    LdaImm(cpu, 0xa3c7, PALETTE_SKY_CHANGE);
+    return GuestResumeOriginal(cpu, 0xa3ca);  /* PaletteLoad */
 }
 
-/* $A3CE */
-static RecompReturn SkyChangeStart_a3ce(CpuState *cpu) {
+/* After the colors: create the figure. */
+static RecompReturn SkyChangeStartFigure(CpuState *cpu) {
     LdxImm(cpu, 0xa3ce, 0x00f8);
     LdyImm(cpu, 0xa3d1, 0x0090);
-    LdaImm(cpu, 0xa3d4, 0x0065);
+    LdaImm(cpu, 0xa3d4, TASK_SKY_FIGURE);
     GUEST_CALL(JslGuest(cpu, 0xa3d7, AT(KdcHleTaskCreateScreen)));
     LdaAbs(cpu, 0xa3db, IS_NIGHT);
-    StaAbsY(cpu, 0xa3de, TASK_WORD_B);
+    StaAbsY(cpu, 0xa3de, SKY_FIGURE_NIGHT);
     return Rts(cpu, 0xa3e1);
 }
 
@@ -4987,7 +5101,7 @@ static RecompReturn SkyChangeStart_a3ce(CpuState *cpu) {
 static RecompReturn PlainOrSpark(CpuState *cpu) {
     LdaAbs(cpu, 0xa3e2, ACTIVE_EFFECT);
     if (!Beq(cpu, 0xa3e5)) {
-        CmpImm(cpu, 0xa3e7, 7);
+        CmpImm(cpu, 0xa3e7, SPARK);
     }
     return Rts(cpu, 0xa3ea);
 }
@@ -5020,7 +5134,7 @@ static RecompReturn WaterSwitchLand(CpuState *cpu) {
             }
             IncAbsX(cpu, 0xa42c, PLAYER_ON_FLOOR);
             GUEST_CALL(JsrBody(cpu, 0xa42f, WaterToggle));
-            return WaterSwitchLandHit_a432(cpu);
+            return WaterSwitchLandDone(cpu);
         }
     }
     LdxAbs(cpu, 0xa434, LIVE_PLAYER);
@@ -5028,8 +5142,8 @@ static RecompReturn WaterSwitchLand(CpuState *cpu) {
     return JumpOut(cpu, 0xa43a, AT(KdcHleBallLanding));
 }
 
-/* $A432 */
-static RecompReturn WaterSwitchLandHit_a432(CpuState *cpu) {
+/* After WaterToggle. */
+static RecompReturn WaterSwitchLandDone(CpuState *cpu) {
     Bra(cpu, 0xa432);
     return JumpOut(cpu, 0xa43a, AT(KdcHleBallLanding));
 }
@@ -5043,15 +5157,15 @@ static RecompReturn WaterSwitchRoll(CpuState *cpu) {
         if (Bne(cpu, 0xa449)) return JumpOut(cpu, 0xa459, AT(KdcHleBallRoll));
         IncAbsX(cpu, 0xa44b, PLAYER_ON_FLOOR);
         GUEST_CALL(JsrBody(cpu, 0xa44e, WaterToggle));
-        return WaterSwitchRoll_a451(cpu);
+        return WaterSwitchRollDone(cpu);
     }
     LdxAbs(cpu, 0xa453, LIVE_PLAYER);
     StzAbsX(cpu, 0xa456, PLAYER_ON_FLOOR);
     return JumpOut(cpu, 0xa459, AT(KdcHleBallRoll));
 }
 
-/* $A451 */
-static RecompReturn WaterSwitchRoll_a451(CpuState *cpu) {
+/* After WaterToggle. */
+static RecompReturn WaterSwitchRollDone(CpuState *cpu) {
     Bra(cpu, 0xa451);
     return JumpOut(cpu, 0xa459, AT(KdcHleBallRoll));
 }
@@ -5062,38 +5176,38 @@ static RecompReturn WaterToggle(CpuState *cpu) {
     LdaAbs(cpu, 0xa45d, WATER_OFF);
     EorImm(cpu, 0xa460, 1);
     StaAbs(cpu, 0xa463, WATER_OFF);
-    LdaImm(cpu, 0xa466, 2);
-    return GuestResumeOriginal(cpu, 0xa469);  /* switch artwork */
+    LdaImm(cpu, 0xa466, SWITCH_WATER);
+    return GuestResumeOriginal(cpu, 0xa469);  /* SwitchTilesLoad */
 }
 
-/* $A46D */
-static RecompReturn WaterToggle_a46d(CpuState *cpu) {
+/* After the switch's new tiles are uploaded. */
+static RecompReturn WaterToggleOtherBall(CpuState *cpu) {
     LdaImm(cpu, 0xa46d, 0x006a);
     GUEST_CALL(JslGuest(cpu, 0xa470, AT(KdcHleSoundEffectPlay)));
     LdaAbs(cpu, 0xa474, TWO_PLAYER);
-    if (Beq(cpu, 0xa477)) return WaterFade(cpu);
+    if (Beq(cpu, 0xa477)) return WaterDissolve(cpu);
     LdaAbs(cpu, 0xa479, WATER_OFF);
     if (!Beq(cpu, 0xa47c)) {
         LdxAbs(cpu, 0xa47e, OTHER_PLAYER);
         StzAbsX(cpu, 0xa481, PLAYER_IN_WATER);
         LdaLong(cpu, 0xa484, EFFECT_GRAVITY);
         StaAbsX(cpu, 0xa488, PLAYER_GRAVITY);
-        StzAbsX(cpu, 0xa48b, PLAYER_ANIMATION);
+        StzAbsX(cpu, 0xa48b, PLAYER_HIT_EFFECT_OBJECT);
         LdaImm(cpu, 0xa48e, 0);
         StaAbsX(cpu, 0xa491, PLAYER_EFFECT);
-        StaAbsX(cpu, 0xa494, PLAYER_EFFECT_TIMER);
-        LdaImm(cpu, 0xa497, 0x000e);
+        StaAbsX(cpu, 0xa494, PLAYER_LAST_EFFECT);
+        LdaImm(cpu, 0xa497, POSE_ROLLING);
         StaAbsX(cpu, 0xa49a, PLAYER_POSE);
         StzAbsX(cpu, 0xa49d, PLAYER_REACTION);
         JmpAbs(cpu, 0xa4a0);
-        return WaterFade(cpu);
+        return WaterDissolve(cpu);
     }
     LdxAbs(cpu, 0xa4a3, OTHER_PLAYER);
     LdaAbsX(cpu, 0xa4a6, PLAYER_FLOOR_KIND);
-    CmpImm(cpu, 0xa4a9, 0x0060);
-    if (Bcc(cpu, 0xa4ac)) return WaterFade(cpu);
-    CmpImm(cpu, 0xa4ae, 0x0070);
-    if (Bcs(cpu, 0xa4b1)) return WaterFade(cpu);
+    CmpImm(cpu, 0xa4a9, KIND_WATER);
+    if (Bcc(cpu, 0xa4ac)) return WaterDissolve(cpu);
+    CmpImm(cpu, 0xa4ae, KIND_WATER_END);
+    if (Bcs(cpu, 0xa4b1)) return WaterDissolve(cpu);
     StzAbsX(cpu, 0xa4b3, PLAYER_IN_WATER);
     GUEST_CALL(JslBody(cpu, 0xa4b6, SavedWaterHeight));
     LdxAbs(cpu, 0xa4ba, OTHER_PLAYER);
@@ -5103,88 +5217,89 @@ static RecompReturn WaterToggle_a46d(CpuState *cpu) {
         LdaAbs(cpu, 0xa4c5, WATER_FRACTION);
         CmpAbsX(cpu, 0xa4c8, PLAYER_Z_FRACTION);
     }
-    if (Bcc(cpu, 0xa4cb)) return WaterFade(cpu);
+    if (Bcc(cpu, 0xa4cb)) return WaterDissolve(cpu);
     LdaImm(cpu, 0xa4cd, 1);
     StaAbsX(cpu, 0xa4d0, PLAYER_IN_WATER);
     StaAbsX(cpu, 0xa4d3, PLAYER_AIRBORNE);
     LdaAbs(cpu, 0xa4d6, WATER_FROZEN);
-    if (Beq(cpu, 0xa4d9)) return WaterFade(cpu);
-    LdaImm(cpu, 0xa4db, 0x0015);
-    return GuestResumeOriginal(cpu, 0xa4de);  /* waiting ball */
+    if (Beq(cpu, 0xa4d9)) return WaterDissolve(cpu);
+    LdaImm(cpu, 0xa4db, ICED_IN);
+    return GuestResumeOriginal(cpu, 0xa4de);  /* ReactionStart */
 }
 
-/* $82:A4E2. Fade the water's palette, a step per frame, with an announcement after 20. */
-static RecompReturn WaterFade(CpuState *cpu) {
+/* $82:A4E2. Let the water's tiles vanish or appear pixel by pixel, a step per frame. After 20
+ * steps load the other ball's colors. */
+static RecompReturn WaterDissolve(CpuState *cpu) {
     LdaImm(cpu, 0xa4e2, 0x004a);
     LdxAbs(cpu, 0xa4e5, WATER_OFF);
     if (!Bne(cpu, 0xa4e8)) {
         LdaImm(cpu, 0xa4ea, 0x004b);
     }
     GUEST_CALL(JslGuest(cpu, 0xa4ed, AT(KdcHleSoundEffectPlay)));
-    LdxImm(cpu, 0xa4f1, 0xa538);
+    LdxImm(cpu, 0xa4f1, WATER_DISSOLVE);
     LdyImm(cpu, 0xa4f4, 0x0082);
     LdaAbs(cpu, 0xa4f7, WATER_OFF);
     EorImm(cpu, 0xa4fa, 1);
-    return GuestResumeOriginal(cpu, 0xa4fd);  /* palette fade: start */
+    return GuestResumeOriginal(cpu, 0xa4fd);  /* DissolveStart */
 }
 
-/* $A501 */
-static RecompReturn WaterFade_a501(CpuState *cpu) {
+/* A = the slot of the dissolve. */
+static RecompReturn WaterDissolveStarted(CpuState *cpu) {
     Tax(cpu, 0xa501);
     LdyImm(cpu, 0xa502, 0x0014);
-    return WaterFadeEarly(cpu);
+    return WaterDissolveEarly(cpu);
 }
 
 /* $82:A505 */
-static RecompReturn WaterFadeEarly(CpuState *cpu) {
+static RecompReturn WaterDissolveEarly(CpuState *cpu) {
     Phy(cpu, 0xa505);
     Phx(cpu, 0xa506);
     LdaImm(cpu, 0xa507, 1);
     return GuestResumeOriginal(cpu, 0xa50a);
 }
 
-/* $A50E */
-static RecompReturn WaterFadeEarly_a50e(CpuState *cpu) {
+/* A frame later. */
+static RecompReturn WaterDissolveEarlyStep(CpuState *cpu) {
     Plx(cpu, 0xa50e);
-    return GuestResumeOriginal(cpu, 0xa50f);  /* palette fade: step */
+    return GuestResumeOriginal(cpu, 0xa50f);  /* DissolveStep */
 }
 
-/* $A513 */
-static RecompReturn WaterFadeEarly_a513(CpuState *cpu) {
+/* After the step: 20 of them, then the other ball's colors, which depend on the water. */
+static RecompReturn WaterDissolveEarlyCount(CpuState *cpu) {
     Ply(cpu, 0xa513);
     Dey(cpu, 0xa514);
-    if (Bne(cpu, 0xa515)) return WaterFadeEarly(cpu);
+    if (Bne(cpu, 0xa515)) return WaterDissolveEarly(cpu);
     Phx(cpu, 0xa517);
-    LdaImm(cpu, 0xa518, 3);
+    LdaImm(cpu, 0xa518, PALETTE_BALL_ONE);
     LdxAbs(cpu, 0xa51b, OTHER_PLAYER_INDEX);
     if (!Beq(cpu, 0xa51e)) {
-        LdaImm(cpu, 0xa520, 4);
+        LdaImm(cpu, 0xa520, PALETTE_BALL_TWO);
     }
-    return GuestResumeOriginal(cpu, 0xa523);  /* announcement */
+    return GuestResumeOriginal(cpu, 0xa523);  /* PaletteLoad */
 }
 
-/* $A527 */
-static RecompReturn WaterFadeEarly_a527(CpuState *cpu) {
+/* After the colors. */
+static RecompReturn WaterDissolveColorsLoaded(CpuState *cpu) {
     Plx(cpu, 0xa527);
-    return WaterFadeLate(cpu);
+    return WaterDissolveLate(cpu);
 }
 
 /* $82:A528 */
-static RecompReturn WaterFadeLate(CpuState *cpu) {
+static RecompReturn WaterDissolveLate(CpuState *cpu) {
     Phx(cpu, 0xa528);
     LdaImm(cpu, 0xa529, 1);
     return GuestResumeOriginal(cpu, 0xa52c);
 }
 
-/* $A530 */
-static RecompReturn WaterFadeLate_a530(CpuState *cpu) {
+/* A frame later. */
+static RecompReturn WaterDissolveLateStep(CpuState *cpu) {
     Plx(cpu, 0xa530);
-    return GuestResumeOriginal(cpu, 0xa531);  /* palette fade: step */
+    return GuestResumeOriginal(cpu, 0xa531);  /* DissolveStep */
 }
 
-/* $A535 */
-static RecompReturn WaterFadeLate_a535(CpuState *cpu) {
-    if (Bne(cpu, 0xa535)) return WaterFadeLate(cpu);
+/* After the step: zero when it was the last one. */
+static RecompReturn WaterDissolveLateTest(CpuState *cpu) {
+    if (Bne(cpu, 0xa535)) return WaterDissolveLate(cpu);
     return Rts(cpu, 0xa537);
 }
 
@@ -5203,7 +5318,7 @@ static RecompReturn WaterSwitchInside(CpuState *cpu) {
 /* $82:A55E. Kind 5. */
 static RecompReturn SpikesLand(CpuState *cpu) {
     LdaAbs(cpu, 0xa55e, ACTIVE_EFFECT);
-    CmpImm(cpu, 0xa561, 0x000a);
+    CmpImm(cpu, 0xa561, UFO);
     if (!Beq(cpu, 0xa564)) {
         CompareFloorToBall(cpu, 0xa566);
         if (Bcc(cpu, 0xa574)) return JumpOut(cpu, 0xa5ad, AT(KdcHleBallLanding));
@@ -5216,10 +5331,10 @@ static RecompReturn SpikesLand(CpuState *cpu) {
  * the airborne default too. */
 static RecompReturn SpikesRoll(CpuState *cpu) {
     LdaAbs(cpu, 0xa576, ACTIVE_EFFECT);
-    CmpImm(cpu, 0xa579, 0x000a);
+    CmpImm(cpu, 0xa579, UFO);
     if (!Beq(cpu, 0xa57c)) {
         LdxAbs(cpu, 0xa57e, LIVE_PLAYER);
-        LdaImm(cpu, 0xa581, 0x0013);
+        LdaImm(cpu, 0xa581, FLUNG);
         StaAbsX(cpu, 0xa584, PLAYER_REACTION);
         IncAbsX(cpu, 0xa587, PLAYER_MISSES);
         Txa(cpu, 0xa58a);
@@ -5227,16 +5342,16 @@ static RecompReturn SpikesRoll(CpuState *cpu) {
         StzAbs(cpu, 0xa58f, SPINNING);
         StzAbs(cpu, 0xa592, SPIN_X);
         StzAbs(cpu, 0xa595, SPIN_Y);
-        LdaImm(cpu, 0xa598, 3);
+        LdaImm(cpu, 0xa598, PALETTE_BALL_ONE);
         Clc(cpu, 0xa59b);
         AdcAbs(cpu, 0xa59c, LIVE_PLAYER_INDEX);
-        return GuestResumeOriginal(cpu, 0xa59f);  /* announcement */
+        return GuestResumeOriginal(cpu, 0xa59f);  /* PaletteLoad */
     }
     return JumpOut(cpu, 0xa5ad, AT(KdcHleBallLanding));
 }
 
-/* $A5A3 */
-static RecompReturn SpikesRoll_a5a3(CpuState *cpu) {
+/* After the ball's ordinary colors are loaded. */
+static RecompReturn SpikesHit(CpuState *cpu) {
     LdaImm(cpu, 0xa5a3, 0x006f);
     StaAbs(cpu, 0xa5a6, CONTACT_SOUND);
     GUEST_CALL(JslGuest(cpu, 0xa5a9, AT(KdcHleObstacleImpactEffect)));
@@ -5248,7 +5363,7 @@ static RecompReturn SpikesRoll_a5a3(CpuState *cpu) {
 /* $82:A5B1. Kinds $18-$1B. */
 static RecompReturn BoosterLand(CpuState *cpu) {
     LdaAbs(cpu, 0xa5b1, ACTIVE_EFFECT);
-    CmpImm(cpu, 0xa5b4, 0x000a);
+    CmpImm(cpu, 0xa5b4, UFO);
     if (!Beq(cpu, 0xa5b7)) {
         CompareFloorToBall(cpu, 0xa5b9);
         if (!Bcc(cpu, 0xa5c7)) {
@@ -5271,7 +5386,7 @@ static RecompReturn BoosterLand(CpuState *cpu) {
 /* $82:A5E6 */
 static RecompReturn BoosterRoll(CpuState *cpu) {
     LdaAbs(cpu, 0xa5e6, ACTIVE_EFFECT);
-    CmpImm(cpu, 0xa5e9, 0x000a);
+    CmpImm(cpu, 0xa5e9, UFO);
     if (!Beq(cpu, 0xa5ec)) {
         GUEST_CALL(JsrBody(cpu, 0xa5ee, BoosterTest));
         if (Beq(cpu, 0xa5f1)) return Boost(cpu);
@@ -5288,19 +5403,19 @@ static RecompReturn Boost(CpuState *cpu) {
         IncAbsX(cpu, 0xa602, PLAYER_ON_FLOOR);
         LdaImm(cpu, 0xa605, 0x0011);
         StaAbs(cpu, 0xa608, CONTACT_SOUND);
-        LdaImm(cpu, 0xa60b, 0x003d);
+        LdaImm(cpu, 0xa60b, TASK_BOOSTER_STARS);
         GUEST_CALL(JslGuest(cpu, 0xa60e, AT(KdcHleTaskCreate)));
         LdaAbs(cpu, 0xa612, LIVE_PLAYER);
         StaAbsY(cpu, 0xa615, TASK_PLAYER);
     }
     LdaAbs(cpu, 0xa618, FLOOR_KIND);
     Sec(cpu, 0xa61b);
-    SbcImm(cpu, 0xa61c, 0x0018);
+    SbcImm(cpu, 0xa61c, KIND_BOOSTER);
     CmpImm(cpu, 0xa61f, 4);
     if (Bcs(cpu, 0xa622)) return GuestResumeOriginal(cpu, 0xa622);  /* hangs */
     AslA(cpu, 0xa624);
     Tax(cpu, 0xa625);
-    switch (JmpTableX(cpu, 0xa626, 0xa629)) {
+    switch (JmpTableX(cpu, 0xa626, BOOSTER_CASES)) {
     case 0xa631: return BoostMinusY(cpu);
     case 0xa65a: return BoostPlusX(cpu);
     case 0xa644: return BoostPlusY(cpu);
@@ -5385,9 +5500,9 @@ static RecompReturn BoosterTest(CpuState *cpu) {
     LdyImm(cpu, 0xa692, 0);
     if (!WithinCell(cpu, 0xa695, 0x2800, 0xdfff, 0x2800, 0xdfff)) return BoosterTestOff(cpu);
     LdaAbs(cpu, 0xa6af, ACTIVE_EFFECT);
-    CmpImm(cpu, 0xa6b2, 1);
+    CmpImm(cpu, 0xa6b2, STONE);
     if (Beq(cpu, 0xa6b5)) return BoosterTestOff(cpu);
-    CmpImm(cpu, 0xa6b7, 4);
+    CmpImm(cpu, 0xa6b7, NEEDLE);
     if (Beq(cpu, 0xa6ba)) return BoosterTestOff(cpu);
     Iny(cpu, 0xa6bc);
     Bra(cpu, 0xa6bd);
@@ -5491,7 +5606,7 @@ static RecompReturn ArrowApply(CpuState *cpu) {
         IncAbsX(cpu, 0xa7bf, PLAYER_ON_FLOOR);
         LdaAbs(cpu, 0xa7c2, FLOOR_KIND);
         Sec(cpu, 0xa7c5);
-        SbcImm(cpu, 0xa7c6, 0x0014);
+        SbcImm(cpu, 0xa7c6, KIND_ARROW);
         GUEST_CALL(JslGuest(cpu, 0xa7c9, AT(KdcHleObstacleArrowTurn)));
         StopSpin(cpu, 0xa7cd);
         LdaImm(cpu, 0xa7d6, 0x000c);
@@ -5505,6 +5620,7 @@ static RecompReturn ArrowApply(CpuState *cpu) {
 /* $82:A7DD. Kinds $10-$13, flowing water. In the air the pull depends on the vertical
  * speed. */
 static RecompReturn CurrentLand(CpuState *cpu) {
+    enum { FULL_PULL = 0x02, FULL_PULL_FROM = 0x04 };
     CompareFloorToBall(cpu, 0xa7dd);
     if (!Bcs(cpu, 0xa7eb)) {
         JmpAbs(cpu, 0xa7ed);
@@ -5518,33 +5634,33 @@ static RecompReturn CurrentLand(CpuState *cpu) {
         } else {
             LdxImm(cpu, 0xa7fe, 0);
             LdaAbs(cpu, 0xa801, ACTIVE_EFFECT);
-            CmpImm(cpu, 0xa804, 6);
+            CmpImm(cpu, 0xa804, WHEEL);
             if (!Bne(cpu, 0xa807)) {
                 LdxImm(cpu, 0xa809, 2);
                 LdaImm(cpu, 0xa80c, 0x0100);
                 StaAbs(cpu, 0xa80f, FRICTION);
             }
             LdaLongX(cpu, 0xa812, CURRENT_PULL);
-            StaDp(cpu, 0xa816, 0x02);
+            StaDp(cpu, 0xa816, FULL_PULL);
             LdaLongX(cpu, 0xa818, CURRENT_PULL_MIN);
-            StaDp(cpu, 0xa81c, 0x04);
-            LdxDp(cpu, 0xa81e, 0x02);
+            StaDp(cpu, 0xa81c, FULL_PULL_FROM);
+            LdxDp(cpu, 0xa81e, FULL_PULL);
             LdaAbs(cpu, 0xa820, VELOCITY_Z);
             GUEST_CALL(JslGuest(cpu, 0xa823, AT(KdcHleMultiplySignedByByte)));
             LdaAbs(cpu, 0xa827, PRODUCT_MID);
-            CmpDp(cpu, 0xa82a, 0x04);
+            CmpDp(cpu, 0xa82a, FULL_PULL_FROM);
             if (!Bcc(cpu, 0xa82c)) {
-                LdaDp(cpu, 0xa82e, 0x02);
+                LdaDp(cpu, 0xa82e, FULL_PULL);
             }
-            StaDp(cpu, 0xa830, 0x00);
+            StaDp(cpu, 0xa830, CURRENT_FORCE);
             LdaAbs(cpu, 0xa832, FLOOR_KIND);
             Sec(cpu, 0xa835);
-            SbcImm(cpu, 0xa836, 0x0010);
+            SbcImm(cpu, 0xa836, KIND_CURRENT);
             CmpImm(cpu, 0xa839, 4);
             if (Bcs(cpu, 0xa83c)) return GuestResumeOriginal(cpu, 0xa83c);  /* hangs */
             AslA(cpu, 0xa83e);
             Tax(cpu, 0xa83f);
-            switch (JmpTableX(cpu, 0xa840, 0xa843)) {
+            switch (JmpTableX(cpu, 0xa840, CURRENT_LAND_CASES)) {
             case 0xa869: return CurrentLandMinusY(cpu);
             case 0xa84b: return CurrentLandPlusX(cpu);
             case 0xa85f: return CurrentLandPlusY(cpu);
@@ -5558,7 +5674,7 @@ static RecompReturn CurrentLand(CpuState *cpu) {
 /* $82:A84B */
 static RecompReturn CurrentLandPlusX(CpuState *cpu) {
     LdaAbs(cpu, 0xa84b, VELOCITY_X);
-    AdcDp(cpu, 0xa84e, 0x00);
+    AdcDp(cpu, 0xa84e, CURRENT_FORCE);
     StaAbs(cpu, 0xa850, VELOCITY_X);
     Bra(cpu, 0xa853);
     return CurrentLanded(cpu);
@@ -5567,7 +5683,7 @@ static RecompReturn CurrentLandPlusX(CpuState *cpu) {
 /* $82:A855 */
 static RecompReturn CurrentLandMinusX(CpuState *cpu) {
     LdaAbs(cpu, 0xa855, VELOCITY_X);
-    SbcDp(cpu, 0xa858, 0x00);
+    SbcDp(cpu, 0xa858, CURRENT_FORCE);
     StaAbs(cpu, 0xa85a, VELOCITY_X);
     Bra(cpu, 0xa85d);
     return CurrentLanded(cpu);
@@ -5576,7 +5692,7 @@ static RecompReturn CurrentLandMinusX(CpuState *cpu) {
 /* $82:A85F */
 static RecompReturn CurrentLandPlusY(CpuState *cpu) {
     LdaAbs(cpu, 0xa85f, VELOCITY_Y);
-    AdcDp(cpu, 0xa862, 0x00);
+    AdcDp(cpu, 0xa862, CURRENT_FORCE);
     StaAbs(cpu, 0xa864, VELOCITY_Y);
     Bra(cpu, 0xa867);
     return CurrentLanded(cpu);
@@ -5585,7 +5701,7 @@ static RecompReturn CurrentLandPlusY(CpuState *cpu) {
 /* $82:A869 */
 static RecompReturn CurrentLandMinusY(CpuState *cpu) {
     LdaAbs(cpu, 0xa869, VELOCITY_Y);
-    SbcDp(cpu, 0xa86c, 0x00);
+    SbcDp(cpu, 0xa86c, CURRENT_FORCE);
     StaAbs(cpu, 0xa86e, VELOCITY_Y);
     return CurrentLanded(cpu);
 }
@@ -5594,7 +5710,7 @@ static RecompReturn CurrentLandMinusY(CpuState *cpu) {
 static RecompReturn CurrentLanded(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0xa871, AT(KdcHleBallHeadingUpdate)));
     LdaAbs(cpu, 0xa875, ACTIVE_EFFECT);
-    CmpImm(cpu, 0xa878, 6);
+    CmpImm(cpu, 0xa878, WHEEL);
     if (!Beq(cpu, 0xa87b)) {
         LdaLong(cpu, 0xa87d, CURRENT_BOUNCE_SPEED);
         StaAbs(cpu, 0xa881, BOUNCE_SPEED);
@@ -5616,12 +5732,12 @@ static RecompReturn CurrentRoll(CpuState *cpu) {
         if (!Beq(cpu, 0xa8a0)) {
             LdaAbs(cpu, 0xa8a2, FLOOR_KIND);
             Sec(cpu, 0xa8a5);
-            SbcImm(cpu, 0xa8a6, 0x0010);
+            SbcImm(cpu, 0xa8a6, KIND_CURRENT);
             CmpImm(cpu, 0xa8a9, 4);
             if (Bcs(cpu, 0xa8ac)) return GuestResumeOriginal(cpu, 0xa8ac);  /* hangs */
             AslA(cpu, 0xa8ae);
             Tax(cpu, 0xa8af);
-            switch (JmpTableX(cpu, 0xa8b0, 0xa8b3)) {
+            switch (JmpTableX(cpu, 0xa8b0, CURRENT_ROLL_CASES)) {
             case 0xa8f0: return CurrentMinusY(cpu);
             case 0xa8bb: return CurrentPlusX(cpu);
             case 0xa8e2: return CurrentPlusY(cpu);
@@ -5700,23 +5816,24 @@ static RecompReturn CurrentMinusY(CpuState *cpu) {
 
 /* $82:A90F. A = the pull and FRICTION = the drag for an angle A against the heading. */
 static RecompReturn CurrentForce(CpuState *cpu) {
-    StaDp(cpu, 0xa90f, 0x00);
+    enum { ANGLE = 0x00, OLD_FRICTION = 0xb0, PULL = 0xb6 };
+    StaDp(cpu, 0xa90f, ANGLE);
     LdaAbs(cpu, 0xa911, HEADING);
     Sec(cpu, 0xa914);
-    SbcDp(cpu, 0xa915, 0x00);
+    SbcDp(cpu, 0xa915, ANGLE);
     NegateIfMinus(cpu, 0xa917);
     CmpImm(cpu, 0xa91d, 0x00b4);
     if (!Bcc(cpu, 0xa920)) {
-        StaDp(cpu, 0xa922, 0x00);
+        StaDp(cpu, 0xa922, ANGLE);
         LdaImm(cpu, 0xa924, 0x0168);
         Sec(cpu, 0xa927);
-        SbcDp(cpu, 0xa928, 0x00);
+        SbcDp(cpu, 0xa928, ANGLE);
     }
     Tay(cpu, 0xa92a);
     LdxAbs(cpu, 0xa92b, ACTIVE_EFFECT);
-    CpxImm(cpu, 0xa92e, 2);
+    CpxImm(cpu, 0xa92e, PARASOL);
     if (!Beq(cpu, 0xa931)) {
-        CpxImm(cpu, 0xa933, 6);
+        CpxImm(cpu, 0xa933, WHEEL);
         if (Bne(cpu, 0xa936)) return CurrentForceAt(cpu);
         LdxImm(cpu, 0xa938, 0x0018);
         GUEST_CALL(JslGuest(cpu, 0xa93b, AT(KdcHleMultiplySigned)));
@@ -5725,14 +5842,14 @@ static RecompReturn CurrentForce(CpuState *cpu) {
         Bra(cpu, 0xa945);
     } else {
         LdxAbs(cpu, 0xa947, FRICTION);
-        StxDp(cpu, 0xa94a, 0xb0);
+        StxDp(cpu, 0xa94a, OLD_FRICTION);
         GUEST_CALL(JsrBody(cpu, 0xa94c, CurrentForceAt));
-        StaDp(cpu, 0xa94f, 0xb6);
+        StaDp(cpu, 0xa94f, PULL);
         Txa(cpu, 0xa951);
         Clc(cpu, 0xa952);
-        AdcDp(cpu, 0xa953, 0xb0);
+        AdcDp(cpu, 0xa953, OLD_FRICTION);
         Tax(cpu, 0xa955);
-        LdaDp(cpu, 0xa956, 0xb6);
+        LdaDp(cpu, 0xa956, PULL);
         Bra(cpu, 0xa958);
     }
     StxAbs(cpu, 0xa97c, FRICTION);
@@ -5767,7 +5884,7 @@ static RecompReturn WarpLand(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xa980, WarpInside));
     if (!Bmi(cpu, 0xa983)) {
         LdaAbs(cpu, 0xa985, ACTIVE_EFFECT);
-        CmpImm(cpu, 0xa988, 0x000a);
+        CmpImm(cpu, 0xa988, UFO);
         if (Beq(cpu, 0xa98b)) return JumpOut(cpu, 0xa9d7, AT(KdcHleBallLanding));
         CompareFloorToBall(cpu, 0xa98d);
         if (Bcc(cpu, 0xa99b)) return JumpOut(cpu, 0xa9d7, AT(KdcHleBallLanding));
@@ -5791,15 +5908,15 @@ static RecompReturn WarpLand(CpuState *cpu) {
             }
         }
         GUEST_CALL(JsrBody(cpu, 0xa9cc, Warp));
-        return WarpLandGo_a9cf(cpu);
+        return WarpLandDone(cpu);
     }
     LdxAbs(cpu, 0xa9d1, LIVE_PLAYER);
     StzAbsX(cpu, 0xa9d4, PLAYER_ON_WARP);
     return JumpOut(cpu, 0xa9d7, AT(KdcHleBallLanding));
 }
 
-/* $A9CF */
-static RecompReturn WarpLandGo_a9cf(CpuState *cpu) {
+/* After Warp. */
+static RecompReturn WarpLandDone(CpuState *cpu) {
     Bra(cpu, 0xa9cf);
     return JumpOut(cpu, 0xa9d7, AT(KdcHleBallLanding));
 }
@@ -5809,60 +5926,60 @@ static RecompReturn WarpRoll(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xa9db, WarpInside));
     if (!Bmi(cpu, 0xa9de)) {
         LdaAbs(cpu, 0xa9e0, ACTIVE_EFFECT);
-        CmpImm(cpu, 0xa9e3, 0x000a);
+        CmpImm(cpu, 0xa9e3, UFO);
         if (Beq(cpu, 0xa9e6)) return JumpOut(cpu, 0xa9fe, AT(KdcHleBallRoll));
         LdxAbs(cpu, 0xa9e8, LIVE_PLAYER);
         LdaAbsX(cpu, 0xa9eb, PLAYER_ON_WARP);
         if (Bne(cpu, 0xa9ee)) return JumpOut(cpu, 0xa9fe, AT(KdcHleBallRoll));
         IncAbsX(cpu, 0xa9f0, PLAYER_ON_WARP);
         GUEST_CALL(JsrBody(cpu, 0xa9f3, Warp));
-        return WarpRoll_a9f6(cpu);
+        return WarpRollDone(cpu);
     }
     LdxAbs(cpu, 0xa9f8, LIVE_PLAYER);
     StzAbsX(cpu, 0xa9fb, PLAYER_ON_WARP);
     return JumpOut(cpu, 0xa9fe, AT(KdcHleBallRoll));
 }
 
-/* $A9F6 */
-static RecompReturn WarpRoll_a9f6(CpuState *cpu) {
+/* After Warp. */
+static RecompReturn WarpRollDone(CpuState *cpu) {
     Bra(cpu, 0xa9f6);
     return JumpOut(cpu, 0xa9fe, AT(KdcHleBallRoll));
 }
 
 /* $82:AA02. $B0-$B7 launch the ball the way they face; $B8 and $B9 do not. */
 static RecompReturn Warp(CpuState *cpu) {
-    LdaImm(cpu, 0xaa02, 0x007e);
-    StaDp(cpu, 0xaa05, 0x02);
-    StaDp(cpu, 0xaa07, 0x06);
+    LdaImm(cpu, 0xaa02, WRAM_BANK);
+    StaDp(cpu, 0xaa05, WARP_COLUMNS + 2);
+    StaDp(cpu, 0xaa07, WARP_ROWS + 2);
     LdaAbs(cpu, 0xaa09, FLOOR_KIND);
-    CmpImm(cpu, 0xaa0c, 0x00b4);
+    CmpImm(cpu, 0xaa0c, KIND_WARP_TWO);
     if (!Bcc(cpu, 0xaa0f)) {
-        CmpImm(cpu, 0xaa11, 0x00b8);
+        CmpImm(cpu, 0xaa11, KIND_WARP_PLAIN);
         if (Bcc(cpu, 0xaa14)) return WarpPairTwo(cpu);
-        CmpImm(cpu, 0xaa16, 0x00b8);
+        CmpImm(cpu, 0xaa16, KIND_WARP_PLAIN);
         if (Beq(cpu, 0xaa19)) return WarpPlainOne(cpu);
         Bra(cpu, 0xaa1b);
     } else {
-        LdaImm(cpu, 0xaa1d, 0xb6fc);
-        StaDp(cpu, 0xaa20, 0x00);
-        LdaImm(cpu, 0xaa22, 0xb706);
-        StaDp(cpu, 0xaa25, 0x04);
+        LdaImm(cpu, 0xaa1d, WARP_A_X);
+        StaDp(cpu, 0xaa20, WARP_COLUMNS);
+        LdaImm(cpu, 0xaa22, WARP_A_Y);
+        StaDp(cpu, 0xaa25, WARP_ROWS);
         GUEST_CALL(JsrBody(cpu, 0xaa27, WarpMove));
-        return Warp_aa2a(cpu);
+        return WarpLaunchOne(cpu);
     }
-    LdaImm(cpu, 0xaa63, 0xb732);
-    StaDp(cpu, 0xaa66, 0x00);
-    LdaImm(cpu, 0xaa68, 0xb73c);
-    StaDp(cpu, 0xaa6b, 0x04);
+    LdaImm(cpu, 0xaa63, WARP_D_X);
+    StaDp(cpu, 0xaa66, WARP_COLUMNS);
+    LdaImm(cpu, 0xaa68, WARP_D_Y);
+    StaDp(cpu, 0xaa6b, WARP_ROWS);
     Bra(cpu, 0xaa6d);
     return WarpMove(cpu);
 }
 
-/* $AA2A */
-static RecompReturn Warp_aa2a(CpuState *cpu) {
+/* After WarpMove, for $B0-$B3. */
+static RecompReturn WarpLaunchOne(CpuState *cpu) {
     LdaAbs(cpu, 0xaa2a, FLOOR_KIND);
     Sec(cpu, 0xaa2d);
-    SbcImm(cpu, 0xaa2e, 0x00b0);
+    SbcImm(cpu, 0xaa2e, KIND_WARP);
     Pha(cpu, 0xaa31);
     GUEST_CALL(JslGuest(cpu, 0xaa32, AT(KdcHleObstacleArrowTurn)));
     Pla(cpu, 0xaa36);
@@ -5872,19 +5989,19 @@ static RecompReturn Warp_aa2a(CpuState *cpu) {
 
 /* $82:AA3A */
 static RecompReturn WarpPairTwo(CpuState *cpu) {
-    LdaImm(cpu, 0xaa3a, 0xb70e);
-    StaDp(cpu, 0xaa3d, 0x00);
-    LdaImm(cpu, 0xaa3f, 0xb718);
-    StaDp(cpu, 0xaa42, 0x04);
+    LdaImm(cpu, 0xaa3a, WARP_B_X);
+    StaDp(cpu, 0xaa3d, WARP_COLUMNS);
+    LdaImm(cpu, 0xaa3f, WARP_B_Y);
+    StaDp(cpu, 0xaa42, WARP_ROWS);
     GUEST_CALL(JsrBody(cpu, 0xaa44, WarpMove));
-    return WarpPairTwo_aa47(cpu);
+    return WarpLaunchTwo(cpu);
 }
 
-/* $AA47 */
-static RecompReturn WarpPairTwo_aa47(CpuState *cpu) {
+/* After WarpMove, for $B4-$B7. */
+static RecompReturn WarpLaunchTwo(CpuState *cpu) {
     LdaAbs(cpu, 0xaa47, FLOOR_KIND);
     Sec(cpu, 0xaa4a);
-    SbcImm(cpu, 0xaa4b, 0x00b4);
+    SbcImm(cpu, 0xaa4b, KIND_WARP_TWO);
     Pha(cpu, 0xaa4e);
     GUEST_CALL(JslGuest(cpu, 0xaa4f, AT(KdcHleObstacleArrowTurn)));
     Pla(cpu, 0xaa53);
@@ -5894,10 +6011,10 @@ static RecompReturn WarpPairTwo_aa47(CpuState *cpu) {
 
 /* $82:AA57 */
 static RecompReturn WarpPlainOne(CpuState *cpu) {
-    LdaImm(cpu, 0xaa57, 0xb720);
-    StaDp(cpu, 0xaa5a, 0x00);
-    LdaImm(cpu, 0xaa5c, 0xb72a);
-    StaDp(cpu, 0xaa5f, 0x04);
+    LdaImm(cpu, 0xaa57, WARP_C_X);
+    StaDp(cpu, 0xaa5a, WARP_COLUMNS);
+    LdaImm(cpu, 0xaa5c, WARP_C_Y);
+    StaDp(cpu, 0xaa5f, WARP_ROWS);
     Bra(cpu, 0xaa61);
     return WarpMove(cpu);
 }
@@ -5950,8 +6067,8 @@ static RecompReturn WarpMove(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0xaac3);
 }
 
-/* $AAC7 */
-static RecompReturn WarpMove_aac7(CpuState *cpu) {
+/* Ten frames later: hide the ball and put it on the floor of the other warp. */
+static RecompReturn WarpArrive(CpuState *cpu) {
     LdxAbs(cpu, 0xaac7, LIVE_PLAYER);
     LdaImm(cpu, 0xaaca, 0xffff);
     StaAbsX(cpu, 0xaacd, SPRITE_FRAME_A);
@@ -5961,7 +6078,7 @@ static RecompReturn WarpMove_aac7(CpuState *cpu) {
     StaAbs(cpu, 0xaad9, Z_FRACTION);
     LdaAbs(cpu, 0xaadc, FLOOR_LEVEL);
     StaAbs(cpu, 0xaadf, Z_LEVEL);
-    LdaImm(cpu, 0xaae2, 0x003f);
+    LdaImm(cpu, 0xaae2, TASK_WARP_VANISH);
     GUEST_CALL(JslGuest(cpu, 0xaae5, AT(KdcHleTaskCreateWorld)));
     LdaAbs(cpu, 0xaae9, LIVE_PLAYER);
     StaAbsY(cpu, 0xaaec, TASK_PLAYER);
@@ -5993,15 +6110,15 @@ static RecompReturn WarpMove_aac7(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0xab36);
 }
 
-/* $AB3A */
-static RecompReturn WarpWaitReady_ab3a(CpuState *cpu) {
+/* Once a frame until the first effect allows it. */
+static RecompReturn WarpWaitReady(CpuState *cpu) {
     LdaAbs(cpu, 0xab3a, WARP_READY);
     if (Beq(cpu, 0xab3d)) return GuestResumeOriginal(cpu, 0xab36);
     return GuestResumeOriginal(cpu, 0xab3f);
 }
 
-/* $AB43 */
-static RecompReturn WarpScroll_ab43(CpuState *cpu) {
+/* Once a frame: scroll to the other warp, then show the second effect. */
+static RecompReturn WarpScroll(CpuState *cpu) {
     LdaAbs(cpu, 0xab43, BALL_PICTURE_X);
     LdxAbs(cpu, 0xab46, BALL_PICTURE_Y);
     GUEST_CALL(JslGuest(cpu, 0xab49, AT(KdcHleCameraEase)));
@@ -6016,7 +6133,7 @@ static RecompReturn WarpScroll_ab43(CpuState *cpu) {
     SbcAbs(cpu, 0xab62, BALL_PICTURE_Y);
     StaAbsX(cpu, 0xab65, SPRITE_Y_A);
     StaAbsX(cpu, 0xab68, SPRITE_Y_B);
-    LdaImm(cpu, 0xab6b, 0x0040);
+    LdaImm(cpu, 0xab6b, TASK_WARP_APPEAR);
     GUEST_CALL(JslGuest(cpu, 0xab6e, AT(KdcHleTaskCreateWorld)));
     LdaAbs(cpu, 0xab72, LIVE_PLAYER);
     StaAbsY(cpu, 0xab75, TASK_PLAYER);
@@ -6026,12 +6143,12 @@ static RecompReturn WarpScroll_ab43(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0xab82);
 }
 
-/* $AB86 */
-static RecompReturn WarpScroll_ab86(CpuState *cpu) {
+/* 26 frames later: show the ball. A ball that is not on turn needs the camera to go back. */
+static RecompReturn WarpShowBall(CpuState *cpu) {
     LdxAbs(cpu, 0xab86, LIVE_PLAYER);
     LdaAbsX(cpu, 0xab89, PLAYER_LAYER);
     StaAbsX(cpu, 0xab8c, SPRITE_FRAME_A);
-    LdaAbsX(cpu, 0xab8f, SAVED_LAYER_B);
+    LdaAbsX(cpu, 0xab8f, SHADOW_SHAPE);
     StaAbsX(cpu, 0xab92, SPRITE_FRAME_B);
     StzAbsX(cpu, 0xab95, PLAYER_HIDDEN);
     LdxAbs(cpu, 0xab98, LIVE_PLAYER);
@@ -6043,16 +6160,16 @@ static RecompReturn WarpScroll_ab86(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0xaba9);
 }
 
-/* $ABA7 */
-static RecompReturn WarpScroll_aba7(CpuState *cpu) {
+/* 20 frames later. */
+static RecompReturn WarpDone(CpuState *cpu) {
     Bra(cpu, 0xaba7);
     StzAbs(cpu, 0xabbf, WARPING);
     GUEST_CALL(JsrBody(cpu, 0xabc2, ResumePausedTasks));
     return Rts(cpu, 0xabc5);
 }
 
-/* $ABAD */
-static RecompReturn WarpScrollBack_abad(CpuState *cpu) {
+/* Once a frame, until the camera is back at the ball on turn. */
+static RecompReturn WarpScrollBack(CpuState *cpu) {
     LdyAbs(cpu, 0xabad, TURN_PLAYER);
     LdaAbsY(cpu, 0xabb0, PLAYER_VIEW_X);
     LdxAbsY(cpu, 0xabb3, PLAYER_VIEW_Y);
@@ -6067,15 +6184,15 @@ static RecompReturn WarpScrollBack_abad(CpuState *cpu) {
 /* $82:ABC6. Y = a random entry other than A, by a permutation of the rest. */
 static RecompReturn WarpPick(CpuState *cpu) {
     LdxImm(cpu, 0xabc6, 0x0082);
-    StxDp(cpu, 0xabc9, 0xbe);
-    LdxDp(cpu, 0xabcb, 0x08);
+    StxDp(cpu, 0xabc9, PICK_LIST + 2);
+    LdxDp(cpu, 0xabcb, WARP_COUNT);
     Dex(cpu, 0xabcd);
-    StxDp(cpu, 0xabce, 0xba);
+    StxDp(cpu, 0xabce, LAST_WARP);
     CmpImm(cpu, 0xabd0, 4);
     if (Bcs(cpu, 0xabd3)) return GuestResumeOriginal(cpu, 0xabd3);  /* hangs */
     AslA(cpu, 0xabd5);
     Tax(cpu, 0xabd6);
-    switch (JmpTableX(cpu, 0xabd7, 0xabda)) {
+    switch (JmpTableX(cpu, 0xabd7, WARP_PICK_CASES)) {
     case 0xabe2: return PickNot0(cpu);
     case 0xabe7: return PickNot1(cpu);
     case 0xabec: return PickNot2(cpu);
@@ -6085,41 +6202,41 @@ static RecompReturn WarpPick(CpuState *cpu) {
 
 /* $82:ABE2 */
 static RecompReturn PickNot0(CpuState *cpu) {
-    LdaImm(cpu, 0xabe2, 0xac0c);
+    LdaImm(cpu, 0xabe2, PICKS_NOT_0);
     Bra(cpu, 0xabe5);
     return PickRandom(cpu);
 }
 
 /* $82:ABE7 */
 static RecompReturn PickNot1(CpuState *cpu) {
-    LdaImm(cpu, 0xabe7, 0xac1c);
+    LdaImm(cpu, 0xabe7, PICKS_NOT_1);
     Bra(cpu, 0xabea);
     return PickRandom(cpu);
 }
 
 /* $82:ABEC */
 static RecompReturn PickNot2(CpuState *cpu) {
-    LdaImm(cpu, 0xabec, 0xac2c);
+    LdaImm(cpu, 0xabec, PICKS_NOT_2);
     Bra(cpu, 0xabef);
     return PickRandom(cpu);
 }
 
 /* $82:ABF1 */
 static RecompReturn PickNot3(CpuState *cpu) {
-    LdaImm(cpu, 0xabf1, 0xac3c);
+    LdaImm(cpu, 0xabf1, PICKS_NOT_3);
     return PickRandom(cpu);
 }
 
 /* $82:ABF4 */
 static RecompReturn PickRandom(CpuState *cpu) {
-    StaDp(cpu, 0xabf4, 0xbc);
+    StaDp(cpu, 0xabf4, PICK_LIST);
     do {
         GUEST_CALL(JslGuest(cpu, 0xabf6, AT(KdcHleRandom)));
         AndImm(cpu, 0xabfa, 0x000f);
         Tay(cpu, 0xabfd);
-        LdaDpLongY(cpu, 0xabfe, 0xbc);
+        LdaDpLongY(cpu, 0xabfe, PICK_LIST);
         AndImm(cpu, 0xac00, 7);
-        CmpDp(cpu, 0xac03, 0xba);
+        CmpDp(cpu, 0xac03, LAST_WARP);
         if (Beq(cpu, 0xac05)) break;
     } while (Bcs(cpu, 0xac07));
     AslA(cpu, 0xac09);
@@ -6173,7 +6290,7 @@ static RecompReturn ResumePausedTasks(CpuState *cpu) {
 
 /* $82:AD13 */
 static RecompReturn CupBallTask(CpuState *cpu) {
-    LdaImm(cpu, 0xad13, 0x004b);
+    LdaImm(cpu, 0xad13, TASK_CUP_PART);
     GUEST_CALL(JslGuest(cpu, 0xad16, AT(KdcHleTaskCreateWorld)));
     StyAbs(cpu, 0xad1a, CUP_BALL_TASK);
     LdxAbs(cpu, 0xad1d, LAST_FOE_TASK);
@@ -6183,15 +6300,16 @@ static RecompReturn CupBallTask(CpuState *cpu) {
     StaAbsY(cpu, 0xad29, TASK_SCREEN_Y);
     LdaImm(cpu, 0xad2c, 7);
     StaAbs(cpu, 0xad2f, BALL_PRIORITY);
-    StaAbs(cpu, 0xad32, BALL_PRIORITY_NEXT);
+    StaAbs(cpu, 0xad32, SHADOW_PRIORITY);
     return Rtl(cpu, 0xad35);
 }
 
 /* $82:AD36. Kind 8, the cup. */
 static RecompReturn CupRoll(CpuState *cpu) {
+    enum { ABS_VELOCITY_X = 0x00 };
     GUEST_CALL(JsrBody(cpu, 0xad36, CupNear));
     LdaAbs(cpu, 0xad39, ACTIVE_EFFECT);
-    CmpImm(cpu, 0xad3c, 0x000a);
+    CmpImm(cpu, 0xad3c, UFO);
     if (!Bne(cpu, 0xad3f)) {
         LdaAbs(cpu, 0xad41, UFO_CONTACT);
         if (Beq(cpu, 0xad44)) return JumpOut(cpu, 0xad8a, AT(KdcHleBallRoll));
@@ -6207,11 +6325,11 @@ static RecompReturn CupRoll(CpuState *cpu) {
     if (!Beq(cpu, 0xad5c)) {
         LdaAbs(cpu, 0xad5e, VELOCITY_X);
         NegateIfMinus(cpu, 0xad61);
-        StaDp(cpu, 0xad67, 0x00);
+        StaDp(cpu, 0xad67, ABS_VELOCITY_X);
         LdaAbs(cpu, 0xad69, VELOCITY_Y);
         NegateIfMinus(cpu, 0xad6c);
         Clc(cpu, 0xad72);
-        AdcDp(cpu, 0xad73, 0x00);
+        AdcDp(cpu, 0xad73, ABS_VELOCITY_X);
         CmpImm(cpu, 0xad75, 0x0300);
         if (Bcc(cpu, 0xad78)) return CupRollPulled(cpu);
     }
@@ -6235,7 +6353,7 @@ static RecompReturn CupFly(CpuState *cpu) {
         JmpAbs(cpu, 0xad96);
     } else {
         LdaAbs(cpu, 0xad99, ACTIVE_EFFECT);
-        CmpImm(cpu, 0xad9c, 0x000a);
+        CmpImm(cpu, 0xad9c, UFO);
         if (!Bne(cpu, 0xad9f)) {
             StzAbs(cpu, 0xada1, CUP_DEPTH);
             LdaAbs(cpu, 0xada4, UFO_CONTACT);
@@ -6308,6 +6426,7 @@ static RecompReturn CupFlyOver(CpuState *cpu) {
 
 /* $82:ADB9 */
 static RecompReturn CupFlyDepth(CpuState *cpu) {
+    enum { CATCH_FRACTION = 0x02, CATCH_LEVEL = 0x04 };
     CmpImm(cpu, 0xadb9, 0x5000);
     if (!Beq(cpu, 0xadbc)) {
         CompareLong(cpu, 0xadbe, Z_LEVEL, FLOOR_LEVEL, Z_FRACTION, FLOOR_FRACTION);
@@ -6318,13 +6437,13 @@ static RecompReturn CupFlyDepth(CpuState *cpu) {
         LdaAbs(cpu, 0xadd7, FLOOR_LEVEL);
         StaAbs(cpu, 0xadda, Z_LEVEL);
         LdaAbs(cpu, 0xaddd, ACTIVE_EFFECT);
-        CmpImm(cpu, 0xade0, 0x000a);
+        CmpImm(cpu, 0xade0, UFO);
         if (!Bne(cpu, 0xade3)) {
             LdaLong(cpu, 0xade5, SLOPE_ACCELERATIONS);
             StaAbs(cpu, 0xade9, GRAVITY);
             LdxAbs(cpu, 0xadec, LIVE_PLAYER);
             IncAbsX(cpu, 0xadef, PLAYER_MISSES);
-            LdaImm(cpu, 0xadf2, 0x000e);
+            LdaImm(cpu, 0xadf2, POSE_ROLLING);
             StaAbsX(cpu, 0xadf5, PLAYER_POSE);
             LdaImm(cpu, 0xadf8, 0);
             StaAbs(cpu, 0xadfb, BALL_LAYER);
@@ -6336,14 +6455,14 @@ static RecompReturn CupFlyDepth(CpuState *cpu) {
     LdaAbs(cpu, 0xae08, FLOOR_FRACTION);
     Clc(cpu, 0xae0b);
     AdcLong(cpu, 0xae0c, CUP_CATCH_HEIGHT);
-    StaDp(cpu, 0xae10, 0x02);
+    StaDp(cpu, 0xae10, CATCH_FRACTION);
     LdaAbs(cpu, 0xae12, FLOOR_LEVEL);
     AdcImm(cpu, 0xae15, 0);
-    StaDp(cpu, 0xae18, 0x04);
-    LdaDp(cpu, 0xae1a, 0x04);
+    StaDp(cpu, 0xae18, CATCH_LEVEL);
+    LdaDp(cpu, 0xae1a, CATCH_LEVEL);
     CmpAbs(cpu, 0xae1c, Z_LEVEL);
     if (!Bne(cpu, 0xae1f)) {
-        LdaDp(cpu, 0xae21, 0x02);
+        LdaDp(cpu, 0xae21, CATCH_FRACTION);
         CmpAbs(cpu, 0xae23, Z_FRACTION);
     }
     if (!Bcs(cpu, 0xae26)) {
@@ -6371,13 +6490,14 @@ static RecompReturn CupFlyDepth(CpuState *cpu) {
 
 /* $82:AF09 */
 static RecompReturn CupLipBounce(CpuState *cpu) {
+    enum { ABS_VELOCITY_X = 0x00 };
     LdaAbs(cpu, 0xaf09, VELOCITY_X);
     NegateIfMinus(cpu, 0xaf0c);
-    StaDp(cpu, 0xaf12, 0x00);
+    StaDp(cpu, 0xaf12, ABS_VELOCITY_X);
     LdaAbs(cpu, 0xaf14, VELOCITY_Y);
     NegateIfMinus(cpu, 0xaf17);
     Clc(cpu, 0xaf1d);
-    AdcDp(cpu, 0xaf1e, 0x00);
+    AdcDp(cpu, 0xaf1e, ABS_VELOCITY_X);
     Tax(cpu, 0xaf20);
     LdaLong(cpu, 0xaf21, CUP_LIP_LIFT);
     GUEST_CALL(JslGuest(cpu, 0xaf25, AT(KdcHleMultiplyMixed)));
@@ -6423,6 +6543,7 @@ static RecompReturn CupPull(CpuState *cpu) {
 /* $82:AFE9. Lower the floor by the cup's depth under the ball, and return it: $5000 in the
  * center. */
 static RecompReturn CupDepthAt(CpuState *cpu) {
+    enum { ROW_OFFSET = 0x00, DEPTH = 0x00 };
     LdaAbs(cpu, 0xafe9, Y_FRACTION);
     if (!Bpl(cpu, 0xafec)) {
         EorImm(cpu, 0xafee, 0xffff);
@@ -6432,7 +6553,7 @@ static RecompReturn CupDepthAt(CpuState *cpu) {
     LsrA(cpu, 0xaff3);
     LsrA(cpu, 0xaff4);
     AndImm(cpu, 0xaff5, 0x07c0);
-    StaDp(cpu, 0xaff8, 0x00);
+    StaDp(cpu, 0xaff8, ROW_OFFSET);
     LdaAbs(cpu, 0xaffa, X_FRACTION);
     if (!Bpl(cpu, 0xaffd)) {
         EorImm(cpu, 0xafff, 0xffff);
@@ -6441,18 +6562,18 @@ static RecompReturn CupDepthAt(CpuState *cpu) {
     AndImm(cpu, 0xb003, 0x00fc);
     LsrA(cpu, 0xb006);
     Clc(cpu, 0xb007);
-    AdcDp(cpu, 0xb008, 0x00);
+    AdcDp(cpu, 0xb008, ROW_OFFSET);
     Tax(cpu, 0xb00a);
     LdaLongX(cpu, 0xb00b, CUP_DEPTHS);
-    StaDp(cpu, 0xb00f, 0x00);
+    StaDp(cpu, 0xb00f, DEPTH);
     LdaAbs(cpu, 0xb011, FLOOR_FRACTION);
     Sec(cpu, 0xb014);
-    SbcDp(cpu, 0xb015, 0x00);
+    SbcDp(cpu, 0xb015, DEPTH);
     StaAbs(cpu, 0xb017, FLOOR_FRACTION);
     LdaAbs(cpu, 0xb01a, FLOOR_LEVEL);
     SbcImm(cpu, 0xb01d, 0);
     StaAbs(cpu, 0xb020, FLOOR_LEVEL);
-    LdyDp(cpu, 0xb023, 0x00);
+    LdyDp(cpu, 0xb023, DEPTH);
     Tya(cpu, 0xb025);
     return Rtl(cpu, 0xb026);
 }
@@ -6462,9 +6583,9 @@ static RecompReturn CupEffectEnd(CpuState *cpu) {
     LdaLong(cpu, 0xb027, SLOPE_ACCELERATIONS);
     StaAbs(cpu, 0xb02b, GRAVITY);
     LdaAbs(cpu, 0xb02e, LAST_EFFECT);
-    CmpImm(cpu, 0xb031, 2);
+    CmpImm(cpu, 0xb031, PARASOL);
     if (!Beq(cpu, 0xb034)) {
-        CmpImm(cpu, 0xb036, 0x0010);
+        CmpImm(cpu, 0xb036, FROZEN);
         if (Bne(cpu, 0xb039)) return Rts(cpu, 0xb047);
     }
     LdxAbs(cpu, 0xb03b, LIVE_PLAYER);
@@ -6513,10 +6634,10 @@ static RecompReturn CupNearHeight(CpuState *cpu) {
     LdaAbsX(cpu, 0xb085, PLAYER_ON_FLOOR);
     if (!Bne(cpu, 0xb088)) {
         IncAbsX(cpu, 0xb08a, PLAYER_ON_FLOOR);
-        LdxAbs(cpu, 0xb08d, CUP_FLAG_TASK);
+        LdxAbs(cpu, 0xb08d, GOAL_STAR_TASK);
         LdaAbs(cpu, 0xb090, LIVE_PLAYER);
-        StaAbsX(cpu, 0xb093, TASK_WORD_A);
-        IncAbsX(cpu, 0xb096, TASK_WORD_B);
+        StaAbsX(cpu, 0xb093, GOAL_STAR_PLAYER);
+        IncAbsX(cpu, 0xb096, GOAL_STAR_TOUCHED);
     }
     return Rts(cpu, 0xb099);
 }
@@ -6559,93 +6680,95 @@ static RecompReturn HudEventHurt(CpuState *cpu) {
 
 /* ---- For the aiming code and the hole setup ---------------------------------------- */
 
-/* $82:8EBE. X:A = square of the distance from the ball to ($00, $02), in 1/256 cells. */
+/* $82:8EBE. X:A = square of the distance from the ball to (TARGET_X, TARGET_Y). */
 static RecompReturn SquaredDistance(CpuState *cpu) {
-    LdaDp(cpu, 0x8ebe, 0x00);
+    enum { SQUARE_X = 0x04 };
+    LdaDp(cpu, 0x8ebe, TARGET_X);
     Sec(cpu, 0x8ec0);
     SbcAbs(cpu, 0x8ec1, X_FRACTION + 1);
     NegateIfMinus(cpu, 0x8ec4);
-    StaDp(cpu, 0x8eca, 0x00);
+    StaDp(cpu, 0x8eca, TARGET_X);
     Tax(cpu, 0x8ecc);
     GUEST_CALL(JslGuest(cpu, 0x8ecd, AT(KdcHleMultiplyUnsigned)));
     LdaAbs(cpu, 0x8ed1, PRODUCT);
-    StaDp(cpu, 0x8ed4, 0x04);
+    StaDp(cpu, 0x8ed4, SQUARE_X);
     LdaAbs(cpu, 0x8ed6, PRODUCT_HIGH);
-    StaDp(cpu, 0x8ed9, 0x06);
-    LdaDp(cpu, 0x8edb, 0x02);
+    StaDp(cpu, 0x8ed9, SQUARE_X + 2);
+    LdaDp(cpu, 0x8edb, TARGET_Y);
     Sec(cpu, 0x8edd);
     SbcAbs(cpu, 0x8ede, Y_FRACTION + 1);
     NegateIfMinus(cpu, 0x8ee1);
-    StaDp(cpu, 0x8ee7, 0x02);
+    StaDp(cpu, 0x8ee7, TARGET_Y);
     Tax(cpu, 0x8ee9);
     GUEST_CALL(JslGuest(cpu, 0x8eea, AT(KdcHleMultiplyUnsigned)));
     LdaAbs(cpu, 0x8eee, PRODUCT);
     Clc(cpu, 0x8ef1);
-    AdcDp(cpu, 0x8ef2, 0x04);
+    AdcDp(cpu, 0x8ef2, SQUARE_X);
     Tax(cpu, 0x8ef4);
-    LdaDp(cpu, 0x8ef5, 0x06);
+    LdaDp(cpu, 0x8ef5, SQUARE_X + 2);
     AdcAbs(cpu, 0x8ef7, PRODUCT_HIGH);
     return Rts(cpu, 0x8efa);
 }
 
 /* $82:8E41. While the hole has no cup, the nearest foe left stands in for its position. */
 static RecompReturn NearestFoe(CpuState *cpu) {
+    enum { OBJECT = 0x0a, LEAST_DISTANCE = 0x0c, NEAREST_OBJECT = 0x10 };
     LdxAbs(cpu, 0x8e41, LAST_FOE_TASK);
     if (Bpl(cpu, 0x8e44)) return Rtl(cpu, 0x8ebd);
     LdaImm(cpu, 0x8e46, 0xffff);
-    StaDp(cpu, 0x8e49, 0x0c);                    /* $0C-$0F: least distance */
-    StaDp(cpu, 0x8e4b, 0x0e);
-    StaDp(cpu, 0x8e4d, 0x10);                    /* its object */
+    StaDp(cpu, 0x8e49, LEAST_DISTANCE);
+    StaDp(cpu, 0x8e4b, LEAST_DISTANCE + 2);
+    StaDp(cpu, 0x8e4d, NEAREST_OBJECT);
     LdxImm(cpu, 0x8e4f, 0);
     for (;;) {
-        StxDp(cpu, 0x8e52, 0x0a);
+        StxDp(cpu, 0x8e52, OBJECT);
         LdaAbsX(cpu, 0x8e54, OBJECT_KIND);
         if (Bmi(cpu, 0x8e57)) break;
-        CmpImm(cpu, 0x8e59, 0x0040);
+        CmpImm(cpu, 0x8e59, KIND_FOE);
         if (!Bcc(cpu, 0x8e5c)) {
-            CmpImm(cpu, 0x8e5e, 0x0058);
+            CmpImm(cpu, 0x8e5e, KIND_FOE_END);
             if (Bcc(cpu, 0x8e61)) {
                 Txy(cpu, 0x8e85);
                 LdxAbsY(cpu, 0x8e86, OBJECT_TASK);
-                LdaAbsX(cpu, 0x8e89, TASK_WORD_A);
-                CmpImm(cpu, 0x8e8c, 2);
+                LdaAbsX(cpu, 0x8e89, FOE_HIT_BY);
+                CmpImm(cpu, 0x8e8c, NOBODY);
                 if (!Bne(cpu, 0x8e8f)) {
                     Tyx(cpu, 0x8e91);
                     LdaAbsX(cpu, 0x8e92, OBJECT_X);
                     Xba(cpu, 0x8e95);
                     OraImm(cpu, 0x8e96, 0x0080);
-                    StaDp(cpu, 0x8e99, 0x00);
+                    StaDp(cpu, 0x8e99, TARGET_X);
                     LdaAbsX(cpu, 0x8e9b, OBJECT_Y);
                     Xba(cpu, 0x8e9e);
                     OraImm(cpu, 0x8e9f, 0x0080);
-                    StaDp(cpu, 0x8ea2, 0x02);
+                    StaDp(cpu, 0x8ea2, TARGET_Y);
                     GUEST_CALL(JsrBody(cpu, 0x8ea4, SquaredDistance));
-                    CmpDp(cpu, 0x8ea7, 0x0e);
+                    CmpDp(cpu, 0x8ea7, LEAST_DISTANCE + 2);
                     bool nearer;
                     if (Beq(cpu, 0x8ea9)) {
-                        CpxDp(cpu, 0x8eaf, 0x0c);
+                        CpxDp(cpu, 0x8eaf, LEAST_DISTANCE);
                         nearer = !Bcs(cpu, 0x8eb1);
                     } else {
                         nearer = !Bcs(cpu, 0x8eab);
                         if (nearer) Bra(cpu, 0x8ead);
                     }
                     if (nearer) {
-                        StaDp(cpu, 0x8eb3, 0x0e);
-                        StxDp(cpu, 0x8eb5, 0x0c);
-                        LdaDp(cpu, 0x8eb7, 0x0a);
-                        StaDp(cpu, 0x8eb9, 0x10);
+                        StaDp(cpu, 0x8eb3, LEAST_DISTANCE + 2);
+                        StxDp(cpu, 0x8eb5, LEAST_DISTANCE);
+                        LdaDp(cpu, 0x8eb7, OBJECT);
+                        StaDp(cpu, 0x8eb9, NEAREST_OBJECT);
                         Bra(cpu, 0x8ebb);
                     }
                 }
             }
         }
-        LdxDp(cpu, 0x8e63, 0x0a);
+        LdxDp(cpu, 0x8e63, OBJECT);
         Inx(cpu, 0x8e65);
         Inx(cpu, 0x8e66);
         CpxImm(cpu, 0x8e67, 0x0022);
         if (!Bcc(cpu, 0x8e6a)) break;
     }
-    LdxDp(cpu, 0x8e6c, 0x10);
+    LdxDp(cpu, 0x8e6c, NEAREST_OBJECT);
     LdaAbsX(cpu, 0x8e6e, OBJECT_X);
     StaAbs(cpu, 0x8e71, CUP_X_CELL);
     LdaAbsX(cpu, 0x8e74, OBJECT_Y);
@@ -6666,29 +6789,30 @@ static RecompReturn BeltHalfFar(CpuState *cpu) {
 /* $82:ACBF. Find the tee, the first cell of kind $0C or $C3. Its index is negative if the
  * course has none. */
 static RecompReturn FindTee(CpuState *cpu) {
+    enum { COLUMNS = 0x00, ROWS = 0x02, COLUMN = 0x04, ROW = 0x06 };
     LdaAbs(cpu, 0xacbf, COURSE_WIDTH);
-    StaDp(cpu, 0xacc2, 0x00);
+    StaDp(cpu, 0xacc2, COLUMNS);
     LdaAbs(cpu, 0xacc4, COURSE_HEIGHT);
-    StaDp(cpu, 0xacc7, 0x02);
-    StzDp(cpu, 0xacc9, 0x04);
-    StzDp(cpu, 0xaccb, 0x06);
+    StaDp(cpu, 0xacc7, ROWS);
+    StzDp(cpu, 0xacc9, COLUMN);
+    StzDp(cpu, 0xaccb, ROW);
     LdxImm(cpu, 0xaccd, 0);
     Sep(cpu, 0xacd0, 0x20);
     for (;;) {
         LdaAbsX(cpu, 0xacd2, CELL_FLOOR_KINDS);
-        CmpImm(cpu, 0xacd5, 0x0c);
+        CmpImm(cpu, 0xacd5, KIND_TEE);
         if (Beq(cpu, 0xacd7)) break;
-        CmpImm(cpu, 0xacd9, 0xc3);
+        CmpImm(cpu, 0xacd9, KIND_TEE_OTHER);
         if (Beq(cpu, 0xacdb)) break;
         Inx(cpu, 0xacdd);
-        IncDp(cpu, 0xacde, 0x04);
-        LdaDp(cpu, 0xace0, 0x04);
-        CmpDp(cpu, 0xace2, 0x00);
+        IncDp(cpu, 0xacde, COLUMN);
+        LdaDp(cpu, 0xace0, COLUMN);
+        CmpDp(cpu, 0xace2, COLUMNS);
         if (Bne(cpu, 0xace4)) continue;
-        StzDp(cpu, 0xace6, 0x04);
-        IncDp(cpu, 0xace8, 0x06);
-        LdaDp(cpu, 0xacea, 0x06);
-        CmpDp(cpu, 0xacec, 0x02);
+        StzDp(cpu, 0xace6, COLUMN);
+        IncDp(cpu, 0xace8, ROW);
+        LdaDp(cpu, 0xacea, ROW);
+        CmpDp(cpu, 0xacec, ROWS);
         if (Bne(cpu, 0xacee)) continue;
         Rep(cpu, 0xacf0, 0x20);
         LdaImm(cpu, 0xacf2, 0xffff);
@@ -6697,9 +6821,9 @@ static RecompReturn FindTee(CpuState *cpu) {
     }
     Rep(cpu, 0xacf9, 0x20);
     StxAbs(cpu, 0xacfb, TEE_CELL);
-    LdaDp(cpu, 0xacfe, 0x04);
+    LdaDp(cpu, 0xacfe, COLUMN);
     StaAbs(cpu, 0xad00, TEE_X);
-    LdaDp(cpu, 0xad03, 0x06);
+    LdaDp(cpu, 0xad03, ROW);
     StaAbs(cpu, 0xad05, TEE_Y);
     LdaAbsX(cpu, 0xad08, CELL_ELEVATIONS);
     AndImm(cpu, 0xad0b, 0x00ff);
@@ -6708,43 +6832,45 @@ static RecompReturn FindTee(CpuState *cpu) {
     return Rtl(cpu, 0xad12);
 }
 
-/* $82:AF90. Start task $5E, twice with two players. Its role is not established. */
+/* $82:AF90. Start the mark that rises from the cup when a hole of a match ends, twice with two
+ * players: at once and 30 frames later. */
 static RecompReturn Tasks5E(CpuState *cpu) {
     LdaAbs(cpu, 0xaf90, TWO_PLAYER);
     if (!Beq(cpu, 0xaf93)) {
-        LdaImm(cpu, 0xaf95, 0x005e);
+        LdaImm(cpu, 0xaf95, TASK_CUP_REWARD);
         GUEST_CALL(JslGuest(cpu, 0xaf98, AT(KdcHleTaskCreate)));
         LdaImm(cpu, 0xaf9c, 0);
-        StaAbsY(cpu, 0xaf9f, TASK_WORD_B);
+        StaAbsY(cpu, 0xaf9f, REWARD_DELAY);
     }
-    LdaImm(cpu, 0xafa2, 0x005e);
+    LdaImm(cpu, 0xafa2, TASK_CUP_REWARD);
     GUEST_CALL(JslGuest(cpu, 0xafa5, AT(KdcHleTaskCreate)));
     LdaImm(cpu, 0xafa9, 0x001e);
-    StaAbsY(cpu, 0xafac, TASK_WORD_B);
+    StaAbsY(cpu, 0xafac, REWARD_DELAY);
     return Rtl(cpu, 0xafaf);
 }
 
 /* $82:AFB0. A = direction from the ball to the cup. */
 static RecompReturn CupDirection(CpuState *cpu) {
+    enum { BALL_PLACE = 0xb0 };                   /* Y, then X, in 1/256 cells */
     LdxAbs(cpu, 0xafb0, Y_CELL);
     LdaAbs(cpu, 0xafb3, Y_FRACTION);
     GUEST_CALL(JslGuest(cpu, 0xafb6, AT(KdcHleRoundToByte)));
-    StaDp(cpu, 0xafba, 0xb0);
+    StaDp(cpu, 0xafba, BALL_PLACE);
     LdxAbs(cpu, 0xafbc, CUP_Y_CELL);
     LdaAbs(cpu, 0xafbf, CUP_Y_FRACTION);
     GUEST_CALL(JslGuest(cpu, 0xafc2, AT(KdcHleRoundToByte)));
     Sec(cpu, 0xafc6);
-    SbcDp(cpu, 0xafc7, 0xb0);
+    SbcDp(cpu, 0xafc7, BALL_PLACE);
     Pha(cpu, 0xafc9);
     LdxAbs(cpu, 0xafca, X_CELL);
     LdaAbs(cpu, 0xafcd, X_FRACTION);
     GUEST_CALL(JslGuest(cpu, 0xafd0, AT(KdcHleRoundToByte)));
-    StaDp(cpu, 0xafd4, 0xb0);
+    StaDp(cpu, 0xafd4, BALL_PLACE);
     LdxAbs(cpu, 0xafd6, CUP_X_CELL);
     LdaAbs(cpu, 0xafd9, CUP_X_FRACTION);
     GUEST_CALL(JslGuest(cpu, 0xafdc, AT(KdcHleRoundToByte)));
     Sec(cpu, 0xafe0);
-    SbcDp(cpu, 0xafe1, 0xb0);
+    SbcDp(cpu, 0xafe1, BALL_PLACE);
     Plx(cpu, 0xafe3);
     GUEST_CALL(JslGuest(cpu, 0xafe4, AT(KdcHleDirection)));
     return Rtl(cpu, 0xafe8);
@@ -6755,9 +6881,9 @@ static RecompReturn OverWater(CpuState *cpu) {
     LdaAbs(cpu, 0xc85f, WATER_OFF);
     if (!Bne(cpu, 0xc862)) {
         LdaAbs(cpu, 0xc864, FLOOR_KIND);
-        CmpImm(cpu, 0xc867, 0x0060);
+        CmpImm(cpu, 0xc867, KIND_WATER);
         if (!Bcc(cpu, 0xc86a)) {
-            CmpImm(cpu, 0xc86c, 0x0070);
+            CmpImm(cpu, 0xc86c, KIND_WATER_END);
             if (!Bcs(cpu, 0xc86f)) {
                 Sec(cpu, 0xc871);
                 return Rtl(cpu, 0xc872);
@@ -6848,56 +6974,56 @@ static RecompReturn OverWater(CpuState *cpu) {
     X(0x82a9db, 3, WarpRoll) \
     X(0x82ad36, 3, CupRoll) \
     X(0x82ad8e, 3, CupFly) \
-    X(0x82897a, 3, FoeTouch_897a) \
-    X(0x828a67, 2, FoeCollect_8a67) \
-    X(0x828a87, 2, FoeCollect_8a87) \
-    X(0x828abc, 2, FoeToStar_8abc) \
-    X(0x828be1, 2, CupAppear_8be1) \
-    X(0x828be9, 2, CupAppear_8be9) \
-    X(0x828bf0, 2, CupAppear_8bf0) \
-    X(0x828bfc, 2, CupAppear_8bfc) \
-    X(0x828c0f, 2, CupAppear_8c0f) \
-    X(0x828c25, 2, CupSceneWait_8c25) \
-    X(0x828c43, 2, CupSceneReturn_8c43) \
-    X(0x828ce2, 2, CupSceneFlashWait_8ce2) \
-    X(0x828d03, 2, CupSceneOpen_8d03) \
-    X(0x828d46, 2, CupSceneOpen_8d46) \
-    X(0x828d93, 2, CupSceneScrollStep_8d93) \
-    X(0x828de6, 2, RouletteFrame_8de6) \
-    X(0x82a1a0, 3, SpinnerSwitchRollHit_a1a0) \
-    X(0x82a1ec, 3, SpinnerSwitchLandHit_a1ec) \
-    X(0x82a2e3, 3, SkySwitchLandChange_a2e3) \
-    X(0x82a348, 2, SkyChange_a348) \
-    X(0x82a356, 2, SkyChange_a356) \
-    X(0x82a35d, 2, SkyChange_a35d) \
-    X(0x82a360, 2, SkyChange_a360) \
-    X(0x82a367, 2, SkyChangeWait_a367) \
-    X(0x82a373, 2, SkyChangeWait_a373) \
-    X(0x82a37a, 2, SkyChangeWait_a37a) \
-    X(0x82a381, 2, SkyChangeWait_a381) \
-    X(0x82a3c7, 2, SkyChangeStart_a3c7) \
-    X(0x82a3ce, 2, SkyChangeStart_a3ce) \
-    X(0x82a432, 3, WaterSwitchLandHit_a432) \
-    X(0x82a451, 3, WaterSwitchRoll_a451) \
-    X(0x82a46d, 2, WaterToggle_a46d) \
-    X(0x82a4e2, 2, WaterFade) \
-    X(0x82a501, 2, WaterFade_a501) \
-    X(0x82a50e, 2, WaterFadeEarly_a50e) \
-    X(0x82a513, 2, WaterFadeEarly_a513) \
-    X(0x82a527, 2, WaterFadeEarly_a527) \
-    X(0x82a530, 2, WaterFadeLate_a530) \
-    X(0x82a535, 2, WaterFadeLate_a535) \
-    X(0x82a5a3, 3, SpikesRoll_a5a3) \
-    X(0x82a9cf, 3, WarpLandGo_a9cf) \
-    X(0x82a9f6, 3, WarpRoll_a9f6) \
-    X(0x82aa2a, 2, Warp_aa2a) \
-    X(0x82aa47, 2, WarpPairTwo_aa47) \
-    X(0x82aac7, 2, WarpMove_aac7) \
-    X(0x82ab3a, 2, WarpWaitReady_ab3a) \
-    X(0x82ab43, 2, WarpScroll_ab43) \
-    X(0x82ab86, 2, WarpScroll_ab86) \
-    X(0x82aba7, 2, WarpScroll_aba7) \
-    X(0x82abad, 2, WarpScrollBack_abad)
+    X(0x82897a, 3, FoeTouchCollected) \
+    X(0x828a67, 2, FoeTakeAbility) \
+    X(0x828a87, 2, FoeAbilityTaken) \
+    X(0x828abc, 2, FoeStarsCounted) \
+    X(0x828be1, 2, CupAppearDecodeWait) \
+    X(0x828be9, 2, CupAppearScrolled) \
+    X(0x828bf0, 2, CupAppearTilesLoaded) \
+    X(0x828bfc, 2, CupAppearFlashed) \
+    X(0x828c0f, 2, CupAppearOpened) \
+    X(0x828c25, 2, CupSceneWaitAgain) \
+    X(0x828c43, 2, CupSceneReturnAgain) \
+    X(0x828ce2, 2, CupSceneFlashWait) \
+    X(0x828d03, 2, CupSceneOpenTasks) \
+    X(0x828d46, 2, CupSceneOpenSound) \
+    X(0x828d93, 2, CupSceneScrollStep) \
+    X(0x828de6, 2, RouletteButtonTest) \
+    X(0x82a1a0, 3, SpinnerSwitchRollHit) \
+    X(0x82a1ec, 3, SpinnerSwitchLandHit) \
+    X(0x82a2e3, 3, SkySwitchLandChanged) \
+    X(0x82a348, 2, SkyChangeDecode) \
+    X(0x82a356, 2, SkyChangePause) \
+    X(0x82a35d, 2, SkyChangeShowFigure) \
+    X(0x82a360, 2, SkyChangeFigureShown) \
+    X(0x82a367, 2, SkyChangeWait) \
+    X(0x82a373, 2, SkyChangeColorsBack) \
+    X(0x82a37a, 2, SkyChangeLastPause) \
+    X(0x82a381, 2, SkyChangeDone) \
+    X(0x82a3c7, 2, SkyChangeStartColors) \
+    X(0x82a3ce, 2, SkyChangeStartFigure) \
+    X(0x82a432, 3, WaterSwitchLandDone) \
+    X(0x82a451, 3, WaterSwitchRollDone) \
+    X(0x82a46d, 2, WaterToggleOtherBall) \
+    X(0x82a4e2, 2, WaterDissolve) \
+    X(0x82a501, 2, WaterDissolveStarted) \
+    X(0x82a50e, 2, WaterDissolveEarlyStep) \
+    X(0x82a513, 2, WaterDissolveEarlyCount) \
+    X(0x82a527, 2, WaterDissolveColorsLoaded) \
+    X(0x82a530, 2, WaterDissolveLateStep) \
+    X(0x82a535, 2, WaterDissolveLateTest) \
+    X(0x82a5a3, 3, SpikesHit) \
+    X(0x82a9cf, 3, WarpLandDone) \
+    X(0x82a9f6, 3, WarpRollDone) \
+    X(0x82aa2a, 2, WarpLaunchOne) \
+    X(0x82aa47, 2, WarpLaunchTwo) \
+    X(0x82aac7, 2, WarpArrive) \
+    X(0x82ab3a, 2, WarpWaitReady) \
+    X(0x82ab43, 2, WarpScroll) \
+    X(0x82ab86, 2, WarpShowBall) \
+    X(0x82aba7, 2, WarpDone) \
+    X(0x82abad, 2, WarpScrollBack)
 
 #define WRAPPER(pc, frame, name) \
     static RecompReturn name##Entry(CpuState *cpu) { \

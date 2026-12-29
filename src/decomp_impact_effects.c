@@ -6,8 +6,8 @@
  * of impact and vertical speed, from a flat skip to a high column. The last two tasks belong
  * to the wheel on ice.
  *
- * TASK_PLAYER is the player word (0 or 2) of a ball that hit something, TASK_WORD_B that of
- * a ball in the water.
+ * TASK_PLAYER is the player word (0 or 2) of a ball that hit something, SPLASH_PLAYER that
+ * of a ball in the water.
  *
  * docs/shot-effects.md. */
 #include "decomp_course_scenes.h"
@@ -15,9 +15,13 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
-   WALL_HIT_STAR_X = 0x858d92,
-    WALL_HIT_STAR_Y = 0x858da2, IMPACT_STAR_X = 0x858e1a, IMPACT_STAR_Y = 0x858e3a,
+    /* Task words. */
+    HIT_SIDE = TASK_WORD_B,         /* eighths of a circle, times two */
+    HIT_X = TASK_WORD_B, HIT_Y = TASK_WORD_A, SPLASH_PLAYER = TASK_WORD_B,
+
+    /* Tables. */
+    WALL_HIT_STAR_X = 0x858d92, WALL_HIT_STAR_Y = 0x858da2,
+    IMPACT_STAR_X = 0x858e1a, IMPACT_STAR_Y = 0x858e3a,
 
     /* Values. */
     EFFECT_WHEEL = 6, TASK_IMPACT_STAR = 0x30, TASK_WATER_COLUMN = 0x3a,
@@ -57,8 +61,8 @@ static RecompReturn BallsClashStarTask(CpuState *cpu) {
     return JmlBody(cpu, 0x8d36, KdcHleTaskFree);
 }
 
-/* $85:8D3A: Task $2F, the ball of TASK_PLAYER hits a wall. TASK_WORD_B = the side in eighths
- * of a circle, times two; it picks the offset from the ball. Start the impact star there, or
+/* $85:8D3A: Task $2F, the ball of TASK_PLAYER hits a wall. HIT_SIDE picks the
+ * offset from the ball. Start the impact star there, or
  * ask a running star for one more round, and end. */
 static RecompReturn WallHitStarTask(CpuState *cpu) {
     /* The same choice as for two balls. */
@@ -77,7 +81,7 @@ static RecompReturn WallHitStarTask(CpuState *cpu) {
     StaAbsY(cpu, 0x8d57, TASK_SCREEN_X);
     LdaAbsX(cpu, 0x8d5a, BALL_SPRITE_Y);
     StaAbsY(cpu, 0x8d5d, TASK_SCREEN_Y);
-    LdaAbsY(cpu, 0x8d60, TASK_WORD_B);
+    LdaAbsY(cpu, 0x8d60, HIT_SIDE);
     LdaWordTable(cpu, 0x8d63, WALL_HIT_STAR_Y);
     AddAbsY(cpu, 0x8d69, TASK_SCREEN_Y);
     StaAbsY(cpu, 0x8d6d, TASK_SCREEN_Y);
@@ -97,8 +101,7 @@ static RecompReturn WallHitStarTask(CpuState *cpu) {
 }
 
 /* $85:8DB2: Task $30, the star of a hit: two pictures of 2 frames, once more at a place
- * nearby as long as IMPACT_STAR_REPEATS does not become negative. TASK_WORD_B and
- * TASK_WORD_A keep the place of the hit. */
+ * nearby as long as IMPACT_STAR_REPEATS does not become negative. */
 static RecompReturn ImpactStarTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Remember the place of the hit; repeats are scattered around it. */
@@ -106,9 +109,9 @@ static RecompReturn ImpactStarTask(CpuState *cpu) {
     LdaAbsX(cpu, 0x8db5, BALL_BUCKET);
     StaAbsY(cpu, 0x8db8, TASK_SPRITE_BUCKET);
     LdaAbsY(cpu, 0x8dbb, TASK_SCREEN_X);
-    StaAbsY(cpu, 0x8dbe, TASK_WORD_B);
+    StaAbsY(cpu, 0x8dbe, HIT_X);
     LdaAbsY(cpu, 0x8dc1, TASK_SCREEN_Y);
-    StaAbsY(cpu, 0x8dc4, TASK_WORD_A);
+    StaAbsY(cpu, 0x8dc4, HIT_Y);
     do {
         GUEST_CALL(JsrBody(cpu, 0x8dc7, ImpactStarPlace));
         /* Two pictures of 2 frames. */
@@ -133,20 +136,20 @@ static RecompReturn ImpactStarPlace(CpuState *cpu) {
         GUEST_CALL(JslGuest(cpu, 0x8dfa, AT(KdcHleRandom)));
         AndImm(cpu, 0x8dfe, 0xf);
         LdaWordTable(cpu, 0x8e01, IMPACT_STAR_X);
-        AddAbsY(cpu, 0x8e07, TASK_WORD_B);
+        AddAbsY(cpu, 0x8e07, HIT_X);
         StaAbsY(cpu, 0x8e0b, TASK_SCREEN_X);
         LdaLongX(cpu, 0x8e0e, IMPACT_STAR_Y);
-        AddAbsY(cpu, 0x8e12, TASK_WORD_A);
+        AddAbsY(cpu, 0x8e12, HIT_Y);
         StaAbsY(cpu, 0x8e16, TASK_SCREEN_Y);
     }
     return Rts(cpu, 0x8e19);
 }
 
-/* $85:8E5A: Task $35, the ball of TASK_WORD_B skips on the water at a low height: two
+/* $85:8E5A: Task $35, the ball of SPLASH_PLAYER skips on the water at a low height: two
  * pictures one bucket behind the ball, 11 frames. */
 static RecompReturn WaterSkipLowTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdxAbsY(cpu, 0x8e5a, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8e5a, SPLASH_PLAYER);
     LdaAbsX(cpu, 0x8e5d, BALL_BUCKET);
     IncA(cpu, 0x8e60);
     StaAbsY(cpu, 0x8e61, TASK_SPRITE_BUCKET);
@@ -166,11 +169,11 @@ static RecompReturn WaterSkipLowTask(CpuState *cpu) {
     }
 }
 
-/* $85:8E96: Task $36, the ball of TASK_WORD_B skips on the water at a greater height: three
+/* $85:8E96: Task $36, the ball of SPLASH_PLAYER skips on the water at a greater height: three
  * pictures. The splash starts in the ball's bucket and moves behind it after 3 frames. */
 static RecompReturn WaterSkipHighTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdxAbsY(cpu, 0x8e96, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8e96, SPLASH_PLAYER);
     LdaAbsX(cpu, 0x8e99, BALL_BUCKET);
     StaAbsY(cpu, 0x8e9c, TASK_SPRITE_BUCKET);
     /* At the ball; the splash does not follow it. */
@@ -194,10 +197,10 @@ static RecompReturn WaterSkipHighTask(CpuState *cpu) {
     }
 }
 
-/* $85:8EE7: Task $37, the ball of TASK_WORD_B falls into the water slowly: three pictures. */
+/* $85:8EE7: Task $37, the ball of SPLASH_PLAYER falls into the water slowly: three pictures. */
 static RecompReturn WaterSplashSmallTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdxAbsY(cpu, 0x8ee7, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8ee7, SPLASH_PLAYER);
     LdaAbsX(cpu, 0x8eea, BALL_BUCKET);
     StaAbsY(cpu, 0x8eed, TASK_SPRITE_BUCKET);
     /* At the ball; the splash does not follow it. */
@@ -218,24 +221,24 @@ static RecompReturn WaterSplashSmallTask(CpuState *cpu) {
     }
 }
 
-/* $85:8F2D: Task $39, the ball of TASK_WORD_B falls into the water fast: create the column
+/* $85:8F2D: Task $39, the ball of SPLASH_PLAYER falls into the water fast: create the column
  * (task $3A) for the same ball and go on as the middle splash. */
 static RecompReturn WaterSplashBigTask(CpuState *cpu) {
     LdaImm(cpu, 0x8f2d, TASK_WATER_COLUMN);
     GUEST_CALL(JslGuest(cpu, 0x8f30, AT(KdcHleTaskCreateWorld)));
     /* The column belongs to the same player. */
     LdxDp(cpu, 0x8f34, DP_TASK);
-    LdaAbsX(cpu, 0x8f36, TASK_WORD_B);
-    StaAbsY(cpu, 0x8f39, TASK_WORD_B);
+    LdaAbsX(cpu, 0x8f36, SPLASH_PLAYER);
+    StaAbsY(cpu, 0x8f39, SPLASH_PLAYER);
     Txy(cpu, 0x8f3c);
     return WaterSplashTask(cpu);
 }
 
-/* $85:8F3D: Task $38, the ball of TASK_WORD_B falls into the water at a middle speed: four
+/* $85:8F3D: Task $38, the ball of SPLASH_PLAYER falls into the water at a middle speed: four
  * pictures. Also the second half of the big splash. */
 static RecompReturn WaterSplashTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdxAbsY(cpu, 0x8f3d, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8f3d, SPLASH_PLAYER);
     LdaAbsX(cpu, 0x8f40, BALL_BUCKET);
     StaAbsY(cpu, 0x8f43, TASK_SPRITE_BUCKET);
     /* At the ball; the splash does not follow it. */
@@ -258,11 +261,11 @@ static RecompReturn WaterSplashTask(CpuState *cpu) {
     }
 }
 
-/* $85:8F8C: Task $3A, the high column of water of a big splash at the ball of TASK_WORD_B:
+/* $85:8F8C: Task $3A, the high column of water of a big splash at the ball of SPLASH_PLAYER:
  * seven pictures. */
 static RecompReturn WaterColumnTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdxAbsY(cpu, 0x8f8c, TASK_WORD_B);
+    LdxAbsY(cpu, 0x8f8c, SPLASH_PLAYER);
     LdaAbsX(cpu, 0x8f8f, BALL_BUCKET);
     StaAbsY(cpu, 0x8f92, TASK_SPRITE_BUCKET);
     /* At the ball; the column does not follow it. */
@@ -348,11 +351,11 @@ static RecompReturn WheelIceTrailUpdate(CpuState *cpu) {
     if (!Bne(cpu, 0x908d)) {
         /* Zero: the ball left the ice. */
         LdaAbs(cpu, 0x908f, FLOOR_STATE);
-        if (Bne(cpu, 0x9092)) goto at_909a;
+        if (Bne(cpu, 0x9092)) goto still_on_ice;
     }
     LdyDp(cpu, 0x9094, DP_TASK);
     return JmlBody(cpu, 0x9096, KdcHleTaskFree);
-at_909a:
+still_on_ice:
     /* Follow the ball. */
     LdaAbsX(cpu, 0x909a, BALL_SPRITE_X);
     StaAbsY(cpu, 0x909d, TASK_SCREEN_X);

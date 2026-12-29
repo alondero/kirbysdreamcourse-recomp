@@ -49,9 +49,6 @@ lies in that row it runs at it and falls off the course. A ball in motion knocks
 
 ## Open questions
 
-- `$87:94EC`-`$87:950A`, what a machine does when it was knocked away, was not lifted: it is entered only through a stored
-  address. It moves for 32 frames at the speed of the collision and then vanishes at `$87:950B`. Its address belongs in
-  `recomp/scene_entries.txt`.
 - The table of intervals for the small machines has an entry for each stage, but the index stays zero, so
   only the first is used. Probably a mistake.
 - X on the second pad flips a switch (`TASK_SPEED` of the boss task) that nothing reads.

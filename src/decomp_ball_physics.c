@@ -1,6 +1,6 @@
 /* Ball physics, $81:801C-$81:9C23: one step of one ball.
  *
- * The marshalled player's state is copied into the live record at $D9EC by
+ * The marshalled player's state is copied into the live record by
  * decomp_player_state.c; a step works on that record only. Positions are 16.16
  * fixed point, one unit per course cell or height level. Velocities are 16-bit
  * fractions per step. Side numbers are 0 +Y, 1 -X, 2 -Y and 3 +X.
@@ -13,9 +13,11 @@
 
 #include "decomp_ball_state.h"
 #include "decomp_scene_memory.h"
+#include "decomp_shot_state.h"
 
 /* Bodies that this unit calls directly, for JslBody and JmlBody. */
 enum {
+    THIS_BANK = 0x810000,
     AT_FixedMultiply = AT(KdcHleBallFixedMultiply),
     AT_FixedMultiplyRounded = AT(KdcHleBallFixedMultiplyRounded),
     AT_SurfaceReflect = AT(KdcHleBallSurfaceReflect),
@@ -38,6 +40,13 @@ enum {
     AT_FallOut = AT(KdcHleBallFallOut),
 };
 
+enum {
+
+    /* Code by surface, slope axis, WALL_SIDE and CROSSING. */
+    DIAGONAL_PARTS = 0x9583, STRAIGHT_SLOPES = 0x952a, WALL_CASES = 0x93e2,
+    CROSSING_CASES = 0x983b,
+};
+
 enum {                                           /* direct page */
     HANDLER = 0xbc, SHAPE_INDEX = 0xba, TEMP = 0xb0, FIXED = 0x90, FIXED_HIGH = 0x92,
     SURFACE_INDEX = 0x80, RISE_X = 0x82, RISE_Y = 0x84, RISE_SUM = 0x86,
@@ -55,6 +64,7 @@ enum {                                           /* direct page */
     FROM_X = 0x56, FROM_Y = 0x58, TO_X = 0x5a, TO_Y = 0x5c, PRODUCT_LOW = 0x5e,
 
     /* SeamWalk; a slot is the address of one of the three cells */
+    IN_SLOT = 0x00,                              /* read at the slot in Y */
     SEAM_CURSOR = 0x00, SEAM_CELL_OLD = 0x02, SEAM_CELL_NEW = 0x04, SEAM_CELL_MIDDLE = 0x08,
     THIS_CORNER = 0x06, THIS_SHAPE = 0x0c, THIS_SLOT = 0x10, THIS_SURFACE = 0x14,
     NEXT_CORNER = 0x0a, NEXT_SHAPE = 0x0e, NEXT_SLOT = 0x12, NEXT_SURFACE = 0x16,
@@ -294,7 +304,7 @@ static RecompReturn DiagonalFloor(CpuState *cpu) {
     LdaAbs(cpu, 0x957b, SURFACE);
     AslA(cpu, 0x957e);
     Tax(cpu, 0x957f);
-    const uint16_t target = JmpTableX(cpu, 0x9580, 0x9583);
+    const uint16_t target = JmpTableX(cpu, 0x9580, DIAGONAL_PARTS);
     switch (target) {
     case 0x9597:                                 /* flat; no part gets here */
         LdaImm(cpu, 0x9597, 0);
@@ -354,7 +364,7 @@ static RecompReturn StraightFloor(CpuState *cpu) {
     AndImm(cpu, 0x9522, 0x00ff);
     AslA(cpu, 0x9525);
     Tax(cpu, 0x9526);
-    const uint16_t target = JmpTableX(cpu, 0x9527, 0x952a);
+    const uint16_t target = JmpTableX(cpu, 0x9527, STRAIGHT_SLOPES);
     switch (target) {
     case 0x9534:
         LdaImm(cpu, 0x9534, 0x5a82);
@@ -425,10 +435,10 @@ static RecompReturn CellUpdate(CpuState *cpu) {
             if (!Bmi(cpu, 0x94c0)) {
                 CmpAbs(cpu, 0x94c2, COURSE_HEIGHT);
                 if (!Bcs(cpu, 0x94c5)) {
-                    LdaLongX(cpu, 0x94c7, 0x7e0000u | CELL_ELEVATIONS);
+                    LdaLongX(cpu, 0x94c7, WORK_RAM | CELL_ELEVATIONS);
                     AndImm(cpu, 0x94cb, 0x00ff);
                     StaAbs(cpu, 0x94ce, ELEVATION);
-                    LdaLongX(cpu, 0x94d1, 0x7e0000u | CELL_SHAPES);
+                    LdaLongX(cpu, 0x94d1, WORK_RAM | CELL_SHAPES);
                     AndImm(cpu, 0x94d5, 0x00ff);
                     inside = Bne(cpu, 0x94d8);
                 }
@@ -445,7 +455,7 @@ static RecompReturn CellUpdate(CpuState *cpu) {
         return Rtl(cpu, 0x94ec);
     }
     StaAbs(cpu, 0x94ed, SHAPE);
-    LdaLongX(cpu, 0x94f0, 0x7e0000u | CELL_FLOOR_KINDS);
+    LdaLongX(cpu, 0x94f0, WORK_RAM | CELL_FLOOR_KINDS);
     AndImm(cpu, 0x94f4, 0x00ff);
     StaAbs(cpu, 0x94f7, FLOOR_KIND);
     LdaAbs(cpu, 0x94fa, SHAPE);
@@ -530,13 +540,13 @@ static void AirDrag(CpuState *cpu, uint16_t pc, uint16_t velocity) {
     StaAbs(cpu, (uint16_t)(pc + 0x26), velocity);
 }
 
-/* $81:8805. Effect 10 flies without drag. */
+/* $81:8805. A UFO flies without drag. */
 static RecompReturn AirMove(CpuState *cpu) {
     MoveAxis(cpu, 0x8805, VELOCITY_X, X_FRACTION);
     MoveAxis(cpu, 0x881f, VELOCITY_Y, Y_FRACTION);
     MoveAxis(cpu, 0x8839, VELOCITY_Z, Z_FRACTION);
     LdaAbs(cpu, 0x8853, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x8856, 10);
+    CmpImm(cpu, 0x8856, UFO);
     if (!Bne(cpu, 0x8859)) return Rtl(cpu, 0x885b);
     AirDrag(cpu, 0x885c, VELOCITY_X);
     AirDrag(cpu, 0x8885, VELOCITY_Y);
@@ -645,16 +655,18 @@ static RecompReturn SpawnMark(CpuState *cpu, uint16_t pc, uint16_t type) {
     StaAbsY(cpu, (uint16_t)(pc + 10), TASK_PLAYER);
     return RECOMP_RETURN_NORMAL;
 }
-static void SetMarkWords(CpuState *cpu, uint16_t pc, uint16_t b) {
+static void SetMarkWords(CpuState *cpu, uint16_t pc, uint16_t delay) {
+    enum { MARK_RISE = TASK_WORD_A, MARK_DELAY = TASK_WORD_B };
     LdaImm(cpu, pc, 0xffc0);
-    StaAbsY(cpu, (uint16_t)(pc + 3), TASK_WORD_A);
-    LdaImm(cpu, (uint16_t)(pc + 6), b);
-    StaAbsY(cpu, (uint16_t)(pc + 9), TASK_WORD_B);
+    StaAbsY(cpu, (uint16_t)(pc + 3), MARK_RISE);
+    LdaImm(cpu, (uint16_t)(pc + 6), delay);
+    StaAbsY(cpu, (uint16_t)(pc + 9), MARK_DELAY);
 }
 
 /* $81:9B61. The marks a spinning ball leaves where it bites: one, or a pair on
- * floor kind 4. */
+ * sand. */
 static RecompReturn SpinMarksSpawn(CpuState *cpu) {
+    enum { FLOOR_SAND = 4, TASK_RISING_PUFF = 0x29, TASK_SAND_PUFF = 0x2b };
     LdaAbs(cpu, 0x9b61, VELOCITY_Z);
     CmpImm(cpu, 0x9b64, 0x0080);
     if (Bcc(cpu, 0x9b67)) return Rts(cpu, 0x9bd4);
@@ -672,11 +684,11 @@ static RecompReturn SpinMarksSpawn(CpuState *cpu) {
         LdaAbs(cpu, 0x9b86, SPINNING);
         if (Beq(cpu, 0x9b89)) return Rts(cpu, 0x9bd4);
         LdaAbs(cpu, 0x9b8b, FLOOR_KIND);
-        CmpImm(cpu, 0x9b8e, 4);
+        CmpImm(cpu, 0x9b8e, FLOOR_SAND);
         pair = Beq(cpu, 0x9b91);
     } else {
         LdaAbs(cpu, 0x9b7c, FLOOR_KIND);
-        CmpImm(cpu, 0x9b7f, 4);
+        CmpImm(cpu, 0x9b7f, FLOOR_SAND);
         if (!Beq(cpu, 0x9b82)) {
             Bra(cpu, 0x9b84);
             return Rts(cpu, 0x9bd4);
@@ -684,12 +696,12 @@ static RecompReturn SpinMarksSpawn(CpuState *cpu) {
         pair = false;
     }
     if (!pair) {
-        GUEST_STEP(SpawnMark(cpu, 0x9b93, 0x0029));
+        GUEST_STEP(SpawnMark(cpu, 0x9b93, TASK_RISING_PUFF));
         Bra(cpu, 0x9ba0);
     } else {
-        GUEST_STEP(SpawnMark(cpu, 0x9ba2, 0x002b));
+        GUEST_STEP(SpawnMark(cpu, 0x9ba2, TASK_SAND_PUFF));
         SetMarkWords(cpu, 0x9baf, 0);
-        GUEST_STEP(SpawnMark(cpu, 0x9bbb, 0x002b));
+        GUEST_STEP(SpawnMark(cpu, 0x9bbb, TASK_SAND_PUFF));
         SetMarkWords(cpu, 0x9bc8, 10);
     }
     return Rts(cpu, 0x9bd4);
@@ -726,7 +738,7 @@ static RecompReturn SpinRelease(CpuState *cpu) {
 
 /* ---- Hit stop and contact sound -------------------------------------------------------- */
 
-/* $8C95. Freeze the game for Y frames with the player in pose 12. Buttons used
+/* $8C95. Freeze the game for Y frames with the player in POSE_STOPPED_SHORT. Buttons used
  * meanwhile are collected and handed to the step after it. $8CAC runs a whole
  * frame, so the interpreter makes that call; $8CB0 continues here. */
 static RecompReturn HitStopFrame(CpuState *cpu) {
@@ -734,11 +746,12 @@ static RecompReturn HitStopFrame(CpuState *cpu) {
     return GuestResumeOriginal(cpu, 0x8cac);
 }
 static RecompReturn HitStop(CpuState *cpu) {
+    enum { POSE_STOPPED_SHORT = 12 };
     StaAbs(cpu, 0x8c95, STOP_REASON);
     LdxAbs(cpu, 0x8c98, LIVE_PLAYER);
     LdaAbsX(cpu, 0x8c9b, PLAYER_POSE);
     Pha(cpu, 0x8c9e);
-    LdaImm(cpu, 0x8c9f, 12);
+    LdaImm(cpu, 0x8c9f, POSE_STOPPED_SHORT);
     StaAbsX(cpu, 0x8ca2, PLAYER_POSE);
     StzAbs(cpu, 0x8ca5, STOP_HELD);
     StzAbs(cpu, 0x8ca8, STOP_PRESSED);
@@ -755,8 +768,8 @@ static RecompReturn HitStopFrameDone(CpuState *cpu) {
     Dey(cpu, 0x8cc3);
     if (Bne(cpu, 0x8cc4)) return HitStopFrame(cpu);
     Pla(cpu, 0x8cc6);
-    CmpImm(cpu, 0x8cc7, 13);
-    if (!Beq(cpu, 0x8cca)) LdaImm(cpu, 0x8ccc, 14);
+    CmpImm(cpu, 0x8cc7, POSE_BOUNCING);
+    if (!Beq(cpu, 0x8cca)) LdaImm(cpu, 0x8ccc, POSE_ROLLING);
     LdxAbs(cpu, 0x8ccf, LIVE_PLAYER);
     StaAbsX(cpu, 0x8cd2, PLAYER_POSE);
     LdaAbs(cpu, 0x8cd5, STOP_HELD);
@@ -1183,7 +1196,7 @@ static RecompReturn WallBounce(CpuState *cpu) {
     AslA(cpu, 0x93dd);
     Tax(cpu, 0x93de);
     const unsigned side = cpu->X >> 1;
-    (void)JmpTableX(cpu, 0x93df, 0x93e2);
+    (void)JmpTableX(cpu, 0x93df, WALL_CASES);
     LdaImm(cpu, kSides[side].pc, kSides[side].border);
     StaAbs(cpu, (uint16_t)(kSides[side].pc + 3), kSides[side].axis);
     if (side != 1) Bra(cpu, (uint16_t)(kSides[side].pc + 6));
@@ -1195,11 +1208,11 @@ static void SpinCancel(CpuState *cpu, uint16_t pc) {
     StzAbs(cpu, (uint16_t)(pc + 3), SPIN_Y);
     StzAbs(cpu, (uint16_t)(pc + 6), SPINNING);
 }
-/* Only a ball without an ability, or with ability 7, gets a hit stop. 9 bytes. */
+/* Only a ball without an ability, or with Spark, gets a hit stop. 9 bytes. */
 static bool TakesHitStop(CpuState *cpu, uint16_t pc) {
     LdaAbs(cpu, pc, ACTIVE_EFFECT);
     if (Beq(cpu, (uint16_t)(pc + 3))) return true;
-    CmpImm(cpu, (uint16_t)(pc + 5), 7);
+    CmpImm(cpu, (uint16_t)(pc + 5), SPARK);
     if (Beq(cpu, (uint16_t)(pc + 8))) return true;
     Bra(cpu, (uint16_t)(pc + 10));
     return false;
@@ -1264,7 +1277,7 @@ static RecompReturn LandingContact(CpuState *cpu) {
     LdaAbs(cpu, 0x8931, FLOOR_FRACTION);
     StaAbs(cpu, 0x8934, Z_FRACTION);
     LdaAbs(cpu, 0x8937, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x893a, 10);
+    CmpImm(cpu, 0x893a, UFO);
     if (!Beq(cpu, 0x893d)) {
         LdaAbs(cpu, 0x893f, SURFACE);
         GUEST_CALL(JslBody(cpu, 0x8942, SurfaceReflect));
@@ -1332,9 +1345,9 @@ static RecompReturn LeaveSurface(CpuState *cpu) {
     AdcDp(cpu, 0x8ba4, RISE_SUM);
     StaAbs(cpu, 0x8ba6, VELOCITY_Z);
     LdxAbs(cpu, 0x8ba9, ACTIVE_EFFECT);
-    CpxImm(cpu, 0x8bac, 5);
+    CpxImm(cpu, 0x8bac, TORNADO);
     if (!Bne(cpu, 0x8baf)) {
-        LdxAbs(cpu, 0x8bb1, EFFECT_5_REDUCED);
+        LdxAbs(cpu, 0x8bb1, ABILITY_TIME);
         if (!Beq(cpu, 0x8bb4)) {
             LdxImm(cpu, 0x8bb6, 180);            /* times 180 / 256 */
             GUEST_CALL(JslGuest(cpu, 0x8bb9, AT(KdcHleMultiplySigned)));
@@ -1425,13 +1438,13 @@ static RecompReturn SlopePull(CpuState *cpu, uint16_t pc, uint32_t table,
 
 static RecompReturn SeamTest(CpuState *cpu);
 
-/* $81:8A56. The handler of most floors for a ball on the ground. Effect 10
+/* $81:8A56. The handler of most floors for a ball on the ground. A UFO
  * ignores the floor. ROLL_MODE and ROLL_MODE_TIME come from bank $82: while the
  * mode is not negative the roll is free of friction and slopes, or, in its later
  * part, has far more friction. */
 static RecompReturn Roll(CpuState *cpu) {
     LdaAbs(cpu, 0x8a56, ACTIVE_EFFECT);
-    CmpImm(cpu, 0x8a59, 10);
+    CmpImm(cpu, 0x8a59, UFO);
     if (!Bne(cpu, 0x8a5c)) return Rtl(cpu, 0x8a5e);
     GUEST_CALL(JslBody(cpu, 0x8a5f, SeamTest));
     if (!Bcc(cpu, 0x8a63)) {
@@ -1514,7 +1527,7 @@ static RecompReturn GroundCollide(CpuState *cpu) {
  * surface to leave. */
 static RecompReturn SeamWalk(CpuState *cpu) {
     Sec(cpu, 0x994f);
-    SbcImm(cpu, 0x9950, 0x9a0d);
+    SbcImm(cpu, 0x9950, (uint16_t)SEAM_PATHS);
     StaDp(cpu, 0x9953, SEAM_CURSOR);
     LdaAbs(cpu, 0x9955, OLD_CELL);
     StaDp(cpu, 0x9958, SEAM_CELL_OLD);
@@ -1537,7 +1550,7 @@ static RecompReturn SeamWalk(CpuState *cpu) {
         AndImm(cpu, 0x9974, 0x00ff);
         StaDp(cpu, 0x9977, NEXT_SLOT);
         Tay(cpu, 0x9979);
-        LdxDpY(cpu, 0x997a, 0x00);
+        LdxDpY(cpu, 0x997a, IN_SLOT);
         LdaAbsX(cpu, 0x997c, CELL_SHAPES);
         AndImm(cpu, 0x997f, 0x00ff);
         StaDp(cpu, 0x9982, NEXT_SHAPE);
@@ -1559,7 +1572,7 @@ static RecompReturn SeamWalk(CpuState *cpu) {
         AndImm(cpu, 0x999f, 0x00ff);
         StaDp(cpu, 0x99a2, THIS_SLOT);
         Tay(cpu, 0x99a4);
-        LdxDpY(cpu, 0x99a5, 0x00);
+        LdxDpY(cpu, 0x99a5, IN_SLOT);
         LdaAbsX(cpu, 0x99a7, CELL_SHAPES);
         AndImm(cpu, 0x99aa, 0x00ff);
         StaDp(cpu, 0x99ad, THIS_SHAPE);
@@ -1650,7 +1663,7 @@ static RecompReturn SeamTest(CpuState *cpu) {
     AslA(cpu, 0x9836);
     Tax(cpu, 0x9837);
     const unsigned crossing = cpu->X >> 1;
-    const uint16_t pc = JmpTableX(cpu, 0x9838, 0x983b);
+    const uint16_t pc = JmpTableX(cpu, 0x9838, CROSSING_CASES);
     if (crossing < 4) {
         /* Straight: by the parts of the cells the ball left and entered. */
         LdaAbs(cpu, pc, OLD_ORIENTATION);
@@ -1660,7 +1673,7 @@ static RecompReturn SeamTest(CpuState *cpu) {
         AdcAbs(cpu, (uint16_t)(pc + 0x06), ORIENTATION);
         AslA(cpu, (uint16_t)(pc + 0x09));
         Tax(cpu, (uint16_t)(pc + 0x0a));
-        LdaLongX(cpu, (uint16_t)(pc + 0x0b), 0x810000u | (uint16_t)(pc + 0x12));
+        LdaLongX(cpu, (uint16_t)(pc + 0x0b), THIS_BANK | (uint16_t)(pc + 0x12));
         JmpAbs(cpu, (uint16_t)(pc + 0x0f));
         return SeamWalk(cpu);
     }
@@ -1702,11 +1715,13 @@ static RecompReturn Dispatch(CpuState *cpu, uint16_t pc, uint32_t table) {
     const uint16_t at = (uint16_t)(pc + 0x18);
     const uint32_t target = JmlInd(cpu, at, HANDLER_ADDRESS);
     static const struct { uint16_t pc; GuestBody body; } kDefaults[] = {
-        { 0x88f9, LandingPlain }, { 0x8905, Landing },
-        { 0x8a47, RollPlain }, { 0x8a56, Roll },
+        { (uint16_t)AT(KdcHleBallLandingPlain), LandingPlain },
+        { (uint16_t)AT(KdcHleBallLanding), Landing },
+        { (uint16_t)AT(KdcHleBallRollPlain), RollPlain },
+        { (uint16_t)AT(KdcHleBallRoll), Roll },
     };
     for (unsigned i = 0; i < 4; ++i)
-        if (target == (0x810000u | kDefaults[i].pc)) {
+        if (target == (THIS_BANK | kDefaults[i].pc)) {
             cpu->PB = 0x81;
             return kDefaults[i].body(cpu);
         }

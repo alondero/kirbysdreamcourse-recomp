@@ -13,8 +13,13 @@
 #include "decomp_scene_ops.h"
 
 enum {
+    /* Direct page and task words. */
+    DP_LAYOUT = 0xc0, DP_SCREEN_X = 0xc2, DP_TASK_ENTRY = 0xde, DP_TASK_ENTRY_BANK = 0xe0,
+    DIE_PLAYER = TASK_WORD_B,       /* 0 or 2 */
+    DIE_SKIPS_FRAME = TASK_WORD_A, SOUND_FRAMES = TASK_WORD_B,
+
     /* Memory and tables. */
-   PAD_NOW = 0x4f, RANDOM_ORDER = 0x4dda, 
+    PAD_NOW = 0x4f, RANDOM_ORDER = 0x4dda,
     DIE_LAYOUTS = 0x84961e, WINNER_UPLOADS_A = 0x84a7c6, WINNER_UPLOADS_B = 0x84a7ca,
     WINNER_UPLOADS_C = 0x84a7ce,
 
@@ -26,37 +31,38 @@ enum {
 };
 
 
-/* $84:9503: Task type $0B, word B = player offset 0 or 2: a die at the player's side. Waits
+/* $84:9503: Task type $0B: a die at the player's side. Waits
  * for the start, rolls, stops on A or Start or after 5 seconds, stores the face in
  * DIE_RESULT and waits for another round. */
 static RecompReturn OrderDie(CpuState *cpu) {
+    enum { FIRST_NUMBER = 0x40 /* player 1's random number */ };
     GUEST_RESUMABLE {
     LdaImm(cpu, 0x9503, DIE_X);
-    LdxAbsY(cpu, 0x9506, TASK_WORD_B);
+    LdxAbsY(cpu, 0x9506, DIE_PLAYER);
     if (!Beq(cpu, 0x9509)) LdaImm(cpu, 0x950b, DIE_2_X);
     StaAbsY(cpu, 0x950e, TASK_SCREEN_X);
     SetTaskDraw(cpu, 0x9511, AT(OrderDieDraw));
     for (;;) {
-        SetAbsY(cpu, 0x951d, TASK_WORD_A, 0);
+        SetAbsY(cpu, 0x951d, DIE_SKIPS_FRAME, 0);
         do {
             /* Wait for the start of the round. */
             SLEEP(0x9523, 0);
-            LdxAbsY(cpu, 0x952a, TASK_WORD_B);
+            LdxAbsY(cpu, 0x952a, DIE_PLAYER);
             LdaAbsX(cpu, 0x952d, DIE_RESULT);
         } while (Bmi(cpu, 0x9530));
         /* Roll for a random time of at least 30 frames before the player may stop the die. */
         SetTaskUpdate(cpu, 0x9532, AT(OrderDieRoll));
         GUEST_CALL(JslGuest(cpu, 0x953e, AT(KdcHleRandom)));
         AndImm(cpu, 0x9542, 7);
-        LdxAbsY(cpu, 0x9545, TASK_WORD_B);
+        LdxAbsY(cpu, 0x9545, DIE_PLAYER);
         if (!Bne(cpu, 0x9548)) {
-            StaDp(cpu, 0x954a, 0x40);
+            StaDp(cpu, 0x954a, FIRST_NUMBER);
             Bra(cpu, 0x954c);
         } else {
             for (;;) {
                 /* Player 2 draws again until the number differs from player 1's, so that the
                  * dice are not in step. */
-                CmpDp(cpu, 0x954e, 0x40);
+                CmpDp(cpu, 0x954e, FIRST_NUMBER);
                 if (Bne(cpu, 0x9550)) break;
                 GUEST_CALL(JslGuest(cpu, 0x9552, AT(KdcHleRandom)));
                 AndImm(cpu, 0x9556, 7);
@@ -73,7 +79,7 @@ static RecompReturn OrderDie(CpuState *cpu) {
         /* The player on this side stops the die, or it stops by itself after 300 frames. */
         SetAbsY(cpu, 0x9569, TASK_LOOPS, DIE_TIME);
         for (;;) {
-            LdxAbsY(cpu, 0x956f, TASK_WORD_B);
+            LdxAbsY(cpu, 0x956f, DIE_PLAYER);
             LdaAbsX(cpu, 0x9572, PAD_NOW);
             AndImm(cpu, 0x9575, BUTTON_A_OR_START);
             if (Bne(cpu, 0x9578)) break;
@@ -114,14 +120,14 @@ static RecompReturn OrderDie(CpuState *cpu) {
             }
         }
         /* Tell the screen the result. */
-        LdxAbsY(cpu, 0x95c8, TASK_WORD_B);
+        LdxAbsY(cpu, 0x95c8, DIE_PLAYER);
         StaAbsX(cpu, 0x95cb, DIE_RESULT);
         GUEST_CALL(PlaySound(cpu, 0x95ce, SOUND_DIE_STOPS));
         LdyDp(cpu, 0x95d5, DP_TASK);
         do {
             /* Wait until the screen takes the result back for another round. */
             SLEEP(0x95d7, 0);
-            LdxAbsY(cpu, 0x95de, TASK_WORD_B);
+            LdxAbsY(cpu, 0x95de, DIE_PLAYER);
             LdaAbsX(cpu, 0x95e1, DIE_RESULT);
         } while (Bpl(cpu, 0x95e4));
         JmpAbs(cpu, 0x95e6);
@@ -132,9 +138,9 @@ static RecompReturn OrderDie(CpuState *cpu) {
 /* $84:95E9: Update callback of a rolling OrderDie: every second frame the next of 24
  * pictures. */
 static RecompReturn OrderDieRoll(CpuState *cpu) {
-    LdaAbsY(cpu, 0x95e9, TASK_WORD_A);
+    LdaAbsY(cpu, 0x95e9, DIE_SKIPS_FRAME);
     EorImm(cpu, 0x95ec, 1);
-    StaAbsY(cpu, 0x95ef, TASK_WORD_A);
+    StaAbsY(cpu, 0x95ef, DIE_SKIPS_FRAME);
     if (!Bne(cpu, 0x95f2)) {
         LdaAbsY(cpu, 0x95f4, TASK_ANIMATION);
         IncA(cpu, 0x95f7);
@@ -149,9 +155,9 @@ static RecompReturn OrderDieRoll(CpuState *cpu) {
 static RecompReturn OrderDieDraw(CpuState *cpu) {
     LdaAbsY(cpu, 0x9604, TASK_ANIMATION);
     LdaWordTable(cpu, 0x9607, DIE_LAYOUTS);
-    StaDp(cpu, 0x960d, 0xc0);
+    StaDp(cpu, 0x960d, DP_LAYOUT);
     LdaAbsY(cpu, 0x960f, TASK_SCREEN_X);
-    StaDp(cpu, 0x9612, 0xc2);
+    StaDp(cpu, 0x9612, DP_SCREEN_X);
     LdyImm(cpu, 0x9614, DIE_Y);
     LdaImm(cpu, 0x9617, 4);
     return JmlBody(cpu, 0x961a, KdcSpriteQueueEnqueue);
@@ -165,7 +171,7 @@ static RecompReturn OrderRollPrompt(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(QueueUpload(cpu, 0x964e, PROMPT_NONE));
     LdyDp(cpu, 0x9655, DP_TASK);
-    SetAbsY(cpu, 0x9657, TASK_WORD_B, 1);
+    SetAbsY(cpu, 0x9657, SOUND_FRAMES, 1);
     do {
         /* Wait for the start of the round. */
         SLEEP(0x965d, 0);
@@ -195,15 +201,15 @@ static RecompReturn OrderRollPrompt(CpuState *cpu) {
     if (!Bne(cpu, 0x96c4)) {
         LdaAbs(cpu, 0x96c6, DIE_RESULT);
         CmpAbs(cpu, 0x96c9, DIE_2_RESULT);
-        if (Beq(cpu, 0x96cc)) goto at_96db;
+        if (Beq(cpu, 0x96cc)) goto tie;
     }
     /* No: back into the loop, by the address in the task. */
     LdaAbsY(cpu, 0x96ce, TASK_RETURN_PC);
-    StaDp(cpu, 0x96d1, 0xde);
+    StaDp(cpu, 0x96d1, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x96d3, TASK_RETURN_BANK);
-    StaDp(cpu, 0x96d6, 0xe0);
+    StaDp(cpu, 0x96d6, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x96d8, TASK_ENTRY);
-at_96db:
+tie:
     /* Yes: the text for a tie stays on the screen. */
     GUEST_CALL(QueueUpload(cpu, 0x96db, PROMPT_TIE));
     GUEST_CALL(PlaySound(cpu, 0x96e2, SOUND_DIE_STOPS));
@@ -234,10 +240,10 @@ static RecompReturn OrderRollPromptEnd(CpuState *cpu) {
 
 /* $84:9719: Draw callback of OrderRollPrompt: the sound of the rolling dice every 8 frames. */
 static RecompReturn OrderRollSound(CpuState *cpu) {
-    DecTask(cpu, 0x9719, TASK_WORD_B);
+    DecTask(cpu, 0x9719, SOUND_FRAMES);
     if (!Bne(cpu, 0x971d)) {
         LdyDp(cpu, 0x971f, DP_TASK);
-        SetAbsY(cpu, 0x9721, TASK_WORD_B, 8);
+        SetAbsY(cpu, 0x9721, SOUND_FRAMES, 8);
         GUEST_CALL(PlaySound(cpu, 0x9727, SOUND_ROLL));
     }
     return Rtl(cpu, 0x972e);
@@ -247,9 +253,10 @@ static RecompReturn OrderRollSound(CpuState *cpu) {
  * is known, change them in three steps to those of a winner and a loser. Then stays as it
  * is. */
 static RecompReturn OrderRollFigures(CpuState *cpu) {
+    enum { ORDER_OFFSET = TASK_WORD_B /* FIRST_PLAYER as a word offset */ };
     GUEST_RESUMABLE {
     Tyx(cpu, 0xa725);
-    StzAbsX(cpu, 0xa726, TASK_WORD_B);
+    StzAbsX(cpu, 0xa726, ORDER_OFFSET);
     StzAbsX(cpu, 0xa729, TASK_WORD_H);
     SetTaskUpdate(cpu, 0xa72c, AT(OrderRollFiguresDraw));
     GUEST_CALL(QueueUpload(cpu, 0xa738, FIGURE_1_PLAIN));
@@ -262,18 +269,18 @@ static RecompReturn OrderRollFigures(CpuState *cpu) {
     } while (Bmi(cpu, 0xa752));
     /* Three pictures for each player, by who has won. */
     AslA(cpu, 0xa754);
-    StaAbsY(cpu, 0xa755, TASK_WORD_B);
+    StaAbsY(cpu, 0xa755, ORDER_OFFSET);
     Tax(cpu, 0xa758);
     LdaLongX(cpu, 0xa759, WINNER_UPLOADS_A);
     GUEST_CALL(JslGuest(cpu, 0xa75d, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xa761, DP_TASK);
     SLEEP(0xa763, 15);
-    LdxAbsY(cpu, 0xa76a, TASK_WORD_B);
+    LdxAbsY(cpu, 0xa76a, ORDER_OFFSET);
     LdaLongX(cpu, 0xa76d, WINNER_UPLOADS_B);
     GUEST_CALL(JslGuest(cpu, 0xa771, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xa775, DP_TASK);
     SLEEP(0xa777, 3);
-    LdxAbsY(cpu, 0xa77e, TASK_WORD_B);
+    LdxAbsY(cpu, 0xa77e, ORDER_OFFSET);
     LdaLongX(cpu, 0xa781, WINNER_UPLOADS_C);
     GUEST_CALL(JslGuest(cpu, 0xa785, AT(KdcHleUploadListQueue)));
     /* Nothing more to do; the callback goes on drawing. */
@@ -287,13 +294,13 @@ static RecompReturn OrderRollFigures(CpuState *cpu) {
 /* $84:A79E: Update callback of OrderRollFigures: draw player 1 at (36, 47) and player 2 at
  * (220, 47). */
 static RecompReturn OrderRollFiguresDraw(CpuState *cpu) {
-    SetDp(cpu, 0xa79e, 0xc0, FIGURE_1);
-    SetDp(cpu, 0xa7a3, 0xc2, 0x24);
+    SetDp(cpu, 0xa79e, DP_LAYOUT, FIGURE_1);
+    SetDp(cpu, 0xa7a3, DP_SCREEN_X, 0x24);
     LdyImm(cpu, 0xa7a8, 0x2f);
     LdaImm(cpu, 0xa7ab, 4);
     GUEST_CALL(JslGuest(cpu, 0xa7ae, AT(KdcSpriteQueueEnqueue)));
-    SetDp(cpu, 0xa7b2, 0xc0, FIGURE_2);
-    SetDp(cpu, 0xa7b7, 0xc2, 0xdc);
+    SetDp(cpu, 0xa7b2, DP_LAYOUT, FIGURE_2);
+    SetDp(cpu, 0xa7b7, DP_SCREEN_X, 0xdc);
     LdyImm(cpu, 0xa7bc, 0x2f);
     LdaImm(cpu, 0xa7bf, 4);
     return JmlBody(cpu, 0xa7c2, KdcSpriteQueueEnqueue);

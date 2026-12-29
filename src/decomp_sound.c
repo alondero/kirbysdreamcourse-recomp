@@ -12,7 +12,7 @@
 #include "decomp_scene_memory.h"
 
 enum {
-   APU_VOLUME = 0x2142, 
+    APU_VOLUME = 0x2142,
 
 
     LAST_CHANNEL = 4,

@@ -14,7 +14,7 @@
 
 enum {
     /* Memory and tables. */
-   PRODUCT = 0x389e, PRODUCT_HIGH = 0x38a0, 
+    PRODUCT = 0x389e, PRODUCT_HIGH = 0x38a0,
     LOFT_LIMITS = 0x81b891, DIGIT_SPRITES = 0x89b247,
 
     /* Direct page. */
@@ -58,27 +58,28 @@ static RecompReturn FrictionScaleRounded(CpuState *cpu) {
 /* $81:8D53: On the ground with spin: take 1/64 of SPIN_Y and one more off it. Below $40 the
  * spin is over and all of it is cleared. */
 static RecompReturn SpinSlow(CpuState *cpu) {
+    enum { LOST_SPIN = 0x00 };
     LdaAbs(cpu, 0x8d53, LOFT);
     if (Bne(cpu, 0x8d56)) return Rtl(cpu, 0x8d68);
     LdaAbs(cpu, 0x8d58, SPINNING);
     if (Beq(cpu, 0x8d5b)) return Rtl(cpu, 0x8d68);
     Bra(cpu, 0x8d5d);
-    goto at_8d69;
+    goto slow_down;
     for (;;) {
         StzAbs(cpu, 0x8d5f, SPINNING);
         StzAbs(cpu, 0x8d62, SPIN_X);
         StzAbs(cpu, 0x8d65, SPIN_Y);
         for (;;) {
             return Rtl(cpu, 0x8d68);
-        at_8d69:
+        slow_down:
             LdaAbs(cpu, 0x8d69, SPIN_Y);
             if (Bmi(cpu, 0x8d6c)) break;
             for (unsigned i = 0; i < 6; ++i)
                 LsrA(cpu, (uint16_t)(0x8d6e + i));
             IncA(cpu, 0x8d74);
-            StaDp(cpu, 0x8d75, 0x00);
+            StaDp(cpu, 0x8d75, LOST_SPIN);
             LdaAbs(cpu, 0x8d77, SPIN_Y);
-            SubDp(cpu, 0x8d7a, 0x00);
+            SubDp(cpu, 0x8d7a, LOST_SPIN);
             StaAbs(cpu, 0x8d7d, SPIN_Y);
             if (Bmi(cpu, 0x8d80)) {
                 StzAbs(cpu, 0x8d5f, SPINNING);
@@ -100,9 +101,9 @@ static RecompReturn SpinSlow(CpuState *cpu) {
         for (unsigned i = 0; i < 6; ++i)
             LsrA(cpu, (uint16_t)(0x8d8d + i));
         IncA(cpu, 0x8d93);
-        StaDp(cpu, 0x8d94, 0x00);
+        StaDp(cpu, 0x8d94, LOST_SPIN);
         LdaAbs(cpu, 0x8d96, SPIN_Y);
-        AddDp(cpu, 0x8d99, 0x00);
+        AddDp(cpu, 0x8d99, LOST_SPIN);
         StaAbs(cpu, 0x8d9c, SPIN_Y);
         if (!Bpl(cpu, 0x8d9f)) {
             EorImm(cpu, 0x8da1, 0xffff);
@@ -116,8 +117,9 @@ static RecompReturn SpinSlow(CpuState *cpu) {
 
 /* $81:8E5B: Update the ball's heading as $81:8E60 does, but only if there is none yet. */
 static RecompReturn HeadingUpdateOnce(CpuState *cpu) {
+    enum { OLD_HEADING_KEEP = 0x8e89 };
     LdaAbs(cpu, 0x8e5b, HEADING);
-    if (Bpl(cpu, 0x8e5e)) return JumpAway(cpu, 0x818e89);
+    if (Bpl(cpu, 0x8e5e)) return JumpAway(cpu, WITHIN(KdcHleBallHeadingUpdate, OLD_HEADING_KEEP));
     return KdcHleBallHeadingUpdate(cpu);
 }
 
@@ -153,20 +155,22 @@ static RecompReturn WindStep(CpuState *cpu) {
     return Rts(cpu, 0x93d0);
 }
 
-/* $81:B0BE: Report event 4 of the ball step, then go on with the floor kind. */
+/* $81:B0BE: Report EVENT_DROP of the ball step, then go on with the floor kind. */
 static RecompReturn StepEventBelowFloor(CpuState *cpu) {
-    SetAbs(cpu, 0xb0be, STEP_EVENT, 4);
-    return JumpAway(cpu, 0x81b0c4);
+    enum { EVENT_DROP = 4, STEP_FLOOR_KIND = 0xb0c4 /* in the ball step of the aim preview */ };
+    SetAbs(cpu, 0xb0be, STEP_EVENT, EVENT_DROP);
+    return JumpAway(cpu, SAME_BANK(AT(StepEventBelowFloor), STEP_FLOOR_KIND));
 }
 
 /* $81:B6EC: A = sign of a slope. Returns A = 30 times a number from a table by loft, one
  * nibble for each sign, at most 60; $FFFF if the number is 15: no limit. X = 0. */
 static RecompReturn LoftDistanceLimit(CpuState *cpu) {
-    StaDp(cpu, 0xb6ec, 0xb0);
+    enum { SLOPE_SIGN = 0xb0 };
+    StaDp(cpu, 0xb6ec, SLOPE_SIGN);
     LdxAbs(cpu, 0xb6ee, LOFT);
     LdaLongX(cpu, 0xb6f1, LOFT_LIMITS);
     /* A minus takes the high nibble, a plus the low one. */
-    LdxDp(cpu, 0xb6f5, 0xb0);
+    LdxDp(cpu, 0xb6f5, SLOPE_SIGN);
     if (!Bmi(cpu, 0xb6f7)) {
         AndImm(cpu, 0xb6f9, 0xf);
         Bra(cpu, 0xb6fc);
@@ -195,12 +199,13 @@ static RecompReturn LoftDistanceLimit(CpuState *cpu) {
 /* $82:C852: OverWater ($82:C85F) for the floor that the player's ball rested on last. Carry
  * set: water. */
 static RecompReturn WasOverWater(CpuState *cpu) {
+    enum { TEST_KIND = 0xc867, NO_WATER = 0xc873 };
     LdaAbs(cpu, 0xc852, WATER_OFF);
-    if (Bne(cpu, 0xc855)) return JumpAway(cpu, 0x82c873);
+    if (Bne(cpu, 0xc855)) return JumpAway(cpu, WITHIN(KdcHleFloorOverWater, NO_WATER));
     LdxAbs(cpu, 0xc857, OTHER_PLAYER);
     LdaAbsX(cpu, 0xc85a, PLAYER_FLOOR_KIND);
     Bra(cpu, 0xc85d);
-    return JumpAway(cpu, 0x82c867);
+    return JumpAway(cpu, WITHIN(KdcHleFloorOverWater, TEST_KIND));
 }
 
 /* $82:D965: IsCarriedByBelt ($82:D96A) for the floor before this one. */
@@ -227,7 +232,7 @@ static RecompReturn BeltKindTest(CpuState *cpu) {
     return Rts(cpu, 0xd980);
 }
 
-/* $82:D981: The test at $82:D986 for the floor before this one. */
+/* $82:D981: SpinnerKindTest for the floor before this one. */
 static RecompReturn WasOnSpinner(CpuState *cpu) {
     LdaAbs(cpu, 0xd981, OLD_FLOOR_KIND);
     Bra(cpu, 0xd984);
@@ -248,38 +253,45 @@ static RecompReturn SpinnerKindTest(CpuState *cpu) {
     return Rts(cpu, 0xd996);
 }
 
-/* $82:E5B1: A step of the search for the drawing order at $82:E4B9: where the point is not
- * covered by the object, compare Y less X of both and change ORDER_SHIFT by one: up if the
- * object has more, else down. */
+/* $82:E5B1: A step of the search for the drawing order in KdcHleAimObjectOrder: where the
+ * point is not covered by the object, compare Y less X of both and change ORDER_SHIFT by
+ * one: up if the object has more, else down. */
 static RecompReturn OrderStepByDiagonal(CpuState *cpu) {
+    enum {
+        PLACE_X_FRACTION = 0x40, PLACE_X_CELL = 0x42, PLACE_Y_FRACTION = 0x44,
+        PLACE_Y_CELL = 0x46, POINT_DEPTH = 0x62,
+        /* Places in the search. IS_OVER_OBJECT is a routine: carry clear if the point is over
+         * the picture of the object. */
+        NEXT_OBJECT = 0xe4b9, ORDER_FOUND = 0xe4c8, IS_OVER_OBJECT = 0xe5e5,
+    };
     GUEST_RESUMABLE {
-    JSR_AWAY(0xe5b1, 0x82e5e5);
+    JSR_AWAY(0xe5b1, WITHIN(OrderStepByDiagonal, IS_OVER_OBJECT));
     if (!Bcs(cpu, 0xe5b4)) {
         /* Y less X of the point; $4000 more keeps the comparison free of signs. */
-        LdaDp(cpu, 0xe5b6, 0x44);
-        SubDp(cpu, 0xe5b8, 0x40);
-        LdaDp(cpu, 0xe5bb, 0x46);
-        SbcDp(cpu, 0xe5bd, 0x42);
+        LdaDp(cpu, 0xe5b6, PLACE_Y_FRACTION);
+        SubDp(cpu, 0xe5b8, PLACE_X_FRACTION);
+        LdaDp(cpu, 0xe5bb, PLACE_Y_CELL);
+        SbcDp(cpu, 0xe5bd, PLACE_X_CELL);
         AddImm(cpu, 0xe5bf, 0x4000);
-        StaDp(cpu, 0xe5c3, 0x62);
+        StaDp(cpu, 0xe5c3, POINT_DEPTH);
         LdxDp(cpu, 0xe5c5, OBJECT);
         LdaAbsX(cpu, 0xe5c7, OBJECT_Y);
         SubAbsX(cpu, 0xe5ca, OBJECT_X);
         AddImm(cpu, 0xe5ce, 0x4000);
-        CmpDp(cpu, 0xe5d2, 0x62);
+        CmpDp(cpu, 0xe5d2, POINT_DEPTH);
         if (!Beq(cpu, 0xe5d4)) {
             if (Bcs(cpu, 0xe5d6)) {
                 IncDp(cpu, 0xe5dd, ORDER_SHIFT);
                 JmpAbs(cpu, 0xe5df);
-                return JumpAway(cpu, 0x82e4c8);
+                return JumpAway(cpu, WITHIN(KdcHleAimObjectOrder, ORDER_FOUND));
             }
         }
         DecDp(cpu, 0xe5d8, ORDER_SHIFT);
         JmpAbs(cpu, 0xe5da);
-        return JumpAway(cpu, 0x82e4c8);
+        return JumpAway(cpu, WITHIN(KdcHleAimObjectOrder, ORDER_FOUND));
     }
     JmpAbs(cpu, 0xe5e2);
-    return JumpAway(cpu, 0x82e4b9);
+    return JumpAway(cpu, WITHIN(KdcHleAimObjectOrder, NEXT_OBJECT));
     }
 }
 
@@ -303,14 +315,15 @@ static RecompReturn ReflectKeepHeight(CpuState *cpu) {
 /* $82:EDC7: Returns A = the quarter of its cell that the ball is in: bit 0 the far half in
  * X, bit 1 the far half in Y. */
 static RecompReturn CellQuarter(CpuState *cpu) {
-    StzDp(cpu, 0xedc7, 0xb0);
+    enum { QUARTER = 0xb0 };
+    StzDp(cpu, 0xedc7, QUARTER);
     LdaAbs(cpu, 0xedc9, Y_FRACTION);
     AslA(cpu, 0xedcc);
-    RolDp(cpu, 0xedcd, 0xb0);
+    RolDp(cpu, 0xedcd, QUARTER);
     LdaAbs(cpu, 0xedcf, X_FRACTION);
     AslA(cpu, 0xedd2);
-    RolDp(cpu, 0xedd3, 0xb0);
-    LdaDp(cpu, 0xedd5, 0xb0);
+    RolDp(cpu, 0xedd3, QUARTER);
+    LdaDp(cpu, 0xedd5, QUARTER);
     return Rtl(cpu, 0xedd7);
 }
 
@@ -331,14 +344,14 @@ static RecompReturn BallStateMark(CpuState *cpu) {
     StaAbs(cpu, 0xf338, VELOCITY_Y);
     StaAbs(cpu, 0xf33b, VELOCITY_Z);
     for (unsigned i = 0; i < 8; ++i)
-        StaAbs(cpu, (uint16_t)(0xf33e + 3 * i), (uint16_t)(0xd9fc + 2 * i));
+        StaAbs(cpu, (uint16_t)(0xf33e + 3 * i), (uint16_t)(CELL + 2 * i));
     for (unsigned i = 0; i < 11; ++i)
-        StaAbs(cpu, (uint16_t)(0xf356 + 3 * i), (uint16_t)(0xda2e + 2 * i));
+        StaAbs(cpu, (uint16_t)(0xf356 + 3 * i), (uint16_t)(DEFAULT_FRICTION + 2 * i));
     StaAbs(cpu, 0xf377, STOP_SPEED);
     StaAbs(cpu, 0xf37a, AIR_STEPS);
     StaAbs(cpu, 0xf37d, SINKING);
     for (unsigned i = 0; i < 8; ++i)
-        StaAbs(cpu, (uint16_t)(0xf380 + 3 * i), (uint16_t)(0xda56 + 2 * i));
+        StaAbs(cpu, (uint16_t)(0xf380 + 3 * i), (uint16_t)(BALL_PICTURE_X_FRACTION + 2 * i));
     return Rtl(cpu, 0xf398);
 }
 
@@ -374,38 +387,43 @@ static RecompReturn CourseNumberDrawRight(CpuState *cpu) {
 /* $83:B1B2: A = number, X and Y = place. Draw its last three digits as sprites, 8 pixels
  * apart. */
 static RecompReturn NumberDrawSprites(CpuState *cpu) {
-    StxDp(cpu, 0xb1b2, 0xb2);
-    StyDp(cpu, 0xb1b4, 0xb4);
+    enum {
+        HUNDREDS = 0x42, TENS = 0x43, ONES = 0x44,  /* from NumberToDigits */
+        DIGIT_X = 0xb2, DIGIT_Y = 0xb4,
+        NEW_LAYOUT = 0xc0, NEW_X = 0xc2,            /* for KdcSpriteQueueEnqueue */
+    };
+    StxDp(cpu, 0xb1b2, DIGIT_X);
+    StyDp(cpu, 0xb1b4, DIGIT_Y);
     GUEST_CALL(JslBody(cpu, 0xb1b6, NumberToDigits));
-    LdaDp(cpu, 0xb1ba, 0x42);
+    LdaDp(cpu, 0xb1ba, HUNDREDS);
     AndImm(cpu, 0xb1bc, 0xff);
     LdaWordTable(cpu, 0xb1bf, DIGIT_SPRITES);
-    StaDp(cpu, 0xb1c5, 0xc0);
-    LdaDp(cpu, 0xb1c7, 0xb2);
-    StaDp(cpu, 0xb1c9, 0xc2);
-    LdyDp(cpu, 0xb1cb, 0xb4);
+    StaDp(cpu, 0xb1c5, NEW_LAYOUT);
+    LdaDp(cpu, 0xb1c7, DIGIT_X);
+    StaDp(cpu, 0xb1c9, NEW_X);
+    LdyDp(cpu, 0xb1cb, DIGIT_Y);
     LdaImm(cpu, 0xb1cd, 0);
     GUEST_CALL(JslGuest(cpu, 0xb1d0, AT(KdcSpriteQueueEnqueue)));
     LdaImm(cpu, 0xb1d4, 8);
-    AddDp(cpu, 0xb1d7, 0xb2);
-    StaDp(cpu, 0xb1da, 0xb2);
-    StaDp(cpu, 0xb1dc, 0xc2);
-    LdaDp(cpu, 0xb1de, 0x43);
+    AddDp(cpu, 0xb1d7, DIGIT_X);
+    StaDp(cpu, 0xb1da, DIGIT_X);
+    StaDp(cpu, 0xb1dc, NEW_X);
+    LdaDp(cpu, 0xb1de, TENS);
     AndImm(cpu, 0xb1e0, 0xff);
     LdaWordTable(cpu, 0xb1e3, DIGIT_SPRITES);
-    StaDp(cpu, 0xb1e9, 0xc0);
-    LdyDp(cpu, 0xb1eb, 0xb4);
+    StaDp(cpu, 0xb1e9, NEW_LAYOUT);
+    LdyDp(cpu, 0xb1eb, DIGIT_Y);
     LdaImm(cpu, 0xb1ed, 0);
     GUEST_CALL(JslGuest(cpu, 0xb1f0, AT(KdcSpriteQueueEnqueue)));
     LdaImm(cpu, 0xb1f4, 8);
-    AddDp(cpu, 0xb1f7, 0xb2);
-    StaDp(cpu, 0xb1fa, 0xb2);
-    StaDp(cpu, 0xb1fc, 0xc2);
-    LdaDp(cpu, 0xb1fe, 0x44);
+    AddDp(cpu, 0xb1f7, DIGIT_X);
+    StaDp(cpu, 0xb1fa, DIGIT_X);
+    StaDp(cpu, 0xb1fc, NEW_X);
+    LdaDp(cpu, 0xb1fe, ONES);
     AndImm(cpu, 0xb200, 0xff);
     LdaWordTable(cpu, 0xb203, DIGIT_SPRITES);
-    StaDp(cpu, 0xb209, 0xc0);
-    LdyDp(cpu, 0xb20b, 0xb4);
+    StaDp(cpu, 0xb209, NEW_LAYOUT);
+    LdyDp(cpu, 0xb20b, DIGIT_Y);
     LdaImm(cpu, 0xb20d, 0);
     return JmlBody(cpu, 0xb210, KdcSpriteQueueEnqueue);
 }

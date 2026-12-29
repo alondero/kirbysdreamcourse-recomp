@@ -22,9 +22,13 @@ enum {
     LANDING_DUST_Y = 0x858085, LANDING_DUST_X = 0x8580a5, COOL_DOWN_COLORS = 0x858183,
     BALL_SMOKE_Y = 0x8582e7, BALL_SMOKE_X = 0x858307, TORNADO_LAYOUTS = 0x858437,
     JUMP_STAR_Y = 0x858651, JUMP_STAR_X = 0x858671, JUMP_STAR_VELOCITY = 0x858691,
-   SPARK_RING_LAYOUTS = 0x85880a, SPARK_SCATTER_Y = 0x8588ac, 
+    SPARK_RING_LAYOUTS = 0x85880a, SPARK_SCATTER_Y = 0x8588ac,
     SPARK_BIT_LAYOUTS = 0x858946, SAND_SPLASH_X = 0x858b8e, SAND_SPLASH_Y = 0x858bae,
     FLAT_BALL_UPLOADS = 0x858ccb, ROUND_BALL_UPLOADS = 0x858ccf,
+
+    /* Direct page. */
+    DP_TASK_ENTRY = 0xde, DP_TASK_ENTRY_BANK = 0xe0,
+    BALL_Y_HERE = 0x00, BALL_X_HERE = 0x02, /* while a place near the ball is chosen */
 
     /* Values. */
     EFFECT_FIREBALL = 3, PALETTE_BALL = 3, FLOOR_SAND = 4, PALETTE_BALL_SECOND = 4,
@@ -34,6 +38,24 @@ enum {
     LAYOUTS_SMOKE = 0x942d, LAYOUTS_LANDING_DUST = 0x9475, LAYOUTS_JUMP_STAR = 0x9485,
     LAYOUTS_SAND = 0x94b7, SPARK_SETS = 0xc86e, SPARK_END_SETS = 0xc8a6,
     SPARK_END_SETS_SECOND = 0xc8de, NO_PICTURE = 0xffff,
+    BALL_COLORS = 0x82, BALL_COLORS_SECOND = 0x92,
+};
+
+/* Work words. */
+enum {
+    EFFECT_DELAY = TASK_WORD_B,             /* frames before a flame, star or puff appears */
+    DUST_1_X = TASK_WORD_B, DUST_1_Y = TASK_WORD_A,
+    DUST_2_X = TASK_WORD_C, DUST_2_Y = TASK_WORD_D,
+    COOL_DOWN_STEP = TASK_WORD_A, COOL_DOWN_PLAYER = TASK_WORD_B,
+    COOL_DOWN_COLOR_OFFSET = TASK_WORD_C,   /* 0 or 16, added to BALL_COLORS */
+    SMOKE_PHASE_TIME = TASK_WORD_B,         /* frames left in the phase */
+    SMOKE_GAP = TASK_WORD_A,                /* frames between two puffs */
+    TORNADO_PLAYER = TASK_WORD_B,
+    TORNADO_SAND_TIME = TASK_WORD_A, TORNADO_SAND_PICTURE = TASK_WORD_C,
+    SPARK_SET = TASK_WORD_A, SPARK_SET_TIME = TASK_PLAYER,  /* frames left of the set */
+    SPARK_SETS_ADDRESS = TASK_WORD_D, SPARK_FIRST_COLOR = TASK_WORD_C,
+    SAND_PUFF_VELOCITY_Y = TASK_WORD_A,     /* in 256ths of a pixel */
+    SAND_SPLASHES_LEFT = TASK_WORD_B,
 };
 
 static RecompReturn LandingDustPlace(CpuState *cpu);
@@ -48,8 +70,7 @@ static RecompReturn SandPuffRun(CpuState *cpu);
 static RecompReturn SandSplashPlace(CpuState *cpu);
 
 /* $85:8000: Task $1C, a stone ball lands: four rounds of two dust clouds at random places
- * near the ball of TASK_PLAYER. One task draws both clouds in turn. TASK_WORD_B and
- * TASK_WORD_A keep the place of the first, TASK_WORD_C and TASK_WORD_D that of the second. */
+ * near the ball of TASK_PLAYER. One task draws both clouds in turn. */
 static RecompReturn LandingDustTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x8000, TASK_LAYOUTS, LAYOUTS_LANDING_DUST);
@@ -57,31 +78,31 @@ static RecompReturn LandingDustTask(CpuState *cpu) {
     for (;;) {
         /* The first cloud starts, 3 frames. */
         GUEST_CALL(JsrBody(cpu, 0x800c, LandingDustPlace));
-        StaAbsY(cpu, 0x800f, TASK_WORD_B);
+        StaAbsY(cpu, 0x800f, DUST_1_X);
         StaAbsY(cpu, 0x8012, TASK_SCREEN_X);
         LdaAbsY(cpu, 0x8015, TASK_SCREEN_Y);
-        StaAbsY(cpu, 0x8018, TASK_WORD_A);
+        StaAbsY(cpu, 0x8018, DUST_1_Y);
         SetAbsY(cpu, 0x801b, TASK_ANIMATION, 0);
         SLEEP(0x8021, 2);
         /* The second cloud starts somewhere else. */
         GUEST_CALL(JsrBody(cpu, 0x8028, LandingDustPlace));
-        StaAbsY(cpu, 0x802b, TASK_WORD_C);
+        StaAbsY(cpu, 0x802b, DUST_2_X);
         StaAbsY(cpu, 0x802e, TASK_SCREEN_X);
         LdaAbsY(cpu, 0x8031, TASK_SCREEN_Y);
-        StaAbsY(cpu, 0x8034, TASK_WORD_D);
+        StaAbsY(cpu, 0x8034, DUST_2_Y);
         SetAbsY(cpu, 0x8037, TASK_ANIMATION, 0);
         SLEEP(0x803d, 2);
         /* The first cloud again, at its own place, with its last picture. */
-        LdaAbsY(cpu, 0x8044, TASK_WORD_B);
+        LdaAbsY(cpu, 0x8044, DUST_1_X);
         StaAbsY(cpu, 0x8047, TASK_SCREEN_X);
-        LdaAbsY(cpu, 0x804a, TASK_WORD_A);
+        LdaAbsY(cpu, 0x804a, DUST_1_Y);
         StaAbsY(cpu, 0x804d, TASK_SCREEN_Y);
         SetAbsY(cpu, 0x8050, TASK_ANIMATION, 2);
         SLEEP(0x8056, 2);
         /* The second cloud, likewise. */
-        LdaAbsY(cpu, 0x805d, TASK_WORD_C);
+        LdaAbsY(cpu, 0x805d, DUST_2_X);
         StaAbsY(cpu, 0x8060, TASK_SCREEN_X);
-        LdaAbsY(cpu, 0x8063, TASK_WORD_D);
+        LdaAbsY(cpu, 0x8063, DUST_2_Y);
         StaAbsY(cpu, 0x8066, TASK_SCREEN_Y);
         SetAbsY(cpu, 0x8069, TASK_ANIMATION, 1);
         SLEEP(0x806f, 2);
@@ -102,40 +123,40 @@ static RecompReturn LandingDustPlace(CpuState *cpu) {
     LdaAbsX(cpu, 0x80c9, BALL_BUCKET);
     StaAbsY(cpu, 0x80cc, TASK_SPRITE_BUCKET);
     LdaAbsX(cpu, 0x80cf, BALL_SPRITE_X);
-    StaDp(cpu, 0x80d2, 0x02);
+    StaDp(cpu, 0x80d2, BALL_X_HERE);
     LdaAbsX(cpu, 0x80d4, BALL_SPRITE_Y);
-    StaDp(cpu, 0x80d7, 0x00);
+    StaDp(cpu, 0x80d7, BALL_Y_HERE);
     GUEST_CALL(JslGuest(cpu, 0x80d9, AT(KdcHleRandom)));
     AndImm(cpu, 0x80dd, 0xf);
     LdaWordTable(cpu, 0x80e0, LANDING_DUST_Y);
-    AddDp(cpu, 0x80e6, 0x00);
+    AddDp(cpu, 0x80e6, BALL_Y_HERE);
     StaAbsY(cpu, 0x80e9, TASK_SCREEN_Y);
     LdaLongX(cpu, 0x80ec, LANDING_DUST_X);
-    AddDp(cpu, 0x80f0, 0x02);
+    AddDp(cpu, 0x80f0, BALL_X_HERE);
     return Rts(cpu, 0x80f3);
 }
 
 /* $85:80F4: Task $1D, after a fireball or a landing in lava or on a shock floor: the ball's
  * colors go back to normal in six steps, the first 30 frames long and the others 4.
- * TASK_WORD_B = player word. Draws nothing. */
+ * COOL_DOWN_PLAYER = player word. Draws nothing. */
 static RecompReturn BallCoolDownTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetTaskUpdate(cpu, 0x80f4, AT(BallCoolDownUpdate));
-    SetAbsY(cpu, 0x8100, TASK_WORD_A, 0);
-    LdaAbsY(cpu, 0x8106, TASK_WORD_B);
+    SetAbsY(cpu, 0x8100, COOL_DOWN_STEP, 0);
+    LdaAbsY(cpu, 0x8106, COOL_DOWN_PLAYER);
     AslA(cpu, 0x8109);
     AslA(cpu, 0x810a);
     AslA(cpu, 0x810b);
-    StaAbsY(cpu, 0x810c, TASK_WORD_C);
+    StaAbsY(cpu, 0x810c, COOL_DOWN_COLOR_OFFSET);
     /* The hottest colors stay for 30 frames. */
     GUEST_CALL(JsrBody(cpu, 0x810f, BallCoolDownStep));
-    IncAbsX(cpu, 0x8112, TASK_WORD_A);
+    IncAbsX(cpu, 0x8112, COOL_DOWN_STEP);
     SLEEP(0x8115, 29);
     /* Then five steps of 4 frames. */
     SetAbsY(cpu, 0x811c, TASK_LOOPS, 5);
     for (;;) {
         GUEST_CALL(JsrBody(cpu, 0x8122, BallCoolDownStep));
-        IncAbsX(cpu, 0x8125, TASK_WORD_A);
+        IncAbsX(cpu, 0x8125, COOL_DOWN_STEP);
         SLEEP(0x8128, 3);
         DecTask(cpu, 0x812f, TASK_LOOPS);
         if (Beq(cpu, 0x8133)) break;
@@ -146,19 +167,18 @@ static RecompReturn BallCoolDownTask(CpuState *cpu) {
     }
 }
 
-/* $85:813E: Y = the task. Copy six colors for step TASK_WORD_A into the palette of the
- * player TASK_WORD_B. The colors start at $82 for the first player and $92 for the second;
- * TASK_WORD_C is 0 or 16. Returns X = Y = the task. */
+/* $85:813E: Y = the task. Copy six colors for step COOL_DOWN_STEP into the palette of the
+ * player COOL_DOWN_PLAYER. Returns X = Y = the task. */
 static RecompReturn BallCoolDownStep(CpuState *cpu) {
-    LdaAbsY(cpu, 0x813e, TASK_WORD_A);
+    LdaAbsY(cpu, 0x813e, COOL_DOWN_STEP);
     AslA(cpu, 0x8141);
     AslA(cpu, 0x8142);
-    AddAbsY(cpu, 0x8143, TASK_WORD_B);
+    AddAbsY(cpu, 0x8143, COOL_DOWN_PLAYER);
     Tax(cpu, 0x8147);
     LdaLongX(cpu, 0x8148, COOL_DOWN_COLORS);
     Tax(cpu, 0x814c);
-    LdaAbsY(cpu, 0x814d, TASK_WORD_C);
-    OraImm(cpu, 0x8150, 0x82);
+    LdaAbsY(cpu, 0x814d, COOL_DOWN_COLOR_OFFSET);
+    OraImm(cpu, 0x8150, BALL_COLORS);
     Tay(cpu, 0x8153);
     LdaImm(cpu, 0x8154, 0xc);
     GUEST_CALL(JslGuest(cpu, 0x8157, AT(KdcHlePaletteCopy)));
@@ -171,13 +191,13 @@ static RecompReturn BallCoolDownStep(CpuState *cpu) {
  * once and end. Pause while the ball warps. */
 static RecompReturn BallCoolDownUpdate(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdxAbsY(cpu, 0x815f, TASK_WORD_B);
+    LdxAbsY(cpu, 0x815f, COOL_DOWN_PLAYER);
     LdaAbsX(cpu, 0x8162, PLAYER_MISSES);
     if (!Beq(cpu, 0x8165)) {
-        /* Player word to palette number: 3 or 4. */
+        /* Player word to palette number. */
         Txa(cpu, 0x8167);
         LsrA(cpu, 0x8168);
-        AddImm(cpu, 0x8169, 3);
+        AddImm(cpu, 0x8169, PALETTE_BALL);
         JSL_AWAY(0x816d, AT(PaletteLoad));
         LdyDp(cpu, 0x8171, DP_TASK);
         return JmlBody(cpu, 0x8173, KdcHleTaskFree);
@@ -192,44 +212,43 @@ static RecompReturn BallCoolDownUpdate(CpuState *cpu) {
 }
 
 /* $85:819B: Task $1E, smoke from the ball of TASK_PLAYER: single puffs (task $1F) at random
- * places in four phases, each with longer gaps than the last. TASK_WORD_B = frames left in
- * the phase, TASK_WORD_A = frames between two puffs. */
+ * places in four phases, each with longer gaps than the last. */
 static RecompReturn BallSmokeTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetTaskUpdate(cpu, 0x819b, AT(BallSmokeUpdate));
     /* Dense smoke for 22 frames. The shared loop returns through SetTaskReturn. */
-    SetAbsY(cpu, 0x81a7, TASK_WORD_B, 0x16);
-    SetAbsY(cpu, 0x81ad, TASK_WORD_A, 2);
+    SetAbsY(cpu, 0x81a7, SMOKE_PHASE_TIME, 0x16);
+    SetAbsY(cpu, 0x81ad, SMOKE_GAP, 2);
     SetTaskReturnBehindJump(cpu, 0x81b3, BallSmokeTask);
     JmpLong(cpu, 0x81bf, BANK_OF(BallSmokeTask));
-    goto at_8237;
+    goto puff_loop;
     /* A little thinner. */
 case 0x81c3:
-    SetAbsY(cpu, 0x81c3, TASK_WORD_B, 9);
-    SetAbsY(cpu, 0x81c9, TASK_WORD_A, 3);
+    SetAbsY(cpu, 0x81c3, SMOKE_PHASE_TIME, 9);
+    SetAbsY(cpu, 0x81c9, SMOKE_GAP, 3);
     SetTaskReturnBehindJump(cpu, 0x81cf, BallSmokeTask);
     JmpLong(cpu, 0x81db, BANK_OF(BallSmokeTask));
-    goto at_8237;
+    goto puff_loop;
     /* Thinner still. */
 case 0x81df:
-    SetAbsY(cpu, 0x81df, TASK_WORD_B, 4);
-    SetAbsY(cpu, 0x81e5, TASK_WORD_A, 4);
+    SetAbsY(cpu, 0x81df, SMOKE_PHASE_TIME, 4);
+    SetAbsY(cpu, 0x81e5, SMOKE_GAP, 4);
     SetTaskReturnBehindJump(cpu, 0x81eb, BallSmokeTask);
     JmpLong(cpu, 0x81f7, BANK_OF(BallSmokeTask));
-    goto at_8237;
+    goto puff_loop;
     /* The last puffs. */
 case 0x81fb:
-    SetAbsY(cpu, 0x81fb, TASK_WORD_B, 5);
-    SetAbsY(cpu, 0x8201, TASK_WORD_A, 5);
+    SetAbsY(cpu, 0x81fb, SMOKE_PHASE_TIME, 5);
+    SetAbsY(cpu, 0x8201, SMOKE_GAP, 5);
     SetTaskReturnBehindJump(cpu, 0x8207, BallSmokeTask);
     JmpLong(cpu, 0x8213, BANK_OF(BallSmokeTask));
-    goto at_8237;
+    goto puff_loop;
 case 0x8217:
     LdyDp(cpu, 0x8217, DP_TASK);
     return JmlBody(cpu, 0x8219, KdcHleTaskFree);
     do {
-    at_8237:
-        /* Shared loop: one puff, wait TASK_WORD_A frames, until TASK_WORD_B is used up. */
+    puff_loop:
+        /* Shared loop: one puff and the gap, until the time of the phase is used up. */
         LdaAbsY(cpu, 0x8237, TASK_PLAYER);
         Pha(cpu, 0x823a);
         GUEST_CALL(JsrBody(cpu, 0x823b, BallSmokePlace));
@@ -243,17 +262,17 @@ case 0x8217:
         StaAbsY(cpu, 0x824e, TASK_PLAYER);
         /* The new task is Y; go back to this one. */
         LdyDp(cpu, 0x8251, DP_TASK);
-        LdaAbsY(cpu, 0x8253, TASK_WORD_A);
+        LdaAbsY(cpu, 0x8253, SMOKE_GAP);
         JSL_AWAY(0x8256, AT(TaskSleep));
-        LdaAbsY(cpu, 0x825a, TASK_WORD_B);
-        SubAbsY(cpu, 0x825d, TASK_WORD_A);
-        StaAbsY(cpu, 0x8261, TASK_WORD_B);
+        LdaAbsY(cpu, 0x825a, SMOKE_PHASE_TIME);
+        SubAbsY(cpu, 0x825d, SMOKE_GAP);
+        StaAbsY(cpu, 0x8261, SMOKE_PHASE_TIME);
     } while (Bpl(cpu, 0x8264));
     /* The phase is over; go on where the task asked to. */
     LdaAbsY(cpu, 0x8266, TASK_RETURN_PC);
-    StaDp(cpu, 0x8269, 0xde);
+    StaDp(cpu, 0x8269, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0x826b, TASK_RETURN_BANK);
-    StaDp(cpu, 0x826e, 0xe0);
+    StaDp(cpu, 0x826e, DP_TASK_ENTRY_BANK);
     return JmlAway(cpu, 0x8270, TASK_ENTRY);
     }
 }
@@ -297,35 +316,35 @@ static RecompReturn SmokePuffTask(CpuState *cpu) {
     }
 }
 
-/* $85:82B7: Y = the smoke task. Put TASK_SCREEN_X and TASK_SCREEN_Y at one of 16 random places over the
+/* $85:82B7: Y = the smoke task. Put it at one of 16 random places over the
  * ball of TASK_PLAYER. */
 static RecompReturn BallSmokePlace(CpuState *cpu) {
     LdaAbsY(cpu, 0x82b7, TASK_PLAYER);
     Tax(cpu, 0x82ba);
     LdaAbsX(cpu, 0x82bb, BALL_SPRITE_X);
-    StaDp(cpu, 0x82be, 0x02);
+    StaDp(cpu, 0x82be, BALL_X_HERE);
     LdaAbsX(cpu, 0x82c0, BALL_SPRITE_Y);
     SubImm(cpu, 0x82c3, 6);
-    StaDp(cpu, 0x82c7, 0x00);
+    StaDp(cpu, 0x82c7, BALL_Y_HERE);
     GUEST_CALL(JslGuest(cpu, 0x82c9, AT(KdcHleRandom)));
     AndImm(cpu, 0x82cd, 0xf);
     LdaWordTable(cpu, 0x82d0, BALL_SMOKE_Y);
-    AddDp(cpu, 0x82d6, 0x00);
+    AddDp(cpu, 0x82d6, BALL_Y_HERE);
     StaAbsY(cpu, 0x82d9, TASK_SCREEN_Y);
     LdaLongX(cpu, 0x82dc, BALL_SMOKE_X);
-    AddDp(cpu, 0x82e0, 0x02);
+    AddDp(cpu, 0x82e0, BALL_X_HERE);
     StaAbsY(cpu, 0x82e3, TASK_SCREEN_X);
     return Rts(cpu, 0x82e6);
 }
 
-/* $85:8327: Task $20, one of the flames that trail a fireball. TASK_WORD_B = frames before
- * it starts, so that the flames alternate. Shows four pictures where the ball was when the
+/* $85:8327: Task $20, one of the flames that trail a fireball. EFFECT_DELAY
+ * makes the flames alternate. Shows four pictures where the ball was when the
  * round began, is gone for 2 frames, and starts again. */
 static RecompReturn FireballFlameTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x8327, TASK_ANIMATION, NO_PICTURE);
     GUEST_CALL(JsrBody(cpu, 0x832d, FireballFlameBucket));
-    LdaAbsY(cpu, 0x8330, TASK_WORD_B);
+    LdaAbsY(cpu, 0x8330, EFFECT_DELAY);
     JSL_AWAY(0x8333, AT(TaskSleep));
     /* The delay is over: end and hide with the ball from now on. */
     SetTaskUpdate(cpu, 0x8337, AT(FireballFlameUpdate));
@@ -403,11 +422,11 @@ static RecompReturn FireballFlameDraw(CpuState *cpu) {
     return Rtl(cpu, 0x83ef);
 }
 
-/* $85:83F0: Task $21, the tornado around the ball. TASK_WORD_B = player word, which also
+/* $85:83F0: Task $21, the tornado around the ball. TORNADO_PLAYER = player word, which also
  * picks the layouts. Repeats four pictures until the update ends it. */
 static RecompReturn TornadoTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0x83f0, TASK_WORD_B);
+    LdaAbsY(cpu, 0x83f0, TORNADO_PLAYER);
     Tax(cpu, 0x83f3);
     LdaLongX(cpu, 0x83f4, TORNADO_LAYOUTS);
     StaAbsY(cpu, 0x83f8, TASK_LAYOUTS);
@@ -429,7 +448,7 @@ static RecompReturn TornadoTask(CpuState *cpu) {
 /* $85:843B: Update of the tornado: stay on the ball, pause while it is hidden, and end when
  * the tornado is over, the ball stopped or the shot is over. */
 static RecompReturn TornadoUpdate(CpuState *cpu) {
-    LdxAbsY(cpu, 0x843b, TASK_WORD_B);
+    LdxAbsY(cpu, 0x843b, TORNADO_PLAYER);
     LdaAbsX(cpu, 0x843e, PLAYER_HIDDEN);
     if (!Beq(cpu, 0x8441)) {
         return JmlBody(cpu, 0x8443, PausedTaskPush);
@@ -453,12 +472,12 @@ static RecompReturn TornadoUpdate(CpuState *cpu) {
     return JmlBody(cpu, 0x846b, KdcHleTaskFree);
 }
 
-/* $85:8470: Task $22, the sand that a tornado whirls up. TASK_WORD_B = player word. Waits
+/* $85:8470: Task $22, the sand that a tornado whirls up. Waits
  * without a picture until the ball rolls on sand, then runs TornadoSandUpdate until the ball
  * leaves the sand. */
 static RecompReturn TornadoSandTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdaAbsY(cpu, 0x8470, TASK_WORD_B);
+    LdaAbsY(cpu, 0x8470, TORNADO_PLAYER);
     Tax(cpu, 0x8473);
     LdaLongX(cpu, 0x8474, TORNADO_LAYOUTS);
     StaAbsY(cpu, 0x8478, TASK_LAYOUTS);
@@ -467,7 +486,7 @@ static RecompReturn TornadoSandTask(CpuState *cpu) {
         for (;;) {
             /* Wait, invisible, until the ball is on the ground and the ground is sand. */
             SLEEP(0x8481, 0);
-            LdxAbsY(cpu, 0x8488, TASK_WORD_B);
+            LdxAbsY(cpu, 0x8488, TORNADO_PLAYER);
             LdaAbsX(cpu, 0x848b, PLAYER_STOPPED);
             OraAbsX(cpu, 0x848e, PLAYER_MISSES);
             if (Bne(cpu, 0x8491)) {
@@ -482,12 +501,12 @@ static RecompReturn TornadoSandTask(CpuState *cpu) {
             }
         }
         /* On sand: start the whirl with its first picture. */
-        SetAbsY(cpu, 0x84a0, TASK_WORD_A, 1);
-        SetAbsY(cpu, 0x84a6, TASK_WORD_C, 0xffff);
+        SetAbsY(cpu, 0x84a0, TORNADO_SAND_TIME, 1);
+        SetAbsY(cpu, 0x84a6, TORNADO_SAND_PICTURE, 0xffff);
         SetTaskUpdate(cpu, 0x84ac, AT(TornadoSandUpdate));
         do {
             SLEEP(0x84b8, 0);
-            LdxAbsY(cpu, 0x84bf, TASK_WORD_B);
+            LdxAbsY(cpu, 0x84bf, TORNADO_PLAYER);
             LdaAbsX(cpu, 0x84c2, PLAYER_MISSES);
             if (Bne(cpu, 0x84c5)) {
                 LdyDp(cpu, 0x84d7, DP_TASK);
@@ -504,21 +523,20 @@ static RecompReturn TornadoSandTask(CpuState *cpu) {
 }
 
 /* $85:84DD: Update while the tornado is on sand: pictures 4 to 7 in turn, 4 frames each, on
- * the ball and one bucket behind it. Ends the task when the ball stops. TASK_WORD_A counts
- * the frames, TASK_WORD_C the pictures. */
+ * the ball and one bucket behind it. Ends the task when the ball stops. */
 static RecompReturn TornadoSandUpdate(CpuState *cpu) {
-    DecTask(cpu, 0x84dd, TASK_WORD_A);
+    DecTask(cpu, 0x84dd, TORNADO_SAND_TIME);
     if (!Bne(cpu, 0x84e1)) {
-        LdaAbsY(cpu, 0x84e3, TASK_WORD_C);
+        LdaAbsY(cpu, 0x84e3, TORNADO_SAND_PICTURE);
         IncA(cpu, 0x84e6);
         AndImm(cpu, 0x84e7, 3);
-        StaAbsY(cpu, 0x84ea, TASK_WORD_C);
+        StaAbsY(cpu, 0x84ea, TORNADO_SAND_PICTURE);
         AddImm(cpu, 0x84ed, 4);
         StaAbsY(cpu, 0x84f1, TASK_ANIMATION);
-        SetAbsY(cpu, 0x84f4, TASK_WORD_A, 4);
+        SetAbsY(cpu, 0x84f4, TORNADO_SAND_TIME, 4);
     }
     /* Follow the ball, one bucket behind it. */
-    LdaAbsY(cpu, 0x84fa, TASK_WORD_B);
+    LdaAbsY(cpu, 0x84fa, TORNADO_PLAYER);
     Tax(cpu, 0x84fd);
     LdaAbsX(cpu, 0x84fe, BALL_SPRITE_X);
     StaAbsY(cpu, 0x8501, TASK_SCREEN_X);
@@ -593,13 +611,13 @@ static RecompReturn FreezeRayUpdate(CpuState *cpu) {
     }
 }
 
-/* $85:85AF: Task $23, a star left behind by a high jump. TASK_WORD_B = frames before it
- * appears, TASK_PLAYER = the ball. It falls one pixel a frame through three pictures and
+/* $85:85AF: Task $23, a star left behind by a high jump. It appears after EFFECT_DELAY
+ * at the ball of TASK_PLAYER. It falls one pixel a frame through three pictures and
  * ends. */
 static RecompReturn JumpStarTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x85af, TASK_ANIMATION, NO_PICTURE);
-    LdaAbsY(cpu, 0x85b5, TASK_WORD_B);
+    LdaAbsY(cpu, 0x85b5, EFFECT_DELAY);
     JSL_AWAY(0x85b8, AT(TaskSleep));
     GUEST_CALL(JsrBody(cpu, 0x85bc, JumpStarPlace));
     /* Fall one pixel a frame. */
@@ -642,57 +660,55 @@ static RecompReturn JumpStarPlace(CpuState *cpu) {
     Pla(cpu, 0x8623);
     Tax(cpu, 0x8624);
     LdaAbsX(cpu, 0x8625, BALL_SPRITE_X);
-    StaDp(cpu, 0x8628, 0x02);
+    StaDp(cpu, 0x8628, BALL_X_HERE);
     LdaAbsX(cpu, 0x862a, BALL_SPRITE_Y);
     AddImm(cpu, 0x862d, 3);
-    StaDp(cpu, 0x8631, 0x00);
+    StaDp(cpu, 0x8631, BALL_Y_HERE);
     GUEST_CALL(JslGuest(cpu, 0x8633, AT(KdcHleRandom)));
     AndImm(cpu, 0x8637, 0xf);
     LdaWordTable(cpu, 0x863a, JUMP_STAR_Y);
-    AddDp(cpu, 0x8640, 0x00);
+    AddDp(cpu, 0x8640, BALL_Y_HERE);
     StaAbsY(cpu, 0x8643, TASK_SCREEN_Y);
     LdaLongX(cpu, 0x8646, JUMP_STAR_X);
-    AddDp(cpu, 0x864a, 0x02);
+    AddDp(cpu, 0x864a, BALL_X_HERE);
     StaAbsY(cpu, 0x864d, TASK_SCREEN_X);
     return Rts(cpu, 0x8650);
 }
 
 /* $85:86B1: Task $24, the colors of a ball that uses the spark ability. Seven colors of the
  * ball cycle through four sets. When both balls have stopped, eight steps through a second
- * group of sets follow, then the normal palette is loaded. TASK_WORD_A = set, TASK_WORD_C =
- * first color, TASK_WORD_D = address of the sets, TASK_PLAYER = frames left of the set. */
+ * group of sets follow, then the normal palette is loaded. */
 static RecompReturn SparkColorsTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0x86b1, TASK_WORD_A, 0);
+    SetAbsY(cpu, 0x86b1, SPARK_SET, 0);
     IncA(cpu, 0x86b7);
-    StaAbsY(cpu, 0x86b8, TASK_PLAYER);
-    /* First color: $82 for the first player, $92 for the second. */
-    LdxImm(cpu, 0x86bb, 0x82);
+    StaAbsY(cpu, 0x86b8, SPARK_SET_TIME);
+    LdxImm(cpu, 0x86bb, BALL_COLORS);
     LdaAbs(cpu, 0x86be, TURN);
-    if (!Beq(cpu, 0x86c1)) LdxImm(cpu, 0x86c3, 0x92);
+    if (!Beq(cpu, 0x86c1)) LdxImm(cpu, 0x86c3, BALL_COLORS_SECOND);
     Txa(cpu, 0x86c6);
-    StaAbsY(cpu, 0x86c7, TASK_WORD_C);
-    SetAbsY(cpu, 0x86ca, TASK_WORD_D, SPARK_SETS);
+    StaAbsY(cpu, 0x86c7, SPARK_FIRST_COLOR);
+    SetAbsY(cpu, 0x86ca, SPARK_SETS_ADDRESS, SPARK_SETS);
     SetTaskUpdate(cpu, 0x86d0, AT(SparkColorsUpdate));
     do {
         /* The update does the colors until both balls have stopped. */
         SLEEP(0x86dc, 0);
         LdxAbs(cpu, 0x86e3, TURN_PLAYER);
         LdaAbsX(cpu, 0x86e6, PLAYER_MISSES);
-        if (Bne(cpu, 0x86e9)) goto at_8724;
+        if (Bne(cpu, 0x86e9)) goto normal_colors;
         LdaAbs(cpu, 0x86eb, PLAYER_STOPPED);
         AndAbs(cpu, 0x86ee, PLAYER_2_STOPPED);
     } while (Beq(cpu, 0x86f1));
     /* Now the task does it itself: eight steps through the sets that lead back. */
     SetAbsY(cpu, 0x86f3, TASK_CALLBACK_PC, 0);
-    SetAbsY(cpu, 0x86f9, TASK_WORD_A, 0);
+    SetAbsY(cpu, 0x86f9, SPARK_SET, 0);
     IncA(cpu, 0x86ff);
-    StaAbsY(cpu, 0x8700, TASK_PLAYER);
+    StaAbsY(cpu, 0x8700, SPARK_SET_TIME);
     LdxImm(cpu, 0x8703, SPARK_END_SETS);
     LdaAbs(cpu, 0x8706, TURN);
     if (!Beq(cpu, 0x8709)) LdxImm(cpu, 0x870b, SPARK_END_SETS_SECOND);
     Txa(cpu, 0x870e);
-    StaAbsY(cpu, 0x870f, TASK_WORD_D);
+    StaAbsY(cpu, 0x870f, SPARK_SETS_ADDRESS);
     SetAbsY(cpu, 0x8712, TASK_LOOPS, 8);
     for (;;) {
         GUEST_CALL(JsrBody(cpu, 0x8718, SparkColorsStep));
@@ -700,7 +716,7 @@ static RecompReturn SparkColorsTask(CpuState *cpu) {
         if (Beq(cpu, 0x871f)) break;
         JmpAbs(cpu, 0x8721);
     }
-at_8724:
+normal_colors:
     /* The normal colors of the ball. */
     LdaImm(cpu, 0x8724, PALETTE_BALL);
     LdxAbs(cpu, 0x8727, TURN);
@@ -731,16 +747,16 @@ static RecompReturn SparkColorsUpdate(CpuState *cpu) {
 /* $85:8751: Y = the task. Every other frame, copy the next set of seven colors to the ball's
  * palette. A set is 14 bytes long. */
 static RecompReturn SparkColorsStep(CpuState *cpu) {
-    DecTask(cpu, 0x8751, TASK_PLAYER);
+    DecTask(cpu, 0x8751, SPARK_SET_TIME);
     if (!Bne(cpu, 0x8755)) {
         /* The next set stays for 2 frames. */
-        SetAbsY(cpu, 0x8757, TASK_PLAYER, 2);
-        LdaAbsY(cpu, 0x875d, TASK_WORD_A);
+        SetAbsY(cpu, 0x8757, SPARK_SET_TIME, 2);
+        LdaAbsY(cpu, 0x875d, SPARK_SET);
         OraImm(cpu, 0x8760, 0xe00);
         StaLong(cpu, 0x8763, WRMPYA);
-        LdaAbsY(cpu, 0x8767, TASK_WORD_D);
+        LdaAbsY(cpu, 0x8767, SPARK_SETS_ADDRESS);
         Tax(cpu, 0x876a);
-        LdaAbsY(cpu, 0x876b, TASK_WORD_C);
+        LdaAbsY(cpu, 0x876b, SPARK_FIRST_COLOR);
         Tay(cpu, 0x876e);
         Txa(cpu, 0x876f);
         AddLong(cpu, 0x8770, RDMPYL);
@@ -749,10 +765,10 @@ static RecompReturn SparkColorsStep(CpuState *cpu) {
         LdaImm(cpu, 0x8776, 0xe);
         GUEST_CALL(JslGuest(cpu, 0x8779, AT(KdcHlePaletteCopy)));
         LdyDp(cpu, 0x877d, DP_TASK);
-        LdaAbsY(cpu, 0x877f, TASK_WORD_A);
+        LdaAbsY(cpu, 0x877f, SPARK_SET);
         IncA(cpu, 0x8782);
         AndImm(cpu, 0x8783, 3);
-        StaAbsY(cpu, 0x8786, TASK_WORD_A);
+        StaAbsY(cpu, 0x8786, SPARK_SET);
     }
     return Rts(cpu, 0x8789);
 }
@@ -812,8 +828,8 @@ static RecompReturn SparkRingUpdate(CpuState *cpu) {
     return JmlBody(cpu, 0x883b, KdcHleTaskFree);
 }
 
-/* $85:883F: Draw callback of the sparks: nothing while the ball is hidden. While $ECE9 is
- * set (the intro runs) the place counts as a screen position, otherwise as one on the
+/* $85:883F: Draw callback of the sparks: nothing while the ball is hidden. While
+ * INTRO_RUNNING is set the place counts as a screen position, otherwise as one on the
  * course. */
 static RecompReturn SparkRingDraw(CpuState *cpu) {
     LdxAbs(cpu, 0x883f, TURN_PLAYER);
@@ -831,6 +847,7 @@ static RecompReturn SparkRingDraw(CpuState *cpu) {
 /* $85:8855: Task $26: every 8 frames, throw four little sparks (task $27) at random places
  * around the ball. */
 static RecompReturn SparkScatterTask(CpuState *cpu) {
+    enum { OFFSET_X = 0xbc, OFFSET_Y = 0xbe };
     GUEST_RESUMABLE {
     SetTaskUpdate(cpu, 0x8855, AT(SparkScatterUpdate));
     for (;;) {
@@ -840,17 +857,17 @@ static RecompReturn SparkScatterTask(CpuState *cpu) {
             GUEST_CALL(JslGuest(cpu, 0x8867, AT(KdcHleRandom)));
             AndImm(cpu, 0x886b, 0xf);
             LdaWordTable(cpu, 0x886e, SPARK_SCATTER_Y);
-            StaDp(cpu, 0x8874, 0xbe);
+            StaDp(cpu, 0x8874, OFFSET_Y);
             LdaLongX(cpu, 0x8876, SPARK_SCATTER_X);
-            StaDp(cpu, 0x887a, 0xbc);
+            StaDp(cpu, 0x887a, OFFSET_X);
             /* Place of the ball plus the offset. */
             LdxAbs(cpu, 0x887c, TURN_PLAYER);
             LdaAbsX(cpu, 0x887f, BALL_SPRITE_Y);
             SubImm(cpu, 0x8882, 6);
-            AddDp(cpu, 0x8886, 0xbe);
+            AddDp(cpu, 0x8886, OFFSET_Y);
             Tay(cpu, 0x8889);
             LdaAbsX(cpu, 0x888a, BALL_SPRITE_X);
-            AddDp(cpu, 0x888d, 0xbc);
+            AddDp(cpu, 0x888d, OFFSET_X);
             Tax(cpu, 0x8890);
             LdaImm(cpu, 0x8891, TASK_SPARK_BIT);
             GUEST_CALL(JslGuest(cpu, 0x8894, AT(KdcHleTaskCreateWorld)));
@@ -906,12 +923,12 @@ static RecompReturn SparkBitTask(CpuState *cpu) {
     }
 }
 
-/* $85:894A: Task $28, dust at the ball when it takes off with full power. TASK_WORD_B =
- * frames before it appears, TASK_PLAYER = the ball. Two pictures, then it ends. */
+/* $85:894A: Task $28, dust at the ball when it takes off with full power. It appears
+ * after EFFECT_DELAY at the ball of TASK_PLAYER. Two pictures, then it ends. */
 static RecompReturn TakeOffPuffTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0x894a, TASK_ANIMATION, NO_PICTURE);
-    LdaAbsY(cpu, 0x8950, TASK_WORD_B);
+    LdaAbsY(cpu, 0x8950, EFFECT_DELAY);
     JSL_AWAY(0x8953, AT(TaskSleep));
     /* Take the ball's place only now, after the delay. */
     LdaAbsY(cpu, 0x8957, TASK_PLAYER);
@@ -978,8 +995,8 @@ static RecompReturn SandCloudTask(CpuState *cpu) {
         Pla(cpu, 0x8a0a);
         StaAbsY(cpu, 0x8a0b, TASK_PLAYER);
         /* Half a pixel a frame upwards, and no delay. */
-        SetAbsY(cpu, 0x8a0e, TASK_WORD_A, 0xff80);
-        SetAbsY(cpu, 0x8a14, TASK_WORD_B, 0);
+        SetAbsY(cpu, 0x8a0e, SAND_PUFF_VELOCITY_Y, 0xff80);
+        SetAbsY(cpu, 0x8a14, EFFECT_DELAY, 0);
         LdyDp(cpu, 0x8a1a, DP_TASK);
         SLEEP(0x8a1c, 3);
         Bra(cpu, 0x8a23);
@@ -1016,8 +1033,8 @@ static RecompReturn SandCloudEnd(CpuState *cpu) {
     return JmlBody(cpu, 0x8a45, KdcHleTaskFree);
 }
 
-/* $85:8A4A: Task $2D, a sand cloud one bucket behind the ball of TASK_PLAYER. TASK_WORD_B =
- * frames before it appears, TASK_WORD_A = velocity in y, in 256ths of a pixel. */
+/* $85:8A4A: Task $2D, a sand cloud one bucket behind the ball of TASK_PLAYER. It appears
+ * after EFFECT_DELAY and moves with SAND_PUFF_VELOCITY_Y. */
 static RecompReturn SandPuffBehindTask(CpuState *cpu) {
     LdaAbsY(cpu, 0x8a4a, TASK_PLAYER);
     Tax(cpu, 0x8a4d);
@@ -1044,7 +1061,7 @@ static RecompReturn SandPuffRun(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetTaskUpdate(cpu, 0x8a61, AT(SandPuffUpdate));
     SetAbsY(cpu, 0x8a6d, TASK_ANIMATION, NO_PICTURE);
-    LdaAbsY(cpu, 0x8a73, TASK_WORD_B);
+    LdaAbsY(cpu, 0x8a73, EFFECT_DELAY);
     JSL_AWAY(0x8a76, AT(TaskSleep));
     /* Start where the ball is after the delay. */
     LdaAbsY(cpu, 0x8a7a, TASK_PLAYER);
@@ -1054,7 +1071,7 @@ static RecompReturn SandPuffRun(CpuState *cpu) {
     LdaAbsX(cpu, 0x8a84, BALL_SPRITE_Y);
     StaAbsY(cpu, 0x8a87, TASK_SCREEN_Y);
     /* Spread the velocity over the fraction and the whole pixels. */
-    LdaAbsY(cpu, 0x8a8a, TASK_WORD_A);
+    LdaAbsY(cpu, 0x8a8a, SAND_PUFF_VELOCITY_Y);
     Tax(cpu, 0x8a8d);
     AndImm(cpu, 0x8a8e, 0xff);
     Xba(cpu, 0x8a91);
@@ -1084,12 +1101,12 @@ static RecompReturn SandPuffRun(CpuState *cpu) {
 }
 
 /* $85:8AF2: Task $2C, the ball of TASK_PLAYER lands in sand: four clouds of six pictures,
- * one after the other, at random places. TASK_WORD_B counts them. */
+ * one after the other, at random places. */
 static RecompReturn SandSplashTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0x8af2, 4);
     for (;;) {
-        StaAbsY(cpu, 0x8af5, TASK_WORD_B);
+        StaAbsY(cpu, 0x8af5, SAND_SPLASHES_LEFT);
         GUEST_CALL(JsrBody(cpu, 0x8af8, SandSplashPlace));
         /* Six pictures of 2 frames, then a new place. */
         SetAbsY(cpu, 0x8afb, TASK_LAYOUTS, LAYOUTS_SAND);
@@ -1105,7 +1122,7 @@ static RecompReturn SandSplashTask(CpuState *cpu) {
         SLEEP(0x8b33, 1);
         IncTask(cpu, 0x8b3a, TASK_ANIMATION);
         SLEEP(0x8b3e, 1);
-        LdaAbsY(cpu, 0x8b45, TASK_WORD_B);
+        LdaAbsY(cpu, 0x8b45, SAND_SPLASHES_LEFT);
         DecA(cpu, 0x8b48);
         if (Beq(cpu, 0x8b49)) break;
         JmpAbs(cpu, 0x8b4b);

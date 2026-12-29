@@ -16,7 +16,7 @@
 
 enum {
     /* Memory and tables. */
-   PICTURE_TILES = 0x87daae, PICTURE_PALETTES = 0x87dab6,
+    PICTURE_TILES = 0x87daae, PICTURE_PALETTES = 0x87dab6,
     PICTURE_LAYOUT_BUFFERS = 0x87daba, PICTURE_UPLOAD_BUFFERS = 0x87dac2, PICTURE_SETS = 0x87db32,
 
     /* Values. */
@@ -39,154 +39,159 @@ RecompReturn KirbyPictureShow(CpuState *cpu) {
  * the low byte and picture in the high byte, PICTURE_PLAYER = word number of the buffers (0,
  * 2, 4, 6). Returns A = sprite layout, X = upload list, both in bank $7E or below. */
 RecompReturn KirbyPictureBuild(CpuState *cpu) {
+    enum { LAYOUT_COPY = 0x42, UPLOADS_COPY = 0x44, FIRST_TILE = 0x46, TARGET = 0x48,
+           TARGET_BANK = 0x4a, PALETTE_BITS = 0x4c, VRAM_PLACE = 0xb6, UPLOADS = 0xb8,
+           SOURCE = 0xbc, SOURCE_BANK = 0xbe };
     Phx(cpu, 0xda0c);
     /* Where the original layout and upload list are. */
     GUEST_CALL(JslBody(cpu, 0xda0d, KirbyPictureFind));
-    StxDp(cpu, 0xda11, 0xb8);
-    StaDp(cpu, 0xda13, 0xbc);
-    StyDp(cpu, 0xda15, 0xbe);
+    StxDp(cpu, 0xda11, UPLOADS);
+    StaDp(cpu, 0xda13, SOURCE);
+    StyDp(cpu, 0xda15, SOURCE_BANK);
     Plx(cpu, 0xda17);
     /* Palette, first tile and buffer of this Kirby. */
     LdaLongX(cpu, 0xda18, PICTURE_PALETTES);
-    StaDp(cpu, 0xda1c, 0x4c);
+    StaDp(cpu, 0xda1c, PALETTE_BITS);
     LdxAbs(cpu, 0xda1e, PICTURE_PLAYER);
     LdaLongX(cpu, 0xda21, PICTURE_TILES);
-    StaDp(cpu, 0xda25, 0x46);
+    StaDp(cpu, 0xda25, FIRST_TILE);
     LdaLongX(cpu, 0xda27, PICTURE_LAYOUT_BUFFERS);
-    StaDp(cpu, 0xda2b, 0x48);
-    StaDp(cpu, 0xda2d, 0x42);
-    StzDp(cpu, 0xda2f, 0x4a);
+    StaDp(cpu, 0xda2b, TARGET);
+    StaDp(cpu, 0xda2d, LAYOUT_COPY);
+    StzDp(cpu, 0xda2f, TARGET_BANK);
     LdyImm(cpu, 0xda31, 0);
     /* A layout may start with $7E and a word more, which are copied as they are. */
-    LdaDpLongY(cpu, 0xda34, 0xbc);
+    LdaDpLongY(cpu, 0xda34, SOURCE);
     AndImm(cpu, 0xda36, 0xff);
     CmpImm(cpu, 0xda39, LAYOUT_LONG_START);
-    if (Bne(cpu, 0xda3c)) goto at_da47;
-    StaDpLongY(cpu, 0xda3e, 0x48);
+    if (Bne(cpu, 0xda3c)) goto next_sprite;
+    StaDpLongY(cpu, 0xda3e, TARGET);
     Iny(cpu, 0xda40);
-    LdaDpLongY(cpu, 0xda41, 0xbc);
-    StaDpLongY(cpu, 0xda43, 0x48);
+    LdaDpLongY(cpu, 0xda41, SOURCE);
+    StaDpLongY(cpu, 0xda43, TARGET);
     do {
         Iny(cpu, 0xda45);
         Iny(cpu, 0xda46);
-    at_da47:
+    next_sprite:
         /* One sprite is five bytes. Put the tile and the palette in; the last word has the
          * end mark in bit 15. */
-        LdaDpLongY(cpu, 0xda47, 0xbc);
-        StaDpLongY(cpu, 0xda49, 0x48);
+        LdaDpLongY(cpu, 0xda47, SOURCE);
+        StaDpLongY(cpu, 0xda49, TARGET);
         Iny(cpu, 0xda4b);
-        LdaDpLongY(cpu, 0xda4c, 0xbc);
+        LdaDpLongY(cpu, 0xda4c, SOURCE);
         AndImm(cpu, 0xda4e, ATTRIBUTES_KEPT);
-        OraDp(cpu, 0xda51, 0x46);
-        OraDp(cpu, 0xda53, 0x4c);
-        StaDpLongY(cpu, 0xda55, 0x48);
+        OraDp(cpu, 0xda51, FIRST_TILE);
+        OraDp(cpu, 0xda53, PALETTE_BITS);
+        StaDpLongY(cpu, 0xda55, TARGET);
         Iny(cpu, 0xda57);
         Iny(cpu, 0xda58);
-        LdaDpLongY(cpu, 0xda59, 0xbc);
-        StaDpLongY(cpu, 0xda5b, 0x48);
+        LdaDpLongY(cpu, 0xda59, SOURCE);
+        StaDpLongY(cpu, 0xda5b, TARGET);
         Xba(cpu, 0xda5d);
         AndImm(cpu, 0xda5e, 0x80);
     } while (Beq(cpu, 0xda61));
     /* The upload list in the same way: three words as they are, */
-    SetDp(cpu, 0xda63, 0xbe, 0x87);
-    LdaDp(cpu, 0xda68, 0xb8);
-    StaDp(cpu, 0xda6a, 0xbc);
+    SetDp(cpu, 0xda63, SOURCE_BANK, PICTURE_SETS >> 16);
+    LdaDp(cpu, 0xda68, UPLOADS);
+    StaDp(cpu, 0xda6a, SOURCE);
     LdxAbs(cpu, 0xda6c, PICTURE_PLAYER);
     LdaLongX(cpu, 0xda6f, PICTURE_UPLOAD_BUFFERS);
-    StaDp(cpu, 0xda73, 0x48);
-    StaDp(cpu, 0xda75, 0x44);
+    StaDp(cpu, 0xda73, TARGET);
+    StaDp(cpu, 0xda75, UPLOADS_COPY);
     LdyImm(cpu, 0xda77, 0);
     do {
         LdxImm(cpu, 0xda7a, 3);
         do {
-            LdaDpLongY(cpu, 0xda7d, 0xbc);
-            StaDpLongY(cpu, 0xda7f, 0x48);
+            LdaDpLongY(cpu, 0xda7d, SOURCE);
+            StaDpLongY(cpu, 0xda7f, TARGET);
             Iny(cpu, 0xda81);
             Iny(cpu, 0xda82);
             Dex(cpu, 0xda83);
         } while (Bne(cpu, 0xda84));
         /* and the target in video memory, moved to the tiles of this Kirby. */
-        LdaDpLongY(cpu, 0xda86, 0xbc);
+        LdaDpLongY(cpu, 0xda86, SOURCE);
         AndImm(cpu, 0xda88, 0x1f0);
-        StaDp(cpu, 0xda8b, 0xb6);
-        LdaDp(cpu, 0xda8d, 0x46);
+        StaDp(cpu, 0xda8b, VRAM_PLACE);
+        LdaDp(cpu, 0xda8d, FIRST_TILE);
         for (unsigned i = 0; i < 4; ++i)
             AslA(cpu, (uint16_t)(0xda8f + i));
-        OraDp(cpu, 0xda93, 0xb6);
+        OraDp(cpu, 0xda93, VRAM_PLACE);
         AddImm(cpu, 0xda95, 0x6000);
-        StaDpLongY(cpu, 0xda99, 0x48);
+        StaDpLongY(cpu, 0xda99, TARGET);
         Iny(cpu, 0xda9b);
         Iny(cpu, 0xda9c);
         /* $FF ends the list. */
-        LdaDpLongY(cpu, 0xda9d, 0xbc);
+        LdaDpLongY(cpu, 0xda9d, SOURCE);
         AndImm(cpu, 0xda9f, 0xff);
         CmpImm(cpu, 0xdaa2, UPLOADS_END);
     } while (Bne(cpu, 0xdaa5));
-    StaDpLongY(cpu, 0xdaa7, 0x48);
-    LdaDp(cpu, 0xdaa9, 0x42);
-    LdxDp(cpu, 0xdaab, 0x44);
+    StaDpLongY(cpu, 0xdaa7, TARGET);
+    LdaDp(cpu, 0xdaa9, LAYOUT_COPY);
+    LdxDp(cpu, 0xdaab, UPLOADS_COPY);
     return Rtl(cpu, 0xdaad);
 }
 
 /* $87:DACA: A = set, Y = direction and picture as above. Returns A = address and Y = bank of
  * the layout, X = upload list in bank $87. */
 static RecompReturn KirbyPictureFind(CpuState *cpu) {
-    StyDp(cpu, 0xdaca, 0x40);
+    enum { DIRECTION = 0x40, PICTURE = 0x42, PICTURE_COUNT = 0x44, LAYOUT_BANK = 0x46,
+           SET_PLACE = 0xbc, SET_BANK = 0xbe };
+    StyDp(cpu, 0xdaca, DIRECTION);
     LdaWordTable(cpu, 0xdacc, PICTURE_SETS);
-    StaDp(cpu, 0xdad2, 0xbc);
-    SetDp(cpu, 0xdad4, 0xbe, 0x87);
+    StaDp(cpu, 0xdad2, SET_PLACE);
+    SetDp(cpu, 0xdad4, SET_BANK, PICTURE_SETS >> 16);
     /* Take the picture and the direction apart. */
-    LdaDp(cpu, 0xdad9, 0x40);
+    LdaDp(cpu, 0xdad9, DIRECTION);
     AndImm(cpu, 0xdadb, 0xff00);
     Xba(cpu, 0xdade);
-    StaDp(cpu, 0xdadf, 0x42);
-    LdaDp(cpu, 0xdae1, 0x40);
+    StaDp(cpu, 0xdadf, PICTURE);
+    LdaDp(cpu, 0xdae1, DIRECTION);
     AndImm(cpu, 0xdae3, 0xff);
-    StaDp(cpu, 0xdae6, 0x40);
+    StaDp(cpu, 0xdae6, DIRECTION);
     /* The three bytes at the start of the set. */
-    LdaDpLong(cpu, 0xdae8, 0xbc);
-    IncDp(cpu, 0xdaea, 0xbc);
+    LdaDpLong(cpu, 0xdae8, SET_PLACE);
+    IncDp(cpu, 0xdaea, SET_PLACE);
     AndImm(cpu, 0xdaec, 0xff);
-    StaDp(cpu, 0xdaef, 0x44);
-    LdaDpLong(cpu, 0xdaf1, 0xbc);
-    IncDp(cpu, 0xdaf3, 0xbc);
+    StaDp(cpu, 0xdaef, PICTURE_COUNT);
+    LdaDpLong(cpu, 0xdaf1, SET_PLACE);
+    IncDp(cpu, 0xdaf3, SET_PLACE);
     AndImm(cpu, 0xdaf5, 0xff);
-    StaDp(cpu, 0xdaf8, 0x46);
-    LdaDpLong(cpu, 0xdafa, 0xbc);
-    IncDp(cpu, 0xdafc, 0xbc);
+    StaDp(cpu, 0xdaf8, LAYOUT_BANK);
+    LdaDpLong(cpu, 0xdafa, SET_PLACE);
+    IncDp(cpu, 0xdafc, SET_PLACE);
     AndImm(cpu, 0xdafe, 0xff);
     if (!Beq(cpu, 0xdb01)) {
         Tay(cpu, 0xdb03);
         /* Sets with fewer directions leave the low bits out. */
-        LdaDp(cpu, 0xdb04, 0x40);
+        LdaDp(cpu, 0xdb04, DIRECTION);
         do {
             LsrA(cpu, 0xdb06);
             Dey(cpu, 0xdb07);
         } while (Bne(cpu, 0xdb08));
-        StaDp(cpu, 0xdb0a, 0x40);
+        StaDp(cpu, 0xdb0a, DIRECTION);
     }
     /* Size of a row in bytes, times the direction. */
-    LdaDp(cpu, 0xdb0c, 0x44);
+    LdaDp(cpu, 0xdb0c, PICTURE_COUNT);
     IncA(cpu, 0xdb0e);
     AslA(cpu, 0xdb0f);
     Xba(cpu, 0xdb10);
-    OraDp(cpu, 0xdb11, 0x40);
+    OraDp(cpu, 0xdb11, DIRECTION);
     StaLong(cpu, 0xdb13, WRMPYA);
-    LdaDpLong(cpu, 0xdb17, 0xbc);
+    LdaDpLong(cpu, 0xdb17, SET_PLACE);
     AddLong(cpu, 0xdb19, RDMPYL);
-    StaDp(cpu, 0xdb1e, 0xbc);
+    StaDp(cpu, 0xdb1e, SET_PLACE);
     /* The layout comes first in the row, then the upload lists. */
-    LdaDpLong(cpu, 0xdb20, 0xbc);
+    LdaDpLong(cpu, 0xdb20, SET_PLACE);
     Pha(cpu, 0xdb22);
-    IncDp(cpu, 0xdb23, 0xbc);
-    IncDp(cpu, 0xdb25, 0xbc);
-    LdaDp(cpu, 0xdb27, 0x42);
+    IncDp(cpu, 0xdb23, SET_PLACE);
+    IncDp(cpu, 0xdb25, SET_PLACE);
+    LdaDp(cpu, 0xdb27, PICTURE);
     AslA(cpu, 0xdb29);
     Tay(cpu, 0xdb2a);
-    LdaDpLongY(cpu, 0xdb2b, 0xbc);
+    LdaDpLongY(cpu, 0xdb2b, SET_PLACE);
     Tax(cpu, 0xdb2d);
     Pla(cpu, 0xdb2e);
-    LdyDp(cpu, 0xdb2f, 0x46);
+    LdyDp(cpu, 0xdb2f, LAYOUT_BANK);
     return Rtl(cpu, 0xdb31);
 }
 

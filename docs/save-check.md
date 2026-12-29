@@ -33,4 +33,5 @@ The value is also read in these places. If it is not zero:
 
 ## Open questions
 
-- What `$1234` in `$24` and `$0200` is for. No search was made for code that reads them.
+- What the writes are meant to do. `$24` is `REQUEST_WRITE`, `$0200` the first of `VRAM_REQUESTS`, `$4B` `LAG` and
+  `$9E` `LAYOUT_BANK`: words of the upload queue and the frame, but the processor stops right after them.
