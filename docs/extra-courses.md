@@ -1,7 +1,7 @@
 # Extra 2P courses and Grump's Dream Course IPS support
 
 Enable **Extra 2P courses** on the launcher's **Mods** page (saved in
-`kdc-courses.cfg` beside the executable; off by default). When enabled:
+`extra_courses` in `kdc-settings.ini`; off by default). When enabled:
 
 - Both **2P GAME** and **1P VS CPU** append **MORE COURSES** below
   **PLAY COURSE** (and **EXTRA COURSE**, when unlocked) on the two-player
@@ -65,7 +65,7 @@ enable the 19 custom courses (152 holes) from **Grump's Dream Course**:
   rewind remain disabled during custom sessions and custom developer starts.
 - Built-in 1P courses in 2P read the USA solo music table (`$80:C9D5..$80:CA14`)
   from the verified runtime ROM rather than storing ROM tables in source.
-- Launcher-selected packs are remembered as a path in `kdc-courses.cfg` and
+- Launcher-selected packs are remembered as a path as `course_pack` in `kdc-settings.ini` and
   loaded from that location on each launch. Drop-in packs are discovered from
   `courses/` beside the executable (independent of the caller's working
   directory; `--course-pack-dir PATH` overrides this

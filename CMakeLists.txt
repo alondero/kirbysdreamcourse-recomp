@@ -142,7 +142,7 @@ target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
     src/course_sprite_view.c src/cpu_opponent.c src/cpu_plan.c src/cpu_preview.c src/cpu_seat.c src/cpu_label.c
     src/hd_scaler.c src/hd_tile_source.c src/hd_textures.c src/hd_pack.c src/course_checker.c
     src/course_terrain.c src/hd_image.c src/host_parallel.c src/transitions.c
-    src/rom_region.c src/regional_scenes.c src/netplay.c)
+    src/rom_region.c src/regional_scenes.c src/netplay.c src/kdc_config.c)
 # Recovered units that off-screen runs use too, compiled again without clocks: src/offscreen.h.
 # After a change here, run tools/build_offscreen_names.py. course_flow must stay out: the
 # planner watches PCs that it owns, and only interpreted code can be watched.
@@ -376,7 +376,8 @@ FetchContent_Declare(kdc_recomp_ui
 FetchContent_MakeAvailable(kdc_recomp_ui)
 # Built-in providers hide external package management. Android borrows the SDLActivity window.
 set(KDC_UI_PATCHES recomp-ui-builtin-settings.patch recomp-ui-resource-status.patch
-    recomp-ui-resource-clear-status.patch recomp-ui-regional-saves.patch)
+    recomp-ui-resource-clear-status.patch recomp-ui-regional-saves.patch
+    recomp-ui-welcome-choice.patch)
 if(ANDROID)
     list(APPEND KDC_UI_PATCHES recomp-ui-android-launcher.patch)
 endif()

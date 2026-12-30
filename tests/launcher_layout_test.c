@@ -32,6 +32,7 @@ static const struct { const char *id, *group; } expected[] = {
 #endif
     {"replays", gameplay},
     {"regional-scenes", your_files},
+    {"preset", "Choose a preset"},
 };
 
 int main(void)

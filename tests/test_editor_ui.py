@@ -6,7 +6,7 @@ import unittest
 from tests.native import NativeTest
 
 SOURCES = [f'src/{name}.c' for name in '''editor_ui editor_course editor_parts editor_canvas editor_view editor_orbit editor_map
-editor_export hole_editor hole_import course_pack course_camera course_geometry course_terrain
+editor_export hole_editor hole_import course_pack kdc_config course_camera course_geometry course_terrain
 hd_image hd_scaler hd_pack host_parallel'''.split()]
 FRAMEWORK_SOURCES = ['runner/host_paths.c', 'runner/sha256.c', 'runner/snes_overlay_draw.c']
 
@@ -37,7 +37,8 @@ class EditorUiTest(NativeTest):
             self.assertEqual((home / 'hole-02.kdchole').read_bytes(), shared)
             self.assertEqual((home / 'hole-03.kdchole').read_bytes(), bytes(old))
             # Adding a course to the game switches extra courses on.
-            self.assertEqual([p.name for p in caller.iterdir()], ['kdc-courses.cfg'])
+            self.assertEqual([p.name for p in caller.iterdir()], ['kdc-settings.ini'])
+            self.assertIn('extra_courses = on\n', (caller / 'kdc-settings.ini').read_text())
             self.assertEqual(len(list(courses.iterdir())), 2)
             self.assertFalse(list(home.rglob('*.tmp')))
 

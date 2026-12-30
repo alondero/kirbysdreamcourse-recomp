@@ -329,10 +329,10 @@ matches use isolated files (`saves/custom/save.srm` and
 `saves/cpu/save.srm`), and developer starts keep their own saves and settings
 in `local/dev-play`.
 
-Mod options save to their own files in the active data folder (beside the
-executable by default): `kdc-widescreen.cfg`,
-`kdc-courses.cfg` and `kdc-transitions.cfg`. The launcher also remembers which HD
-interface pack was selected. Save-state compatibility across builds is not yet
+Every option of the Mods page is saved in one text file, `kdc-settings.ini`, in
+the active data folder (beside the executable by default). See
+[presets and settings](docs/settings.md) for its options. The separate
+`kdc-*.cfg` files of older versions are read once and then ignored. Save-state compatibility across builds is not yet
 guaranteed.
 
 ## Mods and extra content
@@ -365,8 +365,8 @@ title performance, so the mode menu appears without a music restart.
 
 ### Extra 2P courses and Grump's Dream Course
 
-Enable **Extra 2P courses** on the launcher's **Mods** page (`kdc-courses.cfg`,
-off by default) to add a **MORE COURSES** option to **2P GAME** and **1P VS CPU**,
+Enable **Extra 2P courses** on the launcher's **Mods** page (off
+by default) to add a **MORE COURSES** option to **2P GAME** and **1P VS CPU**,
 while keeping the regular two-player courses untouched. Out of the box this
 unlocks all 16 single-player courses (1P Normal 1–8 and 1P Extra 1–8) for
 two-player and CPU matches.
@@ -386,7 +386,7 @@ the `[Graphics]` section of `local/guarded-build/config.ini`. Its **Widescreen
 ratio** option fits the window by default, or can be fixed at 16:9, 21:9 or
 32:9. Fixed views are letterboxed as needed; **Pixel shape** remains a separate
 Settings → Display choice. Both controls can be changed during play. The ratio
-is saved in `kdc-widescreen.cfg` beside the executable. Resize the window or
+is saved with the other options. Resize the window or
 use Alt+Return for fullscreen. A 4:3 window with **Fit window** still shows the
 original width with the default 4:3 pixel shape. Widescreen is off by default.
 

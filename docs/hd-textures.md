@@ -10,7 +10,7 @@ artwork. Both renderers change presentation only.
 ## Enabling
 
 Enable **HD textures** on the launcher's **Mods** page. It is off by default
-and can be changed during play. The choice is saved in `kdc-hd.cfg` beside
+and can be changed during play. The choice is saved in `kdc-settings.ini` beside
 the executable.
 
 Without an interface pack, live course terrain (BG1/BG2), course scenery
@@ -32,7 +32,7 @@ When **HD textures** are on, enable **HD interface pack** on the launcher's
 **Mods** page on Windows or Linux. Select the row and choose **Select file**
 or **Change file** under **Files** to pick a `.pack` file. The pack applies
 on **Play** or **Resume**. The file and pack checkbox are saved in
-`kdc-hd-ui.cfg` beside the executable, independently of game saves.
+`kdc-settings.ini` beside the executable, independently of game saves.
 
 Untick **HD interface pack** to restore original interface art while keeping
 the file selected. **Clear selection** removes the selection. Either action

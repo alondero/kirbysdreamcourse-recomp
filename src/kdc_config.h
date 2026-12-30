@@ -1,0 +1,92 @@
+#ifndef KDC_CONFIG_H
+#define KDC_CONFIG_H
+
+#include <stdbool.h>
+
+/* Every setting the game owns, in one file: kdc-settings.ini in the active
+ * data directory (the installation, --portable or --data). The host keeps its
+ * own window, renderer, sound and input settings in config.ini, including
+ * whether widescreen is on. */
+#define KDC_SETTINGS_FILE "kdc-settings.ini"
+
+enum {
+    KDC_SETTINGS_VERSION = 1,
+    KDC_SETTINGS_PATH_MAX = 1024,
+};
+
+typedef enum {
+    KDC_PRESET_CUSTOM,
+    KDC_PRESET_CLASSIC,
+    KDC_PRESET_MODERN,
+    KDC_PRESET_COUNT
+} KdcPreset;
+
+enum { KDC_SHAKE_OFF, KDC_SHAKE_SUBTLE, KDC_SHAKE_STANDARD };
+enum { KDC_MOUSE_POINT, KDC_MOUSE_SLINGSHOT, KDC_MOUSE_OFF };
+enum { KDC_WHEEL_LOFT, KDC_WHEEL_ZOOM };
+
+typedef struct {
+    int preset;                 /* KdcPreset: the label, not a source of values */
+    /* Picture. */
+    int aspect;                 /* 0 fit window, 1 16:9, 2 21:9, 3 32:9 */
+    int hud_edges;
+    int hd_textures;
+    int smooth;                 /* interpolated presentation */
+    int fps;                    /* 0 display, or frames per second */
+    int trajectory_ribbon;
+    int screen_shake;           /* KDC_SHAKE_* */
+    /* Camera and controls. */
+    int orbit;
+    int modern_aim;
+    int mouse_aim;              /* KDC_MOUSE_* */
+    int mouse_wheel;            /* KDC_WHEEL_* */
+    int rumble;                 /* percent: 0, 25, 50, 75 or 100 */
+    /* Play. */
+    int faster_transitions;
+    int quick_retry;
+    int auto_record;
+    int practice_ghost;
+    int extra_courses;
+    /* Assists: they change what a player can do, so replays carry them. */
+    int casual;
+    int hold_ability;
+    int true_physics;
+    /* Files the player supplies. */
+    int hd_pack;
+    int regions, region_title, region_intro; /* KdcRomRegion */
+    char course_pack[KDC_SETTINGS_PATH_MAX];
+    char hd_pack_path[KDC_SETTINGS_PATH_MAX];
+    char companion_rom[KDC_SETTINGS_PATH_MAX];
+} KdcSettings;
+
+/* What the game uses now: the saved settings under any --preset. */
+const KdcSettings *KdcSettingsCurrent(void);
+/* What the file holds, which is what the launcher edits. */
+const KdcSettings *KdcSettingsSaved(void);
+/* False until a file exists or an older install's files were migrated. */
+bool KdcSettingsConfigured(void);
+/* Writes a temporary file, then replaces the old one. On failure the old file
+ * and the settings in use are unchanged. */
+bool KdcSettingsSave(const KdcSettings *settings);
+
+/* The one setting a player also changes during play. It takes effect even when
+ * it cannot be saved. */
+bool KdcSettingsSetPracticeGhost(bool enabled);
+
+/* Sets every option a preset decides and leaves the player's files alone. */
+void KdcSettingsApplyPreset(KdcSettings *settings, KdcPreset preset, bool *widescreen);
+/* The stored label, or custom once any option differs from that preset. */
+KdcPreset KdcSettingsPreset(const KdcSettings *settings, bool widescreen);
+const char *KdcPresetId(KdcPreset preset);
+bool KdcPresetFromId(const char *id, KdcPreset *preset);
+
+/* --preset classic|modern plays this session with a preset and saves nothing.
+ * Returns false after reporting a bad argument. */
+bool KdcSettingsParseArgs(int *argc, char **argv);
+/* Whether to widen the picture, given what config.ini says. */
+bool KdcSettingsWidescreen(bool configured);
+
+/* For fixtures: forget everything read so far. */
+void KdcSettingsForget(void);
+
+#endif

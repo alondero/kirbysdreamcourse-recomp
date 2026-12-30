@@ -40,6 +40,7 @@ class DeveloperSettingsTest(unittest.TestCase):
             settings = {
                 'config.ini': '[Graphics]\nWidescreen=1\n',
                 'keybinds.ini': 'test bindings\n',
+                'kdc-settings.ini': 'version = 1\nhd_textures = on\n',
                 'kdc-hd.cfg': '1\n', 'kdc-presentation.cfg': '1 120\n',
                 'kdc-hud.cfg': 'edges\n', 'kdc-widescreen.cfg': '21:9\n',
                 'kdc-camera.cfg': '0\n',

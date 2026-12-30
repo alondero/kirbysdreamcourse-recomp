@@ -20,8 +20,11 @@ from reference_capture import JAPAN_ROM_SHA256
 ROOT = Path(__file__).resolve().parents[1]
 WRAM_SIZE = 0x20000
 PREFERENCES = {
+    'kdc-settings.ini',
+    # Files from before kdc-settings.ini, which the game migrates.
     'kdc-camera.cfg', 'kdc-courses.cfg', 'kdc-hd.cfg', 'kdc-hd-ui.cfg',
-    'kdc-hud.cfg', 'kdc-presentation.cfg', 'kdc-transitions.cfg', 'kdc-widescreen.cfg',
+    'kdc-hud.cfg', 'kdc-presentation.cfg', 'kdc-regions.cfg', 'kdc-replays.cfg',
+    'kdc-transitions.cfg', 'kdc-widescreen.cfg',
 }
 
 
@@ -97,7 +100,7 @@ def load_scenario(path):
     preferences = scenario.get('preferences', {})
     if (not isinstance(preferences, dict) or preferences.keys() - PREFERENCES or
             any(not isinstance(value, str) for value in preferences.values())):
-        raise ValueError('preferences must map known kdc-*.cfg filenames to text')
+        raise ValueError('preferences must map known settings filenames to text')
     return scenario
 
 
@@ -143,6 +146,9 @@ def stage_run(scenario, args, output, result):
         if region is not None:
             command += [option, region]
     resolved = scenario.copy()
+    if args.preset:
+        command += ['--preset', args.preset]
+        result['preset'] = args.preset
     dev_hole = scenario.get('dev_hole', '')
     if dev_hole:
         command += ['--dev-hole', dev_hole]
@@ -202,9 +208,11 @@ def stage_run(scenario, args, output, result):
             script.write_text(host_script(recording), encoding='ascii', newline='\n')
             command += ['--script', str(script)]
 
+    # A preset that widens the picture needs a window with room for it.
+    window = 'WindowSize = 1536x896\n' if args.preset == 'modern' else ''
     delay = 0 if args.paced or args.windowed else 1
     config = (f'[General]\nAutosave = 0\nDisableFrameDelay = {delay}\n'
-              f'[Graphics]\nOutputMethod = {args.renderer}\nNewRenderer = 1\n'
+              f'[Graphics]\n{window}OutputMethod = {args.renderer}\nNewRenderer = 1\n'
               f'NoSpriteLimits = 0\nWidescreen = {int(scenario.get("widescreen", False))}\n'
               '[Sound]\nEnableAudio = 1\nAudioFreq = 32000\nAudioChannels = 2\nAudioSamples = 512\n'
               '[Controller]\nSourceP1 = 0\nSourceP2 = 0\n'
@@ -309,6 +317,8 @@ def main():
     parser.add_argument('--companion-rom', type=Path)
     parser.add_argument('--title-region', choices=('default', 'usa', 'japan'))
     parser.add_argument('--intro-region', choices=('default', 'usa', 'japan'))
+    parser.add_argument('--preset', choices=('classic', 'modern'),
+                        help='play with a preset; the scenario\'s preferences still supply other options')
     parser.add_argument('--fallback', action='store_true', help='use interpreter fallback')
     parser.add_argument('--windowed', action='store_true', help='use a desktop window and real-time pacing')
     parser.add_argument('--paced', action='store_true', help='use real-time pacing with dummy video')

@@ -20,7 +20,8 @@ class RegionalWidescreenTest(unittest.TestCase):
             path = Path(directory) / 'scene.json'
 
             def capture(wide):
-                scenario.update(widescreen=wide, preferences={'kdc-widescreen.cfg': '16:9\n'})
+                scenario.update(widescreen=wide, preferences={
+                    'kdc-settings.ini': 'version = 1\nwidescreen_ratio = 16:9\n'})
                 path.write_text(json.dumps(scenario), encoding='utf-8')
                 run = subprocess.run([sys.executable, str(ROOT / 'tools/run_game_scenario.py'),
                                       str(path), *options], cwd=ROOT, capture_output=True,

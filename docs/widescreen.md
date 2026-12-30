@@ -668,7 +668,7 @@ No new counters, ability names, timers or turn indicators are inferred.
 Select **Mods > Widescreen > HUD placement > Edges**, then PLAY/RESUME.
 Centered remains the default. The existing launcher staging rules apply:
 dismissing edits does not apply them, and a failed ROM validation cannot commit
-them. `kdc-hud.cfg` persists `centered`/`edges` beside the executable; missing or
+them. `hud` in `kdc-settings.ini` persists `centered`/`edges` beside the executable; missing or
 unrecognized values choose centered. Widescreen remains a separate switch.
 
 The minimum supported raster is 342 columns (43 extra per side). Narrower

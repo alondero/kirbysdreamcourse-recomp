@@ -15,6 +15,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "course_pack.h"
+#include "kdc_config.h"
 
 #include "sha256.h"
 
@@ -252,61 +253,23 @@ bool KdcCoursePackResolveMusic(const KdcPackHole *hole, uint8_t *out_music_id)
 
 void KdcCoursePackReadConfig(bool *enabled, char *path, size_t path_cap)
 {
-    if (enabled) *enabled = false;
-    if (path && path_cap) path[0] = '\0';
-    FILE *file = fopen("kdc-courses.cfg", "rb");
-    if (!file) return;
-    int first = fgetc(file);
-    if (enabled) *enabled = first == '1';
-    int ch = first;
-    while (ch != EOF && ch != '\n') ch = fgetc(file);
+    const KdcSettings *settings = KdcSettingsCurrent();
+    if (enabled) *enabled = settings->extra_courses != 0;
     if (path && path_cap) {
-        size_t len = 0;
-        bool too_long = false;
-        int ch;
-        while ((ch = fgetc(file)) != EOF && ch != '\n') {
-            if (len + 1u < path_cap) path[len++] = (char)ch;
-            else too_long = true;
-        }
-        if (len && path[len - 1u] == '\r') --len;
-        path[too_long ? 0 : len] = '\0';
+        const size_t length = strlen(settings->course_pack);
+        path[0] = '\0';
+        if (length < path_cap) memcpy(path, settings->course_pack, length + 1u);
     }
-    fclose(file);
 }
 
 bool KdcCoursePackWriteConfig(bool enabled, const char *path)
 {
     if (!path) path = "";
-    if (strlen(path) >= KDC_PACK_PATH_MAX || strpbrk(path, "\r\n")) return false;
-#ifdef _WIN32
-    char temporary[MAX_PATH];
-    if (!GetTempFileNameA(".", "kcp", 0, temporary)) return false;
-    FILE *file = fopen(temporary, "wb");
-#else
-    char temporary[] = "kdc-courses.cfg.XXXXXX";
-    const int fd = mkstemp(temporary);
-    if (fd < 0) return false;
-    FILE *file = fdopen(fd, "wb");
-    if (!file) {
-        close(fd);
-        remove(temporary);
-        return false;
-    }
-#endif
-    bool ok = file != NULL;
-    if (file) {
-        if (fprintf(file, "%d\n", enabled != 0) < 0) ok = false;
-        if (ok && *path && fprintf(file, "%s\n", path) < 0) ok = false;
-        if (fclose(file) != 0) ok = false;
-    }
-#ifdef _WIN32
-    if (ok) ok = MoveFileExA(temporary, "kdc-courses.cfg", MOVEFILE_REPLACE_EXISTING) != 0;
-    if (!ok) DeleteFileA(temporary);
-#else
-    if (ok) ok = rename(temporary, "kdc-courses.cfg") == 0;
-    if (!ok) remove(temporary);
-#endif
-    return ok;
+    KdcSettings settings = *KdcSettingsSaved();
+    if (strlen(path) >= sizeof(settings.course_pack)) return false;
+    settings.extra_courses = enabled;
+    strcpy(settings.course_pack, path);
+    return KdcSettingsSave(&settings);
 }
 static bool AddBuiltinSoloPack(const char *id, const char *name,
                                const char *short_name, unsigned base_course)

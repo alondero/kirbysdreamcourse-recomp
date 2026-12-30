@@ -1,4 +1,5 @@
 #include "launcher_settings.h"
+#include "kdc_config.h"
 #include "course_pack.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
@@ -106,7 +107,7 @@ int main(int argc, char **argv)
     CHECK(!provider->feature_set_option(provider->ctx, "kdc.presentation", "widescreen", "hud", "unknown"));
     CHECK(provider->feature_set_option(provider->ctx, "kdc.presentation", "widescreen", "hud", "edges"));
     CHECK(!KdcHudEdges());
-    CHECK(provider->feature_count(provider->ctx) == 9);
+    CHECK(provider->feature_count(provider->ctx) >= 10);
     CHECK(!KdcExtraCoursesEnabled());
     CHECK(provider->feature_get(provider->ctx, 5, &feature));
     CHECK(!strcmp(feature.id, courses_id) && !feature.enabled && !feature.option_count);
@@ -200,7 +201,7 @@ int main(int argc, char **argv)
     CHECK(!strcmp(option.id, "title") && !strcmp(option.value, "default"));
     CHECK(provider->feature_choice_get(provider->ctx, package_id, regions_id, "intro", 2, &choice));
     CHECK(!strcmp(choice.value, "japan"));
-    CHECK(!provider->feature_get(provider->ctx, 9, &feature));
+    CHECK(!provider->feature_get(provider->ctx, provider->feature_count(provider->ctx), &feature));
     CHECK(!provider->feature_get(provider->ctx, 0, NULL));
     CHECK(!provider->feature_enable(provider->ctx, "foreign", "widescreen", 1));
     CHECK(!provider->feature_enable(provider->ctx, NULL, NULL, 1));

@@ -118,7 +118,7 @@ int KdcCoursePackFindByHash(const uint8_t sha256[32]);
  * false when the pack has no recorded source path or it does not fit. */
 bool KdcCoursePackProofReplayPath(const KdcCoursePack *pack, char *out, size_t out_size);
 
-/* Synced with launcher setting (kdc-courses.cfg) or forced on by CLI. */
+/* Synced with launcher setting (extra_courses in kdc-settings.ini) or forced on by CLI. */
 void KdcCoursePacksSetEnabled(bool enabled);
 bool KdcCoursePacksMenuEnabled(void);
 void KdcCoursePacksDescribeStatus(char *out, size_t out_size);

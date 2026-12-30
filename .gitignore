@@ -50,6 +50,8 @@ __pycache__/
 /CLAUDE.local.md
 /docs/framework-spike.md
 
+kdc-settings.ini
+kdc-replays.cfg
 /kdc-hud.cfg
 /kdc-hd.cfg
 /kdc-hd-ui.cfg

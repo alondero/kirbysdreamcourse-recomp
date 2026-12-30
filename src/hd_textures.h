@@ -10,7 +10,7 @@
  * original priorities, windows, colour math and palettes; anything it cannot
  * reproduce stays native. Presentation only: guest state is unchanged.
  *
- * Off by default; the launcher Mods page stores it in kdc-hd.cfg. For
+ * Off by default; the launcher Mods page stores it in kdc-settings.ini. For
  * headless checks, the process-scope KDC_HD=0/1 override and KDC_HD_SOURCE=nearest
  * source are read once; nearest is the identity oracle. */
 enum { kKdcHdScale = 4 };

@@ -640,7 +640,7 @@ python tools/diagnostics/check_gordo_anchor.py RUN_DIRECTORY
 
 For each local copy of `scenarios/hole-shot.json`, run the same
 `run_game_scenario.py` command in both modes. For widescreen, set
-`widescreen` to true and add `"kdc-widescreen.cfg": "16:9\n"` to
+`widescreen` to true and add `"kdc-settings.ini": "version = 1\nwidescreen_ratio = 16:9\n"` to
 `preferences`.
 For orbit, use the camera script described in the frozen reproduction and
 set `orbit_sprite_log` to true. Both shots passed all four gameplay checks.

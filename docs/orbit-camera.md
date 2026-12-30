@@ -21,7 +21,7 @@ The shared camera uses player one's configured gamepad seat, including in
 two-player games. Guest bindings take precedence over R3 and keypad shortcuts.
 Camera input is suspended while paused, unfocused, in the launcher or during
 speculative frames. The option is saved beside the executable in
-`kdc-camera.cfg`. Disabling it restores the original renderer.
+`kdc-settings.ini` (`orbit_camera`). Disabling it restores the original renderer.
 
 Full stick deflection turns 90 degrees per second. Zoom changes exponentially
 at one octave per second, bounded to 0.25x through 4x, with a 20% radial

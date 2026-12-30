@@ -29,6 +29,7 @@
 #include "common_rtl.h"
 #include "game_rtl.h"
 #include "launcher_settings.h"
+#include "kdc_config.h"
 #include "transitions.h"
 #include "dev_start.h"
 #include "course_pack.h"
@@ -250,7 +251,7 @@ static void PrepareWideFrame(int drawable_w, int drawable_h, int *width, int *he
     /* The hole editor is not a picture of the console's screen, so it takes
      * all the room the window has. */
     bool editor = KdcUseUsEnhancements() && KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD;
-    if (!editor && (!g_config.widescreen ||
+    if (!editor && (!KdcSettingsWidescreen(g_config.widescreen) ||
         (!KdcUseUsEnhancements() && (!g_ppu || !KdcCanWidenMenu(g_ppu))))) return;
     int extra = PpuWsExtraOverride();
     if (extra >= 0) {
@@ -576,6 +577,7 @@ int main(int argc, char **argv)
 #endif
     int dev = KdcDevParseArgs(&argc, argv);
     if (dev) return dev < 0 ? 2 : 0;
+    if (!KdcSettingsParseArgs(&argc, argv)) return 2;
     if (!KdcParseRegionalArgs(&argc, argv)) return 2;
     int replay_args = KdcReplayParseArgs(&argc, argv);
     if (replay_args) return replay_args < 0 ? 2 : 0;

@@ -55,7 +55,9 @@ def main():
             '[Sound]\nEnableAudio=1\nAudioFreq=32000\n'
             '[Controller]\nSourceP1=0\nSourceP2=0\n'
             '[GamepadMap]\nEnableGamepad1=false\nEnableGamepad2=false\n')
-        (case / 'kdc-presentation.cfg').write_text(f'{int(rate > 0)} {rate}\n')
+        (case / 'kdc-settings.ini').write_text(
+            f'version = 1\nsmooth_presentation = {"on" if rate else "off"}\n'
+            f'presentation_rate = {rate or "display"}\n')
         (case / 'shot.script').write_text('wait 600\npress a 2\nwait 57\npress a 2\nwait 27\npress a 2\n')
         (case / 'camera.script').write_text('500 32767 0 0\n560 0 0 0\n800 0 0 1\n')
         env = dict(base_env, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',

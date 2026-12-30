@@ -77,9 +77,9 @@ Copy one of the examples and put local fixtures and investigations under
 | `initial_sram` | Path to an 8192-byte starting save. Defaults to zeroed SRAM. |
 | `course_pack` | Path to a local IPS course pack. Use `pack:gdc:COURSE:HOLE` for a direct start in the first external pack. |
 | `camera_script` | Path to a text file of `frame horizontal vertical reset` rows. Camera frames are zero-based, axes range from −32768 to 32767, and `reset` accepts `0` or `1`. Axes hold until the next row. |
-| `widescreen` | Set to `true` to enable widescreen. Set the aspect in the `kdc-widescreen.cfg` preference. |
+| `widescreen` | Set to `true` to enable widescreen. Set the aspect with `widescreen_ratio` in the `kdc-settings.ini` preference. |
 | `orbit_sprite_log` | Set to `true` to capture the orbit renderer's sprite positions in `orbit-sprites.log`. |
-| `preferences` | Optional map of game preference filenames to file contents, for example `{"kdc-presentation.cfg": "1 120\n"}`. Use `--paced` when testing presentation timing. |
+| `preferences` | Optional map of game preference filenames to file contents, for example `{"kdc-settings.ini": "version = 1\nsmooth_presentation = on\n"}`. Use `--paced` when testing presentation timing. |
 
 WRAM checks and screenshots use **zero-based** completed frame indices.
 Use input frame `N + 1` to affect completed frame `N`. Fixture paths are relative
