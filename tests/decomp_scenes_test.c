@@ -29,6 +29,8 @@
 #include <string.h>
 
 #include "beam_frame_driver.h"
+#include "flow_points.h"
+#include "haptic_points.h"
 #include "common_cpu_infra.h"
 #include "cpu_state.h"
 #include "scene_entries.h"
@@ -234,6 +236,11 @@ int interp_bridge_lle_master_deadline_reached(const CpuState *cpu) {
     return g_count == g_deadline;
 }
 bool interp_bridge_in_interrupt_body(void) { return false; }
+/* No feature is registered at a flow point. It sampled the boundary of the instruction that
+ * follows, which samples it again. */
+uint32_t KdcFlowReach(CpuState *cpu, uint32_t pc) { (void)cpu; (void)pc; --g_count; return 0; }
+/* The marks of the haptics only read. */
+void KdcHapticsObserve(const CpuState *cpu, KdcHapticEvent event) { (void)cpu; (void)event; }
 uint32_t interp_bridge_recovered_pc(void) { return g_arrival; }
 void interp_bridge_run_original_next(uint32_t pc24) { (void)pc24; }
 uint64_t snes_beam_frame_driver_next_hdma_event(bool *init) { *init = false; return UINT64_MAX; }

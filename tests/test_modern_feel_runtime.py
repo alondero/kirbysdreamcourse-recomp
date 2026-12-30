@@ -15,7 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 ENERGY, LIVES, STROKES, GAME_OVER = 0xd7f0, 0xd7f4, 0x6a64, 0xece3
 PLAYER_ABILITY, BALL_U, BALL_V, HOLE = 0xd852, 0xd8ae, 0xd8b2, 0x6a5e
-FACE_HOLE_WON = 0x0c
+TURN_PLAYER, FACE_HOLE_WON = 0x1803, 0x0c
 
 
 def word(image, address):
@@ -139,6 +139,58 @@ class ModernFeelTest(unittest.TestCase):
                     self.assertEqual(played['end'], end)
                     for key in ('angle', 'loft', 'spin', 'power', 'end', 'cell', 'at', 'foes', 'ability'):
                         self.assertEqual(predicted[key], played[key], key)
+
+    # Rumble and screen shake
+
+    FEEL = 'rumble = 100\nscreen_shake = standard\n'
+
+    def test_haptics_and_shake_do_not_change_the_game(self):
+        """Every event at its frame, and the same memory and save as without them."""
+        expected = {
+            'hole-shot': [(754, 'PUTT_LAUNCH'), (803, 'ENEMY_HIT'), (840, 'BUMPER_BOUNCE')],
+            'solo-finale': [(970, 'PUTT_LAUNCH'), (2495, 'PUTT_LAUNCH'), (2527, 'ENEMY_HIT'), (2590, 'WALL_BOUNCE'),
+                            (3990, 'PUTT_LAUNCH'), (4169, 'ENEMY_HIT'), (5540, 'PUTT_LAUNCH'),
+                            (6965, 'PUTT_LAUNCH'), (7056, 'CUP_SINK')],
+        }
+        log = {'haptics_log': True}
+        for name, events in expected.items():
+            with self.subTest(name):
+                off, native, fallback = self.play((name, '', (), log), (name, self.FEEL, (), log),
+                                                  (name, self.FEEL, ('--fallback',), log))
+                self.passed(off, native, fallback)
+                self.assertEqual(off.state, native.state)
+                self.assertEqual(off.state, fallback.state)
+                self.assertEqual(off.lines('haptics.jsonl'), [])
+                lines = native.lines('haptics.jsonl')
+                self.assertEqual([(e['frame'], e['event']) for e in lines if e['event'] != 'LANDING'], events)
+                self.assertEqual({e['seat'] for e in lines}, {0})
+                self.assertTrue(all(e['low'] and e['high'] and e['ms'] for e in lines))
+
+    def test_shake_moves_the_picture_and_then_stops(self):
+        """One frame after the bumper the course is elsewhere; a second later it is where it was."""
+        flat = 'smooth_presentation = on\n'
+        for at, moved in ((841, True), (899, False)):
+            still, shaken = self.play(('hole-shot', flat, (), {'screenshot': at}),
+                                      ('hole-shot', flat + 'screen_shake = standard\n', (), {'screenshot': at}))
+            self.passed(still, shaken)
+            self.assertEqual(still.pixels() != shaken.pixels(), moved, at)
+
+    def test_hole_in_one_and_the_simulated_shot(self):
+        """The preview plays the whole shot off-screen before the launch, and nothing is felt."""
+        run, = self.play(('trajectory-cup', self.FEEL + 'trajectory_ribbon = on\ntrue_physics_preview = on\n', (),
+                          {'haptics_log': True}))
+        self.passed(run)
+        events = [e['event'] for e in run.lines('haptics.jsonl')]
+        self.assertEqual((events[0], events[-1]), ('PUTT_LAUNCH', 'HOLE_IN_ONE'))
+
+    def test_the_planning_of_the_computer_is_not_felt(self):
+        run, = self.play(('cpu-match',))
+        self.passed(run)
+        self.assertIn('CPU match: EASY', run.log)
+        turn = next(2300 + i for i, player in enumerate(run.words(TURN_PLAYER)) if player == 2)
+        lines = run.lines('haptics.jsonl')
+        self.assertEqual((lines[0]['event'], lines[0]['seat']), ('PUTT_LAUNCH', 1))
+        self.assertGreater(lines[0]['frame'], turn + 300)
 
     # Casual rules
 

@@ -19,6 +19,7 @@
 #include "cpu_state.h"
 #include "decomp_guest.h"
 #include "flow_points.h"
+#include "haptic_points.h"
 #include "interp_bridge.h"
 #include "recovered_entries.h"
 #include "sa1.h"
@@ -145,6 +146,7 @@ void RecompStackPush(const char *name) {
 void RecompStackPushInterpreter(const char *name) { RecompStackPush(name); }
 void RecompStackPop(void) { --g_recomp_stack_top; }
 uint32_t KdcFlowReach(CpuState *cpu, uint32_t pc) { (void)cpu; return pc; }
+void KdcHapticsObserve(const CpuState *cpu, KdcHapticEvent event) { (void)cpu; (void)event; }
 void KdcObserveSprites(const CpuState *cpu, uint32_t pc) { (void)cpu; (void)pc; }
 void KdcObserveProjection(const CpuState *cpu, uint32_t pc) { (void)cpu; (void)pc; }
 

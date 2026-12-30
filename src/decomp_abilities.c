@@ -11,6 +11,7 @@
 #include "decomp_player_state.h"
 #include "decomp_shot_state.h"
 #include "decomp_scene_memory.h"
+#include "haptic_points.h"
 
 enum {
     ON_ICE = 0x69d8, FOE_IN_REACH = 0x6a0c,
@@ -139,6 +140,7 @@ RecompReturn CheckAbilityActivation(CpuState *cpu) {
     }
     return Rtl(cpu, 0xc8ac);
 activate:
+    KDC_HAPTIC(cpu, KDC_HAPTIC_ABILITY);
     /* Spent. From now on the last heading is the heading. */
     DecAbs(cpu, 0xc8ad, ABILITY_SPENT);
     LdaAbs(cpu, 0xc8b0, LAST_HEADING);
@@ -703,6 +705,7 @@ static RecompReturn StoneFalls(CpuState *cpu) {
             }
         }
     }
+    KDC_HAPTIC(cpu, KDC_HAPTIC_ABILITY_STONE_SLAM);
     StzAbs(cpu, 0xce57, AIRBORNE);
     StzAbs(cpu, 0xce5a, VELOCITY_Z);
     LdaAbs(cpu, 0xce5d, FLOOR_LEVEL);
@@ -923,6 +926,7 @@ static RecompReturn NeedleFalls(CpuState *cpu) {
 
 /* $82:D04C: landed: it goes on along the ground. */
 static RecompReturn TornadoFlies(CpuState *cpu) {
+    KDC_HAPTIC(cpu, KDC_HAPTIC_ABILITY_TORNADO_TICK);
     LdaAbs(cpu, 0xd04c, LANDED);
     if (!Beq(cpu, 0xd04f)) {
         StzAbs(cpu, 0xd051, AIRBORNE);
@@ -1703,6 +1707,7 @@ static RecompReturn NeedleOnGround(CpuState *cpu) {
 /* $82:D65F: left and right curve its path. Pictures follow the speed. A wall sends it back. */
 static RecompReturn TornadoOnGround(CpuState *cpu) {
     enum { SPEED = 0xb0 };
+    KDC_HAPTIC(cpu, KDC_HAPTIC_ABILITY_TORNADO_TICK);
     LdaAbs(cpu, 0xd65f, ACTIVE_EFFECT);
     if (!Bne(cpu, 0xd662)) {
         JmpAbs(cpu, 0xd664);

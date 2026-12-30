@@ -13,6 +13,7 @@ typedef struct KdcCourseCamera {
     double yaw, zoom;
     double target_x, target_y, target_z;
     double lead_x, lead_y;
+    double shake_x, shake_y;       /* output pixels; of the presented view only */
     bool active;
 } KdcCourseCamera;
 

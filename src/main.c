@@ -39,6 +39,7 @@
 #include "course_view.h"
 #include "portrait_layout.h"
 #include "course_camera_host.h"
+#include "game_haptics.h"
 #include "course_orbit.h"
 #include "host_clock.h"
 #include "host_api.h"
@@ -354,8 +355,10 @@ static void BeforePresentationFrame(void)
     KdcOrbitConfigure(KdcHighRefreshEnabled(), KdcOrbitEnabled());
     const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
     KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
+    KdcGameHapticsConfigure();
     if (KdcOrbitEnabled()) KdcOrbitBeforeFrame();
-    else if (KdcHighRefreshEnabled() || ribbon) KdcOrbitInput(0, 0, false);
+    else if (KdcHighRefreshEnabled() || ribbon || KdcSettingsCurrent()->screen_shake)
+        KdcOrbitInput(0, 0, false);
     else KdcOrbitReset();
 }
 

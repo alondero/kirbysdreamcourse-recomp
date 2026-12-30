@@ -61,6 +61,8 @@
 #include "cpu_preview.h"
 #include "cpu_label.h"
 #include "flow_points.h"
+#include "game_haptics.h"
+#include "host_haptics.h"
 #include "recovered_entries.h"
 #include "regional_scenes.h"
 #include "casual_rules.h"
@@ -114,6 +116,7 @@ static void InitializeUsaHooks(void)
     KdcPracticeInitialize();
     KdcCpuInitialize();
     KdcShotPreviewInitialize();
+    KdcGameHapticsInitialize();
     KdcTransitionsInitialize();
     KdcReplayInitialize();
     KdcHoleRetryInitialize();
@@ -292,6 +295,7 @@ void GameSessionReset(void)
     KdcReplaySessionReset();
     KdcHoleRetryForget();
     KdcShotPreviewReset();
+    KdcHapticsReset();
 }
 
 static bool GameFrameBegin(uint32_t *inputs)
@@ -311,6 +315,7 @@ static void GameFrameEnd(void)
     KdcReplayFrameEnd();
     KdcHoleRetryFrameEnd();
     KdcShotPreviewFrameEnd(g_ram);
+    KdcGameHapticsFrameEnd();
 }
 
 static bool GameSnapshotsAllowed(void)

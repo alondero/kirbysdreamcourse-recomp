@@ -1,0 +1,74 @@
+diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -138,6 +138,7 @@
+   uint16 last_cmd[kGamepadBtn_Count];
+   Sint16 last_axis_x, last_axis_y;
+   Sint16 right_axis_x, right_axis_y;
++  Sint16 left_trigger, right_trigger;
+   bool analog_blocked;
+ } GamepadInfo;
+ 
+@@ -5529,9 +5530,34 @@
+   out->right_y = gi->right_axis_y;
+   out->right_stick = (gi->modifiers & (1u << kGamepadBtn_R3)) != 0 &&
+                      !gi->last_cmd[kGamepadBtn_R3];
++  out->left_x = gi->last_axis_x;
++  out->left_y = gi->last_axis_y;
++  out->left_trigger = gi->last_cmd[kGamepadBtn_L2] ? 0 : gi->left_trigger;
++  out->right_trigger = gi->last_cmd[kGamepadBtn_R2] ? 0 : gi->right_trigger;
+   return 1;
+ }
+ 
++int snesrecomp_desktop_rumble(int seat, uint16_t low, uint16_t high, uint16_t triggers, uint32_t ms) {
++  if (seat < 0 || seat >= HostConfiguredSeats() || !g_config.enable_gamepad[seat] ||
++      (ConfigHasPlayerSource(seat) && g_config.player_src[seat] != 2)) return 0;
++  if ((low | high | triggers) && !snesrecomp_desktop_input_active()) return 0;
++  GamepadInfo *gi = &g_gamepad[seat];
++  if (gi->joystick_id == (SDL_JoystickID)-1) return 0;
++#if SNESRECOMP_SDL3
++  if (gi->raw_joystick) return SDL_RumbleJoystick(gi->joystick, low, high, ms);
++  SDL_Gamepad *pad = SDL_GetGamepadFromID(gi->joystick_id);
++  if (!pad) return 0;
++  SDL_RumbleGamepadTriggers(pad, triggers, triggers, ms);
++  return SDL_RumbleGamepad(pad, low, high, ms);
++#else
++  if (gi->raw_joystick) return SDL_JoystickRumble(gi->joystick, low, high, ms) == 0;
++  SDL_GameController *pad = SDL_GameControllerFromInstanceID(gi->joystick_id);
++  if (!pad) return 0;
++  SDL_GameControllerRumbleTriggers(pad, triggers, triggers, ms);
++  return SDL_GameControllerRumble(pad, low, high, ms) == 0;
++#endif
++}
++
+ /* [Sound] Volume (0..100) -> the mixer. The launcher's slider, the keys and
+  * config.ini all speak percent; only the mixer sees 0..128. */
+ static void ApplyVolume(void) {
+@@ -5599,6 +5625,7 @@
+     }
+     gi->axis_buttons = buttons;
+   } else if ((axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
++    *(axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? &gi->left_trigger : &gi->right_trigger) = value;
+     if (value < 12000 || value >= 16000)  // hysteresis
+       HandleGamepadInput(gi, axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? kGamepadBtn_L2 : kGamepadBtn_R2, value >= 12000);
+   }
+diff --git a/runner/src/desktop/host_main.h b/runner/src/desktop/host_main.h
+--- a/runner/src/desktop/host_main.h
++++ b/runner/src/desktop/host_main.h
+@@ -285,10 +285,16 @@
+ typedef struct SnesDesktopAnalogInput {
+   int16_t right_x, right_y;
+   int right_stick;
++  int16_t left_x, left_y;            /* also turned into directions for the guest */
++  int16_t left_trigger, right_trigger; /* 0 to 32767; 0 while bound to a command */
+ } SnesDesktopAnalogInput;
+ int snesrecomp_desktop_input_active(void);
+ int snesrecomp_desktop_analog_input(int seat, SnesDesktopAnalogInput *out);
+ 
++/* Rumble the pad of a seat for ms: motor strengths, and one for both impulse triggers. Zero
++ * strengths stop it. Nonzero if the pad has motors. Nothing starts while input is inactive. */
++int snesrecomp_desktop_rumble(int seat, uint16_t low, uint16_t high, uint16_t triggers, uint32_t ms);
++
+ /* Ask the host to reset its pacing clock at the next opportunity (a title
+  * that just changed its presentation settings). */
+ void snesrecomp_desktop_request_clock_reset(void);

@@ -63,6 +63,7 @@ static bool continuous;
 static bool ribbon;
 static unsigned ribbon_tick;
 static KdcOrbitPrediction *prediction;
+static KdcOrbitShake *shaking;
 
 void KdcOrbitConfigure(bool enabled, bool controls)
 {
@@ -81,7 +82,20 @@ void KdcOrbitConfigureRibbon(bool enabled, KdcOrbitPrediction *predict)
 }
 
 /* Something presents the course even with the camera at rest. */
-static bool AlwaysComposes(void) { return high_refresh || ribbon; }
+static bool AlwaysComposes(void) { return high_refresh || ribbon || shaking; }
+
+void KdcOrbitConfigureShake(KdcOrbitShake *shake)
+{
+    if (!shake != !shaking) KdcOrbitReset();
+    shaking = shake;
+}
+
+/* The presented view only: neither the camera's own state nor the capture has the shake. */
+static void Shake(KdcCourseCamera *view, double alpha)
+{
+    if (!shaking) return;
+    shaking(isfinite(alpha) && alpha < 1 ? fmax(0, alpha) - 1 : 0, &view->shake_x, &view->shake_y);
+}
 
 /* One frame is prepared on the host thread, then drawn as independent
  * horizontal bands on the worker pool. Everything a band reads is fixed
@@ -2401,6 +2415,7 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
         KdcVisitOrbitSprites(render->ppu, g_ram, CollectSprite, NULL);
         TakeTrajectory(&trajectory);
     }
+    Shake(&render->camera, high_refresh ? alpha : 1);
     /* Select artwork after interpolation, so the view uses the camera of
      * this presentation while the animation metadata remains frame-latched. */
     for (unsigned i = 0; i < sprite_count; ++i) {
@@ -2422,6 +2437,8 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     render->camera.zoom *= scale;
     render->camera.lead_x *= scale;
     render->camera.lead_y *= scale;
+    render->camera.shake_x *= scale;
+    render->camera.shake_y *= scale;
     OrderAttachments();
     ++art_generation;
 
@@ -2995,6 +3012,7 @@ bool KdcOrbitProjectPoint(double x, double y, double z, int width, int height,
         cam.lead_x = Blend(a->lead_x, b->lead_x, alpha);
         cam.lead_y = Blend(a->lead_y, b->lead_y, alpha);
     }
+    Shake(&cam, alpha);
     KdcCameraPoint p = KdcCameraProject(&cam, x, y, z, width, height);
     *screen_x = p.x;
     *screen_y = p.y;

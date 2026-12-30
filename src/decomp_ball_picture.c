@@ -14,6 +14,7 @@
 #include "decomp_course_scenes.h"
 #include "decomp_scene_memory.h"
 #include "decomp_scene_ops.h"
+#include "haptic_points.h"
 
 enum {
     /* Memory and tables. */
@@ -73,6 +74,7 @@ RecompReturn BallPictureUpdate(CpuState *cpu) {
                 JmpAbs(cpu, 0xa14c);
                 goto write_sprite;
             }
+            KDC_HAPTIC(cpu, KDC_HAPTIC_OOB_FALL);
             SetAbs(cpu, 0xa14f, FALL_TIME, FALL_FRAMES_BATTLE);
             LdaImm(cpu, 0xa155, SOUND_FELL);
             return JmlBody(cpu, 0xa158, KdcHleSoundEffectPlay);
@@ -83,6 +85,7 @@ RecompReturn BallPictureUpdate(CpuState *cpu) {
         LdaAbsX(cpu, 0xa15f, FALL_TIME);
         CmpImm(cpu, 0xa162, FALL_STARTS);
         if (!Bne(cpu, 0xa165)) {
+            KDC_HAPTIC(cpu, KDC_HAPTIC_OOB_FALL);   /* the music below can wait a frame */
             CpxAbs(cpu, 0xa167, TURN_PLAYER);
             if (!Bne(cpu, 0xa16a)) {
                 LdaAbs(cpu, 0xa16c, WATER_FROZEN);

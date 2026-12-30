@@ -8,6 +8,7 @@
 #include "decomp_player_state.h"
 #include "decomp_shot_state.h"
 #include "decomp_scene_memory.h"
+#include "haptic_points.h"
 
 enum {
 
@@ -380,6 +381,7 @@ static RecompReturn BallsTouchAtStart(CpuState *cpu) {
 
 /* $82:C2F6: stars where the balls touch, halfway between them, and a splash under water. */
 static RecompReturn ContactStars(CpuState *cpu) {
+    KDC_HAPTIC(cpu, KDC_HAPTIC_BALL_HIT);
     /* The sphere test left the distance along each axis, and its sign in the high word of
      * APART. The point that is projected overwrites the latter. */
     LdaDp(cpu, 0xc2f6, DISTANCE_X);

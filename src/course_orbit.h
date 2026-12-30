@@ -16,6 +16,10 @@ void KdcOrbitConfigure(bool high_refresh, bool orbit_controls);
 struct KdcTrajectory;
 typedef bool KdcOrbitPrediction(struct KdcTrajectory *trajectory);
 void KdcOrbitConfigureRibbon(bool enabled, KdcOrbitPrediction *predict);
+/* Shake the presented course: `shake` tells by how many native pixels, `ahead` frames after
+ * the last one (zero or less). The interface stays still. NULL for none. */
+typedef void KdcOrbitShake(double ahead, double *x, double *y);
+void KdcOrbitConfigureShake(KdcOrbitShake *shake);
 void KdcOrbitCapture(unsigned frame, int width, int height);
 void KdcOrbitPrewarm(int width, int height, bool cpu_depth);
 int KdcOrbitDraw(uint8_t *dst, size_t pitch, const uint8_t *field,

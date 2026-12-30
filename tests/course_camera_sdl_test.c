@@ -9,13 +9,28 @@ static void Pump(void) {
   SDL_Event event;
   while (SDL_PollEvent(&event)) HandleDeviceEvent(&event);
 }
-static SDL_Joystick *Pad(const char *name, SDL_JoystickID *id) {
+/* What SDL asked the motors of a pad to do; userdata is the pad's record. */
+typedef struct Motors { Uint16 low, high, left, right; unsigned calls; } Motors;
+static bool SDLCALL Rumble(void *userdata, Uint16 low, Uint16 high) {
+  Motors *m = userdata;
+  m->low = low; m->high = high; ++m->calls;
+  return true;
+}
+static bool SDLCALL Triggers(void *userdata, Uint16 left, Uint16 right) {
+  Motors *m = userdata;
+  m->left = left; m->right = right;
+  return true;
+}
+static SDL_Joystick *Pad(const char *name, SDL_JoystickID *id, Motors *motors) {
   SDL_VirtualJoystickDesc desc;
   SDL_INIT_INTERFACE(&desc);
   desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
   desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
   desc.nbuttons = 15;
   desc.name = name;
+  desc.userdata = motors;
+  desc.Rumble = Rumble;
+  desc.RumbleTriggers = Triggers;
   *id = SDL_AttachVirtualJoystick(&desc);
   assert(*id);
   SDL_Joystick *pad = SDL_OpenJoystick(*id);
@@ -43,8 +58,9 @@ int main(int argc, char **argv) {
   SDL_SendWindowEvent(g_window, SDL_EVENT_WINDOW_FOCUS_GAINED, 0, 0);
   assert(snesrecomp_desktop_input_active());
   SDL_JoystickID first_id, second_id;
-  SDL_Joystick *first=Pad("camera first",&first_id);
-  SDL_Joystick *second=Pad("camera second",&second_id);
+  static Motors one, two;
+  SDL_Joystick *first=Pad("camera first",&first_id,&one);
+  SDL_Joystick *second=Pad("camera second",&second_id,&two);
   /* Reverse the enumeration order: explicit launcher seat selection wins. */
   g_seat_instance[0]=second_id+1;
   g_seat_instance[1]=first_id+1;
@@ -59,7 +75,23 @@ int main(int argc, char **argv) {
   Axes(first,-12345,17000,false);
   assert(snesrecomp_desktop_analog_input(1,&input) && input.right_x==-12345);
   assert(snesrecomp_desktop_analog_input(0,&input) && input.right_x==25000);
+  /* Rumble reaches the motors of the seat's own pad, and only while input is active. */
+  assert(snesrecomp_desktop_rumble(0,40000,20000,9000,200));
+  assert(two.low==40000 && two.high==20000 && two.left==9000 && two.right==9000 && !one.calls);
+  assert(snesrecomp_desktop_rumble(1,111,222,0,200) && one.low==111 && one.high==222 && two.low==40000);
+  assert(snesrecomp_desktop_rumble(0,0,0,0,0) && !two.low && !two.high && !two.left);
+  unsigned calls=two.calls;
+  g_paused=1;
+  assert(!snesrecomp_desktop_rumble(0,40000,20000,0,200));
+  assert(snesrecomp_desktop_rumble(1,0,0,0,0) && !one.low);      /* but it can always stop */
+  g_paused=0;
+  g_host_replaying_frame=true;
+  assert(!snesrecomp_desktop_rumble(0,40000,20000,0,200));
+  g_host_replaying_frame=false;
+  assert(!snesrecomp_desktop_rumble(5,1,1,1,1) && !snesrecomp_desktop_rumble(-1,1,1,1,1));
   g_config.player_src[0]=1;
+  assert(!snesrecomp_desktop_rumble(0,40000,20000,0,200));
+  assert(two.calls==calls);
   assert(!snesrecomp_desktop_analog_input(0,&input) && input.right_x==0);
   g_config.player_src[0]=2;
   g_config.enable_gamepad[0]=false;
@@ -96,6 +128,13 @@ int main(int argc, char **argv) {
   Pump();
   assert(g_gamepad[0].axis_buttons != 0);
   unsigned guest=g_gamepad[0].axis_buttons;
+  /* A trigger rests at the low end of its raw axis. */
+  assert(SDL_SetJoystickVirtualAxis(second,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768));
+  assert(SDL_SetJoystickVirtualAxis(second,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-14768));
+  Pump();
+  assert(snesrecomp_desktop_analog_input(0,&input) && input.left_x==25000 && input.left_y==0);
+  assert(abs(input.left_trigger-9000)<=1 && input.right_trigger==0);
+  assert(SDL_SetJoystickVirtualAxis(second,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768));
   Axes(second,-24000,29000,false);
   assert(g_gamepad[0].axis_buttons==guest);
   assert(SDL_SetJoystickVirtualAxis(second,SDL_GAMEPAD_AXIS_LEFTX,0));

@@ -45,8 +45,8 @@ static void Pivot(const KdcCourseCamera *camera, int width, int height,
 {
     double horizontal, depth;
     Rotate(camera, camera->lead_x, camera->lead_y, &horizontal, &depth);
-    *x = width * 0.5 - horizontal;
-    *y = height * 0.5 - depth * 0.5;
+    *x = width * 0.5 - horizontal + camera->shake_x;
+    *y = height * 0.5 - depth * 0.5 + camera->shake_y;
 }
 
 KdcCameraPoint KdcCameraProject(const KdcCourseCamera *camera,
