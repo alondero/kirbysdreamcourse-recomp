@@ -1,0 +1,14 @@
+{
+  "frames": 2200,
+  "dev_hole": "normal:1:1",
+  "capture_from": 570,
+  "preferences": {
+    "kdc-settings.ini": "version = 1\ncasual_mode = on\n"
+  },
+  "checks": [
+    {"label": "Energy stays at one", "frame": 1700, "offset": "0xd7f0", "equals": 1},
+    {"label": "The stroke counts", "frame": 1700, "offset": "0x6a64", "equals": 1},
+    {"label": "No Game Over", "frame": 1700, "offset": "0xece3", "equals": 0}
+  ],
+  "host_script": "casual-last-life.script"
+}

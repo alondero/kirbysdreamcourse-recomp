@@ -1,0 +1,13 @@
+wait 560
+poke d852 0200
+poke d9c4 0200
+wait 20
+press a 2
+wait 40
+press a 2
+wait 30
+press a 2
+wait 66
+press a 2
+wait 10
+press l 400

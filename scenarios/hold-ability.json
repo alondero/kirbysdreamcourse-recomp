@@ -1,0 +1,13 @@
+{
+  "frames": 1200,
+  "dev_hole": "normal:1:5",
+  "capture_from": 590,
+  "preferences": {
+    "kdc-settings.ini": "version = 1\nhold_to_keep_ability = on\n"
+  },
+  "checks": [
+    {"label": "The ability stays", "frame": 900, "offset": "0xd852", "equals": 2},
+    {"label": "and the live one", "frame": 900, "offset": "0xd9c4", "equals": 2}
+  ],
+  "host_script": "hold-ability.script"
+}

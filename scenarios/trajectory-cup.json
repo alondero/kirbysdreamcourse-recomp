@@ -1,0 +1,19 @@
+{
+  "frames": 1300,
+  "dev_hole": "normal:1:1",
+  "events": [
+    {"frame": 560, "count": 2, "button": "r"},
+    {"frame": 580, "count": 2, "button": "r"},
+    {"frame": 640, "count": 2, "button": "a"},
+    {"frame": 690, "count": 2, "button": "a"},
+    {"frame": 720, "count": 2, "button": "a"},
+    {"frame": 786, "count": 2, "button": "a"}
+  ],
+  "trajectory_dump": true,
+  "preferences": {
+    "kdc-settings.ini": "version = 1\ntrajectory_ribbon = on\ntrue_physics_preview = on\n"
+  },
+  "checks": [
+    {"label": "Aimed at 270 degrees", "frame": 639, "offset": "0xd9b4", "equals": 270}
+  ]
+}

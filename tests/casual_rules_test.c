@@ -181,23 +181,28 @@ static void Abilities(void)
         CHECK(!KdcRulesKeepAbility(KDC_RULE_CASUAL, L | R, ability, 3));
         CHECK(!KdcRulesKeepAbility(KDC_RULE_HOLD_ABILITY, L, 0, ability)); /* nothing to keep */
     }
-    /* In the game: the player on turn, whose own pad counts. */
-    enum { FOE = 0x40 };
+    /* In the game: the buttons held by whoever is on turn, or the other player's own pad when
+     * it is the waiting ball that was knocked into a foe. A new press is no hold. */
+    enum { FOE = 0x40, NOW = 0x4f, HELD = 0x67 };
     for (unsigned player = 0; player < 2; ++player)
-        for (unsigned holder = 0; holder < 2; ++holder) {
-            memset(ram, 0, sizeof(ram));
-            settings.hold_ability = true;
-            At(AT(KdcFlowHoleLoaded));
-            Put(LIVE_PLAYER, player * 2);
-            Put(PAD_BUTTONS + holder * 2, L);
-            Put(PLAYER_ABILITY + player * 2, 5);
-            Put(TASK_WORD_B + FOE, 3);
-            cpu.X = FOE;
-            /* On to where the foe becomes a star, which counts it as beaten. */
-            CHECK(At(AT(FoeOfferAbility)) == (player == holder ? 0x828a8f : 0) && Untouched());
-            Put(PLAYER_ABILITY + player * 2, 0);
-            CHECK(!At(AT(FoeOfferAbility)) && Untouched());
-        }
+        for (unsigned turn = 0; turn < 2; ++turn)
+            for (unsigned word = 0; word < 4; ++word) {
+                static const unsigned words[] = {NOW, NOW + 2, HELD, PAD_BUTTONS};
+                memset(ram, 0, sizeof(ram));
+                settings.hold_ability = true;
+                At(AT(KdcFlowHoleLoaded));
+                Put(LIVE_PLAYER, player * 2);
+                Put(TURN_PLAYER, turn * 2);
+                Put(words[word], L);
+                Put(PLAYER_ABILITY + player * 2, 5);
+                Put(TASK_WORD_B + FOE, 3);
+                cpu.X = FOE;
+                /* On to where the foe becomes a star, which counts it as beaten. */
+                const bool kept = player == turn ? word == 2 : word == player;
+                CHECK(At(AT(FoeOfferAbility)) == (kept ? 0x828a8f : 0) && Untouched());
+                Put(PLAYER_ABILITY + player * 2, 0);
+                CHECK(!At(AT(FoeOfferAbility)) && Untouched());
+            }
     /* Changed during a hole, it waits for the next. */
     settings.hold_ability = false;
     CHECK(KdcRules() & KDC_RULE_HOLD_ABILITY);

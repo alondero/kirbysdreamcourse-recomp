@@ -1,0 +1,234 @@
+"""Opt-in checks of the modern options in the running game: set KDC_TEST_MODERN=1.
+
+Every run is headless and compares memory, saves, pictures and logs; see docs/scenarios.md."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+ENERGY, LIVES, STROKES, GAME_OVER = 0xd7f0, 0xd7f4, 0x6a64, 0xece3
+PLAYER_ABILITY, BALL_U, BALL_V, HOLE = 0xd852, 0xd8ae, 0xd8b2, 0x6a5e
+FACE_HOLE_WON = 0x0c
+
+
+def word(image, address):
+    return int.from_bytes(image[address:address + 2], 'little')
+
+
+class Run:
+    """One finished run of a scenario."""
+
+    def __init__(self, directory, code, output):
+        self.directory, self.code, self.output = directory, code, output
+
+    def wram(self, frame):
+        name = f'frames/frame_{frame:06}_wram.bin' if isinstance(frame, int) else f'{frame}.wram.bin'
+        return (self.directory / name).read_bytes()
+
+    def words(self, address):
+        """The word at the end of each captured frame."""
+        for path in sorted(self.directory.glob('frames/*_wram.bin')):
+            with path.open('rb') as memory:
+                memory.seek(address)
+                yield int.from_bytes(memory.read(2), 'little')
+
+    def save(self, name='save.srm'):
+        return (self.directory / 'saves' / name).read_bytes()
+
+    def lines(self, name):
+        path = self.directory / name
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+    @property
+    def result(self):
+        return json.loads((self.directory / 'result.json').read_text())
+
+    @property
+    def state(self):
+        return self.result['final_wram_sha256'], self.result['final_sram_sha256']
+
+    @property
+    def log(self):
+        return (self.directory / 'stderr.log').read_text(errors='replace')
+
+    def pixels(self):
+        magic, size, _, data = (self.directory / 'screenshot.ppm').read_bytes().split(b'\n', 3)
+        return tuple(map(int, size.split())), data
+
+
+@unittest.skipUnless(os.environ.get('KDC_TEST_MODERN') == '1', 'set KDC_TEST_MODERN=1; needs a ROM and a build')
+class ModernFeelTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.executable = Path(os.environ.get('KDC_MODERN_EXECUTABLE', ROOT / 'local/work-build' / (
+            'KirbyDreamCourseRecomp.exe' if os.name == 'nt' else 'KirbyDreamCourseRecomp'))).resolve(strict=True)
+        cls.runs = []
+        cls.temporary = tempfile.TemporaryDirectory()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temporary.cleanup()
+        for run in cls.runs:
+            shutil.rmtree(run.directory, ignore_errors=True)
+
+    def play(self, *variants):
+        """Run (name, settings or None for the scenario's own, flags, changes) side by side."""
+        def one(number, name, settings=None, flags=(), changes=None):
+            scenario = json.loads((ROOT / f'scenarios/{name}.json').read_text())
+            for key in ('host_script', 'aim_script', 'camera_script'):
+                if key in scenario:
+                    scenario[key] = str(ROOT / 'scenarios' / scenario[key])
+            if settings is not None:
+                scenario['preferences'] = {'kdc-settings.ini': 'version = 1\n' + settings}
+            scenario.update(changes or {})
+            path = Path(self.temporary.name) / f'{self.id()}-{number}.json'
+            path.write_text(json.dumps(scenario))
+            done = subprocess.run([sys.executable, str(ROOT / 'tools/run_game_scenario.py'), str(path),
+                                   '--exe', str(self.executable), *flags],
+                                  cwd=ROOT, capture_output=True, text=True, timeout=300)
+            return Run(Path(done.stdout.splitlines()[0]), done.returncode, done.stdout + done.stderr)
+
+        with ThreadPoolExecutor(min(3, os.cpu_count() or 1)) as pool:
+            runs = list(pool.map(lambda item: one(item[0], *item[1]), enumerate(variants)))
+        self.runs.extend(runs)
+        return runs
+
+    def passed(self, *runs):
+        for run in runs:
+            self.assertEqual(run.code, 0, run.output)
+
+    # The aiming ribbon and the simulated shot
+
+    def test_ribbon_only_changes_the_picture_of_the_guide(self):
+        """aim-controls, with the ribbon and the preview off and on, native and fallback."""
+        on = 'trajectory_ribbon = on\ntrue_physics_preview = on\n'
+        at = {'screenshot': 640}
+        # The same renderer draws the course in 'same'; without either option it is the PPU.
+        off, same, native, fallback = self.play(
+            ('aim-controls', '', (), at), ('aim-controls', 'smooth_presentation = on\n', (), at),
+            ('aim-controls', 'smooth_presentation = on\n' + on, (), at), ('aim-controls', on, ('--fallback',), at))
+        self.passed(off, same, native, fallback)
+        for run in (same, native, fallback):
+            self.assertEqual(off.state, run.state)
+        (size, before), (other, after) = same.pixels(), native.pixels()
+        self.assertEqual(size, other)
+        width, height = size
+        changed = [i for i in range(width * height) if before[3 * i:3 * i + 3] != after[3 * i:3 * i + 3]]
+        self.assertGreater(len(changed), 50)
+        self.assertLess(len(changed), width * height // 8)
+        # The course above and to the right of the guide, and all below the ball, are the same.
+        self.assertGreater(min(changed) // width, height // 6)
+        self.assertLess(max(changed) // width, height * 7 // 8)
+        self.assertLess(max(i % width for i in changed), width * 3 // 4)
+
+    def test_simulated_shot_is_the_played_shot(self):
+        for name, end in (('trajectory-cup', 'cup'), ('trajectory-rest', 'rest')):
+            with self.subTest(name):
+                native, fallback = self.play((name,), (name, None, ('--fallback',)))
+                self.passed(native, fallback)
+                for run in (native, fallback):
+                    shots = {line['kind']: line for line in run.lines('trajectory.jsonl')}
+                    predicted, played = shots['hit'], shots['played']
+                    self.assertEqual(played['end'], end)
+                    for key in ('angle', 'loft', 'spin', 'power', 'end', 'cell', 'at', 'foes', 'ability'):
+                        self.assertEqual(predicted[key], played[key], key)
+
+    # Casual rules
+
+    def test_no_game_over_and_an_untouched_save(self):
+        original, casual, fallback = self.play(
+            ('casual-last-life', 'casual_mode = off\n', (), {'checks': []}), ('casual-last-life',),
+            ('casual-last-life', None, ('--fallback',)))
+        self.passed(original, casual, fallback)
+        self.assertTrue(any(original.words(GAME_OVER)))
+        self.assertIn(0, original.words(ENERGY))
+        self.assertEqual(casual.state, fallback.state)
+        for run in (casual, fallback):
+            self.assertFalse(any(run.words(GAME_OVER)))
+            self.assertGreaterEqual(min(run.words(ENERGY)), 1)
+            self.assertEqual(run.save(), (run.directory / 'initial.srm').read_bytes())
+
+    def test_casual_hole_is_playable_through_the_cup(self):
+        run, = self.play(('casual-cup',))
+        self.passed(run)
+        self.assertGreaterEqual(min(run.words(ENERGY)), 1)
+        self.assertEqual(max(run.words(STROKES)), 1)
+        self.assertEqual(run.save(), (run.directory / 'initial.srm').read_bytes())
+        self.assertTrue((run.directory / 'saves/casual/save.srm').is_file())
+
+    def test_ability_is_kept_only_while_holding(self):
+        released = 'hold_to_keep_ability = on\n'
+        script = Path(self.temporary.name) / 'released.script'
+        script.write_text((ROOT / 'scenarios/hold-ability.script').read_text().replace('press l 400', 'wait 400'))
+        kept, off, free = self.play(
+            ('hold-ability',), ('hold-ability', '', (), {'checks': []}),
+            ('hold-ability', released, (), {'checks': [], 'host_script': str(script)}))
+        self.passed(kept, off, free)
+        self.assertEqual(set(kept.words(PLAYER_ABILITY)), {2})
+        for run in (off, free):
+            self.assertEqual(word(run.wram(1199), PLAYER_ABILITY), 8)
+        # The foe became a star all the same: the ball got it, which gives back the stroke's energy.
+        for run in (kept, off, free):
+            energy = list(run.words(ENERGY))
+            self.assertEqual((energy[0], min(energy), energy[-1]), (4, 3, 4))
+
+    def test_quick_retry_returns_to_the_tee(self):
+        for run in self.play(('quick-retry',), ('quick-retry', None, ('--fallback',))):
+            self.passed(run)
+            tee, played, retried, won = map(run.wram, ('tee', 'played', 'retried', 'won'))
+            self.assertEqual((word(played, STROKES), word(retried, STROKES)), (2, 0))
+            for address in (ENERGY, LIVES, HOLE, BALL_U, BALL_V, PLAYER_ABILITY):
+                self.assertEqual(word(retried, address), word(tee, address), hex(address))
+            self.assertLess(self.foes(played), self.foes(tee))
+            self.assertEqual(self.foes(retried), self.foes(tee))
+            self.assertEqual((word(won, STROKES), word(won, PLAYER_ABILITY)), (1, FACE_HOLE_WON))
+
+    @staticmethod
+    def foes(image):
+        """How many objects have the task of a foe, as in src/shot_preview.c."""
+        object_kind, object_task, task_type = 0xb4b8, 0xb4f8, 0x4e1c
+        count = 0
+        for i in range(0, 64, 2):
+            kind, slot = word(image, object_kind + i), word(image, object_task + i)
+            if kind == 0xffff:
+                break
+            count += 0x40 <= kind < 0x58 and slot < 128 and word(image, task_type + slot) == 0x49
+        return count
+
+    # Presets
+
+    def test_presets_only_change_the_presentation(self):
+        plain, classic, modern = self.play(
+            ('hole-shot',), ('hole-shot', None, ('--preset', 'classic')),
+            ('hole-shot', None, ('--preset', 'modern')))
+        self.passed(plain, classic, modern)
+        self.assertEqual(plain.state, classic.state)
+        self.assertEqual(plain.state, modern.state)
+        self.assertEqual(plain.pixels(), classic.pixels())
+        (width, height), _ = modern.pixels()
+        self.assertGreater(width, 1024)
+        self.assertEqual(height, 896)
+        for line in modern.log.splitlines():
+            self.assertNotRegex(line.lower(), r'\b(warning|error)\b')
+
+    # The original game
+
+    def test_original_play_is_the_same_with_the_interpreter(self):
+        for name in ('hole-shot', 'menu-to-hole'):
+            with self.subTest(name):
+                native, fallback = self.play((name,), (name, None, ('--fallback',)))
+                self.passed(native, fallback)
+                self.assertEqual(native.state, fallback.state)
+                self.assertEqual(hashlib.sha256(native.pixels()[1]).digest(),
+                                 hashlib.sha256(fallback.pixels()[1]).digest())
+
+
+if __name__ == '__main__':
+    unittest.main()

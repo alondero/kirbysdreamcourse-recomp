@@ -1,0 +1,15 @@
+wait 560
+poke d7f0 0100
+poke d7f4 0000
+wait 20
+press a 2
+wait 40
+press a 2
+wait 30
+press a 2
+wait 8
+press a 2
+wait 900
+press a 2
+wait 60
+press a 2

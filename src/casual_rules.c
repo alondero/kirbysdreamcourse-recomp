@@ -25,6 +25,8 @@ enum {
 
     EVENT_LOSS = 0x100,            /* EnergyChange: A = player word, plus this for a loss */
     BUTTON_R = 0x10, BUTTON_L = 0x20,
+    PAD_NOW = 0x4f,                /* held buttons of the two pads */
+    PAD_HELD = 0x67,               /* and of whoever is on turn */
     FOE_ABILITY = TASK_WORD_B,     /* of the foe's task */
 };
 #define ORDINARY_ROOT "saves"
@@ -67,8 +69,9 @@ static void Write(uint8_t *ram, unsigned address, unsigned value)
 }
 
 /* Move to the save of the wanted mode. It fails closed: when the ordinary progress cannot be
- * put aside, the game keeps the original rules. */
-static void ChooseSave(bool casual)
+ * put aside, the game keeps the original rules. At startup it is still as in its file, which
+ * then stays untouched. */
+static void ChooseSave(bool casual, bool startup)
 {
     if (casual == (ordinary != NULL)) return;
     if (!g_sram || g_sram_size <= 0) return;
@@ -77,7 +80,7 @@ static void ChooseSave(bool casual)
         uint8_t *copy = malloc((size_t)g_sram_size);
         if (!copy) return;
         memcpy(copy, g_sram, (size_t)g_sram_size);
-        if (!RtlWriteSram()) {
+        if (!startup && !RtlWriteSram()) {
             free(copy);
             fputs("Casual mode: could not save progress, playing by the original rules\n", stderr);
             snes_osd_push("Casual mode is off: progress could not be saved.", 4000);
@@ -114,7 +117,9 @@ static void Observe(CpuState *cpu, uint32_t pc)
     case KDC_SITE(KdcFlowEnterTitle): {
         if (playback) return;
         const bool wanted = KdcSettingsCurrent()->casual && !KdcNetplayGated();
-        ChooseSave(wanted);
+        static bool started;
+        ChooseSave(wanted, !started);
+        started = true;
         active = (active & ~KDC_RULE_CASUAL) | (ordinary ? KDC_RULE_CASUAL : 0);
         break;
     }
@@ -150,7 +155,8 @@ static void Observe(CpuState *cpu, uint32_t pc)
     case KDC_SITE(FoeOfferAbility): {
         const unsigned player = Word(ram, LIVE_PLAYER) & 2;
         const unsigned foe = cpu->X;
-        if (!KdcRulesKeepAbility(KdcRules(), Word(ram, PAD_BUTTONS + player),
+        const unsigned held = Word(ram, player == Word(ram, TURN_PLAYER) ? PAD_HELD : PAD_NOW + player);
+        if (!KdcRulesKeepAbility(KdcRules(), held,
                                  Word(ram, PLAYER_ABILITY + player), Word(ram, FOE_ABILITY + foe)))
             return;
         KdcFlowRedirect(FOE_BECOMES_STAR);
