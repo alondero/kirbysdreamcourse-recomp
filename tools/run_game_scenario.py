@@ -20,8 +20,11 @@ from reference_capture import JAPAN_ROM_SHA256
 ROOT = Path(__file__).resolve().parents[1]
 WRAM_SIZE = 0x20000
 PREFERENCES = {
+    'kdc-settings.ini',
+    # Files from before kdc-settings.ini, which the game migrates.
     'kdc-camera.cfg', 'kdc-courses.cfg', 'kdc-hd.cfg', 'kdc-hd-ui.cfg',
-    'kdc-hud.cfg', 'kdc-presentation.cfg', 'kdc-transitions.cfg', 'kdc-widescreen.cfg',
+    'kdc-hud.cfg', 'kdc-presentation.cfg', 'kdc-regions.cfg', 'kdc-replays.cfg',
+    'kdc-transitions.cfg', 'kdc-widescreen.cfg',
 }
 
 
@@ -40,10 +43,11 @@ def integer(value, name, minimum, maximum):
 
 def load_scenario(path):
     scenario = json.loads(path.read_text(encoding='utf-8-sig'))
-    fixtures = ('recording', 'host_script', 'initial_sram', 'course_pack', 'camera_script')
+    fixtures = ('recording', 'host_script', 'initial_sram', 'course_pack', 'camera_script', 'aim_script')
     fields(scenario, 'scenario', ('frames',), (
         'dev_hole', 'dev_two_player', 'events', 'capture_from', 'capture_to', 'screenshot',
-        'checks', 'preferences', 'widescreen', 'orbit_sprite_log', 'apu_state_log', *fixtures,
+        'checks', 'preferences', 'widescreen', 'orbit_sprite_log', 'apu_state_log', 'trajectory_dump', 'haptics_log',
+        'replay_record', *fixtures,
     ))
     frames = integer(scenario['frames'], 'frames', 1, 2**31 - 1)
     dev_hole = scenario.get('dev_hole')
@@ -59,9 +63,12 @@ def load_scenario(path):
             scenario[name] = (path.parent / scenario[name]).resolve(strict=True)
     if len(scenario.keys() & {'events', 'recording', 'host_script'}) > 1:
         raise ValueError('choose one of events, recording or host_script')
-    for name in ('widescreen', 'orbit_sprite_log', 'apu_state_log'):
+    for name in ('widescreen', 'orbit_sprite_log', 'apu_state_log', 'trajectory_dump', 'haptics_log'):
         if name in scenario and type(scenario[name]) is not bool:
             raise ValueError(f'{name} must be a boolean')
+
+    if 'replay_record' in scenario:
+        integer(scenario['replay_record'], 'replay_record', 1, frames)
 
     checks = scenario.setdefault('checks', [])
     if not isinstance(checks, list):
@@ -97,7 +104,7 @@ def load_scenario(path):
     preferences = scenario.get('preferences', {})
     if (not isinstance(preferences, dict) or preferences.keys() - PREFERENCES or
             any(not isinstance(value, str) for value in preferences.values())):
-        raise ValueError('preferences must map known kdc-*.cfg filenames to text')
+        raise ValueError('preferences must map known settings filenames to text')
     return scenario
 
 
@@ -143,6 +150,9 @@ def stage_run(scenario, args, output, result):
         if region is not None:
             command += [option, region]
     resolved = scenario.copy()
+    if args.preset:
+        command += ['--preset', args.preset]
+        result['preset'] = args.preset
     dev_hole = scenario.get('dev_hole', '')
     if dev_hole:
         command += ['--dev-hole', dev_hole]
@@ -160,6 +170,19 @@ def stage_run(scenario, args, output, result):
         result['camera_script_sha256'] = digest(camera)
         resolved['camera_script'] = camera.name
         managed['KDC_CAMERA_SCRIPT'] = str(camera)
+    if 'aim_script' in scenario:
+        aim = output / 'aim.script'
+        shutil.copyfile(scenario['aim_script'], aim)
+        result['aim_script_sha256'] = digest(aim)
+        resolved['aim_script'] = aim.name
+        managed['KDC_AIM_INPUT_SCRIPT'] = str(aim)
+    if scenario.get('trajectory_dump'):
+        managed['KDC_TRAJECTORY_DUMP'] = str(output / 'trajectory.jsonl')
+    if scenario.get('haptics_log'):
+        managed['KDC_HAPTICS_LOG'] = str(output / 'haptics.jsonl')
+    if 'replay_record' in scenario:
+        command += ['--replay-record', str(output / 'run.kdcreplay'),
+                    '--replay-record-frames', str(scenario['replay_record'])]
     if scenario.get('orbit_sprite_log'):
         managed['KDC_ORBIT_SPRITE_LOG'] = str(output / 'orbit-sprites.log')
     if scenario.get('apu_state_log'):
@@ -202,9 +225,11 @@ def stage_run(scenario, args, output, result):
             script.write_text(host_script(recording), encoding='ascii', newline='\n')
             command += ['--script', str(script)]
 
+    # A preset that widens the picture needs a window with room for it.
+    window = 'WindowSize = 1536x896\n' if args.preset == 'modern' else ''
     delay = 0 if args.paced or args.windowed else 1
     config = (f'[General]\nAutosave = 0\nDisableFrameDelay = {delay}\n'
-              f'[Graphics]\nOutputMethod = {args.renderer}\nNewRenderer = 1\n'
+              f'[Graphics]\n{window}OutputMethod = {args.renderer}\nNewRenderer = 1\n'
               f'NoSpriteLimits = 0\nWidescreen = {int(scenario.get("widescreen", False))}\n'
               '[Sound]\nEnableAudio = 1\nAudioFreq = 32000\nAudioChannels = 2\nAudioSamples = 512\n'
               '[Controller]\nSourceP1 = 0\nSourceP2 = 0\n'
@@ -253,6 +278,10 @@ def inspect_run(scenario, output, result, sram, event_count):
         failures.append('host did not report loading the host script')
     if 'camera_script' in scenario and 'Camera script unavailable or invalid' in log:
         failures.append('host rejected the camera script')
+    if 'aim_script' in scenario and 'Aim script unavailable or invalid' in log:
+        failures.append('host rejected the aim script')
+    if 'replay_record' in scenario and not (output / 'run.kdcreplay').is_file():
+        failures.append('host did not save the recording')
     if scenario.get('orbit_sprite_log'):
         sprites = output / 'orbit-sprites.log'
         if sprites.is_file() and sprites.stat().st_size:
@@ -309,6 +338,8 @@ def main():
     parser.add_argument('--companion-rom', type=Path)
     parser.add_argument('--title-region', choices=('default', 'usa', 'japan'))
     parser.add_argument('--intro-region', choices=('default', 'usa', 'japan'))
+    parser.add_argument('--preset', choices=('classic', 'modern'),
+                        help='play with a preset; the scenario\'s preferences still supply other options')
     parser.add_argument('--fallback', action='store_true', help='use interpreter fallback')
     parser.add_argument('--windowed', action='store_true', help='use a desktop window and real-time pacing')
     parser.add_argument('--paced', action='store_true', help='use real-time pacing with dummy video')

@@ -25,6 +25,7 @@ def main():
                         str(root / 'tools/high_refresh_probe.c'),
                         str(root / 'src/course_orbit.c'),
                         str(root / 'src/course_orbit_correspondence.c'),
+                        str(root / 'src/course_trajectory.c'),
                         str(root / 'src/course_sprite_view.c'),
                         str(root / 'src/course_camera.c'),
                         str(root / 'src/course_geometry.c'),

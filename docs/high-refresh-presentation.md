@@ -11,7 +11,7 @@ conclusion at commit `4584a1c`.
 Open the launcher's presentation features, enable **Smooth presentation**, and
 choose **Display** or a fixed rate: 60, 90, 120, 144, 165, 240 or 360 Hz. Display
 uses the monitor's reported refresh rate, bounded by the framework. The choice
-is saved in executable-relative `kdc-presentation.cfg`; missing or invalid
+is saved in executable-relative `kdc-settings.ini`; missing or invalid
 settings leave the feature off. The original native presentation remains the
 default. Settings can be changed in the in-game launcher.
 

@@ -13,7 +13,7 @@ from tests.native import NativeTest
 class CoursePackTest(NativeTest):
     def test_hal_decompress_ips_loader_and_hooks(self):
         with tempfile.TemporaryDirectory() as directory:
-            exe = self.build(directory, 'course_pack_test', 'src/course_pack.c', 'src/hole_editor.c',
+            exe = self.build(directory, 'course_pack_test', 'src/course_pack.c', 'src/kdc_config.c', 'src/hole_editor.c',
                              'src/editor_map.c', 'src/course_pack_runtime.c',
                              'runner/host_paths.c', 'runner/sha256.c')
             scan_dir = Path(directory) / 'scan'
@@ -64,7 +64,8 @@ class CoursePackRuntimeTest(NativeTest):
             (case / 'saves').mkdir()
             (case / 'saves/save.srm').write_bytes(seed_sram if seed_sram is not None else bytes(8192))
             if enable_cfg:
-                (case / 'kdc-courses.cfg').write_text('1\n', encoding='ascii')
+                (case / 'kdc-settings.ini').write_text('version = 1\nextra_courses = on\n',
+                                                       encoding='ascii')
             if copy_gdc and self.gdc_ips and self.gdc_ips.is_file():
                 (case / 'courses').mkdir()
                 shutil.copy2(self.gdc_ips, case / 'courses' / self.gdc_ips.name)

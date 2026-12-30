@@ -1,0 +1,10 @@
+{
+  "frames": 4000,
+  "dev_hole": "normal:1:2",
+  "capture_from": 588,
+  "capture_to": 589,
+  "preferences": {
+    "kdc-settings.ini": "version = 1\nquick_retry = on\n"
+  },
+  "host_script": "quick-retry.script"
+}

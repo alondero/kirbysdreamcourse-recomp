@@ -63,7 +63,8 @@ class TransitionsRuntimeTest(unittest.TestCase):
                 host = case / executable.name
                 shutil.copy2(executable, host)
                 (case / 'saves/save.srm').write_bytes(bytes(8192))
-                (case / 'kdc-transitions.cfg').write_text(f'{enabled}\n')
+                (case / 'kdc-settings.ini').write_text(
+                    f'version = 1\nfaster_transitions = {"on" if enabled else "off"}\n')
                 (case / 'input.script').write_text('\n'.join(script) + '\n')
                 (case / 'config.ini').write_text(
                     '[General]\nAutosave=0\nDisableFrameDelay=0\n'

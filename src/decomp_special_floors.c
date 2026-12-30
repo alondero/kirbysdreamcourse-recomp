@@ -16,6 +16,8 @@
 #include "decomp_ball_state.h"
 #include "decomp_scene_memory.h"
 #include "decomp_shot_state.h"
+#include "flow_points.h"
+#include "haptic_points.h"
 
 /* Bodies that this unit calls directly, for JslBody and JmlBody. */
 enum {
@@ -251,6 +253,7 @@ static RecompReturn FoeCollect(CpuState *cpu);
 static RecompReturn FoeTouchCollected(CpuState *cpu);
 static RecompReturn FoeHeightTest(CpuState *cpu);
 static RecompReturn FoeNotTouched(CpuState *cpu);
+static RecompReturn FoeOfferAbility(CpuState *cpu);
 static RecompReturn FoeTakeAbility(CpuState *cpu);
 static RecompReturn AbilityRoulette(CpuState *cpu);
 static RecompReturn FoeToStar(CpuState *cpu);
@@ -534,6 +537,7 @@ static RecompReturn WaterEnterRolling(CpuState *cpu) {
                 }
                 LdaAbs(cpu, 0x80a5, WATER_DEPTH);
                 GUEST_CALL(JsrBody(cpu, 0x80a8, SplashSlow));
+                KDC_HAPTIC(cpu, KDC_HAPTIC_WATER_SPLASH);
                 StzAbs(cpu, 0x80ab, VELOCITY_Z);
                 LdaImm(cpu, 0x80ae, 1);
                 StaAbs(cpu, 0x80b1, IN_WATER);
@@ -664,6 +668,7 @@ static RecompReturn WaterCrossSurface(CpuState *cpu) {
 
 /* $82:81C2. Too steep or too slow to skip. */
 static RecompReturn WaterFallIn(CpuState *cpu) {
+    KDC_HAPTIC(cpu, KDC_HAPTIC_WATER_SPLASH);
     LdaAbs(cpu, 0x81c2, WATER_DEPTH);
     GUEST_CALL(JsrBody(cpu, 0x81c5, SplashSlow));
     LdaImm(cpu, 0x81c8, 1);
@@ -1812,27 +1817,14 @@ static RecompReturn FoeCollect(CpuState *cpu) {
         StaAbsX(cpu, 0x8a49, FOE_HIT);
         JmpAbs(cpu, 0x8a4c);
     } else {
-        LdaAbsX(cpu, 0x8a4f, FOE_ABILITY);
-        if (!Bne(cpu, 0x8a52)) {
-            LdyAbs(cpu, 0x8a54, LIVE_PLAYER);
-            LdaImm(cpu, 0x8a57, 0x001e);
-            StaAbsY(cpu, 0x8a5a, PLAYER_ABILITY_TIMER);
-            Bra(cpu, 0x8a5d);
-        } else {
-            CmpImm(cpu, 0x8a5f, FOE_TRANSFORMER);
-            if (Bne(cpu, 0x8a62)) return FoeTakeAbility(cpu);
-            GUEST_CALL(JsrBody(cpu, 0x8a64, AbilityRoulette));
-            return FoeTakeAbility(cpu);
-        }
-        LdaImm(cpu, 0x8a8f, 0x004f);
-        GUEST_CALL(JslGuest(cpu, 0x8a92, AT(KdcHleSoundEffectPlay)));
-        LdxDp(cpu, 0x8a96, FOE_TASK);
-        return FoeToStar(cpu);
+        KDC_HAPTIC(cpu, KDC_HAPTIC_ENEMY_HIT);
+        return FoeOfferAbility(cpu);
     }
     LdaAbs(cpu, 0x8b0f, LIVE_PLAYER_INDEX);
     if (!Bne(cpu, 0x8b12)) {
         CmpAbsX(cpu, 0x8b14, FOE_HIT_BY);
         if (Beq(cpu, 0x8b17)) return GuestResumeOriginal(cpu, 0x8b38);
+        KDC_HAPTIC(cpu, KDC_HAPTIC_STAR_COLLECT);
         LdaImm(cpu, 0x8b19, 0);
         StaAbsX(cpu, 0x8b1c, FOE_HIT_BY);
         IncAbs(cpu, 0x8b1f, PLAYER_STARS);
@@ -1841,6 +1833,7 @@ static RecompReturn FoeCollect(CpuState *cpu) {
     } else {
         CmpAbsX(cpu, 0x8b27, FOE_HIT_BY);
         if (!Beq(cpu, 0x8b2a)) {
+            KDC_HAPTIC(cpu, KDC_HAPTIC_STAR_COLLECT);
             LdaImm(cpu, 0x8b2c, 1);
             StaAbsX(cpu, 0x8b2f, FOE_HIT_BY);
             DecAbs(cpu, 0x8b32, PLAYER_STARS);
@@ -1848,6 +1841,28 @@ static RecompReturn FoeCollect(CpuState *cpu) {
         }
     }
     return GuestResumeOriginal(cpu, 0x8b38);  /* star count */
+}
+
+/* $82:8A4F. X = the foe's task, whose first hit this is: does it have an ability to take? An
+ * optional rule can go on without it (src/casual_rules.c). */
+static RecompReturn FoeOfferAbility(CpuState *cpu) {
+    KDC_FLOW_POINT(cpu, 0x8a4f);
+    LdaAbsX(cpu, 0x8a4f, FOE_ABILITY);
+    if (!Bne(cpu, 0x8a52)) {
+        LdyAbs(cpu, 0x8a54, LIVE_PLAYER);
+        LdaImm(cpu, 0x8a57, 0x001e);
+        StaAbsY(cpu, 0x8a5a, PLAYER_ABILITY_TIMER);
+        Bra(cpu, 0x8a5d);
+    } else {
+        CmpImm(cpu, 0x8a5f, FOE_TRANSFORMER);
+        if (Bne(cpu, 0x8a62)) return FoeTakeAbility(cpu);
+        GUEST_CALL(JsrBody(cpu, 0x8a64, AbilityRoulette));
+        return FoeTakeAbility(cpu);
+    }
+    LdaImm(cpu, 0x8a8f, 0x004f);
+    GUEST_CALL(JslGuest(cpu, 0x8a92, AT(KdcHleSoundEffectPlay)));
+    LdxDp(cpu, 0x8a96, FOE_TASK);
+    return FoeToStar(cpu);
 }
 
 /* A = the foe's ability, or what the roulette stopped at. The ball gets it. */
@@ -2767,6 +2782,7 @@ static RecompReturn BumperBounced(CpuState *cpu) {
         GUEST_CALL(JslGuest(cpu, 0x9191, AT(KdcHleBallHeadingUpdate)));
         return Rtl(cpu, 0x9195);
     }
+    KDC_HAPTIC(cpu, KDC_HAPTIC_BUMPER_BOUNCE);
     StzDp(cpu, 0x9196, POINT_X);
     StzDp(cpu, 0x9198, POINT_Y);
     LdxAbs(cpu, 0x919a, FLOOR_FRACTION);
@@ -6399,6 +6415,7 @@ static RecompReturn CupFly(CpuState *cpu) {
     StzAbs(cpu, 0xaeb8, VELOCITY_Z);
     StzAbs(cpu, 0xaebb, VELOCITY_X);
     StzAbs(cpu, 0xaebe, VELOCITY_Y);
+    KDC_HAPTIC(cpu, KDC_HAPTIC_CUP_SINK);
     IncAbs(cpu, 0xaec1, SINKING);
     LdaImm(cpu, 0xaec4, 0xffff);
     StaAbs(cpu, 0xaec7, BALL_LAYER);
@@ -6469,6 +6486,7 @@ static RecompReturn CupFlyDepth(CpuState *cpu) {
         JmpAbs(cpu, 0xae28);
         return CupFlyOver(cpu);
     }
+    KDC_HAPTIC(cpu, KDC_HAPTIC_CUP_SINK);
     LdaImm(cpu, 0xae2b, 1);
     StaAbs(cpu, 0xae2e, SINKING);
     StaAbs(cpu, 0xae31, AIRBORNE);
@@ -6975,6 +6993,7 @@ static RecompReturn OverWater(CpuState *cpu) {
     X(0x82ad36, 3, CupRoll) \
     X(0x82ad8e, 3, CupFly) \
     X(0x82897a, 3, FoeTouchCollected) \
+    X(0x828a4f, 2, FoeOfferAbility) \
     X(0x828a67, 2, FoeTakeAbility) \
     X(0x828a87, 2, FoeAbilityTaken) \
     X(0x828abc, 2, FoeStarsCounted) \

@@ -1,0 +1,91 @@
+diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
+index a35d360..51f81fd 100644
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -2599,6 +2599,32 @@ static void SetTransitionAudioMuted(bool muted) {
+   if (changed) ResetAudioTimeline();
+ }
+ 
++/* Replace the samples produced since `start` with the game's shortened ones. */
++static void ShortenTransitionAudio(uint32_t start, bool finish) {
++  enum { kFrames = DSP_SAMPLE_RING };
++  static int16_t in[kFrames * 2], out[kFrames * 2];
++  RtlApuLock();
++  Dsp *dsp = g_snes->apu->dsp;
++  if (finish) start = dsp->sampleWrite;
++  if ((int32_t)(start - dsp->sampleRead) < 0) start = dsp->sampleRead;
++  int frames = (int)(dsp->sampleWrite - start);
++  if (frames < 0 || frames > kFrames) frames = 0;
++  for (int i = 0; i < frames; ++i) {
++    uint32_t at = (start + (uint32_t)i) & (DSP_SAMPLE_RING - 1);
++    in[i * 2] = dsp->sampleBuffer[at * 2];
++    in[i * 2 + 1] = dsp->sampleBuffer[at * 2 + 1];
++  }
++  if (frames) dsp_output_ring_set_write(dsp, start);
++  int queued = (int)dsp_available(dsp);
++  int made = g_game->fast_audio(in, frames, queued, finish, out, kFrames - queued);
++  for (int i = 0; i < made; ++i) {
++    uint32_t at = dsp->sampleWrite++ & (DSP_SAMPLE_RING - 1);
++    dsp->sampleBuffer[at * 2] = out[i * 2];
++    dsp->sampleBuffer[at * 2 + 1] = out[i * 2 + 1];
++  }
++  RtlApuUnlock();
++}
++
+ static void HostWaitForAudioProducer(void) {
+   if (!g_audio_producer_active || !g_snes || !g_snes->apu) return;
+   uint32_t start = (uint32_t)SDL_GetTicks();
+@@ -4724,7 +4750,10 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+       host_report_breadcrumb("transition pacing: frame=%u speed=%d", frameCtr, frame_speed);
+       snes_host_clock_reset(&video_clock, MonotonicSeconds(), simulation_hz, presentation_hz);
+     }
+-    SetTransitionAudioMuted(frame_speed > 1);
++    static bool shortening;
++    if (!game->fast_audio) SetTransitionAudioMuted(frame_speed > 1);
++    else if (shortening && frame_speed == 1) ShortenTransitionAudio(0, true);
++    shortening = game->fast_audio && frame_speed > 1;
+     bool paced_realtime = !g_turbo && !g_config.disable_frame_delay;
+     bool paced_custom = (PresentationDecoupled() || frame_speed > 1) && paced_realtime;
+     double video_now = MonotonicSeconds();
+@@ -4923,6 +4952,7 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+     if (game->before_run_frame) game->before_run_frame();
+     g_audio_producer_wait_seconds = 0;
+     g_audio_producer_active = paced_realtime && frame_speed == 1 && g_audio_device != 0;
++    uint32_t fast_audio_start = dsp_output_ring_write(g_snes->apu->dsp);
+     /* Run-ahead owns the whole frame when it is on: it advances the guest
+      * once and speculates N further, so calling RtlRunFrame as well would
+      * double-advance. It declines (returns 0) during netplay and whenever
+@@ -4979,7 +5009,9 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+       CaptureSimulationFrame(frameCtr);
+     NoteStateFrame();
+     g_audio_producer_active = false;
+-    if (frame_speed > 1) {
++    if (shortening) {
++      ShortenTransitionAudio(fast_audio_start, false);
++    } else if (frame_speed > 1) {
+       RtlApuLock();
+       dsp_trimSamples(g_snes->apu->dsp, 0);
+       RtlApuUnlock();
+diff --git a/runner/src/desktop/host_main.h b/runner/src/desktop/host_main.h
+index fcffc1b..dd2d731 100644
+--- a/runner/src/desktop/host_main.h
++++ b/runner/src/desktop/host_main.h
+@@ -251,9 +251,16 @@ typedef struct SnesDesktopHostGame {
+   unsigned (*draw_gpu_hd_frame)(const uint8_t *field, int width, int height,
+                                 double alpha, unsigned scale);
+   /* Bounded host fast-forward: 1 (default) or 2..3. Every guest frame and
+-   * input tick still executes. Accelerated output is muted and discarded;
+-   * SPC/DSP processing continues. Netplay bypasses this local pacing hook. */
++   * input tick still executes. Accelerated output is muted and discarded unless
++   * fast_audio is set; SPC/DSP processing continues. Netplay bypasses this
++   * local pacing hook. */
+   int (*frame_speed)(void);
++  /* Shorten accelerated sound instead of muting it. Called after each fast
++   * frame with its native stereo samples and the frames still queued for the
++   * device; writes the frames to play and returns their number. `finish` is
++   * set once, with no input, when ordinary speed returns. */
++  int (*fast_audio)(const int16_t *in, int frames, int queued, bool finish,
++                    int16_t *out, int capacity);
+ } SnesDesktopHostGame;
+ 
+ /* The whole program. Returns the process exit code. */

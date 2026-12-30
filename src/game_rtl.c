@@ -32,6 +32,8 @@
  * title-specific drivers.
  */
 
+#include "aim_modern_input.h"
+#include "audio_tempo.h"
 #include "game_rtl.h"
 #include "decomp_scene_memory.h"
 
@@ -61,8 +63,13 @@
 #include "cpu_preview.h"
 #include "cpu_label.h"
 #include "flow_points.h"
+#include "game_haptics.h"
+#include "host_haptics.h"
 #include "recovered_entries.h"
 #include "regional_scenes.h"
+#include "casual_rules.h"
+#include "hole_retry.h"
+#include "shot_preview.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,9 +113,14 @@ static void InitializeUsaHooks(void)
         KdcCoursePackSetRom(g_snes->cart->rom, g_snes->cart->romImageSize);
     KdcCoursePacksSetEnabled(KdcExtraCoursesEnabled());
     KdcCoursePackInitialize();
+    KdcRulesInitialize();          /* before a developer start leaves the boot */
     KdcDevInitialize();
     KdcPracticeInitialize();
+    KdcHoleRetryInitialize();      /* before all that watch the aim: see MenuFrame there */
     KdcCpuInitialize();
+    KdcShotPreviewInitialize();
+    KdcGameHapticsInitialize();
+    KdcAimInputInitialize();
     KdcTransitionsInitialize();
     KdcReplayInitialize();
 }
@@ -256,6 +268,28 @@ void GameDrawPpuFrame(void)
     KdcReportSprites(snes_frame_counter);
 }
 
+/* Another state took the place of the running game. */
+static void UsaStateLoaded(void)
+{
+    KdcResetSprites(g_snes ? g_snes->ppu : NULL);
+    /* What the host still does for the frames that were left behind. A netplay rollback plays
+     * the same moment again, and must not cut off its rumble or its aim. */
+    if (!RtlIsRollbackLoad()) {
+        KdcHapticsReset();
+        KdcAimInputReset();
+        KdcShotPreviewReset();
+        KdcAudioTempoReset();
+    }
+    /* A quick retry goes back within the same session, whose hole transitions stay fast:
+     * KdcTransitionsReset would end that. None runs on a hole that can be retried. */
+    if (KdcHoleRetryLoading()) return;
+    KdcDevStateLoaded();
+    KdcPracticeStateLoaded();
+    KdcTransitionsReset();
+    KdcHoleRetryForget();
+    if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
+}
+
 void GameSessionReset(void)
 {
     /* Rematch / soft-return: clear anything that must not survive a new
@@ -270,6 +304,11 @@ void GameSessionReset(void)
     KdcPracticeReset();
     KdcTransitionsReset();
     KdcReplaySessionReset();
+    KdcHoleRetryForget();
+    KdcShotPreviewReset();
+    KdcHapticsReset();
+    KdcAimInputReset();
+    KdcAudioTempoReset();
 }
 
 static bool GameFrameBegin(uint32_t *inputs)
@@ -278,7 +317,9 @@ static bool GameFrameBegin(uint32_t *inputs)
     if (!KdcUseUsEnhancements()) return true;
     bool handled_practice = false;
     if (!KdcReplayFrameBegin(inputs, &handled_practice)) return false;
+    if (!handled_practice) KdcHoleRetryFrameBegin(inputs);
     if (!handled_practice && !KdcPracticeFrame(inputs)) return false;
+    if (!handled_practice) KdcAimInputFrame(inputs);
     KdcReplayRecordInput(*inputs);
     return true;
 }
@@ -286,11 +327,14 @@ static bool GameFrameBegin(uint32_t *inputs)
 static void GameFrameEnd(void)
 {
     KdcReplayFrameEnd();
+    KdcHoleRetryFrameEnd();
+    KdcShotPreviewFrameEnd(g_ram);
+    KdcGameHapticsFrameEnd();
 }
 
 static bool GameSnapshotsAllowed(void)
 {
-    if (KdcReplaySnapshotActive()) return true;
+    if (KdcReplaySnapshotActive() || KdcHoleRetrySnapshotActive()) return true;
     return !KdcRegionalBorrowed() &&
            (!KdcUseUsEnhancements() || KdcPracticeSnapshotsAllowed());
 }
@@ -576,11 +620,7 @@ static void GameStateLoaded(uint32_t version)
     (void)version;
     if (!RtlIsRollbackLoad()) KdcRegionalStateLoaded();
     if (KdcActiveRegion() == KDC_ROM_USA && !PlannerRollback()) {
-        KdcDevStateLoaded();
-        KdcPracticeStateLoaded();
-        KdcTransitionsReset();
-        KdcResetSprites(g_snes ? g_snes->ppu : NULL);
-        if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
+        UsaStateLoaded();
     }
     RtlApplyExecutionState();
 #ifdef KDC_EXPERIMENTAL_RASTER_STATE
@@ -635,11 +675,7 @@ static void GameStateLoaded(uint32_t version)
     (void)version;
     if (!RtlIsRollbackLoad()) KdcRegionalStateLoaded();
     if (KdcActiveRegion() == KDC_ROM_USA && !PlannerRollback()) {
-        KdcDevStateLoaded();
-        KdcPracticeStateLoaded();
-        KdcTransitionsReset();
-        KdcResetSprites(g_snes ? g_snes->ppu : NULL);
-        if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
+        UsaStateLoaded();
     }
 }
 #endif

@@ -19,7 +19,16 @@
 #define KDC_REPLAY_FLAG_COMPRESSED  (1u << 2)
 #define KDC_REPLAY_FLAG_COURSE_RUN  (1u << 3)
 #define KDC_REPLAY_FLAG_TWO_PLAYER  (1u << 4)
-#define KDC_REPLAY_FLAG_KNOWN_MASK  0x1fu
+/* Assists: the run was made with other rules than the original's (casual_rules.h), started
+ * over with a quick retry, or was shown where a shot would go. */
+#define KDC_REPLAY_FLAG_CASUAL       (1u << 5)
+#define KDC_REPLAY_FLAG_HOLD_ABILITY (1u << 6)
+#define KDC_REPLAY_FLAG_RETRIED      (1u << 7)
+#define KDC_REPLAY_FLAG_TRUE_PREVIEW (1u << 8)
+#define KDC_REPLAY_FLAG_ASSISTS      0x1e0u
+/* Not an assist: the game's menu offered a retry, so it has one entry more. */
+#define KDC_REPLAY_FLAG_RETRY_MENU   (1u << 9)
+#define KDC_REPLAY_FLAG_KNOWN_MASK   0x3ffu
 
 enum {
     KDC_REPLAY_MODE_1P_NORMAL = 0,

@@ -13,6 +13,7 @@
 #include "decomp_course_scenes.h"
 #include "decomp_scene_memory.h"
 #include "decomp_scene_ops.h"
+#include "flow_points.h"
 
 enum {
     /* Memory and tables. */
@@ -285,6 +286,7 @@ static RecompReturn NumberStyleStarsPlayer2(CpuState *cpu) {
  * one; with a sound. Energy does not go below zero. */
 RecompReturn EnergyChange(CpuState *cpu) {
     enum { EVENT = 0xb6 };
+    KDC_FLOW_POINT(cpu, 0xabdd);
     StaDp(cpu, 0xabdd, EVENT);
     AndImm(cpu, 0xabdf, 0xff);
     Tax(cpu, 0xabe2);

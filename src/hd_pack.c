@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "hd_pack.h"
+#include "kdc_config.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,8 +13,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #undef FORCEINLINE
-#else
-#include <unistd.h>
 #endif
 #include "snes/ppu.h"
 
@@ -35,7 +34,6 @@ typedef struct {
 static Pack g_pack;
 static bool tried;
 static uint64_t revision;
-static const char config_path[] = "kdc-hd-ui.cfg";
 static const char default_path[] = "kdc-hd-ui.pack";
 static const char invalid_pack[] = "Invalid HD interface pack.";
 static const char unavailable_pack[] = "Could not read the HD interface pack.";
@@ -169,48 +167,11 @@ bool KdcHdPackLoadFile(const char *path)
 
 KdcHdPackSettings KdcHdPackReadSettings(void)
 {
-    KdcHdPackSettings settings = {.enabled = true};
-    FILE *file = fopen(config_path, "rb");
-    if (!file) {
-        if (errno == ENOENT) memcpy(settings.path, default_path, sizeof(default_path));
-        return settings;
-    }
-    const int enabled = fgetc(file);
-    if ((enabled == '0' || enabled == '1') && fgetc(file) == '\n') {
-        const size_t length = fread(settings.path, 1, sizeof(settings.path), file);
-        if (length < sizeof(settings.path) && !ferror(file) && !memchr(settings.path, 0, length)) {
-            settings.enabled = enabled == '1';
-        } else {
-            settings.path[0] = '\0';
-        }
-    }
-    fclose(file);
+    const KdcSettings *saved = KdcSettingsCurrent();
+    KdcHdPackSettings settings = {.enabled = saved->hd_pack != 0};
+    _Static_assert(sizeof(settings.path) == sizeof(saved->hd_pack_path), "HD pack path capacity");
+    memcpy(settings.path, saved->hd_pack_path, sizeof(settings.path));
     return settings;
-}
-
-bool KdcHdPackSaveSettings(const KdcHdPackSettings *settings)
-{
-#ifdef _WIN32
-    wchar_t temporary[MAX_PATH];
-    if (!GetTempFileNameW(L".", L"khd", 0, temporary)) return false;
-    FILE *file = _wfopen(temporary, L"wb");
-#else
-    char temporary[] = "kdc-hd-ui.cfg.XXXXXX";
-    const int fd = mkstemp(temporary);
-    if (fd < 0) return false;
-    FILE *file = fdopen(fd, "wb");
-    if (!file) close(fd);
-#endif
-    bool ok = file && fprintf(file, "%d\n%s", settings->enabled, settings->path) >= 0;
-    if (file && fclose(file) != 0) ok = false;
-#ifdef _WIN32
-    if (ok) ok = MoveFileExW(temporary, L"kdc-hd-ui.cfg", MOVEFILE_REPLACE_EXISTING) != 0;
-    if (!ok) DeleteFileW(temporary);
-#else
-    if (ok) ok = rename(temporary, config_path) == 0;
-    if (!ok) remove(temporary);
-#endif
-    return ok;
 }
 
 bool KdcHdPackOverridden(void)

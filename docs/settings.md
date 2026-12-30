@@ -1,0 +1,71 @@
+# Presets and settings
+
+Every option of the launcher's **Mods** page is saved in `kdc-settings.ini` in the
+active data folder: beside the executable by default, or in the folder chosen with
+`--portable` or `--data`. Widescreen on/off and the renderer stay in `config.ini`.
+The code is `src/kdc_config.c`; the options and their preset values are its table
+`kOptions`.
+
+## Presets
+
+| Preset | What it is |
+| --- | --- |
+| Classic 1994 | The original picture, controls and pacing |
+| Modern 2026 | Widescreen with the HUD at the edges, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, screen shake, rumble, modern aiming, faster transitions, quick retry and automatic replays |
+| Custom | Anything else. Changing one option selects it |
+
+An installation without settings is asked once. Neither preset turns on a gameplay
+assist (casual mode, hold to keep ability, true physics preview), and neither
+touches the player's own files (course packs, HD interface pack, regional ROM).
+
+`--preset classic` and `--preset modern` play one session with a preset. Nothing is
+saved. `KDC_HD`, `KDC_HD_PACK` and `--course-pack` still override their options.
+
+## The file
+
+```ini
+version = 1
+preset = modern
+hd_textures = on
+rumble = 100
+```
+
+Lines may be in any order. `#` starts a comment and `[sections]` are ignored. A key
+that is missing, unknown or has an invalid value keeps its default, and a last line
+without a line end counts as cut short. A file without a valid `version` is ignored
+as a whole. Saving writes a temporary file and renames it, so an interrupted save
+leaves the old file.
+
+| Key | Values (first: without a file) | Effect |
+| --- | --- | --- |
+| `preset` | `custom`, `classic`, `modern` | The preset in use |
+| `widescreen_ratio` | `auto`, `16:9`, `21:9`, `32:9` | Shape of the wide picture |
+| `hud` | `centered`, `edges` | Where the wide picture has its HUD |
+| `hd_textures` | `off`, `on` | [HD textures](hd-textures.md) |
+| `smooth_presentation`, `presentation_rate` | `off`, `on`; `display` or 60 to 360 | [Smooth motion](high-refresh-presentation.md) |
+| `trajectory_ribbon` | `off`, `on` | [The shot guide as a ribbon](trajectory-ribbon.md) |
+| `screen_shake` | `off`, `subtle`, `standard` | [Shake on impacts](haptics.md) |
+| `orbit_camera` | `on`, `off` | [Turn and zoom the view](orbit-camera.md) |
+| `modern_aim` | `off`, `on` | [Aim with the stick and the mouse](modern-aiming.md) |
+| `mouse_aim` | `point`, `slingshot`, `off` | What the mouse does while aiming |
+| `mouse_wheel` | `loft`, `zoom` | What its wheel does |
+| `rumble` | `0`, `25`, `50`, `75`, `100` | [Rumble](haptics.md), percent |
+| `faster_transitions` | `off`, `on` | [Results between holes at up to 3x](faster-transitions.md) |
+| `quick_retry`, `retry_key` | `off`, `on`; `backspace`, `r`, `f12`, `none` | [Start a hole again](casual-rules.md#quick-retry) |
+| `record_replays`, `practice_ghost` | `off`, `on` | [Replays](replays.md) |
+| `casual_mode`, `hold_to_keep_ability` | `off`, `on` | [Assists](casual-rules.md) |
+| `true_physics_preview` | `off`, `on` | [Assist: the simulated shot](trajectory-ribbon.md#the-simulated-shot) |
+
+## Older installations
+
+When `kdc-settings.ini` does not exist, the separate files of older versions
+(`kdc-hd.cfg`, `kdc-presentation.cfg`, `kdc-widescreen.cfg`, `kdc-hud.cfg`,
+`kdc-transitions.cfg`, `kdc-replays.cfg`, `kdc-camera.cfg`, `kdc-courses.cfg`,
+`kdc-hd-ui.cfg`, `kdc-regions.cfg`) are read once into it. They are left in place and
+never read again.
+
+## Tests
+
+`tests/test_launcher_settings.py` covers defaults, damaged files, migration, atomic
+saves, presets and the launcher page. `tools/run_game_scenario.py --preset` runs any
+scenario with a preset.

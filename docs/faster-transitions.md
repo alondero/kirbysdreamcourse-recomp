@@ -3,6 +3,14 @@
 Investigation for #32, 2026-11-15, against project commit
 `18bd9ed6bbf3d8fb5f33411367c0d359d6135af5`.
 
+## Now
+
+The option is `faster_transitions` in `kdc-settings.ini` ([settings](settings.md)). Two things have
+changed since the notes below. The music plays on during the fast part, at its own pitch:
+[`audio_tempo.c`](../src/audio_tempo.c) plays stretches of the sound and joins them where the waves
+fit, instead of muting it. And more of the game takes part; [`transitions.c`](../src/transitions.c)
+has the list. Pacing still never touches the game: it runs every frame, only sooner.
+
 ## Optional host pacing, 2026-11-15
 
 The launcher now offers **Faster hole transitions** on its **Mods** page,

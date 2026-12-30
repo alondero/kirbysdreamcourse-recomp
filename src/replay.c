@@ -24,6 +24,9 @@
 #include "decomp_scene_memory.h"
 
 #include "replay_format.h"
+#include "casual_rules.h"
+#include "hole_retry.h"
+#include "kdc_config.h"
 #include "course_pack.h"
 #include "course_view.h"
 #include "course_orbit.h"
@@ -378,6 +381,13 @@ void KdcReplaySessionReset(void)
     GhostCacheInvalidate();
 }
 
+void KdcReplayHoleRestarted(void)
+{
+    /* What was recorded belongs to the abandoned attempt; the new one starts here. */
+    if (rec.active) FreeRecording();
+    hook_hole_start = true;
+}
+
 void KdcReplayStateLoaded(void)
 {
     /* An ordinary save-state load invalidates any recording in progress:
@@ -560,6 +570,11 @@ static bool StartRecording(void)
     h->cpu_difficulty = (uint8_t)cpu_difficulty;
     if (two_player) h->flags |= KDC_REPLAY_FLAG_TWO_PLAYER;
     if (cli_course) h->flags |= KDC_REPLAY_FLAG_COURSE_RUN;
+    if (KdcRules() & KDC_RULE_CASUAL) h->flags |= KDC_REPLAY_FLAG_CASUAL;
+    if (KdcRules() & KDC_RULE_HOLD_ABILITY) h->flags |= KDC_REPLAY_FLAG_HOLD_ABILITY;
+    if (KdcHoleRetryUsed()) h->flags |= KDC_REPLAY_FLAG_RETRIED;
+    if (KdcHoleRetryInMenu()) h->flags |= KDC_REPLAY_FLAG_RETRY_MENU;
+    if (KdcSettingsCurrent()->true_physics) h->flags |= KDC_REPLAY_FLAG_TRUE_PREVIEW;
 
     if (h->mode == KDC_REPLAY_MODE_EDITOR) {
         h->flags |= KDC_REPLAY_FLAG_HAS_PACK;
@@ -763,6 +778,8 @@ static void PlaybackStop(void)
 {
     PlaybackRestoreSram();
     KdcReplayDataFree(&play.data);
+    KdcRulesPlayback(false, 0);
+    KdcHoleRetryPlayback(false, false);
     play.state = PLAY_NONE;
     play.play_frame = 0;
     play.pending_load = false;
@@ -977,6 +994,10 @@ bool KdcReplayFrameBegin(uint32_t *inputs, bool *handled_practice)
         char err[256] = {0};
         play.pending_load = false;
         if (PlaybackLoadCheckpoint(err, sizeof(err))) {
+            const uint32_t flags = play.data.header.flags;
+            KdcRulesPlayback(true, (flags & KDC_REPLAY_FLAG_CASUAL ? KDC_RULE_CASUAL : 0) |
+                                   (flags & KDC_REPLAY_FLAG_HOLD_ABILITY ? KDC_RULE_HOLD_ABILITY : 0));
+            KdcHoleRetryPlayback(true, flags & KDC_REPLAY_FLAG_RETRY_MENU);
             play.state = PLAY_ACTIVE;
             play.play_frame = 0;
         } else {

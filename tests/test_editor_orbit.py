@@ -4,7 +4,7 @@ from tests.native import NativeTest
 
 SOURCES = [f'src/{name}.c' for name in (
     'editor_orbit', 'editor_map', 'editor_view', 'editor_canvas', 'hole_editor', 'course_camera',
-    'course_geometry', 'course_terrain', 'course_pack', 'hd_image', 'hd_scaler', 'host_parallel')]
+    'course_geometry', 'course_terrain', 'course_pack', 'kdc_config', 'hd_image', 'hd_scaler', 'host_parallel')]
 
 
 class EditorOrbitTest(NativeTest):

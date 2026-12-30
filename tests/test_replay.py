@@ -284,7 +284,7 @@ class ReplayRuntimeTest(unittest.TestCase):
             previous_end = start + event['count'] - 1
         lines.append('wait 1000')
         script = '\n'.join(lines) + '\n'
-        (case / 'kdc-widescreen.cfg').write_text('16:9\n')
+        (case / 'kdc-settings.ini').write_text('version = 1\nwidescreen_ratio = 16:9\n')
         result = self.run_process(case, script, frames=8100, extra_args=[
             '--dev-hole', 'normal:1:8', '--replay-record', str(replay_path)])
         self.assertIn('Replay: recording started', result.stderr)
@@ -438,7 +438,7 @@ class ReplayRuntimeTest(unittest.TestCase):
             # Two completed practice replays: C1H1 with 2 strokes, C1H2 with 3.
             (library / 'prac-c1h1.kdcreplay').write_bytes(self.seal_completed(blob, 2))
             (library / 'prac-c1h2.kdcreplay').write_bytes(self.seal_completed(blob, 3, hole=2))
-            (case / 'kdc-replays.cfg').write_text('0 1\n')
+            (case / 'kdc-settings.ini').write_text('version = 1\npractice_ghost = on\n')
 
             # Sub-check A: hole start, hole restart and hole change each (re)load
             # the matching personal best exactly once.
@@ -465,7 +465,7 @@ class ReplayRuntimeTest(unittest.TestCase):
 
             # Sub-check C: entering with the ghost OFF tracks the hole start, so
             # toggling ON mid-hole (pause + Y) loads without a hole restart.
-            (case / 'kdc-replays.cfg').write_text('0 0\n')
+            (case / 'kdc-settings.ini').write_text('version = 1\npractice_ghost = off\n')
             script = self.practice_entry() + self.practice_select() + 'wait 700\n'
             script += tap('start') + 'wait 40\n' + tap('y') + 'wait 40\n' + tap('a')
             script += 'wait 500\n'

@@ -1,0 +1,39 @@
+wait 590
+dump tee
+poke d9b4 3c00
+wait 30
+press a 2
+wait 40
+press a 2
+wait 30
+press a 2
+wait 57
+press a 2
+wait 700
+press a 2
+wait 40
+press a 2
+wait 30
+press a 2
+wait 30
+press a 2
+wait 700
+dump played
+press start 2
+wait 40
+press down 2
+wait 30
+press a 2
+wait 240
+dump retried
+poke d9b4 3c00
+wait 30
+press a 2
+wait 40
+press a 2
+wait 30
+press a 2
+wait 55
+press a 2
+wait 1100
+dump won

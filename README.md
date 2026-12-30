@@ -295,9 +295,12 @@ The launcher includes:
 - fullscreen, window scale, pixel shape, filtering, shader preset, VSync and volume;
 - renderer and audio sample rate, chosen at startup;
 - player-one and player-two input sources and bindings (Controller);
+- a preset for all enhancements at once: **Classic 1994** or **Modern 2026**;
 - Kirby's optional enhancements (Mods), grouped as **Display and camera**
-  (widescreen, orbit camera, smooth presentation, HD textures), **Gameplay**
-  (faster transitions, extra courses, replays) and **Requires your files**
+  (widescreen, orbit camera, smooth presentation, HD textures, trajectory ribbon,
+  screen shake), **Controls** (modern aiming, rumble), **Gameplay** (faster
+  transitions, quick retry, extra courses, replays), assists (casual mode, hold to
+  keep ability, true physics preview) and **Requires your files**
   (HD interface pack, regional scenes).
 
 **Pixel shape** sets the shape of each pixel (4:3 TV, 8:7 square pixels or
@@ -329,10 +332,11 @@ matches use isolated files (`saves/custom/save.srm` and
 `saves/cpu/save.srm`), and developer starts keep their own saves and settings
 in `local/dev-play`.
 
-Mod options save to their own files in the active data folder (beside the
-executable by default): `kdc-widescreen.cfg`,
-`kdc-courses.cfg` and `kdc-transitions.cfg`. The launcher also remembers which HD
-interface pack was selected. Save-state compatibility across builds is not yet
+Every option of the Mods page is saved in one text file, `kdc-settings.ini`, in
+the active data folder (beside the executable by default). See
+[presets and settings](docs/settings.md) for its options. `--preset classic` or
+`--preset modern` plays one session with a preset and saves nothing. The separate
+`kdc-*.cfg` files of older versions are read once and then ignored. Save-state compatibility across builds is not yet
 guaranteed.
 
 ## Mods and extra content
@@ -365,8 +369,8 @@ title performance, so the mode menu appears without a music restart.
 
 ### Extra 2P courses and Grump's Dream Course
 
-Enable **Extra 2P courses** on the launcher's **Mods** page (`kdc-courses.cfg`,
-off by default) to add a **MORE COURSES** option to **2P GAME** and **1P VS CPU**,
+Enable **Extra 2P courses** on the launcher's **Mods** page (off
+by default) to add a **MORE COURSES** option to **2P GAME** and **1P VS CPU**,
 while keeping the regular two-player courses untouched. Out of the box this
 unlocks all 16 single-player courses (1P Normal 1–8 and 1P Extra 1–8) for
 two-player and CPU matches.
@@ -386,7 +390,7 @@ the `[Graphics]` section of `local/guarded-build/config.ini`. Its **Widescreen
 ratio** option fits the window by default, or can be fixed at 16:9, 21:9 or
 32:9. Fixed views are letterboxed as needed; **Pixel shape** remains a separate
 Settings → Display choice. Both controls can be changed during play. The ratio
-is saved in `kdc-widescreen.cfg` beside the executable. Resize the window or
+is saved with the other options. Resize the window or
 use Alt+Return for fullscreen. A 4:3 window with **Fit window** still shows the
 original width with the default 4:3 pixel shape. Widescreen is off by default.
 
@@ -422,15 +426,34 @@ Android's pack picker is deferred. Packs are supplied separately. HD textures ar
 off by default. See [HD textures](docs/hd-textures.md) for how it works,
 validation and limits.
 
+### Modern aiming, ribbon and rumble
+
+With **Modern aiming**, point the left stick where the ball should go, as you see it
+from the current camera. Hold L2 or Shift for fine steps. With the mouse, point to aim,
+click to confirm and to stop the meters, and drag with the right button to turn the
+camera. The original buttons work as before, and replays of either are the same. See
+[modern aiming](docs/modern-aiming.md).
+
+**3D trajectory ribbon** draws the shot guide as a ribbon in the course, and **True physics
+preview** plays the shot ahead to show where it ends ([details](docs/trajectory-ribbon.md)).
+**Controller rumble** and **Screen shake** answer hits, slams, falls and the cup
+([details](docs/haptics.md)).
+
+### Casual mode and quick retry
+
+**Casual mode** counts strokes without lives or Game Over and keeps its progress in its own
+save. **Hold to keep ability** keeps the ability you carry while you hold L or R. **Quick
+retry** starts a hole again at once, from the Start menu or with a key (Backspace at first).
+See [casual rules](docs/casual-rules.md).
+
 ### Faster hole transitions
 
-**Faster hole transitions** on the launcher's **Mods** page runs solo
-between-hole results at up to 3× speed, with audio muted during acceleration. It
-is off by default and saves to `kdc-transitions.cfg` beside the executable.
-Confirm scorecards as usual. It applies to ordinary new games on normal courses,
-holes 1–7; gameplay and the next hole's loader run at their original speed.
-Practice, CPU matches, extra courses and course-end results keep their original
-pacing. Loading a save state disables acceleration until another new game. See
+**Faster hole transitions** on the launcher's **Mods** page runs
+between-hole results at up to 3× speed, with the music at its own pitch.
+Confirm scorecards as usual. It applies to every hole of games you start from the
+menus, alone, with a friend or against the CPU; gameplay and the next hole's loader run
+at their original speed. Practice and netplay keep their original pacing. Loading a
+save state disables acceleration until another new game. See
 [transition pacing and validation](docs/faster-transitions.md).
 
 ## Build from source

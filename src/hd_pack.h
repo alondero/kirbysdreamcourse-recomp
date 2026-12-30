@@ -19,7 +19,6 @@ typedef struct {
 } KdcHdPackSettings;
 
 KdcHdPackSettings KdcHdPackReadSettings(void);
-bool KdcHdPackSaveSettings(const KdcHdPackSettings *settings);
 bool KdcHdPackOverridden(void);
 /* Check a selection without changing the active pack. A NULL error and
  * available=false mean no file was selected or found by legacy auto-detection. */

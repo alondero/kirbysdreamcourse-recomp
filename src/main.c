@@ -25,16 +25,22 @@
  * complete list of hooks and what each is for.
  */
 
+#include "aim_modern_input.h"
 #include "host_main.h"
 #include "common_rtl.h"
 #include "game_rtl.h"
 #include "launcher_settings.h"
+#include "kdc_config.h"
 #include "transitions.h"
+#include "hole_retry.h"
+#include "shot_preview.h"
+#include "audio_tempo.h"
 #include "dev_start.h"
 #include "course_pack.h"
 #include "course_view.h"
 #include "portrait_layout.h"
 #include "course_camera_host.h"
+#include "game_haptics.h"
 #include "course_orbit.h"
 #include "host_clock.h"
 #include "host_api.h"
@@ -250,7 +256,7 @@ static void PrepareWideFrame(int drawable_w, int drawable_h, int *width, int *he
     /* The hole editor is not a picture of the console's screen, so it takes
      * all the room the window has. */
     bool editor = KdcUseUsEnhancements() && KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD;
-    if (!editor && (!g_config.widescreen ||
+    if (!editor && (!KdcSettingsWidescreen(g_config.widescreen) ||
         (!KdcUseUsEnhancements() && (!g_ppu || !KdcCanWidenMenu(g_ppu))))) return;
     int extra = PpuWsExtraOverride();
     if (extra >= 0) {
@@ -336,6 +342,8 @@ static void BeforePresentationFrame(void)
     if (!snesrecomp_host_frame_is_live()) return;
     KdcEditorPointerSample();
     KdcReplayHostSample();
+    KdcHoleRetryHostSample();
+    KdcAimInputSample();
 #ifdef __ANDROID__
     /* Direct editor touches need the SDL surface unobstructed; ordinary play
      * keeps the virtual controller. */
@@ -347,8 +355,14 @@ static void BeforePresentationFrame(void)
     }
 #endif
     KdcOrbitConfigure(KdcHighRefreshEnabled(), KdcOrbitEnabled());
+    const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
+    KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
+    KdcGameHapticsConfigure();
+    KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
     if (KdcOrbitEnabled()) KdcOrbitBeforeFrame();
-    else if (KdcHighRefreshEnabled()) KdcOrbitInput(0, 0, false);
+    else if (KdcHighRefreshEnabled() || ribbon || KdcSettingsCurrent()->screen_shake ||
+             KdcAimInputCenters())
+        KdcOrbitInput(0, 0, false);
     else KdcOrbitReset();
 }
 
@@ -504,9 +518,11 @@ static const SnesDesktopHostGame kGameHost = {
     .compute_viewport    = ComputeAndroidViewport,
 #endif
     .before_run_frame    = BeforePresentationFrame,
+    .netplay_local_pad   = KdcAimInputNetplay,
     .end_sim_frame       = CapturePresentation,
     .presentation_hz     = PresentationHz,
     .frame_speed         = FrameSpeed,
+    .fast_audio          = KdcAudioTempo,
     .on_reset            = KdcOrbitReset,
     .draw_frame          = DrawFrame,
     .hd_scale            = HdScale,
@@ -576,6 +592,7 @@ int main(int argc, char **argv)
 #endif
     int dev = KdcDevParseArgs(&argc, argv);
     if (dev) return dev < 0 ? 2 : 0;
+    if (!KdcSettingsParseArgs(&argc, argv)) return 2;
     if (!KdcParseRegionalArgs(&argc, argv)) return 2;
     int replay_args = KdcReplayParseArgs(&argc, argv);
     if (replay_args) return replay_args < 0 ? 2 : 0;

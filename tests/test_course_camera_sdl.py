@@ -1,4 +1,4 @@
-"""Opt-in SDL event integration, using an existing Windows/Ninja game build.
+"""Opt-in SDL event integration, using an existing Ninja game build.
 
 KDC_TEST_SDL_CAMERA=1 enables this check; KDC_CAMERA_BUILD overrides
 local/camera-build. No ROM is opened and no guest frame is executed. The
@@ -19,8 +19,6 @@ class CameraSdlInputTest(unittest.TestCase):
     def test_real_sdl_events_selected_seats_and_guest_input_isolation(self):
         if os.environ.get('KDC_TEST_SDL_CAMERA') != '1':
             self.skipTest('Set KDC_TEST_SDL_CAMERA=1 for SDL virtual-pad integration')
-        if os.name != 'nt':
-            self.skipTest('This relink fixture currently supports Windows/Ninja builds')
         root = Path(__file__).resolve().parents[1]
         build = Path(os.environ.get('KDC_CAMERA_BUILD', root / 'local/camera-build')).resolve()
         if not (build / 'build.ninja').is_file():
@@ -33,20 +31,20 @@ class CameraSdlInputTest(unittest.TestCase):
             self.assertIsNotNone(match, name + ' missing in CMake cache')
             return match[1]
 
-        host = re.search(r'^build [^\n]+/desktop/host_main\.c\.obj:.*\n'
+        host = re.search(r'^build [^\n]+/desktop/host_main\.c\.o(?:bj)?:.*\n'
                          r'(?:(?:  [^\n]*|)\n)*', ninja, re.M)
         self.assertIsNotNone(host, 'Built host compilation rule is missing')
         includes = re.search(r'^  INCLUDES = (.*)$', host[0], re.M)
         self.assertIsNotNone(includes)
         includes = shlex.split(includes[1])
-        link = re.search(r'^build KirbyDreamCourseRecomp\.exe: .*$', ninja, re.M)
+        link = re.search(r'^build KirbyDreamCourseRecomp(?:\.exe)?: .*$', ninja, re.M)
         self.assertIsNotNone(link)
         objects = link[0].split(' ', 3)[3].split(' |')[0].split()
         objects = [str(build / name) for name in objects
-                   if not name.endswith(('/host_main.c.obj', '/src/main.c.obj'))]
+                   if not name.endswith(('/host_main.c.obj', '/src/main.c.obj', '/host_main.c.o', '/src/main.c.o'))]
         libraries = re.search(r'^  LINK_LIBRARIES = (.*)$', ninja[link.start():], re.M)
         self.assertIsNotNone(libraries)
-        libraries = [str(build / name) if name.endswith('.a') else name
+        libraries = [str(build / name) if name.endswith('.a') and not Path(name).is_absolute() else name
                      for name in shlex.split(libraries[1])]
 
         def run(command):
@@ -65,7 +63,7 @@ class CameraSdlInputTest(unittest.TestCase):
                  '-ffunction-sections', '-fdata-sections', '-DSNESRECOMP_SDL3=1',
                  '-DSDL_MAIN_HANDLED', '-DRECOMP_LAUNCHER', '-DSNESRECOMP_ENABLE_MODS=1',
                  *includes, '-c', str(root / 'tests/course_camera_sdl_test.c'), '-o', str(obj)])
-            arguments = ['-static', '-Wl,--gc-sections', str(obj), *objects,
+            arguments = [*(['-static'] if os.name == 'nt' else []), '-Wl,--gc-sections', str(obj), *objects,
                          *libraries, '-o', str(exe)]
             response = temporary / 'link.rsp'
             response.write_text('\n'.join('"' + arg.replace('\\', '/') + '"'

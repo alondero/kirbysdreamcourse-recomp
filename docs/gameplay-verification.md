@@ -40,6 +40,16 @@ fails when a control cannot be reached; check both widths. With a ROM, set
 `KDC_USA_ROM` so the tests also compare C replacements with the original code.
 State in the PR which of these ran.
 
+## The modern options
+
+```sh
+KDC_TEST_MODERN=1 python -m unittest tests.test_modern_feel_runtime
+```
+
+This runs whole holes with the options off and on, native and with the interpreter, and compares
+memory, saves, pictures, logs and replays. It needs the ROM and a build: `local/work-build`, or
+the executable that `KDC_MODERN_EXECUTABLE` names.
+
 ## Verify the affected path
 
 1. Start with the closest scenario. Choose a developer hole for a short route
@@ -77,9 +87,13 @@ Copy one of the examples and put local fixtures and investigations under
 | `initial_sram` | Path to an 8192-byte starting save. Defaults to zeroed SRAM. |
 | `course_pack` | Path to a local IPS course pack. Use `pack:gdc:COURSE:HOLE` for a direct start in the first external pack. |
 | `camera_script` | Path to a text file of `frame horizontal vertical reset` rows. Camera frames are zero-based, axes range from −32768 to 32767, and `reset` accepts `0` or `1`. Axes hold until the next row. |
-| `widescreen` | Set to `true` to enable widescreen. Set the aspect in the `kdc-widescreen.cfg` preference. |
+| `aim_script` | Path to a script of the stick and mouse for [modern aiming](modern-aiming.md#a-script-instead-of-hands). |
+| `replay_record` | Record this many frames, from the start of the hole, to `run.kdcreplay` in the run's directory. |
+| `trajectory_dump` | Set to `true` to write each simulated shot, and the played one, to `trajectory.jsonl` (see [the ribbon](trajectory-ribbon.md)). |
+| `haptics_log` | Set to `true` to write each [rumble and shake event](haptics.md) to `haptics.jsonl`. |
+| `widescreen` | Set to `true` to enable widescreen. Set the aspect with `widescreen_ratio` in the `kdc-settings.ini` preference. |
 | `orbit_sprite_log` | Set to `true` to capture the orbit renderer's sprite positions in `orbit-sprites.log`. |
-| `preferences` | Optional map of game preference filenames to file contents, for example `{"kdc-presentation.cfg": "1 120\n"}`. Use `--paced` when testing presentation timing. |
+| `preferences` | Optional map of game preference filenames to file contents, for example `{"kdc-settings.ini": "version = 1\nsmooth_presentation = on\n"}`. Use `--paced` when testing presentation timing. |
 
 WRAM checks and screenshots use **zero-based** completed frame indices.
 Use input frame `N + 1` to affect completed frame `N`. Fixture paths are relative

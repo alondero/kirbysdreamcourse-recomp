@@ -13,6 +13,7 @@ typedef struct KdcCourseCamera {
     double yaw, zoom;
     double target_x, target_y, target_z;
     double lead_x, lead_y;
+    double shake_x, shake_y;       /* output pixels; of the presented view only */
     bool active;
 } KdcCourseCamera;
 
@@ -23,6 +24,8 @@ void KdcCameraReset(KdcCourseCamera *camera);
  * simulated frame, never from a presenter that may run more often. */
 void KdcCameraStep(KdcCourseCamera *camera, int horizontal, int vertical,
                    bool reset, double seconds);
+/* Turn by a drag of `pixels` on a picture of `width`, and zoom by notches of a wheel. */
+void KdcCameraDrag(KdcCourseCamera *camera, double pixels, double width, int notches);
 /* Larger depth is nearer the viewer. Depth does not depend on zoom. */
 KdcCameraPoint KdcCameraProject(const KdcCourseCamera *camera,
                                double x, double y, double z,

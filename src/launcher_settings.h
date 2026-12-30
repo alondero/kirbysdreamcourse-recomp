@@ -13,11 +13,11 @@ bool KdcOrbitEnabled(void);
 bool KdcHudEdges(void);
 bool KdcHighRefreshEnabled(void);
 int KdcPresentationFps(void);
-/* The saved HD textures choice (kdc-hd.cfg); off unless enabled. */
+/* The saved HD textures choice (hd_textures in kdc-settings.ini); off unless enabled. */
 bool KdcHdTexturesEnabled(void);
 bool KdcFasterTransitionsEnabled(void);
 bool KdcExtraCoursesEnabled(void);
-/* Replays (kdc-replays.cfg): both default off so an unconfigured boot is
+/* Replays (kdc-settings.ini): both default off so an unconfigured boot is
  * byte-identical to a build without the feature. */
 bool KdcReplaysAutoRecordEnabled(void);
 bool KdcReplaysPracticeGhostEnabled(void);

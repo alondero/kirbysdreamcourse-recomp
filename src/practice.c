@@ -2,6 +2,7 @@
  * guest owned; see docs/practice.md and docs/cpu-opponent.md for the
  * observed entry points. */
 #include "practice.h"
+#include "casual_rules.h"
 #include "decomp_scene_memory.h"
 #include "replay.h"
 #include "hole_editor.h"
@@ -221,7 +222,8 @@ static void Label(uint8_t *ram, unsigned x, unsigned y, const char *text, unsign
  * unlocks; the ordinary image is restored, byte for byte, when it ends. */
 static bool BeginSession(const char *root, bool fresh)
 {
-    if (!g_sram || g_sram_size <= 0 || strcmp(RtlSaveRoot(), "saves")) {
+    if (!g_sram || g_sram_size <= 0 ||
+        (strcmp(RtlSaveRoot(), "saves") && strcmp(RtlSaveRoot(), KDC_CASUAL_SAVE_ROOT))) {
         view.error = "SAVE SESSION UNAVAILABLE";
         return false;
     }

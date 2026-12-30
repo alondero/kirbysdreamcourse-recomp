@@ -51,9 +51,9 @@ def main():
                 f'[Sound]\nEnableAudio={int(not args.no_audio)}\nAudioFreq=32000\n'
                 '[Controller]\nSourceP1=0\nSourceP2=0\n'
                 '[GamepadMap]\nEnableGamepad1=false\nEnableGamepad2=false\n')
-            for name, value in [('presentation', f'1 {args.rate}'), ('camera', '1'),
-                                ('widescreen', args.aspect), ('hud', 'edges'), ('hd', str(hd))]:
-                (case / f'kdc-{name}.cfg').write_text(value + '\n')
+            (case / 'kdc-settings.ini').write_text(
+                f'version = 1\nsmooth_presentation = on\npresentation_rate = {args.rate}\norbit_camera = on\n'
+                f'widescreen_ratio = {args.aspect}\nhud = edges\nhd_textures = {"on" if hd else "off"}\n')
             (case / 'camera.script').write_text('500 32767 -32768 0\n650 0 0 0\n')
             env = {k: v for k, v in os.environ.items()
                    if not k.startswith(('SNESRECOMP_', 'KDC_', 'SDL_', 'LNG_'))}

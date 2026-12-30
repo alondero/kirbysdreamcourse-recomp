@@ -5,6 +5,7 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include "launcher_settings.h"
+#include "kdc_config.h"
 #include "course_pack.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
@@ -12,6 +13,7 @@
 #include "recomp_launcher.h"
 #include "common/sha256.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -29,96 +31,44 @@
 
 typedef struct {
     bool *widescreen;
-    int pending_widescreen;
-    int pending_aspect;
-    int pending_hud;
-    int pending_orbit;
-    int pending_high_refresh, pending_rate;
-    int pending_hd;
-    KdcHdPackSettings saved_pack, pending_pack;
+    bool pending_widescreen;
+    /* Edits stay here until the launcher commits them. */
+    KdcSettings pending;
     const char *pack_error;
     bool pack_available, pack_selected;
-    int pending_transitions;
-    int pending_extra_courses;
-    char saved_course_path[KDC_PACK_PATH_MAX], pending_course_path[KDC_PACK_PATH_MAX];
     int pending_course_verified;
     char course_path_error[160];
     int pending_replays;
-    int pending_replays_auto, pending_replays_ghost;
-    KdcRegionSettings saved_regions, pending_regions;
     const char *expected_rom_hash;
     const char *last_error;
 } KdcLauncherSettingsState;
 
-static const char *const aspect_values[] = {"auto", "16:9", "21:9", "32:9"};
-static int aspect = -1;
-static int orbit = -1;
-static int hud_edges = -1;
-
-bool KdcHudEdges(void)
-{
-    if (hud_edges < 0) {
-        char value[16] = {0};
-        FILE *file = fopen("kdc-hud.cfg", "r");
-        if (file) { (void)fgets(value, sizeof(value), file); fclose(file); }
-        value[strcspn(value, "\r\n")] = 0;
-        hud_edges = !strcmp(value, "edges");
-    }
-    return hud_edges != 0;
-}
-
-static int high_refresh = -1, rate;
-static const int rates[] = {0, 60, 90, 120, 144, 165, 240, 360};
-static const char *const rate_values[] = {"display", "60", "90", "120", "144", "165", "240", "360"};
-
-bool KdcHighRefreshEnabled(void)
-{
-    if (high_refresh < 0) {
-        FILE *file = fopen("kdc-presentation.cfg", "r");
-        int enabled = 0, fps = 0;
-        if (file) {
-            if (fscanf(file, "%d %d", &enabled, &fps) != 2) enabled = 0;
-            fclose(file);
-        }
-        high_refresh = 0;
-        for (unsigned i = 0; i < sizeof(rates) / sizeof(rates[0]); ++i) {
-            if (fps == rates[i]) { rate = (int)i; high_refresh = enabled == 1; break; }
-        }
-    }
-    return high_refresh != 0;
-}
-
-int KdcPresentationFps(void)
-{
-    (void)KdcHighRefreshEnabled();
-    return rates[rate];
-}
-
-static int IsHighRefresh(const char *package, const char *feature)
-{
-    return package && feature && !strcmp(package, "kdc.presentation") &&
-           !strcmp(feature, "high-refresh");
-}
-
-static int hd = -1;
-static int transitions = -1;
-static int extra_courses = -1;
+int KdcWidescreenAspect(void) { return KdcSettingsCurrent()->aspect; }
+bool KdcOrbitEnabled(void) { return KdcSettingsCurrent()->orbit != 0; }
+bool KdcHudEdges(void) { return KdcSettingsCurrent()->hud_edges != 0; }
+bool KdcHighRefreshEnabled(void) { return KdcSettingsCurrent()->smooth != 0; }
+int KdcPresentationFps(void) { return KdcSettingsCurrent()->fps; }
+bool KdcHdTexturesEnabled(void) { return KdcSettingsCurrent()->hd_textures != 0; }
+bool KdcFasterTransitionsEnabled(void) { return KdcSettingsCurrent()->faster_transitions != 0; }
+bool KdcReplaysAutoRecordEnabled(void) { return KdcSettingsCurrent()->auto_record != 0; }
+bool KdcReplaysPracticeGhostEnabled(void) { return KdcSettingsCurrent()->practice_ghost != 0; }
 
 bool KdcExtraCoursesEnabled(void)
 {
-    if (extra_courses < 0) {
-        bool enabled = false;
-        KdcCoursePackReadConfig(&enabled, NULL, 0);
-        extra_courses = enabled != 0;
-        KdcCoursePacksSetEnabled(extra_courses != 0);
+    static int told = -1;
+    const int enabled = KdcSettingsCurrent()->extra_courses != 0;
+    if (told != enabled) {
+        told = enabled;
+        KdcCoursePacksSetEnabled(enabled);
     }
-    return extra_courses != 0;
+    return enabled;
 }
 
-static int IsExtraCourses(const char *package, const char *feature)
+void KdcReplaysSetPracticeGhostEnabled(bool enabled)
 {
-    return package && feature && !strcmp(package, "kdc.presentation") &&
-           !strcmp(feature, "extra-courses");
+    if (KdcReplaysPracticeGhostEnabled() == enabled) return;
+    if (!KdcSettingsSetPracticeGhost(enabled))
+        fputs("Replays: could not save practice ghost setting.\n", stderr);
 }
 
 static bool ValidateCoursePackPath(KdcLauncherSettingsState *state, const char *path)
@@ -132,138 +82,20 @@ static bool ValidateCoursePackPath(KdcLauncherSettingsState *state, const char *
     return false;
 }
 
-static int replays_auto = -1, replays_ghost = -1;
-
-static void ReplaysReadConfig(void)
+static bool Is(const char *package, const char *feature, const char *id)
 {
-    if (replays_auto >= 0) return;
-    replays_auto = 0;
-    replays_ghost = 0;
-    FILE *file = fopen("kdc-replays.cfg", "r");
-    if (file) {
-        int auto_record = 0, ghost = 0;
-        if (fscanf(file, "%d %d", &auto_record, &ghost) == 2) {
-            replays_auto = auto_record == 1;
-            replays_ghost = ghost == 1;
-        }
-        fclose(file);
-    }
+    return package && feature && !strcmp(package, "kdc.presentation") && !strcmp(feature, id);
 }
 
-bool KdcReplaysAutoRecordEnabled(void)
+KdcRegionSettings KdcReadRegionSettings(void)
 {
-    ReplaysReadConfig();
-    return replays_auto != 0;
-}
-
-bool KdcReplaysPracticeGhostEnabled(void)
-{
-    ReplaysReadConfig();
-    return replays_ghost != 0;
-}
-
-static bool ReplaysWriteConfig(void)
-{
-    FILE *file = fopen("kdc-replays.cfg", "w");
-    int ok = file && fprintf(file, "%d %d\n", replays_auto != 0, replays_ghost != 0) > 0;
-    if (file && fclose(file) != 0) ok = 0;
-    return ok != 0;
-}
-
-void KdcReplaysSetPracticeGhostEnabled(bool enabled)
-{
-    ReplaysReadConfig();
-    if ((replays_ghost != 0) == enabled) return;
-    replays_ghost = enabled != 0;
-    if (!ReplaysWriteConfig())
-        fputs("Replays: could not save practice ghost setting.\n", stderr);
-}
-
-static int IsReplays(const char *package, const char *feature)
-{
-    return package && feature && !strcmp(package, "kdc.presentation") &&
-           !strcmp(feature, "replays");
-}
-
-bool KdcFasterTransitionsEnabled(void)
-{
-    if (transitions < 0) {
-        FILE *file = fopen("kdc-transitions.cfg", "r");
-        int value = file ? fgetc(file) : '0';
-        if (file) fclose(file);
-        transitions = value == '1';
-    }
-    return transitions != 0;
-}
-
-static int IsTransitions(const char *package, const char *feature)
-{
-    return package && feature && !strcmp(package, "kdc.presentation") &&
-           !strcmp(feature, "faster-transitions");
-}
-
-bool KdcHdTexturesEnabled(void)
-{
-    if (hd < 0) {
-        FILE *file = fopen("kdc-hd.cfg", "r");
-        int value = file ? fgetc(file) : '0';
-        if (file) fclose(file);
-        hd = value == '1';
-    }
-    return hd != 0;
-}
-
-bool KdcOrbitEnabled(void)
-{
-    if (orbit < 0) {
-        FILE *file = fopen("kdc-camera.cfg", "r");
-        int value = file ? fgetc(file) : '1';
-        if (file) fclose(file);
-        orbit = value != '0';
-    }
-    return orbit != 0;
-}
-
-int KdcWidescreenAspect(void)
-{
-    if (aspect < 0) {
-        char value[32] = {0};
-        FILE *file = fopen("kdc-widescreen.cfg", "r");
-        if (file) { (void)fgets(value, sizeof(value), file); fclose(file); }
-        value[strcspn(value, "\r\n")] = 0;
-        aspect = 0;
-        for (int i = 1; i < 4; ++i)
-            if (!strcmp(value, aspect_values[i])) aspect = i;
-    }
-    return aspect;
-}
-
-void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
-{
-    /* Kirby has not qualified the snapshot round trips needed by run-ahead
-     * and mid-session renderer/audio-rate changes. Offer those controls only
-     * before boot, and resume the same ROM after every settings visit. */
-    info->has_run_ahead = 0;
-    info->has_renderer = !info->in_session;
-    info->audio_frequency_locked = info->in_session;
-    info->disc_selection_locked = info->in_session;
-    /* The host's SNES pixel-aspect row. Widescreen lives on the Mods page. */
-    info->aspect_setting_label = "Pixel shape";
-    info->aspect_setting_help =
-        "The shape of each pixel. 4:3 recreates a traditional TV, 8:7 uses square "
-        "pixels and 1:1 presents the native picture in a square. This does not "
-        "show more of the course: for a wider view, enable Mods > Widescreen, "
-        "which keeps this pixel shape.";
-#ifdef __ANDROID__
-    /* ROM selection belongs to the Android system document picker. */
-    info->disc_selection_locked = 1;
-#endif
-}
-
-static int IsFeature(const char *package, const char *feature)
-{
-    return package && feature && !strcmp(package, "kdc.presentation") &&
-           !strcmp(feature, "widescreen");
+    const KdcSettings *saved = KdcSettingsCurrent();
+    KdcRegionSettings settings = {.enabled = saved->regions != 0,
+                                  .title = (KdcRomRegion)saved->region_title,
+                                  .intro = (KdcRomRegion)saved->region_intro};
+    _Static_assert(sizeof(settings.companion) == sizeof(saved->companion_rom), "Companion ROM path capacity");
+    memcpy(settings.companion, saved->companion_rom, sizeof(settings.companion));
+    return settings;
 }
 
 static int Count(void *ctx)
@@ -274,102 +106,186 @@ static int Count(void *ctx)
 
 /* Mods page order and groups. The page sorts groups alphabetically; netplay
  * and saved state key features by id, so the order here is presentation only. */
+static const char kPresetGroup[] = "Choose a preset";
 static const char kDisplayGroup[] = "Display and camera";
+static const char kControlsGroup[] = "Controls and feel";
 static const char kGameplayGroup[] = "Gameplay";
+static const char kAssistGroup[] = "Gameplay assists";
 static const char kYourFilesGroup[] = "Requires your files";
 
-static const struct {
+#define FIELD(name) offsetof(KdcSettings, name)
+/* A feature whose on/off state is not a single setting. */
+#define COMPOSITE ((size_t)-1)
+
+static const struct Feature {
     const char *id, *group;
+    size_t enabled;
+    const char *name, *description;
 } kFeatures[] = {
-    {"widescreen", kDisplayGroup},
-    {"orbit", kDisplayGroup},
-    {"high-refresh", kDisplayGroup},
-    {"hd_textures", kDisplayGroup},
-    {"faster-transitions", kGameplayGroup},
-    {"extra-courses", kGameplayGroup},
+    {"widescreen", kDisplayGroup, COMPOSITE, "Widescreen",
+     "Show more of the course at the sides, using the widescreen ratio below. "
+     "Pixel shape (Settings > Display) still applies. Choose centered or edge "
+     "HUD placement. Distant sprites still follow the original game's "
+     "visibility rules."},
+    {"orbit", kDisplayGroup, FIELD(orbit), "Orbit camera",
+     "On a hole: right stick left/right orbits; up/down zooms; "
+     "stick click restores the original view. Keyboard: keypad "
+     "4/6, 8/2 and 5. The camera starts in the original view."},
+    {"high-refresh", kDisplayGroup, FIELD(smooth), "Smooth presentation",
+     "Interpolate course camera and object motion between game ticks. "
+     "Uses the reconstructed course view and adds one tick of visual delay. "
+     "Menus and transitions retain their original presentation."},
+    {"hd_textures", kDisplayGroup, FIELD(hd_textures), "HD textures",
+     "Redraws course terrain, scenery and sprites at 4x with smoothed "
+     "edges. Checkerboard edges are reconstructed geometrically."},
+    {"trajectory-ribbon", kDisplayGroup, FIELD(trajectory_ribbon), "3D trajectory ribbon",
+     "Draw the shot guide as a smooth ribbon in the course, with height lines and "
+     "landing rings, instead of the original dots. It shows what the dots show."},
+    {"screen-shake", kDisplayGroup, FIELD(screen_shake), "Screen shake",
+     "Nudge the camera on hard hits, slams and falls. Turn it off if motion "
+     "on screen bothers you."},
+    {"modern-aim", kControlsGroup, FIELD(modern_aim), "Modern aiming",
+     "Point the left stick where the ball should go, seen from the current camera. "
+     "Hold L2 or Shift for fine steps. With the mouse: point to aim, left button to "
+     "confirm and to stop the meters, right-drag to turn the camera. "
+     "The original buttons keep working."},
+    {"rumble", kControlsGroup, FIELD(rumble), "Controller rumble",
+     "Feel shots, bounces, slams, splashes and the cup."},
+    {"faster-transitions", kGameplayGroup, FIELD(faster_transitions), "Faster hole transitions",
+     "Run the results between holes at up to 3x speed, with the music at its own pitch. "
+     "Confirm scorecards yourself. Gameplay retains its original speed."},
+    {"quick-retry", kGameplayGroup, FIELD(quick_retry), "Quick retry",
+     "One player: start a hole again at once, with RETRY HOLE in the menu that Start "
+     "opens or with a key. Replays of a retried hole say so."},
+    {"casual-mode", kAssistGroup, FIELD(casual), "Casual mode",
+     "One player: no Game Over. Shots and falls count as always, but the last energy "
+     "stays. Progress is kept apart from your ordinary save. Applies from the title screen."},
+    {"hold-ability", kAssistGroup, FIELD(hold_ability), "Hold to keep ability",
+     "Hold L or R while the ball hits an enemy to keep the ability you have. "
+     "The enemy still becomes a star."},
+    {"true-physics", kAssistGroup, FIELD(true_physics), "True physics preview",
+     "Play the shot ahead and draw the whole way, with bounces, hits, falls and the cup. "
+     "Uses the ribbon. Not available in netplay. Replays say that it was on."},
+    {"extra-courses", kGameplayGroup, FIELD(extra_courses), "Extra 2P courses", NULL},
 #ifndef __ANDROID__
-    {"hd-interface-pack", kYourFilesGroup},
+    {"hd-interface-pack", kYourFilesGroup, FIELD(hd_pack), "HD interface pack", NULL},
 #endif
-    {"replays", kGameplayGroup},
-    {"regional-scenes", kYourFilesGroup},
+    {"replays", kGameplayGroup, COMPOSITE, "Replays",
+     "Record hole runs and best shots, browse and share them, and "
+     "verify them exactly on playback. Use Ctrl+Shift+B in game for "
+     "the browser, Ctrl+Shift+R to record manually."},
+    {"regional-scenes", kYourFilesGroup, FIELD(regions), "Regional scenes",
+     "Use both verified ROMs to choose a title screen and idle intro. "
+     "The main ROM controls gameplay and saves. Applies on the next launch."},
+    {"preset", kPresetGroup, COMPOSITE, "Preset",
+     "Set every option on this page at once. Classic 1994 is the original "
+     "presentation. Modern 2026 turns on widescreen, HD textures, smooth "
+     "motion, the orbit camera, rumble and today's aiming controls. Changing "
+     "any option afterwards makes the preset Custom. Both leave your files and "
+     "saves alone and keep assists off."},
 };
+enum { kFeatureCount = sizeof(kFeatures) / sizeof(kFeatures[0]) };
+
+typedef struct { const char *value, *label; int number; } Choice;
+static const Choice kOnOff[] = {{"off", "Off", 0}, {"on", "On", 1}};
+static const Choice kAspects[] = {{"auto", "Fit window", 0}, {"16:9", "16:9", 1},
+                                  {"21:9", "21:9", 2}, {"32:9", "32:9", 3}};
+static const Choice kHud[] = {{"centered", "Centered (original)", 0}, {"edges", "Edges", 1}};
+static const Choice kRates[] = {{"display", "Display", 0}, {"60", "60", 60}, {"90", "90", 90},
+                                {"120", "120", 120}, {"144", "144", 144}, {"165", "165", 165},
+                                {"240", "240", 240}, {"360", "360", 360}};
+static const Choice kShake[] = {{"standard", "Standard", KDC_SHAKE_STANDARD},
+                                {"subtle", "Subtle", KDC_SHAKE_SUBTLE}};
+static const Choice kRumble[] = {{"100", "100%", 100}, {"75", "75%", 75}, {"50", "50%", 50},
+                                 {"25", "25%", 25}};
+static const Choice kMouse[] = {{"point", "Point", KDC_MOUSE_POINT},
+                                {"slingshot", "Slingshot", KDC_MOUSE_SLINGSHOT},
+                                {"off", "Off", KDC_MOUSE_OFF}};
+static const Choice kWheel[] = {{"loft", "Changes loft", KDC_WHEEL_LOFT},
+                                {"zoom", "Zooms", KDC_WHEEL_ZOOM}};
+static const Choice kRetryKey[] = {{"backspace", "Backspace", KDC_RETRY_KEY_BACKSPACE},
+                                   {"r", "R", KDC_RETRY_KEY_R}, {"f12", "F12", KDC_RETRY_KEY_F12},
+                                   {"none", "None", KDC_RETRY_KEY_NONE}};
+static const Choice kRegions[] = {{"default", "Selected game ROM", KDC_ROM_UNKNOWN},
+                                  {"usa", "USA", KDC_ROM_USA}, {"japan", "Japan", KDC_ROM_JAPAN}};
+static const Choice kPresets[] = {{"classic", "Classic 1994", KDC_PRESET_CLASSIC},
+                                  {"modern", "Modern 2026", KDC_PRESET_MODERN},
+                                  {"custom", "Custom", KDC_PRESET_CUSTOM}};
+#define CHOICES(list) list, sizeof(list) / sizeof(list[0])
+
+/* The first choice of each list is its default. */
+static const struct Setting {
+    const char *feature, *id;
+    size_t field;
+    const Choice *choices;
+    int count;
+    const char *label, *description;
+} kSettings[] = {
+    {"widescreen", "aspect", FIELD(aspect), CHOICES(kAspects), "Widescreen ratio",
+     "Fit window follows the window; a fixed ratio letterboxes when needed. "
+     "Pixel shape is set separately in Settings > Display."},
+    {"widescreen", "hud", FIELD(hud_edges), CHOICES(kHud), "HUD placement",
+     "Edges keeps ability portraits and energy at the sides, with other status separated. "
+     "Shot controls stay in their original position. Unsupported scenes stay centered."},
+    {"high-refresh", "fps", FIELD(fps), CHOICES(kRates), "Presentation rate",
+     "Game speed stays unchanged. Display follows your monitor's refresh rate."},
+    {"screen-shake", "strength", FIELD(screen_shake), CHOICES(kShake), "Strength", ""},
+    {"rumble", "strength", FIELD(rumble), CHOICES(kRumble), "Strength", ""},
+    {"modern-aim", "mouse", FIELD(mouse_aim), CHOICES(kMouse), "Mouse",
+     "Slingshot: hold the left button, pull back and let go to choose the direction."},
+    {"modern-aim", "wheel", FIELD(mouse_wheel), CHOICES(kWheel), "Mouse wheel", ""},
+    {"quick-retry", "key", FIELD(retry_key), CHOICES(kRetryKey), "Key",
+     "A key that Settings > Hotkeys uses for something else does that instead."},
+    {"replays", "auto-record", FIELD(auto_record), CHOICES(kOnOff), "Auto-record holes",
+     "Automatically record every hole you start in ordinary, "
+     "two-player, CPU, practice and custom pack play."},
+    {"replays", "practice-ghost", FIELD(practice_ghost), CHOICES(kOnOff), "Practice ghost",
+     "Show a translucent recorded path of your best run in Practice. Clearly marked "
+     "as a recording, not live physics."},
+    {"regional-scenes", "title", FIELD(region_title), CHOICES(kRegions), "Title screen", ""},
+    {"regional-scenes", "intro", FIELD(region_intro), CHOICES(kRegions), "Idle intro",
+     "Japan opens with the story cutscene. USA plays the gameplay demo."},
+    {"preset", "preset", FIELD(preset), CHOICES(kPresets), "Preset",
+     "Custom keeps the options as they are."},
+};
+enum { kSettingCount = sizeof(kSettings) / sizeof(kSettings[0]) };
+
+static int *Field(KdcSettings *settings, size_t field) { return (int *)((char *)settings + field); }
+
+static const struct Feature *FindFeature(const char *package, const char *feature)
+{
+    for (int i = 0; i < kFeatureCount; ++i)
+        if (Is(package, feature, kFeatures[i].id)) return &kFeatures[i];
+    return NULL;
+}
+
+/* A feature's option by position, or by id when one is given. */
+static const struct Setting *FindSetting(const char *package, const char *feature,
+                                         int index, const char *id)
+{
+    for (int i = 0; i < kSettingCount; ++i) {
+        const struct Setting *setting = &kSettings[i];
+        if (!Is(package, feature, setting->feature)) continue;
+        if (id ? !strcmp(id, setting->id) : index-- == 0) return setting;
+    }
+    return NULL;
+}
+
+static void ApplyPreset(KdcLauncherSettingsState *state, KdcPreset preset)
+{
+    KdcSettingsApplyPreset(&state->pending, preset, &state->pending_widescreen);
+    state->pending_replays = state->pending.auto_record || state->pending.practice_ghost;
+}
+
+static KdcPreset PendingPreset(const KdcLauncherSettingsState *state)
+{
+    return KdcSettingsPreset(&state->pending, state->pending_widescreen);
+}
 
 static int FeatureCount(void *ctx)
 {
     (void)ctx;
-    return (int)(sizeof(kFeatures) / sizeof(kFeatures[0]));
-}
-
-static int IsRegionalScenes(const char *package, const char *feature)
-{
-    return package && feature && !strcmp(package, "kdc.presentation") &&
-           !strcmp(feature, "regional-scenes");
-}
-
-static const char *const region_values[] = {"default", "usa", "japan"};
-static const char *const region_labels[] = {"Selected game ROM", "USA", "Japan"};
-
-KdcRegionSettings KdcReadRegionSettings(void)
-{
-    KdcRegionSettings settings = {0};
-    FILE *file = fopen("kdc-regions.cfg", "rb");
-    if (!file) return settings;
-    char line[64];
-    int enabled, title, intro;
-    if (fgets(line, sizeof(line), file) &&
-        sscanf(line, "%d %d %d", &enabled, &title, &intro) == 3 &&
-        (enabled == 0 || enabled == 1) &&
-        title >= KDC_ROM_UNKNOWN && title <= KDC_ROM_JAPAN &&
-        intro >= KDC_ROM_UNKNOWN && intro <= KDC_ROM_JAPAN) {
-        settings.enabled = enabled != 0;
-        settings.title = (KdcRomRegion)title;
-        settings.intro = (KdcRomRegion)intro;
-        if (fgets(settings.companion, sizeof(settings.companion), file)) {
-            size_t len = strcspn(settings.companion, "\r\n");
-            if (len == sizeof(settings.companion) - 1 && fgetc(file) != EOF) len = 0;
-            settings.companion[len] = '\0';
-        }
-    }
-    fclose(file);
-    return settings;
-}
-
-static bool SaveRegionSettings(const KdcRegionSettings *settings)
-{
-#ifdef _WIN32
-    wchar_t temporary[MAX_PATH];
-    if (!GetTempFileNameW(L".", L"krg", 0, temporary)) return false;
-    FILE *file = _wfopen(temporary, L"wb");
-#else
-    char temporary[] = "kdc-regions.cfg.XXXXXX";
-    const int fd = mkstemp(temporary);
-    if (fd < 0) return false;
-    FILE *file = fdopen(fd, "wb");
-    if (!file) close(fd);
-#endif
-    bool ok = file && fprintf(file, "%d %d %d\n%s", settings->enabled, settings->title,
-                              settings->intro, settings->companion) > 0;
-    if (file && fclose(file) != 0) ok = false;
-#ifdef _WIN32
-    if (ok) ok = MoveFileExW(temporary, L"kdc-regions.cfg", MOVEFILE_REPLACE_EXISTING) != 0;
-    if (!ok) DeleteFileW(temporary);
-#else
-    if (ok) ok = rename(temporary, "kdc-regions.cfg") == 0;
-    if (!ok) remove(temporary);
-#endif
-    return ok;
-}
-
-static int IsOrbit(const char *package, const char *feature)
-{
-    return package && feature && !strcmp(package, "kdc.presentation") &&
-           !strcmp(feature, "orbit");
-}
-
-static int IsHdTextures(const char *package, const char *feature)
-{
-    return package && feature && !strcmp(package, "kdc.presentation") &&
-           !strcmp(feature, "hd_textures");
+    return kFeatureCount;
 }
 
 static int IsHdPack(const char *package, const char *feature)
@@ -379,32 +295,40 @@ static int IsHdPack(const char *package, const char *feature)
     (void)feature;
     return 0;
 #else
-    return package && feature && !strcmp(package, "kdc.presentation") &&
-           !strcmp(feature, "hd-interface-pack");
+    return Is(package, feature, "hd-interface-pack");
 #endif
+}
+
+static KdcHdPackSettings PendingPack(const KdcLauncherSettingsState *state)
+{
+    KdcHdPackSettings pack = {.enabled = state->pending.hd_pack != 0};
+    _Static_assert(sizeof(pack.path) == sizeof(state->pending.hd_pack_path), "HD pack path capacity");
+    memcpy(pack.path, state->pending.hd_pack_path, sizeof(pack.path));
+    return pack;
 }
 
 static void InspectHdPack(KdcLauncherSettingsState *state)
 {
-    state->pack_error = KdcHdPackInspect(&state->pending_pack, &state->pack_available);
+    const KdcHdPackSettings pack = PendingPack(state);
+    state->pack_error = KdcHdPackInspect(&pack, &state->pack_available);
 }
 
 static const char *HdPackStatus(const KdcLauncherSettingsState *state)
 {
     if (state->pack_error) return state->pack_error;
     if (KdcHdPackOverridden()) return "Pack selected by KDC_HD_PACK.";
-    if (!state->pending_pack.path[0]) return "No pack selected.";
+    if (!state->pending.hd_pack_path[0]) return "No pack selected.";
     if (!state->pack_available) return "No default pack found in the working directory.";
-    if (!state->pending_pack.enabled) return "Pack use is off.";
+    if (!state->pending.hd_pack) return "Pack use is off.";
     return "Pack verified.";
 }
 
 static int GetResourceCount(void *ctx, const char *package, const char *feature)
 {
     (void)ctx;
-    if (IsExtraCourses(package, feature)) return 1;
+    if (Is(package, feature, "extra-courses")) return 1;
 #ifndef __ANDROID__
-    if (IsRegionalScenes(package, feature)) return 1;
+    if (Is(package, feature, "regional-scenes")) return 1;
 #endif
     return IsHdPack(package, feature);
 }
@@ -413,7 +337,7 @@ static int GetResource(void *ctx, const char *package, const char *feature,
                        int index, RecompLauncherCModResource *out)
 {
     const KdcLauncherSettingsState *state = ctx;
-    if (IsExtraCourses(package, feature) && index == 0 && out) {
+    if (Is(package, feature, "extra-courses") && index == 0 && out) {
         *out = (RecompLauncherCModResource){0};
         snprintf(out->id, sizeof(out->id), "grumps-dream-course");
         snprintf(out->label, sizeof(out->label), "Grump’s Dream Course IPS");
@@ -423,17 +347,17 @@ static int GetResource(void *ctx, const char *package, const char *feature,
                  "a selection removes the previous file on the next launch.");
         snprintf(out->file_patterns, sizeof(out->file_patterns), "*.ips");
         snprintf(out->file_description, sizeof(out->file_description), "IPS course patches");
-        snprintf(out->path, sizeof(out->path), "%s", state->pending_course_path);
+        snprintf(out->path, sizeof(out->path), "%s", state->pending.course_pack);
         out->verified = state->pending_course_verified;
         snprintf(out->status, sizeof(out->status), "%s",
                  out->verified ? "IPS verified." :
                  (state->course_path_error[0] ? state->course_path_error :
-                  (*state->pending_course_path ? "IPS unavailable or invalid." :
+                  (*state->pending.course_pack ? "IPS unavailable or invalid." :
                    "Optional. Choose the IPS to add 19 custom courses.")));
         return 1;
     }
-    if (IsRegionalScenes(package, feature) && index == 0 && out) {
-        const char *path = state->pending_regions.companion;
+    if (Is(package, feature, "regional-scenes") && index == 0 && out) {
+        const char *path = state->pending.companion_rom;
         *out = (RecompLauncherCModResource){0};
         snprintf(out->id, sizeof(out->id), "companion-rom");
         snprintf(out->label, sizeof(out->label), "Companion ROM");
@@ -453,7 +377,7 @@ static int GetResource(void *ctx, const char *package, const char *feature,
     snprintf(out->file_description, sizeof(out->file_description), "HD interface packs");
     _Static_assert(sizeof(out->path) == kKdcHdPackPathMax, "Launcher resource path capacity");
     if (!KdcHdPackOverridden() && (state->pack_available || state->pack_error))
-        snprintf(out->path, sizeof(out->path), "%s", state->pending_pack.path);
+        snprintf(out->path, sizeof(out->path), "%s", state->pending.hd_pack_path);
     snprintf(out->status, sizeof(out->status), "%s%s", HdPackStatus(state),
              state->pack_error ? " Original interface art will be used." : "");
     out->verified = state->pack_available;
@@ -464,14 +388,14 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
                            const char *resource, const char *path)
 {
     KdcLauncherSettingsState *state = ctx;
-    if (IsExtraCourses(package, feature) && resource &&
+    if (Is(package, feature, "extra-courses") && resource &&
         !strcmp(resource, "grumps-dream-course") && path) {
-        if (strlen(path) >= sizeof(state->pending_course_path) || strpbrk(path, "\r\n")) {
+        if (strlen(path) >= sizeof(state->pending.course_pack) || strpbrk(path, "\r\n")) {
             state->last_error = "The Grump's Dream Course IPS path cannot be saved.";
             return 0;
         }
         if (!*path) {
-            state->pending_course_path[0] = '\0';
+            state->pending.course_pack[0] = '\0';
             state->pending_course_verified = 0;
             state->course_path_error[0] = '\0';
             state->last_error = NULL;
@@ -481,14 +405,14 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
             state->last_error = state->course_path_error;
             return 0;
         }
-        strcpy(state->pending_course_path, path);
+        strcpy(state->pending.course_pack, path);
         state->pending_course_verified = 1;
         state->last_error = NULL;
         return 1;
     }
-    if (IsRegionalScenes(package, feature) && resource && !strcmp(resource, "companion-rom") && path) {
-        char *destination = state->pending_regions.companion;
-        if (strlen(path) >= sizeof(state->pending_regions.companion) || strpbrk(path, "\r\n")) {
+    if (Is(package, feature, "regional-scenes") && resource && !strcmp(resource, "companion-rom") && path) {
+        char *destination = state->pending.companion_rom;
+        if (strlen(path) >= sizeof(state->pending.companion_rom) || strpbrk(path, "\r\n")) {
             state->last_error = "The companion ROM path cannot be saved.";
             return 0;
         }
@@ -498,15 +422,24 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
         return 1;
     }
     if (!IsHdPack(package, feature) || !resource || strcmp(resource, "pack") || !path) return 0;
-    if (strlen(path) >= sizeof(state->pending_pack.path)) {
-        state->last_error = "The HD interface pack path is too long.";
+    if (strlen(path) >= sizeof(state->pending.hd_pack_path) || strpbrk(path, "\r\n")) {
+        state->last_error = "The HD interface pack path cannot be saved.";
         return 0;
     }
-    strcpy(state->pending_pack.path, path);
+    strcpy(state->pending.hd_pack_path, path);
     state->pack_selected = true;
     InspectHdPack(state);
     state->last_error = NULL;
     return 1;
+}
+
+static int FeatureEnabled(const KdcLauncherSettingsState *state, const struct Feature *feature)
+{
+    if (feature->enabled != COMPOSITE)
+        return *Field((KdcSettings *)&state->pending, feature->enabled) != 0;
+    if (!strcmp(feature->id, "widescreen")) return state->pending_widescreen;
+    if (!strcmp(feature->id, "preset")) return PendingPreset(state) != KDC_PRESET_CUSTOM;
+    return state->pending_replays;
 }
 
 static int GetPackage(void *ctx, int index, RecompLauncherCModPackage *out)
@@ -518,100 +451,47 @@ static int GetPackage(void *ctx, int index, RecompLauncherCModPackage *out)
     snprintf(out->version, sizeof(out->version), "1.0.0");
     snprintf(out->name, sizeof(out->name), "Kirby's Dream Course presentation");
     snprintf(out->license, sizeof(out->license), "PolyForm Noncommercial 1.0.0");
-    out->enabled = state->pending_widescreen || state->pending_orbit ||
-                   state->pending_high_refresh || state->pending_hd ||
-                   state->pending_transitions || state->pending_extra_courses ||
-                   state->pending_replays ||
-                   (state->pending_pack.enabled && state->pack_available) || state->pending_regions.enabled;
+    for (int i = 0; i < kFeatureCount; ++i)
+        out->enabled |= FeatureEnabled(state, &kFeatures[i]) &&
+                        (kFeatures[i].enabled != FIELD(hd_pack) || state->pack_available);
     return 1;
 }
 
 static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
 {
     const KdcLauncherSettingsState *state = ctx;
-    if (index < 0 || index >= FeatureCount(ctx) || !out) return 0;
+    if (index < 0 || index >= kFeatureCount || !out) return 0;
+    const struct Feature *feature = &kFeatures[index];
     *out = (RecompLauncherCModFeature){0};
-    const char *id = kFeatures[index].id;
-    snprintf(out->id, sizeof(out->id), "%s", id);
-    snprintf(out->group, sizeof(out->group), "%s", kFeatures[index].group);
+    snprintf(out->id, sizeof(out->id), "%s", feature->id);
+    snprintf(out->group, sizeof(out->group), "%s", feature->group);
     snprintf(out->package_id, sizeof(out->package_id), "kdc.presentation");
     snprintf(out->package_version, sizeof(out->package_version), "1.0.0");
     snprintf(out->package_name, sizeof(out->package_name), "Kirby's Dream Course presentation");
     out->channel = RECOMP_MOD_CHANNEL_STABLE;
-    if (!strcmp(id, "widescreen")) {
-        snprintf(out->name, sizeof(out->name), "Widescreen");
-        snprintf(out->description, sizeof(out->description),
-                 "Show more of the course at the sides, using the widescreen ratio below. "
-                 "Pixel shape (Settings > Display) still applies. Choose centered or edge "
-                 "HUD placement. Distant sprites still follow the original game's "
-                 "visibility rules.");
-        out->enabled = state->pending_widescreen;
-        out->option_count = 2;
-    } else if (!strcmp(id, "regional-scenes")) {
-        snprintf(out->name, sizeof(out->name), "Regional scenes");
-        snprintf(out->description, sizeof(out->description),
-                 "Use both verified ROMs to choose a title screen and idle intro. "
-                 "The main ROM controls gameplay and saves. Applies on the next launch.");
-        out->enabled = state->pending_regions.enabled;
-        out->option_count = 2;
-    } else if (!strcmp(id, "orbit")) {
-        snprintf(out->name, sizeof(out->name), "Orbit camera");
-        snprintf(out->description, sizeof(out->description),
-                 "On a hole: right stick left/right orbits; up/down zooms; "
-                 "stick click restores the original view. Keyboard: keypad "
-                 "4/6, 8/2 and 5. The camera starts in the original view.");
-        out->enabled = state->pending_orbit;
-        out->option_count = 0;
-    } else if (!strcmp(id, "faster-transitions")) {
-        snprintf(out->name, sizeof(out->name), "Faster hole transitions");
-        snprintf(out->description, sizeof(out->description),
-                 "Run solo between-hole results at up to 3x speed, muted. "
-                 "Confirm scorecards yourself. Normal courses, holes 1-7 only; "
-                 "new games only. Gameplay retains its original speed.");
-        out->enabled = state->pending_transitions;
-        out->option_count = 0;
-    } else if (!strcmp(id, "extra-courses")) {
-        snprintf(out->name, sizeof(out->name), "Extra 2P courses");
+    snprintf(out->name, sizeof(out->name), "%s", feature->name);
+    if (feature->description)
+        snprintf(out->description, sizeof(out->description), "%s", feature->description);
+    out->enabled = FeatureEnabled(state, feature);
+    while (FindSetting(out->package_id, feature->id, out->option_count, NULL)) ++out->option_count;
+    if (!strcmp(feature->id, "extra-courses")) {
         KdcCoursePacksDescribeStatus(out->description, sizeof(out->description));
-        out->enabled = state->pending_extra_courses;
-        out->has_error = state->pending_course_path[0] && !state->pending_course_verified;
+        out->has_error = state->pending.course_pack[0] && !state->pending_course_verified;
         if (out->has_error)
             snprintf(out->status, sizeof(out->status), "%s",
                      state->course_path_error[0] ? state->course_path_error : "IPS unavailable or invalid.");
-        out->option_count = 0;
-    } else if (!strcmp(id, "hd_textures")) {
-        snprintf(out->name, sizeof(out->name), "HD textures");
-        snprintf(out->description, sizeof(out->description),
-                 "Redraws course terrain, scenery and sprites at 4x with smoothed "
-                 "edges. Checkerboard edges are reconstructed geometrically.");
-        out->enabled = state->pending_hd;
-        out->option_count = 0;
-    } else if (!strcmp(id, "replays")) {
-        snprintf(out->name, sizeof(out->name), "Replays");
-        snprintf(out->description, sizeof(out->description),
-                 "Record hole runs and best shots, browse and share them, and "
-                 "verify them exactly on playback. Use Ctrl+Shift+B in game for "
-                 "the browser, Ctrl+Shift+R to record manually.");
-        out->enabled = state->pending_replays;
-        out->option_count = 2;
-    } else if (!strcmp(id, "hd-interface-pack")) {
-        snprintf(out->name, sizeof(out->name), "HD interface pack");
+    } else if (!strcmp(feature->id, "hd-interface-pack")) {
         snprintf(out->description, sizeof(out->description),
                  "Use an external .pack file for HUD, menu and font art. "
                  "Requires HD textures. Changes apply on Play or Resume.%s",
                  KdcHdPackOverridden() ? " KDC_HD_PACK overrides the file and pack toggle." : "");
         snprintf(out->status, sizeof(out->status), "%s", HdPackStatus(state));
-        out->enabled = state->pending_pack.enabled;
         out->has_error = state->pack_error != NULL;
-        out->option_count = 0;
-    } else if (!strcmp(id, "high-refresh")) {
-        snprintf(out->name, sizeof(out->name), "Smooth presentation");
-        snprintf(out->description, sizeof(out->description),
-                 "Interpolate course camera and object motion between game ticks. "
-                 "Uses the reconstructed course view and adds one tick of visual delay. "
-                 "Menus and transitions retain their original presentation.");
-        out->enabled = state->pending_high_refresh;
-        out->option_count = 1;
+    } else if (!strcmp(feature->id, "preset")) {
+        const KdcPreset preset = PendingPreset(state);
+        for (unsigned i = 0; i < sizeof(kPresets) / sizeof(kPresets[0]); ++i)
+            if (kPresets[i].number == (int)preset)
+                snprintf(out->status, sizeof(out->status), "%s", kPresets[i].label);
     }
     return 1;
 }
@@ -619,44 +499,29 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
 static int EnableFeature(void *ctx, const char *package, const char *feature, int enabled)
 {
     KdcLauncherSettingsState *state = ctx;
-    if (IsRegionalScenes(package, feature)) {
-        state->pending_regions.enabled = enabled != 0;
-        return 1;
-    }
-    if (IsExtraCourses(package, feature)) {
-        state->pending_extra_courses = enabled != 0;
-        return 1;
-    }
-    if (IsReplays(package, feature)) {
-        state->pending_replays = enabled != 0;
-        /* Enabling the feature enables auto-recording; disabling turns both
+    const struct Feature *found = FindFeature(package, feature);
+    if (!found) return 0;
+    if (found->enabled != COMPOSITE) {
+        int *value = Field(&state->pending, found->enabled);
+        if (!enabled) *value = 0;
+        else if (!*value) {
+            /* A strength is its own switch: on is its default. */
+            const struct Setting *strength = FindSetting(package, feature, 0, NULL);
+            *value = strength && strength->field == found->enabled ? strength->choices[0].number : 1;
+        }
+    } else if (!strcmp(found->id, "widescreen")) {
+        state->pending_widescreen = enabled != 0;
+    } else if (!strcmp(found->id, "preset")) {
+        /* Off keeps every option and only drops the label. */
+        if (!enabled) ApplyPreset(state, KDC_PRESET_CUSTOM);
+        else if (PendingPreset(state) == KDC_PRESET_CUSTOM) ApplyPreset(state, KDC_PRESET_MODERN);
+    } else {
+        /* Enabling replays enables auto-recording; disabling turns both
          * recording and the ghost off. */
-        state->pending_replays_auto = enabled != 0;
-        if (!enabled) state->pending_replays_ghost = 0;
-        return 1;
+        state->pending_replays = enabled != 0;
+        state->pending.auto_record = enabled != 0;
+        if (!enabled) state->pending.practice_ghost = 0;
     }
-    if (IsTransitions(package, feature)) {
-        state->pending_transitions = enabled != 0;
-        return 1;
-    }
-    if (IsHighRefresh(package, feature)) {
-        state->pending_high_refresh = enabled != 0;
-        return 1;
-    }
-    if (IsOrbit(package, feature)) {
-        state->pending_orbit = enabled != 0;
-        return 1;
-    }
-    if (IsHdTextures(package, feature)) {
-        state->pending_hd = enabled != 0;
-        return 1;
-    }
-    if (IsHdPack(package, feature)) {
-        state->pending_pack.enabled = enabled != 0;
-        return 1;
-    }
-    if (!IsFeature(package, feature)) return 0;
-    state->pending_widescreen = enabled != 0;
     return 1;
 }
 
@@ -664,73 +529,22 @@ static int GetOption(void *ctx, const char *package, const char *feature,
                      int index, RecompLauncherCModOption *out)
 {
     const KdcLauncherSettingsState *state = ctx;
-    if (IsRegionalScenes(package, feature) && (index == 0 || index == 1) && out) {
-        *out = (RecompLauncherCModOption){0};
-        KdcRomRegion selected = index ? state->pending_regions.intro : state->pending_regions.title;
-        snprintf(out->id, sizeof(out->id), "%s", index ? "intro" : "title");
-        snprintf(out->label, sizeof(out->label), "%s", index ? "Idle intro" : "Title screen");
-        if (index)
-            snprintf(out->description, sizeof(out->description),
-                     "Japan opens with the story cutscene. USA plays the gameplay demo.");
-        snprintf(out->value, sizeof(out->value), "%s", region_values[selected]);
-        snprintf(out->default_value, sizeof(out->default_value), "%s", region_values[0]);
-        out->type = RECOMP_MOD_OPTION_CHOICE;
-        out->choice_count = 3;
-        return 1;
-    }
-    if (IsHighRefresh(package, feature) && index == 0 && out) {
-        *out = (RecompLauncherCModOption){0};
-        snprintf(out->id, sizeof(out->id), "fps");
-        snprintf(out->label, sizeof(out->label), "Presentation rate");
-        snprintf(out->description, sizeof(out->description), "Game speed stays unchanged. Display follows your monitor's refresh rate.");
-        snprintf(out->value, sizeof(out->value), "%s", rate_values[state->pending_rate]);
-        snprintf(out->default_value, sizeof(out->default_value), "display");
-        out->type = RECOMP_MOD_OPTION_CHOICE;
-        out->choice_count = sizeof(rates) / sizeof(rates[0]);
-        return 1;
-    }
-    if (IsReplays(package, feature) && (index == 0 || index == 1) && out) {
-        *out = (RecompLauncherCModOption){0};
-        if (index == 0) {
-            snprintf(out->id, sizeof(out->id), "auto-record");
-            snprintf(out->label, sizeof(out->label), "Auto-record holes");
-            snprintf(out->description, sizeof(out->description),
-                     "Automatically record every hole you start in ordinary, "
-                     "two-player, CPU, practice and custom pack play.");
-        } else {
-            snprintf(out->id, sizeof(out->id), "practice-ghost");
-            snprintf(out->label, sizeof(out->label), "Practice ghost");
-            snprintf(out->description, sizeof(out->description),
-                     "Show a translucent recorded path of your best run in Practice. Clearly marked as a recording, not live physics.");
-        }
-        int on = index ? state->pending_replays_ghost : state->pending_replays_auto;
-        snprintf(out->value, sizeof(out->value), "%s", on ? "on" : "off");
-        snprintf(out->default_value, sizeof(out->default_value), "off");
-        out->type = RECOMP_MOD_OPTION_CHOICE;
-        out->choice_count = 2;
-        return 1;
-    }
-    if (!IsFeature(package, feature) || index < 0 || index > 1 || !out) return 0;
-    if (index == 1) {
-        *out = (RecompLauncherCModOption){0};
-        snprintf(out->id, sizeof(out->id), "hud");
-        snprintf(out->label, sizeof(out->label), "HUD placement");
-        snprintf(out->description, sizeof(out->description), "Edges keeps ability portraits and energy at the sides, with other status separated. Shot controls stay in their original position. Unsupported scenes stay centered.");
-        snprintf(out->value, sizeof(out->value), "%s", state->pending_hud ? "edges" : "centered");
-        snprintf(out->default_value, sizeof(out->default_value), "centered");
-        out->type = RECOMP_MOD_OPTION_CHOICE; out->choice_count = 2;
-        return 1;
-    }
+    const struct Setting *setting = index < 0 ? NULL : FindSetting(package, feature, index, NULL);
+    if (!setting || !out) return 0;
     *out = (RecompLauncherCModOption){0};
-    snprintf(out->id, sizeof(out->id), "aspect");
-    snprintf(out->label, sizeof(out->label), "Widescreen ratio");
-    snprintf(out->description, sizeof(out->description),
-             "Fit window follows the window; a fixed ratio letterboxes when needed. "
-             "Pixel shape is set separately in Settings > Display.");
-    snprintf(out->value, sizeof(out->value), "%s", aspect_values[state->pending_aspect]);
-    snprintf(out->default_value, sizeof(out->default_value), "auto");
+    snprintf(out->id, sizeof(out->id), "%s", setting->id);
+    snprintf(out->label, sizeof(out->label), "%s", setting->label);
+    snprintf(out->description, sizeof(out->description), "%s", setting->description);
+    const int value = setting->field == FIELD(preset) ? (int)PendingPreset(state) :
+        *Field((KdcSettings *)&state->pending, setting->field);
+    for (int i = 0; i < setting->count; ++i)
+        if (setting->choices[i].number == value)
+            snprintf(out->value, sizeof(out->value), "%s", setting->choices[i].value);
+    if (!out->value[0])         /* switched off: what turning it on gives */
+        snprintf(out->value, sizeof(out->value), "%s", setting->choices[0].value);
+    snprintf(out->default_value, sizeof(out->default_value), "%s", setting->choices[0].value);
     out->type = RECOMP_MOD_OPTION_CHOICE;
-    out->choice_count = 4;
+    out->choice_count = setting->count;
     return 1;
 }
 
@@ -738,39 +552,11 @@ static int GetChoice(void *ctx, const char *package, const char *feature,
                      const char *option, int index, RecompLauncherCModChoice *out)
 {
     (void)ctx;
-    if (IsRegionalScenes(package, feature) && option &&
-        (!strcmp(option, "title") || !strcmp(option, "intro")) && out && index >= 0 && index < 3) {
-        *out = (RecompLauncherCModChoice){0};
-        snprintf(out->value, sizeof(out->value), "%s", region_values[index]);
-        snprintf(out->label, sizeof(out->label), "%s", region_labels[index]);
-        return 1;
-    }
-    if (IsFeature(package, feature) && option && !strcmp(option, "hud") && out && index >= 0 && index < 2) {
-        *out = (RecompLauncherCModChoice){0};
-        snprintf(out->value, sizeof(out->value), "%s", index ? "edges" : "centered");
-        snprintf(out->label, sizeof(out->label), "%s", index ? "Edges" : "Centered (original)");
-        return 1;
-    }
-    if (IsHighRefresh(package, feature) && option && !strcmp(option, "fps") &&
-        index >= 0 && index < (int)(sizeof(rates) / sizeof(rates[0])) && out) {
-        *out = (RecompLauncherCModChoice){0};
-        snprintf(out->value, sizeof(out->value), "%s", rate_values[index]);
-        snprintf(out->label, sizeof(out->label), "%s", index ? rate_values[index] : "Display");
-        return 1;
-    }
-    if (IsReplays(package, feature) && option &&
-        (!strcmp(option, "auto-record") || !strcmp(option, "practice-ghost")) &&
-        (index == 0 || index == 1) && out) {
-        *out = (RecompLauncherCModChoice){0};
-        snprintf(out->value, sizeof(out->value), "%s", index ? "on" : "off");
-        snprintf(out->label, sizeof(out->label), "%s", index ? "On" : "Off");
-        return 1;
-    }
-    if (!IsFeature(package, feature) || !option || strcmp(option, "aspect") ||
-        index < 0 || index >= 4 || !out) return 0;
+    const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
+    if (!setting || index < 0 || index >= setting->count || !out) return 0;
     *out = (RecompLauncherCModChoice){0};
-    snprintf(out->value, sizeof(out->value), "%s", aspect_values[index]);
-    snprintf(out->label, sizeof(out->label), "%s", index ? aspect_values[index] : "Fit window");
+    snprintf(out->value, sizeof(out->value), "%s", setting->choices[index].value);
+    snprintf(out->label, sizeof(out->label), "%s", setting->choices[index].label);
     return 1;
 }
 
@@ -778,42 +564,13 @@ static int SetOption(void *ctx, const char *package, const char *feature,
                      const char *option, const char *value)
 {
     KdcLauncherSettingsState *state = ctx;
-    if (IsRegionalScenes(package, feature) && option && value) {
-        KdcRomRegion *selection;
-        if (!strcmp(option, "title")) selection = &state->pending_regions.title;
-        else if (!strcmp(option, "intro")) selection = &state->pending_regions.intro;
-        else return 0;
-        for (int i = 0; i < 3; ++i)
-            if (!strcmp(value, region_values[i])) { *selection = (KdcRomRegion)i; return 1; }
-        return 0;
-    }
-    if (IsFeature(package, feature) && option && value && !strcmp(option, "hud")) {
-        if (strcmp(value, "centered") && strcmp(value, "edges")) return 0;
-        state->pending_hud = !strcmp(value, "edges");
+    const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
+    if (!setting || !value) return 0;
+    for (int i = 0; i < setting->count; ++i) {
+        if (strcmp(value, setting->choices[i].value)) continue;
+        if (setting->field == FIELD(preset)) ApplyPreset(state, (KdcPreset)setting->choices[i].number);
+        else *Field(&state->pending, setting->field) = setting->choices[i].number;
         return 1;
-    }
-    if (IsHighRefresh(package, feature) && option && !strcmp(option, "fps") && value) {
-        for (unsigned i = 0; i < sizeof(rates) / sizeof(rates[0]); ++i) {
-            if (!strcmp(value, rate_values[i])) { state->pending_rate = (int)i; return 1; }
-        }
-        return 0;
-    }
-    if (IsReplays(package, feature) && option && value) {
-        if (strcmp(value, "off") && strcmp(value, "on")) return 0;
-        int on = !strcmp(value, "on");
-        if (!strcmp(option, "auto-record")) {
-            state->pending_replays_auto = on;
-            return 1;
-        }
-        if (!strcmp(option, "practice-ghost")) {
-            state->pending_replays_ghost = on;
-            return 1;
-        }
-        return 0;
-    }
-    if (!IsFeature(package, feature) || !option || strcmp(option, "aspect") || !value) return 0;
-    for (int i = 0; i < 4; ++i) {
-        if (!strcmp(value, aspect_values[i])) { state->pending_aspect = i; return 1; }
     }
     return 0;
 }
@@ -960,120 +717,44 @@ static int Commit(void *ctx, const char *rom)
         fprintf(stderr, "Launcher feature settings were not applied: %s\n", state->last_error);
         return 0;
     }
-    const KdcRegionSettings *regions = &state->pending_regions;
-    if (state->saved_regions.enabled != regions->enabled ||
-        state->saved_regions.title != regions->title || state->saved_regions.intro != regions->intro ||
-        strcmp(state->saved_regions.companion, regions->companion)) {
-        if (!SaveRegionSettings(regions)) {
-            state->last_error = "Could not save regional scene settings.";
-            return 0;
-        }
-        state->saved_regions = *regions;
-    }
-    if (state->pending_aspect != KdcWidescreenAspect()) {
-        FILE *file = fopen("kdc-widescreen.cfg", "w");
-        if (!file) {
-            state->last_error = "Could not save widescreen settings.";
-            fprintf(stderr, "Launcher feature settings were not applied: %s\n", state->last_error);
-            return 0;
-        }
-        int ok = fprintf(file, "%s\n", aspect_values[state->pending_aspect]) > 0;
-        if (fclose(file) != 0) ok = 0;
-        if (!ok) {
-            state->last_error = "Could not save widescreen settings.";
-            fprintf(stderr, "Launcher feature settings were not applied: %s\n", state->last_error);
-            return 0;
-        }
-        aspect = state->pending_aspect;
-    }
-    if (state->pending_orbit != KdcOrbitEnabled()) {
-        FILE *file = fopen("kdc-camera.cfg", "w");
-        int ok = file && fprintf(file, "%d\n", state->pending_orbit) > 0;
-        if (file && fclose(file) != 0) ok = 0;
-        if (!ok) {
-            state->last_error = "Could not save camera settings.";
-            return 0;
-        }
-        orbit = state->pending_orbit;
-    }
-    if (state->pending_hud != KdcHudEdges()) {
-        FILE *file = fopen("kdc-hud.cfg", "w");
-        int ok = file && fprintf(file, "%s\n", state->pending_hud ? "edges" : "centered") > 0;
-        if (file && fclose(file) != 0) ok = 0;
-        if (!ok) { state->last_error = "Could not save HUD settings."; return 0; }
-        hud_edges = state->pending_hud;
-    }
-    /* The desktop host persists g_config after the launcher's commit and
-     * PrepareWideFrame reads this on the next frame. No guest restart. */
-    if (state->pending_high_refresh != KdcHighRefreshEnabled() || state->pending_rate != rate) {
-        FILE *file = fopen("kdc-presentation.cfg", "w");
-        int ok = file && fprintf(file, "%d %d\n", state->pending_high_refresh, rates[state->pending_rate]) > 0;
-        if (file && fclose(file) != 0) ok = 0;
-        if (!ok) { state->last_error = "Could not save presentation settings."; return 0; }
-        high_refresh = state->pending_high_refresh;
-        rate = state->pending_rate;
-    }
-    if (state->pending_transitions != KdcFasterTransitionsEnabled()) {
-        FILE *file = fopen("kdc-transitions.cfg", "w");
-        int ok = file && fprintf(file, "%d\n", state->pending_transitions) > 0;
-        if (file && fclose(file) != 0) ok = 0;
-        if (!ok) { state->last_error = "Could not save transition settings."; return 0; }
-        transitions = state->pending_transitions;
-    }
-    const bool course_path_changed = strcmp(state->saved_course_path, state->pending_course_path) != 0;
-    if (state->pending_extra_courses != KdcExtraCoursesEnabled() || course_path_changed) {
-        if (state->pending_course_path[0] && !ValidateCoursePackPath(state, state->pending_course_path)) {
-            state->pending_course_verified = 0;
-            state->last_error = state->course_path_error;
-            return 0;
-        }
-        if (!KdcCoursePackWriteConfig(state->pending_extra_courses != 0, state->pending_course_path)) {
-            state->last_error = "Could not save extra course settings.";
-            return 0;
-        }
-        extra_courses = state->pending_extra_courses;
-        KdcCoursePacksSetEnabled(extra_courses != 0);
-        strcpy(state->saved_course_path, state->pending_course_path);
-        if (state->pending_course_path[0]) {
-            state->pending_course_verified = 1;
-            char error[160] = {0};
-            if (!KdcCoursePackLoadIpsFile(state->pending_course_path, error, sizeof(error)))
-                fprintf(stderr, "Course pack selected but not loaded in this session: %s\n", error);
-        }
-    }
-    if (state->pending_replays_auto != KdcReplaysAutoRecordEnabled() ||
-        state->pending_replays_ghost != KdcReplaysPracticeGhostEnabled()) {
-        replays_auto = state->pending_replays_auto != 0;
-        replays_ghost = state->pending_replays_ghost != 0;
-        if (!ReplaysWriteConfig()) {
-            state->last_error = "Could not save replay settings.";
-            return 0;
-        }
+    const KdcSettings before = *KdcSettingsSaved();
+    const bool course_path_changed = strcmp(before.course_pack, state->pending.course_pack) != 0;
+    const bool courses_changed = course_path_changed || before.extra_courses != state->pending.extra_courses;
+    if (courses_changed && state->pending.course_pack[0] &&
+        !ValidateCoursePackPath(state, state->pending.course_pack)) {
+        state->pending_course_verified = 0;
+        state->last_error = state->course_path_error;
+        return 0;
     }
     const bool was_hd = KdcHdEnabled();
-    if (state->pending_hd != KdcHdTexturesEnabled()) {
-        FILE *file = fopen("kdc-hd.cfg", "w");
-        int ok = file && fprintf(file, "%d\n", state->pending_hd) > 0;
-        if (file && fclose(file) != 0) ok = 0;
-        if (!ok) {
-            state->last_error = "Could not save HD texture settings.";
-            return 0;
-        }
-        hd = state->pending_hd;
+    const bool pack_changed = before.hd_pack != state->pending.hd_pack ||
+                              strcmp(before.hd_pack_path, state->pending.hd_pack_path) != 0;
+    /* One file holds everything, so either every edit is saved or none is.
+     * The first visit saves even without edits, which records the choice. */
+    state->pending.preset = PendingPreset(state);
+    if ((!KdcSettingsConfigured() || memcmp(&before, &state->pending, sizeof(before))) &&
+        !KdcSettingsSave(&state->pending)) {
+        state->last_error = "Could not save settings.";
+        fprintf(stderr, "Launcher feature settings were not applied: %s\n", state->last_error);
+        return 0;
     }
-    const bool pack_changed = state->saved_pack.enabled != state->pending_pack.enabled ||
-                              strcmp(state->saved_pack.path, state->pending_pack.path);
-    const bool pack_saved = !pack_changed || KdcHdPackSaveSettings(&state->pending_pack);
-    if (pack_saved) state->saved_pack = state->pending_pack;
+    (void)KdcExtraCoursesEnabled(); /* Tells the course packs. */
+    if (courses_changed && state->pending.course_pack[0]) {
+        state->pending_course_verified = 1;
+        char error[160] = {0};
+        if (!KdcCoursePackLoadIpsFile(state->pending.course_pack, error, sizeof(error)))
+            fprintf(stderr, "Course pack selected but not loaded in this session: %s\n", error);
+    }
     if (KdcHdEnabled()) {
-        const bool pack_allowed = state->saved_pack.enabled || KdcHdPackOverridden();
+        const bool pack_allowed = state->pending.hd_pack || KdcHdPackOverridden();
         bool reload_pack = pack_changed || state->pack_selected;
 #ifndef __ANDROID__
         /* A file may have disappeared or become available between visits. */
         reload_pack |= KdcHdPackAvailable() != (pack_allowed && state->pack_available);
 #endif
-        if (pack_saved && reload_pack) {
-            const char *error = KdcHdPackReload(&state->saved_pack);
+        if (reload_pack) {
+            const KdcHdPackSettings pack = PendingPack(state);
+            const char *error = KdcHdPackReload(&pack);
             if (pack_allowed) {
                 state->pack_error = error;
                 state->pack_available = KdcHdPackAvailable();
@@ -1084,13 +765,10 @@ static int Commit(void *ctx, const char *rom)
     } else if (was_hd) {
         KdcHdPackUnload();
     }
-    if (!pack_saved) {
-        state->last_error = "Could not save HD interface pack settings.";
-        fprintf(stderr, "[hd] %s\n", state->last_error);
-        return 0;
-    }
     state->pack_selected = false;
-    *state->widescreen = state->pending_widescreen != 0;
+    /* The desktop host persists g_config after the launcher's commit and
+     * PrepareWideFrame reads this on the next frame. No guest restart. */
+    *state->widescreen = state->pending_widescreen;
     return 1;
 }
 
@@ -1100,10 +778,11 @@ static const char *LastError(void *ctx)
     return state->last_error;
 }
 
+static KdcLauncherSettingsState state;
+
 const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
                                                           const char *rom_sha256)
 {
-    static KdcLauncherSettingsState state;
     static const RecompLauncherCModProvider provider = {
         .ctx = &state,
         .package_count = Count,
@@ -1122,32 +801,66 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
     };
     /* One modal launcher at a time: reset this singleton's staged state on
      * every open, discarding uncommitted edits from the previous visit. */
-    (void)KdcHighRefreshEnabled(); /* Initialize rate before copying staged fields. */
     state = (KdcLauncherSettingsState){
         .widescreen = widescreen,
         .pending_widescreen = *widescreen,
-        .pending_aspect = KdcWidescreenAspect(),
-        .pending_hud = KdcHudEdges(),
-        .pending_orbit = KdcOrbitEnabled(),
-        .pending_high_refresh = KdcHighRefreshEnabled(),
-        .pending_rate = rate,
-        .pending_hd = KdcHdTexturesEnabled(),
-        .pending_transitions = KdcFasterTransitionsEnabled(),
-        .pending_extra_courses = KdcExtraCoursesEnabled(),
-        .pending_replays = KdcReplaysAutoRecordEnabled() || KdcReplaysPracticeGhostEnabled(),
-        .pending_replays_auto = KdcReplaysAutoRecordEnabled(),
-        .pending_replays_ghost = KdcReplaysPracticeGhostEnabled(),
+        .pending = *KdcSettingsSaved(),
         .expected_rom_hash = rom_sha256,
     };
-    state.saved_regions = KdcReadRegionSettings();
-    state.pending_regions = state.saved_regions;
-    KdcCoursePackReadConfig(NULL, state.saved_course_path, sizeof(state.saved_course_path));
-    strcpy(state.pending_course_path, state.saved_course_path);
-    state.pending_course_verified = ValidateCoursePackPath(&state, state.pending_course_path);
+    state.pending_replays = state.pending.auto_record || state.pending.practice_ghost;
+    state.pending_course_verified = ValidateCoursePackPath(&state, state.pending.course_pack);
 #ifndef __ANDROID__
-    state.saved_pack = KdcHdPackReadSettings();
-    state.pending_pack = state.saved_pack;
     InspectHdPack(&state);
 #endif
     return &provider;
+}
+
+static void ChooseWelcome(void *ctx, int index)
+{
+    static const KdcPreset presets[] = {KDC_PRESET_MODERN, KDC_PRESET_CLASSIC, KDC_PRESET_CUSTOM};
+    if (index >= 0 && index < 3) ApplyPreset(ctx, presets[index]);
+}
+
+void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
+{
+    /* Kirby has not qualified the snapshot round trips needed by run-ahead
+     * and mid-session renderer/audio-rate changes. Offer those controls only
+     * before boot, and resume the same ROM after every settings visit. */
+    info->has_run_ahead = 0;
+    info->has_renderer = !info->in_session;
+    info->audio_frequency_locked = info->in_session;
+    info->disc_selection_locked = info->in_session;
+    /* The host's SNES pixel-aspect row. Widescreen lives on the Mods page. */
+    info->aspect_setting_label = "Pixel shape";
+    info->aspect_setting_help =
+        "The shape of each pixel. 4:3 recreates a traditional TV, 8:7 uses square "
+        "pixels and 1:1 presents the native picture in a square. This does not "
+        "show more of the course: for a wider view, enable Mods > Widescreen, "
+        "which keeps this pixel shape.";
+    /* A new player picks once how the game should start out. The answer is
+     * staged like any other edit and saved on Play. */
+    static const RecompLauncherCWelcomeChoice choices[] = {
+        {"Modern 2026",
+         "Widescreen with the HUD at the edges, HD textures, smooth motion at "
+         "your display's rate, a camera you can turn, rumble, and aiming with "
+         "the stick or mouse. The rules are the original's.",
+         "Choose Modern 2026", 1},
+        {"Classic 1994",
+         "The original picture, controls and pacing, exactly as the cartridge "
+         "played them.",
+         "Choose Classic 1994", 0},
+        {"Choose my own options under Mods", NULL, NULL, 0},
+    };
+    if (!info->in_session && !KdcSettingsConfigured()) {
+        info->welcome_title = "How would you like to play?";
+        info->welcome_text = "You can change every option later under Mods.";
+        info->welcome_choices = choices;
+        info->welcome_choice_count = sizeof(choices) / sizeof(choices[0]);
+        info->welcome_choose = ChooseWelcome;
+        info->welcome_ctx = &state;
+    }
+#ifdef __ANDROID__
+    /* ROM selection belongs to the Android system document picker. */
+    info->disc_selection_locked = 1;
+#endif
 }

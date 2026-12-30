@@ -35,6 +35,7 @@ enum {
     kPieceCells,
     kSpriteAtlas,
     kRects,
+    kTrajectory,
     kHudMap,
     kHudMask,
     kColorOutput,
@@ -50,6 +51,7 @@ enum {
     kProgDecal,
     kProgWorldBody,
     kProgScreenBody,
+    kProgTrajectory,
     kProgRect,
     kProgHud,
     kProgCount
@@ -63,6 +65,9 @@ enum {
     kInitCellRows = 16,
     kInitRectRows = 4
 };
+
+_Static_assert(sizeof(KdcTrajectorySegment) == KDC_TRAJECTORY_WORDS * sizeof(uint32_t),
+               "the shader reads a segment as packed words");
 
 static GLuint programs[kProgCount], fbo, hw_depth_rbo, vao, texture[kTextureCount];
 /* Second ring slot for per-frame dynamic textures to avoid CPU-GPU sync stalls
@@ -81,6 +86,9 @@ static struct {
 static struct {
     GLint output_size, base_instance, terrain_origin, has_terrain_mask, silhouette;
 } u_decal, u_world_body, u_screen_body;
+static struct {
+    GLint output_size;
+} u_trajectory;
 static struct {
     GLint output_size, color;
 } u_rect;
@@ -112,8 +120,8 @@ static struct {
 static uint64_t scenery_use_clock;
 static GLuint active_scenery_tex;
 
-static uint32_t *faces_buf, *bins_buf, *pieces_buf, *cells_buf, *rects_buf;
-static unsigned face_rows, bin_rows, piece_rows, cell_rows, rect_rows;
+static uint32_t *faces_buf, *bins_buf, *pieces_buf, *cells_buf, *rects_buf, *trajectory_buf;
+static unsigned face_rows, bin_rows, piece_rows, cell_rows, rect_rows, trajectory_rows;
 static uint32_t bin_counts[kMaxBins];
 
 /* Persistent 32x32 HD tile atlas + per-frame 8x8 scratch slots. */
@@ -127,7 +135,7 @@ static unsigned native_pending_count;
 static bool IsRingUnit(unsigned unit)
 {
     return unit == kFaces || unit == kBins || unit == kPalette ||
-           unit == kPieces || unit == kPieceCells || unit == kRects ||
+           unit == kPieces || unit == kPieceCells || unit == kRects || unit == kTrajectory ||
            unit == kHudMap || unit == kHudMask;
 }
 
@@ -216,6 +224,8 @@ static bool Init(void)
                                            kOrbitWorldBodyFragment);
     programs[kProgScreenBody] = LinkProgram(header_fp64, kOrbitPieceVertex,
                                             kOrbitPieceCommon, kOrbitScreenBodyFragment, NULL);
+    programs[kProgTrajectory] = LinkProgram(header_330, kOrbitTrajectoryVertex,
+                                            kOrbitDepthHelper, kOrbitTrajectoryFragment, NULL);
     programs[kProgRect] = LinkProgram(header_330, kOrbitRectVertex,
                                       kOrbitRectFragment, NULL, NULL);
     programs[kProgHud] = LinkProgram(header_330, kOrbitHudVertex,
@@ -269,6 +279,12 @@ static bool Init(void)
         u_screen_body.base_instance = glGetUniformLocation(programs[kProgScreenBody], "baseInstance");
         u_screen_body.terrain_origin = glGetUniformLocation(programs[kProgScreenBody], "terrainOrigin");
         u_screen_body.has_terrain_mask = glGetUniformLocation(programs[kProgScreenBody], "hasTerrainMask");
+    }
+    {
+        const char *n[] = {"segmentData"};
+        const unsigned u[] = {kTrajectory};
+        SetSamplers(programs[kProgTrajectory], n, u, 1);
+        u_trajectory.output_size = glGetUniformLocation(programs[kProgTrajectory], "outputSize");
     }
     {
         const char *n[] = {"rectData"};
@@ -963,6 +979,14 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
         UploadWords(kRects, rects_buf, rect_words);
     }
 
+    if (scene->trajectory_count) {
+        const size_t words = (size_t)scene->trajectory_count * KDC_TRAJECTORY_WORDS;
+        if (!ResizeWords(&trajectory_buf, &trajectory_rows, WordRows(words), kTrajectory))
+            return 0;
+        memcpy(trajectory_buf, scene->trajectory, words * sizeof(uint32_t));
+        UploadWords(kTrajectory, trajectory_buf, words);
+    }
+
     if (!UploadTerrain(scene->texture) || !UploadTerrainMask(scene) ||
         !UploadTerrainOwner(scene) || !UploadWallArt(scene) || !UploadScenery(scene) ||
         !EnsureHudTextures(native_w, native_h)) {
@@ -1067,6 +1091,19 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1);
         }
         glUniform1i(u_world_body.silhouette, 0);
+    }
+
+    /* Pass 4c: the aiming guide, blended where nothing is nearer. */
+    if (scene->trajectory_count) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_GEQUAL);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        glUseProgram(programs[kProgTrajectory]);
+        glUniform2i(u_trajectory.output_size, width, height);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)scene->trajectory_count);
+        glDisable(GL_BLEND);
     }
 
     /* Pass 5: HUD & Screen Sprites (no depth test). */

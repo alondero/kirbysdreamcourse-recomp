@@ -30,4 +30,16 @@ uint32_t KdcFlowReach(struct CpuState *cpu, uint32_t pc);
 unsigned KdcFlowInterpreterHooks(void);
 void KdcFlowClear(void);
 
+/* Announce a point inside a recovered routine, before the instruction at pc. For units on
+ * decomp_65816.h. The off-screen copies of the units have no optional features. */
+#ifdef KDC_OFFSCREEN
+#define KDC_FLOW_POINT(cpu, pc) ((void)0)
+#else
+#define KDC_FLOW_POINT(cpu, pc) do { \
+        GuestBoundary((cpu), (pc)); \
+        const uint32_t kdc_flow_next = KdcFlowReach((cpu), (uint32_t)(cpu)->PB << 16 | (pc)); \
+        if (kdc_flow_next) return interp_bridge_lle_yield_unwind((cpu), kdc_flow_next); \
+    } while (0)
+#endif
+
 #endif

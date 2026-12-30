@@ -31,6 +31,7 @@
 #include "decomp_camera_scroll.h"
 #include "decomp_course_flow.h"
 #include "decomp_enemy_effects.h"
+#include "haptic_points.h"
 #include "flow_points.h"
 #include "decomp_frame_core.h"
 #include "decomp_math.h"
@@ -404,8 +405,8 @@ static bool is_flow_point(uint32_t pc) {
     case 0x00f256: case 0x00f266: case 0x00f48c: case 0x008f5b: case 0x00c168:
     case 0x00c988: case 0x00d4fd: case 0x00d6e8: case 0x00d703: case 0x00d718:
     case 0x00d733: case 0x00d843: case 0x00d85b: case 0x01a619: case 0x01a680:
-    case 0x01aa0e: case 0x01bfa9: case 0x01bfb5: case 0x01c005: case 0x01c04c:
-    case 0x02b14b: case 0x02b1ca: case 0x03b647: case 0x03b64b: case 0x03b651:
+    case 0x01a93a: case 0x01aa0e: case 0x01bfa9: case 0x01bfb5: case 0x01c005: case 0x01c04c:
+    case 0x028a4f: case 0x02b14b: case 0x02b1ca: case 0x03afd8: case 0x03b647: case 0x03b64b: case 0x03b651:
     case 0x03b675: case 0x03b74e: case 0x03b836: case 0x03b83e: case 0x03bbd8:
     case 0x03cf26: case 0x03d495: case 0x03d50a: case 0x03d518: case 0x03dd22:
     case 0x03dfc0: case 0x0482b2: case 0x04cd38: case 0x06fc95:
@@ -414,6 +415,7 @@ static bool is_flow_point(uint32_t pc) {
         return false;
     }
 }
+void KdcHapticsObserve(const CpuState *cpu, KdcHapticEvent event) { (void)cpu; (void)event; }
 static bool g_flow_edits, g_flow_redirects;
 uint32_t KdcFlowReach(CpuState *cpu, uint32_t pc) {
     static const uint32_t kRedirects[][2] = {

@@ -14,6 +14,7 @@
 #include "decomp_ball_state.h"
 #include "decomp_scene_memory.h"
 #include "decomp_shot_state.h"
+#include "haptic_points.h"
 
 /* Bodies that this unit calls directly, for JslBody and JmlBody. */
 enum {
@@ -1226,11 +1227,13 @@ static RecompReturn AirCollide(CpuState *cpu) {
     if (!Bmi(cpu, 0x88b8)) {
         GUEST_CALL(JslBody(cpu, 0x88ba, EdgeBounce));
         IncAbs(cpu, 0x88be, HIT_EDGE);
+        KDC_HAPTIC(cpu, KDC_HAPTIC_WALL_BOUNCE);
         JmpAbs(cpu, 0x88c1);
         return Gravity(cpu);
     }
     GUEST_CALL(JslBody(cpu, 0x88c4, WallBounce));
     IncAbs(cpu, 0x88c8, HIT_WALL);
+    KDC_HAPTIC(cpu, KDC_HAPTIC_WALL_BOUNCE);
     SpinCancel(cpu, 0x88cb);
     LdaImm(cpu, 0x88d4, WALL_SOUND);
     StaAbs(cpu, 0x88d7, CONTACT_SOUND);
@@ -1272,6 +1275,7 @@ static RecompReturn Landing(CpuState *cpu) {
 
 /* $81:892B. The ball has reached the floor. */
 static RecompReturn LandingContact(CpuState *cpu) {
+    KDC_HAPTIC(cpu, KDC_HAPTIC_LANDING);
     LdaAbs(cpu, 0x892b, FLOOR_LEVEL);
     StaAbs(cpu, 0x892e, Z_LEVEL);
     LdaAbs(cpu, 0x8931, FLOOR_FRACTION);
@@ -1500,12 +1504,14 @@ static RecompReturn GroundCollide(CpuState *cpu) {
     if (!Bmi(cpu, 0x8a0f)) {
         GUEST_CALL(JslBody(cpu, 0x8a11, EdgeBounce));
         IncAbs(cpu, 0x8a15, HIT_EDGE);
+        KDC_HAPTIC(cpu, KDC_HAPTIC_WALL_BOUNCE);
         return Rtl(cpu, 0x8a18);
     }
     LdaAbs(cpu, 0x8a19, HEIGHT_CHANGE);
     if (!Bmi(cpu, 0x8a1c)) {
         GUEST_CALL(JslBody(cpu, 0x8a1e, WallBounce));
         IncAbs(cpu, 0x8a22, HIT_WALL);
+        KDC_HAPTIC(cpu, KDC_HAPTIC_WALL_BOUNCE);
         SpinCancel(cpu, 0x8a25);
         LdaImm(cpu, 0x8a2e, WALL_SOUND);
         StaAbs(cpu, 0x8a31, CONTACT_SOUND);

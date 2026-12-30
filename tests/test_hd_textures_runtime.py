@@ -30,7 +30,8 @@ class HdTexturesRuntimeTest(unittest.TestCase):
         case = directory / name
         case.mkdir()
         if high_refresh:
-            (case / 'kdc-presentation.cfg').write_text('1 120\n')
+            (case / 'kdc-settings.ini').write_text(
+                'version = 1\nsmooth_presentation = on\npresentation_rate = 120\n')
         host = case / executable.name
         shutil.copy2(executable, host)
         (case / 'config.ini').write_text(

@@ -7,6 +7,7 @@
 #include "common_rtl.h"
 #include "crc32.h"
 #include "game_rtl.h"
+#include "casual_rules.h"
 #include "mod_runtime.h"
 #include "snes_netplay_rb.h"
 #include "snes_state_digest.h"
@@ -73,8 +74,8 @@ int KdcNetplayReady(char *reason, size_t reason_cap)
     const char *mods = "";
 #endif
     int len = snprintf(modset, sizeof(modset),
-                       "kdc-netplay-v1;version=%s;revision=%s;stock-2p;no-practice;no-cpu;no-editor;no-course-packs;mods=%s",
-                       SNES_GAME_VERSION, SNES_GAME_REVISION, mods);
+                       "kdc-netplay-v1;version=%s;revision=%s;stock-2p;no-practice;no-cpu;no-editor;no-course-packs;%s;mods=%s",
+                       SNES_GAME_VERSION, SNES_GAME_REVISION, KdcRulesNetplayIdentity(), mods);
     if (len < 0 || len >= (int)sizeof(modset)) {
         snprintf(reason, reason_cap, "The netplay compatibility identity is too large.");
         return 0;

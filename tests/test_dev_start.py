@@ -12,7 +12,7 @@ from tests.native import NativeTest
 class DevStartTest(NativeTest):
     def test_selection_and_lifecycle(self):
         with tempfile.TemporaryDirectory() as temp:
-            exe = self.build(temp, 'dev_start_test', 'src/dev_start.c', 'src/course_pack.c',
+            exe = self.build(temp, 'dev_start_test', 'src/dev_start.c', 'src/course_pack.c', 'src/kdc_config.c',
                              'runner/sha256.c')
             for target, map_id, course, players in (
                     ('normal:8:8', 63, 7, 0), ('extra:8:8', 127, 15, 0),

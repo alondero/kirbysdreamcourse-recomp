@@ -1,0 +1,172 @@
+diff --git a/src/common/backends/imgui/launcher_imgui.cpp b/src/common/backends/imgui/launcher_imgui.cpp
+index 3e64f5a..7132e9c 100644
+--- a/src/common/backends/imgui/launcher_imgui.cpp
++++ b/src/common/backends/imgui/launcher_imgui.cpp
+@@ -14183,6 +14183,96 @@ void draw_fmv_timing_confirm_modal(LauncherModel* m, const LauncherTheme& th) {
+     ImGui::EndPopup();
+ }
+ 
++/* GameInfo.welcome_title: cards side by side, stacked when they do not fit. */
++void draw_welcome_modal(LauncherModel* m, const LauncherTheme& th) {
++    const RecompLauncherCGameInfo* game = m->welcome;
++    if (!game) return;
++    int cards = 0;
++    for (int i = 0; i < game->welcome_choice_count; ++i)
++        cards += game->welcome_choices[i].description != nullptr;
++    const ImGuiViewport* vp = ImGui::GetMainViewport();
++    const float gap = ImGui::GetStyle().ItemSpacing.x;
++    const float room = vp->WorkSize.x * 0.92f - 2 * ImGui::GetStyle().WindowPadding.x;
++    const bool stacked = cards * px(290.0f) + (cards - 1) * gap > room;
++    const float card_w = stacked || cards < 2 ? std::min(room, px(460.0f)) : px(290.0f);
++    const float inner = stacked || cards < 2 ? card_w : cards * card_w + (cards - 1) * gap;
++
++    ImGui::OpenPopup("##welcome");
++    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
++    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(FLT_MAX, vp->WorkSize.y * 0.96f));
++    if (!ImGui::BeginPopupModal("##welcome", nullptr,
++                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
++                                ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings))
++        return;
++    int chosen = -1;
++    const float left = ImGui::GetCursorPosX();
++    ImGui::PushTextWrapPos(left + inner);
++    ImGui::SetWindowFontScale(1.45f);
++    ImGui::TextUnformatted(ui_text(game->welcome_title ? game->welcome_title : ""));
++    ImGui::SetWindowFontScale(1.0f);
++    if (game->welcome_text) ImGui::TextColored(col(th.text_muted), "%s", ui_text(game->welcome_text));
++    ImGui::PopTextWrapPos();
++    ImGui::Dummy(ImVec2(0, px(6)));
++
++    /* Every card is as tall as the longest description needs. */
++    const float pad = px(14.0f), button_h = px(36.0f);
++    const float text_w = card_w - 2 * pad;
++    float text_h = 0;
++    for (int i = 0; i < game->welcome_choice_count; ++i)
++        if (const char* text = game->welcome_choices[i].description)
++            text_h = std::max(text_h, ImGui::CalcTextSize(ui_text(text), nullptr, false, text_w).y);
++    const float card_h = 2 * pad + ImGui::GetTextLineHeight() * 1.2f + text_h + button_h +
++                         3 * ImGui::GetStyle().ItemSpacing.y;
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
++    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, px(th.radius_lg));
++    int drawn = 0;
++    for (int i = 0; i < game->welcome_choice_count; ++i) {
++        const RecompLauncherCWelcomeChoice& choice = game->welcome_choices[i];
++        if (!choice.description) continue;
++        if (drawn++ && !stacked) ImGui::SameLine();
++        ImGui::PushID(i);
++        ImGui::PushStyleColor(ImGuiCol_ChildBg, col(th.panel));
++        ImGui::PushStyleColor(ImGuiCol_Border, col(choice.recommended ? th.accent : th.border));
++        ImGui::BeginChild("##card", ImVec2(card_w, card_h), ImGuiChildFlags_Borders,
++                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
++        ImGui::SetWindowFontScale(1.2f);
++        ImGui::TextUnformatted(ui_text(choice.title));
++        ImGui::SetWindowFontScale(1.0f);
++        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + text_w);
++        ImGui::TextColored(col(th.text_muted), "%s", ui_text(choice.description));
++        ImGui::PopTextWrapPos();
++        ImGui::SetCursorPosY(card_h - pad - button_h);
++        if (choice.recommended) {
++            ImGui::PushStyleColor(ImGuiCol_Button, col(th.accent));
++            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, col(th.accent_dim));
++            ImGui::PushStyleColor(ImGuiCol_Text, col(th.accent_text));
++        }
++        if (ImGui::Button(ui_text(choice.button ? choice.button : choice.title),
++                          ImVec2(text_w, button_h))) chosen = i;
++        if (choice.recommended) {
++            ImGui::PopStyleColor(3);
++            ImGui::SetItemDefaultFocus();
++        }
++        ImGui::EndChild();
++        ImGui::PopStyleColor(2);
++        ImGui::PopID();
++    }
++    ImGui::PopStyleVar(2);
++    for (int i = 0; i < game->welcome_choice_count; ++i) {
++        const RecompLauncherCWelcomeChoice& choice = game->welcome_choices[i];
++        if (choice.description) continue;
++        ImGui::PushID(i);
++        if (ImGui::Button(ui_text(choice.title), ImVec2(inner, button_h))) chosen = i;
++        ImGui::PopID();
++    }
++    if (chosen >= 0) {
++        game->welcome_choose(game->welcome_ctx, chosen);
++        m->welcome = NULL;
++        ImGui::CloseCurrentPopup();
++    }
++    ImGui::EndPopup();
++}
++
+ void draw_skip_modal(LauncherModel* m) {
+     if (m->skip_modal_open) ImGui::OpenPopup("Skip the launcher on boot?");
+     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+@@ -14451,6 +14541,7 @@ void draw_ui(LauncherModel* m, const LauncherTheme& th, int logical_w, int logic
+         return;
+     }
+     draw_setup_wizard_modal(m, th);
++    draw_welcome_modal(m, th);
+     draw_bios_confirm_modal(m, th);
+     draw_bios_play_modal(m, th);
+     draw_pgo_confirm_modal(m, th);
+diff --git a/src/common/launcher_model.c b/src/common/launcher_model.c
+index 676b189..2b88d9d 100644
+--- a/src/common/launcher_model.c
++++ b/src/common/launcher_model.c
+@@ -384,6 +384,8 @@ void launcher_model_init(LauncherModel* m,
+         m->sram_path_for_rom    = game->sram_path_for_rom;
+         m->has_solar_sensor     = game->has_solar_sensor != 0;
+     m->audio_frequency_locked = game->audio_frequency_locked != 0;
++        m->welcome = game->welcome_choice_count > 0 && game->welcome_choices &&
++            game->welcome_choose ? game : NULL;
+     m->in_session           = game->in_session != 0;
+     m->has_open_launcher_hotkey = game->has_open_launcher_hotkey != 0;
+         m->has_integer_scale    = game->has_integer_scale != 0;
+diff --git a/src/common/launcher_model.h b/src/common/launcher_model.h
+index 3dd79d3..b5fe1a4 100644
+--- a/src/common/launcher_model.h
++++ b/src/common/launcher_model.h
+@@ -566,6 +566,7 @@ typedef struct {
+     LngView   view;
+     LngAction action;
+     int       cfg_player;            // 0..LNG_MAX_PLAYERS-1 — which player the Controller view edits
++    const RecompLauncherCGameInfo* welcome; // unanswered GameInfo.welcome_title, or NULL
+     bool      skip_modal_open;       // "Skip the launcher on boot?" confirm
+     bool      pgo_confirm_open;      // SYSTEM → VIDEO → Optimize FMV confirm
+     bool      fmv_timing_confirm_open; // SYSTEM → VIDEO → Apply FMV Timing confirm
+diff --git a/src/recomp_launcher.h b/src/recomp_launcher.h
+index 708c092..08248b8 100644
+--- a/src/recomp_launcher.h
++++ b/src/recomp_launcher.h
+@@ -1721,6 +1721,16 @@ typedef struct RecompLauncherCRomRevision {
+     const char* note;        /* shown when this one is picked; NULL: none */
+ } RecompLauncherCRomRevision;
+ 
++/* An answer to GameInfo.welcome_title. One with a description is drawn as a
++ * card; without one it is a plain button under the cards. */
++#define RECOMP_LAUNCHER_HAS_WELCOME 1
++typedef struct RecompLauncherCWelcomeChoice {
++    const char* title;
++    const char* description;
++    const char* button;
++    int         recommended;
++} RecompLauncherCWelcomeChoice;
++
+ typedef struct RecompLauncherCGameInfo {
+     const char*    name;
+     const char*    region;
+@@ -2447,6 +2457,16 @@ typedef struct RecompLauncherCGameInfo {
+     /* Hide the sample-rate row when a running host cannot safely reopen audio.
+      * Zero preserves the existing console-profile behavior. */
+     int                audio_frequency_locked;
++    /* One question asked over the launcher until it is answered, such as which
++     * preset a new player wants. welcome_choose applies the answer and no
++     * control behind the question works before then. A zero count asks nothing.
++     * Appended for ABI stability; strings and choices are borrowed. */
++    const char*        welcome_title;
++    const char*        welcome_text;
++    const RecompLauncherCWelcomeChoice* welcome_choices;
++    int                welcome_choice_count;
++    void             (*welcome_choose)(void* ctx, int index);
++    void*              welcome_ctx;
+ } RecompLauncherCGameInfo;
+ /* RecompLauncherCGameInfo carries linear_filter_hidden. */
+ #define RECOMP_LAUNCHER_HAS_LINEAR_FILTER_HIDDEN 1

@@ -132,17 +132,21 @@ else()
     endif()
 endif()
 target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
-    src/main.c src/portrait_layout.c src/host_contract.c src/game_rtl.c src/decomp_sprite_queue.c src/decomp_projection.c src/decomp_sprite_submit.c src/course_view.c src/course_sprites.c src/course_pack.c src/course_pack_runtime.c src/dev_start.c src/practice.c src/hole_editor.c src/hole_import.c src/editor_map.c src/editor_export.c src/editor_canvas.c src/editor_parts.c src/editor_course.c src/editor_ui.c src/editor_view.c src/editor_orbit.c src/editor_pointer.c src/editor_pointer_host.c src/practice_draw.c src/replay_format.c src/replay.c src/replay_draw.c src/gen_stubs.c
+    src/main.c src/portrait_layout.c src/host_contract.c src/game_rtl.c src/decomp_sprite_queue.c src/decomp_projection.c src/decomp_sprite_submit.c src/course_view.c src/course_sprites.c src/course_pack.c src/course_pack_runtime.c src/dev_start.c src/practice.c src/hole_editor.c src/hole_import.c src/editor_map.c src/editor_export.c src/editor_canvas.c src/editor_parts.c src/editor_course.c src/editor_ui.c src/editor_view.c src/editor_orbit.c src/editor_pointer.c src/editor_pointer_host.c src/practice_draw.c src/replay_format.c src/replay.c src/replay_draw.c src/casual_rules.c src/hole_retry.c src/audio_tempo.c src/gen_stubs.c
     src/decomp_guest.c src/decomp_player_state.c src/decomp_task_scheduler.c src/decomp_upload_queue.c src/decomp_sprite_finish.c src/decomp_camera_scroll.c src/decomp_enemy_effects.c src/decomp_course_flow.c
     src/decomp_ball_physics.c src/decomp_obstacle.c src/decomp_special_floors.c src/decomp_aim_controls.c
   src/decomp_aim_preview.c src/decomp_frame_core.c src/decomp_math.c src/decomp_script_vm.c src/decomp_sound.c
     src/recovered_entries.c src/flow_points.c
     src/course_camera.c src/course_geometry.c src/course_collision.c src/course_orbit.c src/course_camera_host.c src/course_hud.c
     src/course_orbit_correspondence.c
+    src/course_trajectory.c
+    src/shot_preview.c
+    src/host_haptics.c src/game_haptics.c
+    src/aim_steer.c src/aim_controller.c src/aim_modern_input.c
     src/course_sprite_view.c src/cpu_opponent.c src/cpu_plan.c src/cpu_preview.c src/cpu_seat.c src/cpu_label.c
     src/hd_scaler.c src/hd_tile_source.c src/hd_textures.c src/hd_pack.c src/course_checker.c
     src/course_terrain.c src/hd_image.c src/host_parallel.c src/transitions.c
-    src/rom_region.c src/regional_scenes.c src/netplay.c)
+    src/rom_region.c src/regional_scenes.c src/netplay.c src/kdc_config.c)
 # Recovered units that off-screen runs use too, compiled again without clocks: src/offscreen.h.
 # After a change here, run tools/build_offscreen_names.py. course_flow must stay out: the
 # planner watches PCs that it owns, and only interpreted code can be watched.
@@ -348,7 +352,7 @@ if(NOT ANDROID)
     add_executable(kdc_orbit_gpu_fixture EXCLUDE_FROM_ALL tests/course_orbit_render_test.c
         src/course_camera.c src/course_geometry.c src/course_sprite_view.c src/hd_tile_source.c
         src/hd_scaler.c src/course_checker.c src/course_terrain.c src/hd_image.c src/host_parallel.c
-        src/course_orbit.c src/course_orbit_correspondence.c src/course_hud.c src/course_orbit_gpu.c src/hd_gpu.c)
+        src/course_orbit.c src/course_orbit_correspondence.c src/course_trajectory.c src/course_hud.c src/course_orbit_gpu.c src/hd_gpu.c)
     target_compile_definitions(kdc_orbit_gpu_fixture PRIVATE KDC_TEST_GPU_ORBIT=1)
     if(NOT WIN32)
         target_link_libraries(kdc_orbit_gpu_fixture PRIVATE Threads::Threads)
@@ -376,7 +380,8 @@ FetchContent_Declare(kdc_recomp_ui
 FetchContent_MakeAvailable(kdc_recomp_ui)
 # Built-in providers hide external package management. Android borrows the SDLActivity window.
 set(KDC_UI_PATCHES recomp-ui-builtin-settings.patch recomp-ui-resource-status.patch
-    recomp-ui-resource-clear-status.patch recomp-ui-regional-saves.patch)
+    recomp-ui-resource-clear-status.patch recomp-ui-regional-saves.patch
+    recomp-ui-welcome-choice.patch)
 if(ANDROID)
     list(APPEND KDC_UI_PATCHES recomp-ui-android-launcher.patch)
 endif()

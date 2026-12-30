@@ -1,0 +1,25 @@
+{
+  "frames": 3000,
+  "events": [
+    {"frame": 320, "count": 2, "button": "start"},
+    {"frame": 430, "count": 2, "button": "down"},
+    {"frame": 500, "count": 2, "button": "a"},
+    {"frame": 640, "count": 2, "button": "a"},
+    {"frame": 800, "count": 2, "button": "a"},
+    {"frame": 1000, "count": 2, "button": "a"},
+    {"frame": 1200, "count": 2, "button": "a"},
+    {"frame": 1400, "count": 2, "button": "a"},
+    {"frame": 1600, "count": 2, "button": "down"},
+    {"frame": 1640, "count": 2, "button": "down"},
+    {"frame": 1680, "count": 2, "button": "down"},
+    {"frame": 1720, "count": 2, "button": "a"},
+    {"frame": 2300, "count": 2, "button": "a"},
+    {"frame": 2360, "count": 2, "button": "a"}
+  ],
+  "capture_from": 2300,
+  "haptics_log": true,
+  "preferences": {"kdc-settings.ini": "version = 1\nrumble = 100\nscreen_shake = standard\n"},
+  "checks": [
+    {"label": "Player 2 is on turn", "frame": 2682, "offset": "0x1803", "equals": 2}
+  ]
+}

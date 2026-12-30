@@ -26,6 +26,9 @@ static struct {
     float wheel_x, wheel_y;
     char text[16];
     char path[1024];
+    bool play;
+    unsigned play_buttons;
+    float play_wheel;
 } pending;
 
 static void Append(const char *text)
@@ -96,6 +99,20 @@ static bool Receive(const SDL_Event *event)
     }
 }
 
+/* Clicks and the wheel while the mouse aims. A touch is for the controls on the screen. */
+static bool ReceivePlay(const SDL_Event *event)
+{
+    if (event->type == SDL_MOUSEWHEEL && !(SDL_GetModState() & KMOD_CTRL)) {
+        pending.play_wheel += event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event->wheel.y : event->wheel.y;
+        return false;
+    }
+    if (event->type == SDL_MOUSEBUTTONDOWN && event->button.which != SDL_TOUCH_MOUSEID) {
+        pending.play_buttons |= ButtonBit(event->button.button);
+        return false;
+    }
+    return true;
+}
+
 #if SNESRECOMP_SDL3
 static bool SDLCALL EditorEventFilter(void *unused, SDL_Event *event)
 #else
@@ -104,7 +121,7 @@ static int SDLCALL EditorEventFilter(void *unused, SDL_Event *event)
 {
     (void)unused;
     SDL_AtomicLock(&pending.lock);
-    bool keep = !pending.editor || Receive(event);
+    bool keep = pending.editor ? Receive(event) : !pending.play || ReceivePlay(event);
     SDL_AtomicUnlock(&pending.lock);
     return keep;
 }
@@ -451,4 +468,48 @@ void KdcEditorPointerSample(void)
         input.stick_y = Stick(pad.right_y);
     }
     KdcPracticeEditorInput(&input);
+}
+
+bool KdcPlayPointerSample(bool wanted, KdcPlayPointer *pointer)
+{
+    static float wheel;            /* part of a notch, from a smooth wheel */
+    static bool cursor;
+    *pointer = (KdcPlayPointer){0};
+    if (!g_window) return false;
+    SDL_AtomicLock(&pending.lock);
+    pending.play = wanted;
+    pointer->buttons = pending.play_buttons;
+    wheel += pending.play_wheel;
+    pending.play_buttons = 0;
+    pending.play_wheel = 0;
+    SDL_AtomicUnlock(&pending.lock);
+    if (wanted != cursor) {
+        /* A full screen hides the cursor; a mouse that aims needs it. */
+        snesrecomp_sdl_show_cursor(wanted || !(SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN));
+        cursor = wanted;
+    }
+    if (!wanted) { wheel = 0; return false; }
+    pointer->wheel = (int)wheel;
+    wheel -= (float)pointer->wheel;
+
+    int window_width = 0, window_height = 0;
+    SDL_GetWindowSize(g_window, &window_width, &window_height);
+    float x, y;
+#if SNESRECOMP_SDL3
+    SDL_MouseButtonFlags buttons = SDL_GetMouseState(&x, &y);
+#else
+    int ix = 0, iy = 0;
+    Uint32 buttons = SDL_GetMouseState(&ix, &iy);
+    x = (float)ix;
+    y = (float)iy;
+#endif
+    for (unsigned button = 1; button <= 3; ++button)
+        if (buttons & SDL_BUTTON_MASK(button)) pointer->buttons |= ButtonBit(button);
+    const int width = snesrecomp_desktop_frame_width(), height = snesrecomp_desktop_frame_height();
+    SnesDisplayViewport viewport;
+    Viewport(width, height, window_width, window_height, &viewport);
+    const bool inside = KdcEditorPointerFromViewport(x, y, width, height, &viewport, &pointer->x, &pointer->y);
+    pointer->present = inside && (pointer->buttons || SDL_GetMouseFocus() == g_window);
+    if (!inside) pointer->buttons = 0;     /* a click on the border is no shot */
+    return true;
 }

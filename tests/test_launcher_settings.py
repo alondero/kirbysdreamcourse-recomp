@@ -82,8 +82,8 @@ def synthetic_gdc_ips():
 class LauncherSettingsTest(NativeTest):
     def build_settings(self, directory, test, flags):
         ui = self.launcher_ui()
-        return self.build(directory, test, 'src/launcher_settings.c', 'src/course_pack.c',
-                          'src/hd_pack.c', ui / 'src/common/sha256.c', 'runner/sha256.c',
+        return self.build(directory, test, 'src/launcher_settings.c', 'src/kdc_config.c',
+                          'src/course_pack.c', 'src/hd_pack.c', ui / 'src/common/sha256.c', 'runner/sha256.c',
                           includes=[ui / 'src'], flags=flags)
 
     def test_enhancement_layout(self):
@@ -124,13 +124,20 @@ class LauncherSettingsTest(NativeTest):
                     result = subprocess.run(args, capture_output=True, text=True, cwd=directory, env=env)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertIn('Invalid HD interface pack.', result.stderr)
-                    self.assertEqual((Path(directory) / 'kdc-widescreen.cfg').read_text().strip(), '21:9')
-                    self.assertEqual((Path(directory) / 'kdc-hd.cfg').read_text().strip(), '0')
-                    pack_config = case / 'kdc-hd-ui.cfg'
-                    self.assertEqual(pack_config.read_text(encoding='utf-8'), '1\ninterface é.pack')
-                    self.assertEqual((Path(directory) / 'kdc-transitions.cfg').read_text().strip(), '1')
-                    self.assertEqual((Path(directory) / 'kdc-courses.cfg').read_text().strip(), '1')
-                    self.assertEqual((Path(directory) / 'kdc-replays.cfg').read_text().strip(), '1 0')
+                    settings = case / 'kdc-settings.ini'
+
+                    def saved(*lines):
+                        text = settings.read_text(encoding='utf-8').splitlines()
+                        for line in lines:
+                            self.assertIn(line, text)
+
+                    saved('version = 1', 'widescreen_ratio = 21:9', 'hud = edges', 'hd_textures = off',
+                          'smooth_presentation = on', 'presentation_rate = 144', 'orbit_camera = on',
+                          'faster_transitions = on', 'extra_courses = on', 'record_replays = on',
+                          'practice_ghost = off', 'interface_pack_enabled = on',
+                          'interface_pack = interface é.pack', 'regional_scenes = on',
+                          'title_screen = usa', 'idle_intro = japan')
+                    self.assertEqual([p.name for p in case.glob('kdc-*')], ['kdc-settings.ini'])
                     rom.write_bytes(data)
                     reloaded = subprocess.run(args + ['reload', 'check'], capture_output=True,
                                               text=True, cwd=directory, env=env)
@@ -138,24 +145,15 @@ class LauncherSettingsTest(NativeTest):
                     cleared = subprocess.run(args + ['clear', 'check'], capture_output=True,
                                              text=True, cwd=directory, env=env)
                     self.assertEqual(cleared.returncode, 0, cleared.stdout + cleared.stderr)
-                    self.assertEqual(pack_config.read_bytes(), b'1\n')
-                    # Exercise the override on an install with no pack settings.
-                    pack_config.unlink()
+                    saved('interface_pack = ')
+                    # Exercise the override on an install that names no pack.
+                    settings.write_text(settings.read_text(encoding='utf-8').replace(
+                        'interface_pack = \n', ''), encoding='utf-8')
                     overridden = subprocess.run(args + ['override', 'check'], capture_output=True,
                                                 text=True, cwd=directory,
                                                 env={**env, 'KDC_HD_PACK': 'interface é.pack'})
                     self.assertEqual(overridden.returncode, 0, overridden.stdout + overridden.stderr)
-                    pack_config.unlink()
-                    (Path(directory) / 'kdc-courses.cfg').unlink()
-                    (Path(directory) / 'kdc-transitions.cfg').unlink()
-                    (Path(directory) / 'kdc-replays.cfg').unlink()
-                    (Path(directory) / 'kdc-regions.cfg').unlink()
-                    (Path(directory) / 'kdc-widescreen.cfg').unlink()
-                    self.assertEqual((Path(directory) / 'kdc-hud.cfg').read_text().strip(), 'edges')
-                    (Path(directory) / 'kdc-hud.cfg').unlink()
-                    self.assertEqual((Path(directory) / 'kdc-presentation.cfg').read_text().strip(), '1 144')
-                    (Path(directory) / 'kdc-presentation.cfg').unlink()
-                    (Path(directory) / 'kdc-hd.cfg').unlink()
+                    settings.unlink()
                     # A wrong expected hash must fail even in a release build.
                     args[2] = '0' * 64
                     result = subprocess.run(args, capture_output=True, text=True, cwd=directory)
@@ -171,3 +169,91 @@ class LauncherSettingsTest(NativeTest):
                     self.assertIn('Launcher feature settings were not applied:', result.stderr)
                     self.assertIn('supported headerless', result.stderr)
                     rom.write_bytes(data)
+                    settings.unlink(missing_ok=True)
+
+    LEGACY = {
+        'kdc-hd.cfg': '1\n', 'kdc-presentation.cfg': '1 144\n', 'kdc-widescreen.cfg': '21:9\n',
+        'kdc-hud.cfg': 'edges\r\n', 'kdc-transitions.cfg': '1\n', 'kdc-replays.cfg': '1 1\n',
+        'kdc-camera.cfg': '0\n', 'kdc-courses.cfg': '1\nmy course.ips\n',
+        'kdc-hd-ui.cfg': '0\ninterface é.pack', 'kdc-regions.cfg': '1 1 2\nbowl.sfc',
+    }
+
+    def test_settings_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = self.build_settings(directory, 'kdc_config_test', [])
+            clean = {k: v for k, v in os.environ.items() if not k.upper().startswith('KDC_HD')}
+
+            def run(mode, *args, files=(), name=None):
+                case = root / (name or mode)
+                case.mkdir()
+                for file, text in dict(files).items():
+                    (case / file).write_bytes(text if isinstance(text, bytes) else text.encode())
+                result = subprocess.run([str(executable), mode, *args], capture_output=True,
+                                        text=True, cwd=case, env=clean)
+                self.assertEqual(result.returncode, 0, f'{mode} {name}: {result.stdout}{result.stderr}')
+                self.assertFalse(list(case.glob('kdc-settings.ini.*')), 'temporary file left behind')
+                return case, result.stderr
+
+            # Reading settings nobody made writes nothing.
+            case, _ = run('defaults')
+            self.assertEqual(list(case.iterdir()), [])
+            run('presets')
+            run('override')
+
+            ini = 'kdc-settings.ini'
+            for name, text in {
+                    'empty': b'', 'binary': bytes(range(256)) * 8, 'huge': b'version = 1\n' * 9000,
+                    'no-version': b'hd_textures = on\nrumble = 100\n',
+                    'bad-version': b'version = one\nhd_textures = on\n'}.items():
+                _, log = run('damaged', files={ini: text}, name=name)
+                self.assertIn('using the defaults', log)
+            _, log = run('damaged', files={ini: 'version = 1\nhd_textures = maybe\nrumble = 33\n'
+                                                'not a setting\n= on\nfuture_option = 7\nhd_textures = o'},
+                         name='unknown-and-cut-short')
+            self.assertEqual(log, '')
+            _, log = run('partial', files={ini: '\ufeffversion = 1\r\n# note\r\n[picture]\r\n'
+                                                '  hd_textures=on  \r\nsmooth_presentation = 2\r\n'
+                                                'presentation_rate = 120\r\nfuture = 1\r\nrumble = -1\r\n'
+                                                'course_pack = a = b.ips\r\ncasual_mode = o'})
+            self.assertEqual(log, '')
+
+            # Older files are read once. Without them the new file still holds everything.
+            case, _ = run('migrated', *self.LEGACY, files=self.LEGACY)
+            self.assertEqual([p.name for p in case.iterdir()], [ini])
+            # They also stop counting once the new file exists.
+            case, _ = run('migrated', files=self.LEGACY, name='migrated-kept')
+            for name, text in self.LEGACY.items():
+                self.assertEqual((case / name).read_bytes(), text.encode(), 'an older file was changed')
+            run('defaults', files={'notes.txt': 'kdc'}, name='unrelated-files')
+            run('damaged', files={**self.LEGACY, ini: 'version = 1\n'}, name='new-file-wins')
+
+            case, _ = run('save', '1')
+            text = (case / ini).read_text(encoding='utf-8')
+            self.assertIn('version = 1\n', text)
+            self.assertIn('rumble = 50\n', text)
+            if os.name != 'nt' and os.geteuid():
+                locked = root / 'locked'
+                locked.mkdir()
+                (locked / ini).write_text('version = 1\nrumble = 25\n')
+                locked.chmod(0o555)
+                try:
+                    result = subprocess.run([str(executable), 'save', '0'], cwd=locked,
+                                            capture_output=True, text=True)
+                finally:
+                    locked.chmod(0o755)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((locked / ini).read_text(), 'version = 1\nrumble = 25\n')
+            # A directory in the file's place cannot be replaced by a rename.
+            blocked = root / 'blocked'
+            (blocked / ini / 'inside').mkdir(parents=True)
+            result = subprocess.run([str(executable), 'save', '0'], cwd=blocked,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual([p.name for p in blocked.iterdir()], [ini])
+
+            rom = root / 'synthetic.sfc'
+            data = bytes(1048576)
+            rom.write_bytes(data)
+            case, _ = run('launcher', str(rom), hashlib.sha256(data).hexdigest())
+            self.assertIn('preset = modern\n', (case / ini).read_text())
