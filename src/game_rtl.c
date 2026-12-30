@@ -32,6 +32,7 @@
  * title-specific drivers.
  */
 
+#include "aim_modern_input.h"
 #include "game_rtl.h"
 #include "decomp_scene_memory.h"
 
@@ -117,6 +118,7 @@ static void InitializeUsaHooks(void)
     KdcCpuInitialize();
     KdcShotPreviewInitialize();
     KdcGameHapticsInitialize();
+    KdcAimInputInitialize();
     KdcTransitionsInitialize();
     KdcReplayInitialize();
     KdcHoleRetryInitialize();
@@ -296,6 +298,7 @@ void GameSessionReset(void)
     KdcHoleRetryForget();
     KdcShotPreviewReset();
     KdcHapticsReset();
+    KdcAimInputReset();
 }
 
 static bool GameFrameBegin(uint32_t *inputs)
@@ -306,6 +309,7 @@ static bool GameFrameBegin(uint32_t *inputs)
     if (!KdcReplayFrameBegin(inputs, &handled_practice)) return false;
     if (!handled_practice) KdcHoleRetryFrameBegin(inputs);
     if (!handled_practice && !KdcPracticeFrame(inputs)) return false;
+    if (!handled_practice) KdcAimInputFrame(inputs);
     KdcReplayRecordInput(*inputs);
     return true;
 }

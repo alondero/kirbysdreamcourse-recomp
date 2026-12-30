@@ -9,12 +9,27 @@ diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
    bool analog_blocked;
  } GamepadInfo;
  
-@@ -5529,9 +5530,34 @@
+@@ -3053,9 +3054,12 @@
+   (void)ctx;
+   PollKeyboardControls(snesrecomp_sdl_get_keyboard_state());
+   const unsigned player = snes_netplay_input_player() == 1 ? 1 : 0;
+-  return (uint16_t)snes_savestate_menu_filter_guest_input(
++  uint16_t pad = (uint16_t)snes_savestate_menu_filter_guest_input(
+       (((g_input_state | g_pad_buttons) >> (player * 12)) |
+        g_gamepad[player].axis_buttons) & 0x0fffu);
++  if (g_game->netplay_local_pad && !snes_savestate_menu_is_open())
++    pad = g_game->netplay_local_pad(player, pad) & 0x0fffu;
++  return pad;
+ }
+ 
+ static void netplay_poll_events(void *ctx, int *want_soft_exit) {
+@@ -5529,9 +5533,35 @@
    out->right_y = gi->right_axis_y;
    out->right_stick = (gi->modifiers & (1u << kGamepadBtn_R3)) != 0 &&
                       !gi->last_cmd[kGamepadBtn_R3];
 +  out->left_x = gi->last_axis_x;
 +  out->left_y = gi->last_axis_y;
++  out->left_buttons = (uint16_t)(gi->axis_buttons & ~((g_input_state | g_pad_buttons) >> (seat * 12)));
 +  out->left_trigger = gi->last_cmd[kGamepadBtn_L2] ? 0 : gi->left_trigger;
 +  out->right_trigger = gi->last_cmd[kGamepadBtn_R2] ? 0 : gi->right_trigger;
    return 1;
@@ -44,7 +59,7 @@ diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
  /* [Sound] Volume (0..100) -> the mixer. The launcher's slider, the keys and
   * config.ini all speak percent; only the mixer sees 0..128. */
  static void ApplyVolume(void) {
-@@ -5599,6 +5625,7 @@
+@@ -5599,6 +5629,7 @@
      }
      gi->axis_buttons = buttons;
    } else if ((axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
@@ -55,12 +70,22 @@ diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
 diff --git a/runner/src/desktop/host_main.h b/runner/src/desktop/host_main.h
 --- a/runner/src/desktop/host_main.h
 +++ b/runner/src/desktop/host_main.h
-@@ -285,10 +285,16 @@
+@@ -118,6 +118,8 @@
+   void (*on_reset)(void);
+   /* Immediately before RtlRunFrame. */
+   void (*before_run_frame)(void);
++  /* Netplay: the buttons of the local player before they are sent; returns those to send. */
++  uint16_t (*netplay_local_pad)(unsigned player, uint16_t pad);
+   /* Immediately after RtlRunFrame (guest state is at a frame boundary). */
+   void (*after_run_frame)(const SnesDesktopHostFrameStats *stats);
+   /* Return nonzero while the guest is in a phase whose wall-time debt the
+@@ -285,10 +287,17 @@
  typedef struct SnesDesktopAnalogInput {
    int16_t right_x, right_y;
    int right_stick;
 +  int16_t left_x, left_y;            /* also turned into directions for the guest */
 +  int16_t left_trigger, right_trigger; /* 0 to 32767; 0 while bound to a command */
++  uint16_t left_buttons;             /* directions of the guest's pad that only this stick holds */
  } SnesDesktopAnalogInput;
  int snesrecomp_desktop_input_active(void);
  int snesrecomp_desktop_analog_input(int seat, SnesDesktopAnalogInput *out);

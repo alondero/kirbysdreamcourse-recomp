@@ -1522,6 +1522,7 @@ static RecompReturn BossFramePoseTurning(CpuState *cpu) {
 
 /* $81:A93A */
 static RecompReturn BossFrameNext(CpuState *cpu) {
+    KDC_FLOW_POINT(cpu, 0xa93a);
     LdaAbs(cpu, 0xa93a, MINION_HIT_BALL);
     OraAbs(cpu, 0xa93d, MINION_HIT_BALL_SECOND);
     OraAbs(cpu, 0xa940, BOSS_WON);

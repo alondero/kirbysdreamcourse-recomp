@@ -26,7 +26,8 @@ order. Then `HoleRun` repeats:
    negative when it was cancelled.
 4. Save the return points, `ShotBallPrepare`, and run the shot.
 5. A ball in the cup ends the hole. A ball off the course goes back to its return point; one player loses all energy
-   and a life. No energy costs a life for one player and a turn for two.
+   and a life. No energy costs a life for one player and a turn for two. [Casual mode](casual-rules.md) can
+   keep the last of both.
 
 `HoleFinished` shows the cup, stores the score in the file, counts rewards (`HoleRewardsCount`) and loads the next
 hole. After the eighth come the card with the total, the ceremony and the records.

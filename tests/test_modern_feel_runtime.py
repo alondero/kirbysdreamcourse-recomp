@@ -1,6 +1,6 @@
 """Opt-in checks of the modern options in the running game: set KDC_TEST_MODERN=1.
 
-Every run is headless and compares memory, saves, pictures and logs; see docs/scenarios.md."""
+Every run is headless and compares memory, saves, pictures and logs; see docs/gameplay-verification.md."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -269,6 +269,47 @@ class ModernFeelTest(unittest.TestCase):
         self.assertEqual(height, 896)
         for line in modern.log.splitlines():
             self.assertNotRegex(line.lower(), r'\b(warning|error)\b')
+
+    # The stick and the mouse
+
+    def test_modern_aiming_is_recorded_as_buttons(self):
+        """Stick and clicks in a turned view; another process without the option plays them back."""
+        stick, mouse = self.play(('aim-stick',), ('aim-mouse',))
+        self.passed(stick, mouse)
+        self.assertEqual(mouse.pixels()[0], (342, 224))
+        for run, native in ((stick, '1'), (stick, '0'), (mouse, '1'), (mouse, '0')):
+            with self.subTest(native=native), tempfile.TemporaryDirectory() as fresh:
+                shutil.copyfile(run.directory / 'config.initial.ini', Path(fresh) / 'config.ini')
+                (Path(fresh) / 'kdc-settings.ini').write_text('version = 1\nmodern_aim = off\n')
+                command = run.result['command']
+                rom = command[command.index('--rom') + 1]
+                program = Path(fresh) / Path(command[0]).name
+                shutil.copy2(command[0], program)
+                environment = {name: value for name, value in os.environ.items()
+                               if not name.startswith(('KDC_', 'SNESRECOMP_'))}
+                # A recording needs the sound timing that it was made with; not the scripts.
+                environment |= {name: value for name, value in run.result['environment'].items()
+                                if name.startswith('SNESRECOMP_APU_')}
+                environment |= {'SDL_AUDIODRIVER': 'dummy', 'SDL_VIDEODRIVER': 'dummy',
+                                'SNESRECOMP_RUN_FRAMES': '3000', 'SNESRECOMP_LLE_BOUNCE': native}
+                done = subprocess.run([str(program), '--no-launcher', '--rom', rom, '--replay-play',
+                                       str(run.directory / 'run.kdcreplay'), '--replay-exit-on-end'],
+                                      cwd=fresh, env=environment, timeout=120, capture_output=True,
+                                      text=True, errors='replace')
+                self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+                self.assertIn('Replay: playing', done.stderr)
+                self.assertNotIn('MISMATCH', done.stderr)
+
+    def test_modern_aiming_without_its_input_changes_nothing(self):
+        """Buttons play as ever: with the option off and the script there, and on with idle hands."""
+        plain, off, on = self.play(
+            ('aim-controls', ''),
+            ('aim-controls', '', (), {'aim_script': str(ROOT / 'scenarios/aim-mouse.aim')}),
+            ('aim-controls', 'modern_aim = on\n'))
+        self.passed(plain, off, on)
+        self.assertEqual(plain.state, off.state)
+        self.assertEqual(plain.pixels(), off.pixels())
+        self.assertEqual(plain.state, on.state)
 
     # The original game
 

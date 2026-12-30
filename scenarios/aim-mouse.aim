@@ -1,0 +1,9 @@
+# Point to the upper left of the ball, then click through: aim, spin, power.
+700 mouse 199 112
+705 mouse 131 60
+730 button left 1
+733 button left 0
+800 button left 1
+803 button left 0
+830 button left 1
+833 button left 0

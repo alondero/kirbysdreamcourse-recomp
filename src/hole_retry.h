@@ -5,8 +5,7 @@
  *
  * When the first turn of a hole begins, the whole console is copied to memory. A retry puts
  * it back, so strokes, energy, foes and the random numbers are as they were. It is offered
- * as RETRY HOLE in the game's own menu (Start while aiming) and on a key and button chord,
- * for one player. */
+ * as RETRY HOLE in the game's own menu (Start while aiming) and on a key, for one player. */
 
 #include <stdbool.h>
 #include <stdint.h>

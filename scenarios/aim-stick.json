@@ -1,0 +1,13 @@
+{
+  "frames": 800,
+  "dev_hole": "normal:1:1",
+  "camera_script": "quarter-turn.camera",
+  "aim_script": "aim-stick.aim",
+  "replay_record": 230,
+  "preferences": {"kdc-settings.ini": "version = 1\norbit_camera = on\nmodern_aim = on\n"},
+  "checks": [
+    {"label": "Aim untouched before the stick", "frame": 698, "offset": "0xd9b4", "equals": 0},
+    {"label": "Aim at the right of the screen", "frame": 740, "offset": "0xd9b4", "min": 134, "max": 136},
+    {"label": "Aim rests there", "frame": 799, "offset": "0xd9b4", "min": 134, "max": 136}
+  ]
+}

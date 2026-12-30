@@ -27,6 +27,15 @@ void KdcCameraStep(KdcCourseCamera *camera, int horizontal, int vertical,
     camera->zoom = fmax(0.25, fmin(4.0, camera->zoom * exp2(-y * seconds)));
 }
 
+void KdcCameraDrag(KdcCourseCamera *camera, double pixels, double width, int notches)
+{
+    if (!(width > 0) || !isfinite(pixels) || (!pixels && !notches)) return;
+    camera->active = true;
+    /* The course follows the hand; across the picture is half a turn. */
+    camera->yaw = remainder(camera->yaw - pixels / width * pi, 2 * pi);
+    camera->zoom = fmax(0.25, fmin(4.0, camera->zoom * exp2(notches / 6.0)));
+}
+
 /* Rotate a horizontal cell offset into screen-aligned (horizontal, depth)
  * pixels of the original projection. */
 static void Rotate(const KdcCourseCamera *camera, double x, double y,

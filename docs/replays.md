@@ -19,6 +19,8 @@ snapshot machinery and must never mix.
 - **Manual**: press **Ctrl+Shift+R** (or **X** on the practice pause panel)
   to arm recording of the next hole; press again before the hole starts to
   disarm. Pressing it mid-recording stops and saves what exists.
+- [Modern aiming](modern-aiming.md) is recorded as the buttons it presses, so its
+  replays need nothing special.
 - **Command line**: `--replay-record PATH` records the next hole to `PATH`.
   Add `--replay-course` to record a full course across scorecards instead of
   stopping after one hole, and `--replay-overwrite` to replace an existing
@@ -160,7 +162,11 @@ i16, hole index u16) and finally the 32-byte SHA-256 of everything before
 it.
 
 Flags: bit 0 completed, bit 1 has pack, bit 2 compressed checkpoint, bit 3
-course run, bit 4 two player. Unknown flag bits, version mismatches,
+course run, bit 4 two player, bit 5 casual mode, bit 6 hold to keep ability, bit 7
+the hole was retried, bit 8 true physics preview, bit 9 the hole's menu offers a
+retry. Bits 5–8 are the assists; playback uses the rules of the recording, not the
+player's. A replay with any of bits 5–9 is refused by builds that do not know them.
+Unknown flag bits, version mismatches,
 out-of-range counts and size mismatches are format errors; a SHA-256
 mismatch is an integrity error. Maximums: 1024 bytes of modset, 8192 bytes
 of SRAM, 2 MiB checkpoint, 108000 frames, 256 digests, 16384 ghost samples.

@@ -1,0 +1,15 @@
+{
+  "frames": 1200,
+  "dev_hole": "normal:1:1",
+  "widescreen": true,
+  "camera_script": "quarter-turn.camera",
+  "aim_script": "aim-mouse.aim",
+  "screenshot": 728,
+  "replay_record": 620,
+  "preferences": {"kdc-settings.ini": "version = 1\nwidescreen_ratio = 16:9\norbit_camera = on\nmodern_aim = on\n"},
+  "checks": [
+    {"label": "Aim at the pointer", "frame": 790, "offset": "0xd9b4", "min": 245, "max": 247},
+    {"label": "Aim kept for the shot", "frame": 900, "offset": "0xd9b4", "min": 245, "max": 247},
+    {"label": "One stroke", "frame": 1199, "offset": "0x6a64", "equals": 1}
+  ]
+}

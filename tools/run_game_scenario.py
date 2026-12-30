@@ -46,7 +46,8 @@ def load_scenario(path):
     fixtures = ('recording', 'host_script', 'initial_sram', 'course_pack', 'camera_script', 'aim_script')
     fields(scenario, 'scenario', ('frames',), (
         'dev_hole', 'dev_two_player', 'events', 'capture_from', 'capture_to', 'screenshot',
-        'checks', 'preferences', 'widescreen', 'orbit_sprite_log', 'apu_state_log', 'trajectory_dump', 'haptics_log', *fixtures,
+        'checks', 'preferences', 'widescreen', 'orbit_sprite_log', 'apu_state_log', 'trajectory_dump', 'haptics_log',
+        'replay_record', *fixtures,
     ))
     frames = integer(scenario['frames'], 'frames', 1, 2**31 - 1)
     dev_hole = scenario.get('dev_hole')
@@ -65,6 +66,9 @@ def load_scenario(path):
     for name in ('widescreen', 'orbit_sprite_log', 'apu_state_log', 'trajectory_dump', 'haptics_log'):
         if name in scenario and type(scenario[name]) is not bool:
             raise ValueError(f'{name} must be a boolean')
+
+    if 'replay_record' in scenario:
+        integer(scenario['replay_record'], 'replay_record', 1, frames)
 
     checks = scenario.setdefault('checks', [])
     if not isinstance(checks, list):
@@ -176,6 +180,9 @@ def stage_run(scenario, args, output, result):
         managed['KDC_TRAJECTORY_DUMP'] = str(output / 'trajectory.jsonl')
     if scenario.get('haptics_log'):
         managed['KDC_HAPTICS_LOG'] = str(output / 'haptics.jsonl')
+    if 'replay_record' in scenario:
+        command += ['--replay-record', str(output / 'run.kdcreplay'),
+                    '--replay-record-frames', str(scenario['replay_record'])]
     if scenario.get('orbit_sprite_log'):
         managed['KDC_ORBIT_SPRITE_LOG'] = str(output / 'orbit-sprites.log')
     if scenario.get('apu_state_log'):
@@ -271,6 +278,10 @@ def inspect_run(scenario, output, result, sram, event_count):
         failures.append('host did not report loading the host script')
     if 'camera_script' in scenario and 'Camera script unavailable or invalid' in log:
         failures.append('host rejected the camera script')
+    if 'aim_script' in scenario and 'Aim script unavailable or invalid' in log:
+        failures.append('host rejected the aim script')
+    if 'replay_record' in scenario and not (output / 'run.kdcreplay').is_file():
+        failures.append('host did not save the recording')
     if scenario.get('orbit_sprite_log'):
         sprites = output / 'orbit-sprites.log'
         if sprites.is_file() and sprites.stat().st_size:

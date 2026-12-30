@@ -28,6 +28,7 @@ extern uint8_t g_ram[0x20000];
 enum {
     GUIDE_MOTION = 0x20000,          /* motion_id of the guide's points and markers */
     RIBBON_CYCLE = 72,               /* frames between two highlights of the ribbon */
+    CENTERING_FRAMES = 20,
 };
 enum { TASK_BALL_STANCE = 0x1a };    /* type of the task that draws the ball before a shot */
 
@@ -64,6 +65,9 @@ static bool ribbon;
 static unsigned ribbon_tick;
 static KdcOrbitPrediction *prediction;
 static KdcOrbitShake *shaking;
+/* The ball in the middle, while the mouse aims: 0 the original framing to 1. */
+static bool can_center, centered;
+static double centering;
 
 void KdcOrbitConfigure(bool enabled, bool controls)
 {
@@ -82,8 +86,14 @@ void KdcOrbitConfigureRibbon(bool enabled, KdcOrbitPrediction *predict)
 }
 
 /* Something presents the course even with the camera at rest. */
-static bool AlwaysComposes(void) { return high_refresh || ribbon || shaking; }
+static bool AlwaysComposes(void) { return high_refresh || ribbon || shaking || can_center; }
 
+void KdcOrbitConfigureCentering(bool possible, bool now)
+{
+    if (possible != can_center) KdcOrbitReset();
+    can_center = possible;
+    centered = possible && now;
+}
 void KdcOrbitConfigureShake(KdcOrbitShake *shake)
 {
     if (!shake != !shaking) KdcOrbitReset();
@@ -279,10 +289,17 @@ static double BallHeight(unsigned player)
             KdcReadWord(g_ram, PLAYER_Z_FRACTION + player)) / 23170.0;
 }
 
+void KdcOrbitDrag(double pixels, int width, int notches, bool reset)
+{
+    if (reset) KdcOrbitInput(0, 0, true);
+    else if (camera.zoom > 0) KdcCameraDrag(&camera, pixels, width, notches);
+}
+
 void KdcOrbitInput(int horizontal, int vertical, bool reset)
 {
     prepared_geometry_valid = false;
     ribbon_tick = (ribbon_tick + 1) % RIBBON_CYCLE;
+    centering = fmax(0, fmin(1, centering + (centered ? 1.0 : -1.0) / CENTERING_FRAMES));
     if (!g_snes || !g_snes->ppu || !KdcHasCourseTerrain(g_snes->ppu, g_ram)) {
         KdcOrbitReset();
         return;
@@ -2021,7 +2038,8 @@ static KdcCourseCamera ViewCamera(Render *render)
      * exactly the native framing. */
     double ball_x = BallCoordinate(focus_player, PLAYER_X_FRACTION);
     double ball_y = BallCoordinate(focus_player, PLAYER_Y_FRACTION);
-    double lead = fmax(0, cos(view.yaw)) * fmin(1, view.zoom);
+    double lead = fmax(0, cos(view.yaw)) * fmin(1, view.zoom) *
+        (1 - centering * centering * (3 - 2 * centering));
     view.target_x = ball_x + pan_x;
     view.target_y = ball_y + pan_y;
     view.target_z = focus_height;
@@ -2167,6 +2185,37 @@ static void TakeTrajectory(KdcTrajectory *out)
         if (sprite_buffer[i].motion_id >> 13 != GUIDE_MOTION >> 13)
             sprite_buffer[kept++] = sprite_buffer[i];
     sprite_count = kept;
+}
+
+bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, double ball[3])
+{
+    if (!g_snes || !g_snes->ppu || !g_snes->cart || width < 1 || height < 1 ||
+        !KdcHasCourseTerrain(g_snes->ppu, g_ram)) return false;
+    const unsigned player = KdcReadWord(g_ram, TURN_PLAYER);
+    Render render = {.width = width, .height = height, .ppu = g_snes->ppu};
+    if (player > 2 || (player & 1) ||
+        !KdcCourseGeometryInit(&render.geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
+                               g_snes->cart->romImageSize)) return false;
+    ball[0] = BallCoordinate(player, PLAYER_X_FRACTION);
+    ball[1] = BallCoordinate(player, PLAYER_Y_FRACTION);
+    ball[2] = BallHeight(player);
+    /* A camera that never moved is not kept up to date: the original view, about the ball. */
+    const KdcCourseCamera moved = camera;
+    const unsigned followed = focus_player;
+    const double height_followed = focus_height;
+    if (!camera.active) KdcCameraReset(&camera);
+    if (!camera.active || !focus_ready || focus_player != player) {
+        focus_player = player;
+        focus_height = ball[2];
+    }
+    const double framing = centering;
+    if (center) centering = 1;
+    *view = ViewCamera(&render);
+    centering = framing;
+    camera = moved;
+    focus_player = followed;
+    focus_height = height_followed;
+    return true;
 }
 
 void KdcOrbitCapture(unsigned frame, int width, int height)

@@ -25,6 +25,7 @@
  * complete list of hooks and what each is for.
  */
 
+#include "aim_modern_input.h"
 #include "host_main.h"
 #include "common_rtl.h"
 #include "game_rtl.h"
@@ -342,6 +343,7 @@ static void BeforePresentationFrame(void)
     KdcEditorPointerSample();
     KdcReplayHostSample();
     KdcHoleRetryHostSample();
+    KdcAimInputSample();
 #ifdef __ANDROID__
     /* Direct editor touches need the SDL surface unobstructed; ordinary play
      * keeps the virtual controller. */
@@ -356,8 +358,10 @@ static void BeforePresentationFrame(void)
     const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
     KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
     KdcGameHapticsConfigure();
+    KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
     if (KdcOrbitEnabled()) KdcOrbitBeforeFrame();
-    else if (KdcHighRefreshEnabled() || ribbon || KdcSettingsCurrent()->screen_shake)
+    else if (KdcHighRefreshEnabled() || ribbon || KdcSettingsCurrent()->screen_shake ||
+             KdcAimInputCenters())
         KdcOrbitInput(0, 0, false);
     else KdcOrbitReset();
 }
@@ -514,6 +518,7 @@ static const SnesDesktopHostGame kGameHost = {
     .compute_viewport    = ComputeAndroidViewport,
 #endif
     .before_run_frame    = BeforePresentationFrame,
+    .netplay_local_pad   = KdcAimInputNetplay,
     .end_sim_frame       = CapturePresentation,
     .presentation_hz     = PresentationHz,
     .frame_speed         = FrameSpeed,
