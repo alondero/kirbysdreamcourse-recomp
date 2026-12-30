@@ -3,6 +3,7 @@
 #include "practice.h"
 #include "dev_start.h"
 #include "cpu_state.h"
+#include "decomp_scene_memory.h"
 #include "flow_points.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,21 +32,21 @@ static bool OrdinarySession(void)
 static void Observe(CpuState *cpu, uint32_t pc)
 {
     switch (pc & 0x7fffff) {
-    case 0x00f120: /* Return to title. */
+    case KDC_SITE(KdcFlowEnterTitle): /* Return to title. */
         KdcTransitionsReset();
         break;
-    case 0x00f1df: /* Ordinary new-game initialization has completed. */
+    case KDC_SITE(KdcFlowNewGameReady): /* Ordinary new-game initialization has completed. */
         session = OrdinarySession();
         remaining = 0;
         break;
-    case 0x00f256: /* Stop before the next hole's loader. */
+    case KDC_SITE(KdcFlowLoadHole): /* Stop before the next hole's loader. */
         remaining = 0;
         break;
-    case 0x00f48c: /* End of hole, before tallying and progression. */
+    case KDC_SITE(KdcFlowHoleFinished): /* End of hole, before tallying and progression. */
         remaining = 0;
         if (guarded_timing && session && OrdinarySession() && KdcFasterTransitionsEnabled() &&
-            Word(cpu->ram, 0x17ff) == 0 && Word(cpu->ram, 0xeab9) == 0 &&
-            Word(cpu->ram, 0x6a5a) < 8 && Word(cpu->ram, 0x6a5e) < 7)
+            Word(cpu->ram, TWO_PLAYER) == 0 && Word(cpu->ram, EXTRA_COURSES) == 0 &&
+            Word(cpu->ram, COURSE) < 8 && Word(cpu->ram, HOLE) < 7)
             remaining = 1800; /* Fail closed after 30 guest seconds, even at a prompt. */
         break;
     }
@@ -64,7 +65,8 @@ void KdcTransitionsInitialize(void)
         const char *value = getenv(timing[i]);
         if (!value || !*value || *value == '0') guarded_timing = false;
     }
-    static const uint32_t sites[] = {0x80f120, 0x80f1df, 0x80f256, 0x80f48c};
+    static const uint32_t sites[] = {AT(KdcFlowEnterTitle), AT(KdcFlowNewGameReady),
+                                     AT(KdcFlowLoadHole), AT(KdcFlowHoleFinished)};
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
         if (!KdcFlowOn(sites[i], Observe)) {
             fputs("Unable to register transition pacing\n", stderr);

@@ -54,7 +54,8 @@ def strays():
         names = set(sum(exports(text), []))
         if unit in units():
             ours |= names
-            texts[unit] = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+            # AT(Name) is an address, not a call.
+            texts[unit] = re.sub(r'/\*.*?\*/|\bAT\(\w+\)', '', text, flags=re.S)
             local[unit] = set(re.findall(r'^static RecompReturn (\w+)\(', text, re.M))
         else:
             theirs |= names

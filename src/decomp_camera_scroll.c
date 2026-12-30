@@ -8,9 +8,14 @@
 #include "decomp_camera_scroll.h"
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
 
-#define UPLOAD_BUFFER_RESERVE 0x808768u
-#define UPLOAD_QUEUE 0x8086e6u
+/* Bodies that this unit calls directly, for JslBody and JmlBody. */
+enum {
+    AT_CameraCommit = AT(KdcHleCameraCommit),
+};
+
+#define STREAM_BANK 0x7f0000u
 #define STREAM_A 0x3000u
 #define STREAM_B 0x9800u
 
@@ -18,14 +23,10 @@ enum {
     BG_SCROLL_X = 0x0086, BG_SCROLL_Y = 0x0088,
     BG2_SCROLL_X = 0x008a, BG2_SCROLL_Y = 0x008c,
     NMITIMEN_SHADOW = 0x007d,
-    CAMERA_X = 0x38ac, CAMERA_Y = 0x38ae,
     COLUMN = 0x38b8, ROW = 0x38ba,            /* tile position being drawn */
     DRAWN_COLUMN = 0x38bc, DRAWN_ROW = 0x38be, /* tile position on screen */
-    CAMERA_ARRIVED = 0x6ab0,
-    SCREEN_FLIP_HEIGHT = 0x8b9a,
 
-    ROW_OFFSET = 0x8bb0, ROW_FIRST = 0x93b0, ROW_LAST = 0x9bb0,
-
+    COLUMN_BYTES = 0x40,                      /* 32 tiles for one map */
     MAP_A = 0x5000, MAP_B = 0x5800, MAP_SIZE = 0x0800, SCREEN_SIZE = 0x0400,
 };
 
@@ -39,7 +40,7 @@ static void SetInterruptEnable(CpuState *cpu, uint16_t pc, bool enable) {
     if (enable) OraImm(cpu, (uint16_t)(pc + 0x6), 0x81);
     else AndImm(cpu, (uint16_t)(pc + 0x6), 0x7f);
     StaAbs(cpu, (uint16_t)(pc + 0x8), NMITIMEN_SHADOW);
-    StaLong(cpu, (uint16_t)(pc + 0xb), 0x004200);
+    StaLong(cpu, (uint16_t)(pc + 0xb), NMITIMEN);
     Pla(cpu, (uint16_t)(pc + 0xf));
     Rep(cpu, (uint16_t)(pc + 0x10), 0x20);
 }
@@ -52,13 +53,13 @@ static RecompReturn CameraCommit(CpuState *cpu) {
     LdaAbs(cpu, 0xbf61, CAMERA_X);
     StaAbs(cpu, 0xbf64, BG_SCROLL_X);
     StaAbs(cpu, 0xbf67, BG2_SCROLL_X);
-    StaAbs(cpu, 0xbf6a, 0x0fbe);
-    LdaAbs(cpu, 0xbf6d, SCREEN_FLIP_HEIGHT);
+    StaAbs(cpu, 0xbf6a, ACTOR_BACKGROUND_X);
+    LdaAbs(cpu, 0xbf6d, COURSE_PIXEL_HEIGHT);
     Sec(cpu, 0xbf70);
     SbcAbs(cpu, 0xbf71, CAMERA_Y);
     StaAbs(cpu, 0xbf74, BG_SCROLL_Y);
     StaAbs(cpu, 0xbf77, BG2_SCROLL_Y);
-    StaAbs(cpu, 0xbf7a, 0x0fc6);
+    StaAbs(cpu, 0xbf7a, ACTOR_BACKGROUND_Y);
     SetInterruptEnable(cpu, 0xbf7d, true);
     return Rtl(cpu, 0xbf8f);
 }
@@ -93,8 +94,8 @@ static void EaseAxis(CpuState *cpu, uint16_t pc, uint16_t camera, uint16_t limit
     StaAbs(cpu, (uint16_t)(pc + 0x25), camera);
 }
 
-/* $81:BA8A. A, X = world point to center. Carry is not the result: $6AB0 ends
- * as 1 only when both axes had already arrived. */
+/* $81:BA8A. A, X = world point to center. Carry is not the result: CAMERA_ARRIVED
+ * ends as 1 only when both axes had already arrived. */
 static RecompReturn CameraEase(CpuState *cpu) {
     StzAbs(cpu, 0xba8a, CAMERA_ARRIVED);
     Phx(cpu, 0xba8d);
@@ -158,7 +159,7 @@ enum { REQ_SIZE = 1, REQ_SOURCE = 3, REQ_BANK = 5, REQ_VRAM = 6 };
 static RecompReturn ReserveLine(CpuState *cpu, uint16_t pc, uint16_t bytes,
                                 uint8_t buffer_a, uint8_t buffer_b) {
     LdaImm(cpu, pc, (uint16_t)(2 * bytes));
-    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x3), UPLOAD_BUFFER_RESERVE));
+    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x3), AT(KdcHleUploadBufferReserveLong)));
     Tax(cpu, (uint16_t)(pc + 0x7));
     StaDp(cpu, (uint16_t)(pc + 0x8), buffer_a);
     Clc(cpu, (uint16_t)(pc + 0xa));
@@ -175,9 +176,9 @@ static RecompReturn ReserveLine(CpuState *cpu, uint16_t pc, uint16_t bytes,
 /* Queue the staged request pair. */
 static RecompReturn QueuePair(CpuState *cpu, uint16_t pc, uint16_t a, uint16_t b) {
     LdaImm(cpu, pc, a);
-    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x3), UPLOAD_QUEUE));
+    GUEST_STEP(JslGuest(cpu, (uint16_t)(pc + 0x3), AT(KdcHleUploadQueue)));
     LdaImm(cpu, (uint16_t)(pc + 0x7), b);
-    return JslGuest(cpu, (uint16_t)(pc + 0xa), UPLOAD_QUEUE);
+    return JslGuest(cpu, (uint16_t)(pc + 0xa), AT(KdcHleUploadQueue));
 }
 
 /* Copy the visible span of one stream into its row buffer. */
@@ -305,7 +306,7 @@ static void FillRow(CpuState *cpu) {
     CopyRowSpan(cpu, 0xbcfc, STREAM_B, R_BUFFER_B);
 }
 
-/* $80:BBD8. Draw tile row $38BA from column $38B8: 33 tiles, split where the
+/* $80:BBD8. Draw tile row ROW from column COLUMN: 33 tiles, split where the
  * 64-column map wraps. Ends in RTS. */
 static RecompReturn DrawRow(CpuState *cpu) {
     Sep(cpu, 0xbbd8, 0x20);
@@ -464,10 +465,10 @@ static void FillColumn(CpuState *cpu) {
             AdcAbsX(cpu, 0xbe36, ROW_OFFSET);
             AslA(cpu, 0xbe39);
             Tax(cpu, 0xbe3a);
-            LdaLongX(cpu, 0xbe3b, 0x7f0000 | STREAM_A);
+            LdaLongX(cpu, 0xbe3b, STREAM_BANK | STREAM_A);
             StaAbsY(cpu, 0xbe3f, 0);
-            LdaLongX(cpu, 0xbe42, 0x7f0000 | STREAM_B);
-            StaAbsY(cpu, 0xbe46, 0x40);
+            LdaLongX(cpu, 0xbe42, STREAM_BANK | STREAM_B);
+            StaAbsY(cpu, 0xbe46, COLUMN_BYTES);
             LdxDp(cpu, 0xbe49, C_ROW);
         }
         Inx(cpu, 0xbe4b);
@@ -497,10 +498,10 @@ static void StageColumn(CpuState *cpu, uint16_t pc) {
     StaDp(cpu, (uint16_t)(pc + 0x19), C_REQ_B + REQ_VRAM);
 }
 
-/* $80:BD87. Draw tile column $38B8 from row $38BA: 32 tiles, split where the
+/* $80:BD87. Draw tile column COLUMN from row ROW: 32 tiles, split where the
  * 32-row map wraps. Ends in RTS. */
 static RecompReturn DrawColumn(CpuState *cpu) {
-    GUEST_CALL(ReserveLine(cpu, 0xbd87, 0x40, C_BUFFER_A, C_BUFFER_B));
+    GUEST_CALL(ReserveLine(cpu, 0xbd87, COLUMN_BYTES, C_BUFFER_A, C_BUFFER_B));
     Sep(cpu, 0xbda2, 0x20);
     LdaImm(cpu, 0xbda4, 0x1b);
     StaDp(cpu, 0xbda6, C_REQ_A);
@@ -543,7 +544,7 @@ static RecompReturn DrawColumn(CpuState *cpu) {
     if (Beq(cpu, 0xbe55)) {
         /* Aligned with the map: a single transfer each. */
         StageColumn(cpu, 0xbec0);
-        LdaImm(cpu, 0xbedb, 0x40);
+        LdaImm(cpu, 0xbedb, COLUMN_BYTES);
         StaDp(cpu, 0xbede, C_REQ_A + REQ_SIZE);
         StaDp(cpu, 0xbee0, C_REQ_B + REQ_SIZE);
         GUEST_CALL(QueuePair(cpu, 0xbee2, C_REQ_A, C_REQ_B));
@@ -563,7 +564,7 @@ static RecompReturn DrawColumn(CpuState *cpu) {
     Clc(cpu, 0xbe8d);
     AdcDp(cpu, 0xbe8e, C_REQ_A + REQ_SIZE);
     StaDp(cpu, 0xbe90, C_REQ_A + REQ_SOURCE);
-    AdcImm(cpu, 0xbe92, 0x40);
+    AdcImm(cpu, 0xbe92, COLUMN_BYTES);
     StaDp(cpu, 0xbe95, C_REQ_B + REQ_SOURCE);
     LdaDp(cpu, 0xbe97, C_MAP_X);
     Clc(cpu, 0xbe99);
@@ -572,7 +573,7 @@ static RecompReturn DrawColumn(CpuState *cpu) {
     StaDp(cpu, 0xbe9f, C_REQ_A + REQ_VRAM);
     AdcImm(cpu, 0xbea1, MAP_SIZE);
     StaDp(cpu, 0xbea4, C_REQ_B + REQ_VRAM);
-    LdaImm(cpu, 0xbea6, 0x40);
+    LdaImm(cpu, 0xbea6, COLUMN_BYTES);
     Sec(cpu, 0xbea9);
     SbcDp(cpu, 0xbeaa, C_REQ_A + REQ_SIZE);
     StaDp(cpu, 0xbeac, C_REQ_A + REQ_SIZE);
@@ -586,7 +587,7 @@ static RecompReturn DrawColumn(CpuState *cpu) {
 
 /* $80:BB8B. Draw 32 rows from the camera position. */
 static RecompReturn TilemapDrawAll(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xbb8b, 0x80, CameraCommit));
+    GUEST_CALL(JslBody(cpu, 0xbb8b, CameraCommit));
     GUEST_CALL(JsrBody(cpu, 0xbb8f, CameraColumn));
     StaAbs(cpu, 0xbb92, DRAWN_COLUMN);
     GUEST_CALL(JsrBody(cpu, 0xbb95, CameraRow));

@@ -13,6 +13,14 @@ enum {
     /* A mark: a flag, and WAIT or one more than an index of bodies. */
     WATCHED = 0x8000, BODY = 0x7fff, WAIT = 0x7fff,
 };
+/* Instructions of bank $80 that wait for the NMI handler, inside these routines. */
+enum {
+    FRAME_POLL = 0x8471,             /* KdcHleFrameWait */
+    BLANK_POLL = 0x84cc,             /* KdcHleBlankWait */
+    SCREEN_SHOW_POLL = 0x84e5,       /* ScreenShowWait */
+    UPLOAD_QUEUE_POLL = 0x86fc,      /* KdcHleUploadQueue */
+    UPLOAD_BUFFER_POLL = 0x878c,     /* KdcHleUploadBufferReserve */
+};
 
 const uint8_t *kdc_offscreen_rom;
 uint32_t kdc_offscreen_rom_mask;
@@ -90,41 +98,45 @@ static RecompReturn SkipJsr(CpuState *cpu)
     cpu->S += 2;
     return RECOMP_RETURN_NORMAL;
 }
-/* $80:E5E2, and the draws at $80:E55A and $80:E5A2 that begin with it: move a task. */
+/* KdcHleSpritePositionUpdate, and KdcHleSpriteDrawWorld and KdcHleSpriteDrawScreen, which begin
+ * with it: move a task. */
 static RecompReturn TaskMove(CpuState *cpu)
 {
-    LdxDp(cpu, 0xe5e2, 0xd2);
-    LdaAbsX(cpu, 0xe5e4, 0x609c);
+    LdxDp(cpu, 0xe5e2, DP_TASK);
+    LdaAbsX(cpu, 0xe5e4, TASK_SCREEN_Y_FRACTION);
     Clc(cpu, 0xe5e7);
-    AdcAbsX(cpu, 0xe5e8, 0x629c);
-    StaAbsX(cpu, 0xe5eb, 0x609c);
-    LdaAbsX(cpu, 0xe5ee, 0x5f9c);
-    AdcAbsX(cpu, 0xe5f1, 0x619c);
-    StaAbsX(cpu, 0xe5f4, 0x5f9c);
-    LdaAbsX(cpu, 0xe5f7, 0x601c);
+    AdcAbsX(cpu, 0xe5e8, TASK_VELOCITY_Y_FRACTION);
+    StaAbsX(cpu, 0xe5eb, TASK_SCREEN_Y_FRACTION);
+    LdaAbsX(cpu, 0xe5ee, TASK_SCREEN_Y);
+    AdcAbsX(cpu, 0xe5f1, TASK_VELOCITY_Y);
+    StaAbsX(cpu, 0xe5f4, TASK_SCREEN_Y);
+    LdaAbsX(cpu, 0xe5f7, TASK_SCREEN_X_FRACTION);
     Clc(cpu, 0xe5fa);
-    AdcAbsX(cpu, 0xe5fb, 0x621c);
-    StaAbsX(cpu, 0xe5fe, 0x601c);
-    LdaAbsX(cpu, 0xe601, 0x5f1c);
-    AdcAbsX(cpu, 0xe604, 0x611c);
-    StaAbsX(cpu, 0xe607, 0x5f1c);
+    AdcAbsX(cpu, 0xe5fb, TASK_VELOCITY_X_FRACTION);
+    StaAbsX(cpu, 0xe5fe, TASK_SCREEN_X_FRACTION);
+    LdaAbsX(cpu, 0xe601, TASK_SCREEN_X);
+    AdcAbsX(cpu, 0xe604, TASK_VELOCITY_X);
+    StaAbsX(cpu, 0xe607, TASK_SCREEN_X);
     return SkipJsl(cpu);
 }
 static void AddBodies(void)
 {
     if (body_count) return;
     /* The loops in which the main program waits for the vertical blank. */
-    static const uint16_t waits[] = {0x8471, 0x84cc, 0x84e5, 0x86fc, 0x878c};
+    static const uint16_t waits[] = {
+        FRAME_POLL, BLANK_POLL, SCREEN_SHOW_POLL, UPLOAD_QUEUE_POLL, UPLOAD_BUFFER_POLL,
+    };
     for (unsigned i = 0; i < sizeof(waits) / sizeof(waits[0]); ++i) *Mark(0x800000u | waits[i]) |= WAIT;
     static const uint32_t jsl[] = {
-        0x808b02, 0x808b09,          /* KdcSpriteQueueEnqueueStaged, KdcSpriteQueueEnqueue */
-        0x80e55e, 0x80e5a6,          /* KdcHleSpriteDrawWorldCull, KdcHleSpriteDrawScreenCull */
-        0x80e60b, 0x80e635,          /* KdcHleSpriteSubmitWorld, KdcHleSpriteSubmitScreen */
-        0x809ebd, 0x809eec,          /* KdcHleCourseActorSubmit, KdcHleCourseActorCull */
+        AT(KdcSpriteQueueEnqueueStaged), AT(KdcSpriteQueueEnqueue),
+        AT(KdcHleSpriteDrawWorldCull), AT(KdcHleSpriteDrawScreenCull),
+        AT(KdcHleSpriteSubmitWorld), AT(KdcHleSpriteSubmitScreen),
+        AT(KdcHleCourseActorSubmit), AT(KdcHleCourseActorCull),
     }, jsr[] = {
-        0x808c12,                    /* KdcSpriteQueueConsumeBuckets */
-        0x809e8e, 0x809e9e,          /* KdcHleActorSpriteSubmit, KdcHleActorSpriteCull */
-    }, moves[] = {0x80e55a, 0x80e5a2, 0x80e5e2};
+        AT(KdcSpriteQueueConsumeBuckets), AT(KdcHleActorSpriteSubmit), AT(KdcHleActorSpriteCull),
+    }, moves[] = {
+        AT(KdcHleSpriteDrawWorld), AT(KdcHleSpriteDrawScreen), AT(KdcHleSpritePositionUpdate),
+    };
     for (unsigned i = 0; i < sizeof(jsl) / sizeof(jsl[0]); ++i) AddBody(jsl[i], SkipJsl, 0, 3, 0, false);
     for (unsigned i = 0; i < sizeof(jsr) / sizeof(jsr[0]); ++i) AddBody(jsr[i], SkipJsr, 0, 2, 0, false);
     for (unsigned i = 0; i < 3; ++i) AddBody(moves[i], TaskMove, 0, 3, 0, false);
@@ -188,49 +200,49 @@ uint8_t KdcOffscreenRegisterRead(CpuState *cpu, uint16_t a)
     KdcOffscreen *c = Console(cpu);
     const uint32_t matrix = (uint32_t)((int16_t)c->matrix_a * (int8_t)c->matrix_b);
     switch (a) {
-    case 0x2134: return (uint8_t)matrix;
-    case 0x2135: return (uint8_t)(matrix >> 8);
-    case 0x2136: return (uint8_t)(matrix >> 16);
-    case 0x4212: return c->blanking ^= 0xc0;
-    case 0x4214: return (uint8_t)c->quotient;
-    case 0x4215: return (uint8_t)(c->quotient >> 8);
-    case 0x4216: return (uint8_t)c->product;
-    case 0x4217: return (uint8_t)(c->product >> 8);
-    case 0x4218: case 0x421a: return (uint8_t)c->pads[(a - 0x4218) / 2];
-    case 0x4219: case 0x421b: return (uint8_t)(c->pads[(a - 0x4219) / 2] >> 8);
+    case MPYL: return (uint8_t)matrix;
+    case MPYL + 1: return (uint8_t)(matrix >> 8);
+    case MPYL + 2: return (uint8_t)(matrix >> 16);
+    case HVBJOY: return c->blanking ^= 0xc0;
+    case RDDIVL: return (uint8_t)c->quotient;
+    case RDDIVL + 1: return (uint8_t)(c->quotient >> 8);
+    case RDMPYL: return (uint8_t)c->product;
+    case RDMPYL + 1: return (uint8_t)(c->product >> 8);
+    case JOY1L: case JOY2L: return (uint8_t)c->pads[(a - JOY1L) / 2];
+    case JOY1L + 1: case JOY2L + 1: return (uint8_t)(c->pads[(a - (JOY1L + 1)) / 2] >> 8);
     }
-    return a >= 0x2140 && a < 0x2180 ? c->ports[a & 3] : 0;
+    return a >= APU_COMMAND && a < 0x2180 ? c->ports[a & 3] : 0;
 }
 
 void KdcOffscreenRegisterWrite(CpuState *cpu, uint16_t a, uint8_t v)
 {
     KdcOffscreen *c = Console(cpu);
     switch (a) {
-    case 0x211b: c->matrix_a = (uint16_t)(v << 8 | c->matrix_latch); c->matrix_latch = v; return;
-    case 0x211c: c->matrix_b = c->matrix_latch = v; return;
-    case 0x4202: c->factor = v; return;
-    case 0x4203: c->product = (uint16_t)(c->factor * v); c->quotient = v; return;
-    case 0x4204: c->dividend = (uint16_t)((c->dividend & 0xff00) | v); return;
-    case 0x4205: c->dividend = (uint16_t)((c->dividend & 0x00ff) | v << 8); return;
-    case 0x4206:
+    case M7A: c->matrix_a = (uint16_t)(v << 8 | c->matrix_latch); c->matrix_latch = v; return;
+    case M7B: c->matrix_b = c->matrix_latch = v; return;
+    case WRMPYA: c->factor = v; return;
+    case WRMPYB: c->product = (uint16_t)(c->factor * v); c->quotient = v; return;
+    case WRDIVL: c->dividend = (uint16_t)((c->dividend & 0xff00) | v); return;
+    case WRDIVH: c->dividend = (uint16_t)((c->dividend & 0x00ff) | v << 8); return;
+    case WRDIVB:
         c->quotient = v ? c->dividend / v : 0xffff;
         c->product = v ? c->dividend % v : c->dividend;
         return;
     }
-    if (a >= 0x2140 && a < 0x2180) c->ports[a & 3] = v;
+    if (a >= APU_COMMAND && a < 0x2180) c->ports[a & 3] = v;
 }
 
 static void ApplyHorizon(CpuState *cpu)
 {
     const uint16_t horizon = Console(cpu)->horizon;
-    if (horizon && !WordAt(cpu, 0x6ad6)) SetWord(cpu, 0x6ad2, horizon);
+    if (horizon && !WordAt(cpu, PREVIEW_KIND)) SetWord(cpu, STEP_LIMIT, horizon);
 }
 
-/* $81:AA0E: the length of the predicted path has been chosen. */
+/* The length of the predicted path has been chosen. */
 RecompReturn KdcFlowPredictionLength(CpuState *cpu)
 {
     ApplyHorizon(cpu);
-    SetWord(cpu, 0xd9ec, WordAt(cpu, 0x6ad8) ^ 1);
+    SetWord(cpu, AIRBORNE, WordAt(cpu, SHOT_ROLLS) ^ 1);
     return KdcAimPreviewFollow(cpu);
 }
 
@@ -305,7 +317,8 @@ static RunEnd Run(KdcOffscreen *c, uint16_t stack, bool waited)
                 Enter(c, &in);
             }
             if ((*mark & BODY) == WAIT) return WAITING;
-            if (c->interpret && (pc & 0x7fffff) == 0x01aa0e) ApplyHorizon(cpu);
+            if (c->interpret && (pc & 0x7fffff) == (AT(KdcFlowPredictionLength) & 0x7fffff))
+                ApplyHorizon(cpu);
             const unsigned number = c->interpret ? 0 : BodyAt(cpu, pc);
             if (number) {
                 const RecompReturn result = RunBody(cpu, number);

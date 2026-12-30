@@ -12,37 +12,40 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
-    PAD_BUTTONS = 0x5f, FADE_REQUEST = 0x7f, BG_SCROLL_Y = 0x88, BALL_SCRIPT = 0x17fb,
-    BALL_SCRIPT_PLAYER_2 = 0x17fd, PLAYER_ENERGY = 0xd7f0, PLAYER_2_ENERGY = 0xd7f2,
-    GAME_OVER_STATE = 0xece3,
+    /* Memory. */
+    FADE_REQUEST = 0x7f, BG_SCROLL_Y = 0x88,
+
+    /* Data without a bank: the tiles in $8B, the tilemaps in $91, lists of uploads in $83. */
+    GAME_OVER_TILES = 0xbeab, GAME_OVER_TILEMAPS = 0x8d80, GAME_OVER_TILE_UPLOADS = 0xd8bb,
+    PICTURE_TILEMAP_UPLOAD = 0xd93b, CHOICE_TILEMAP_UPLOADS = 0xda26,
 
     /* Values. */
     CONTINUE_DONE = 1, ENERGY_ONE_PLAYER = 4, ENERGY_TWO_PLAYERS = 6, GAME_OVER_LAYOUT = 9,
     MUSIC_CONTINUE = 0x8e, MUSIC_GAME_OVER = 0x9e, TASK_GAME_OVER_TIMER = 0xb0,
-    TASK_GAME_OVER_FIGURE = 0xb1, TASK_CONTINUE_CURSOR = 0xb4, FADE_IN = 0x101,
+    TASK_GAME_OVER_FIGURE = 0xb1, TASK_CONTINUE_CURSOR = 0xb4,
+    TASK_STILL_PICTURE = 0xb5, TASK_SLEEPING_CHARACTER = 0xb8, TASK_SLEEP_BUBBLES = 0xb9,
+    FADE_IN = 0x101,
     BUTTONS_SKIP = 0xd0c0, STATE_WAITING = 0xffff,
 };
 
-
 /* $83:D856: Show the three screens and give both players fresh energy, 4 for one player and
- * 6 for two. The caller reads the choice in $6980: nonzero means back to the title screen. */
+ * 6 for two. The caller reads GAME_OVER_CHOICE: nonzero means back to the title screen. */
 static RecompReturn GameOver(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The balls are no longer drawn. */
     LdxAbs(cpu, 0xd856, BALL_SCRIPT);
-    GUEST_CALL(JslGuest(cpu, 0xd859, 0x878087));   /* KdcHleScriptStop */
+    GUEST_CALL(JslGuest(cpu, 0xd859, AT(KdcHleScriptStop)));
     LdxAbs(cpu, 0xd85d, BALL_SCRIPT_PLAYER_2);
-    GUEST_CALL(JslGuest(cpu, 0xd860, 0x878087));   /* KdcHleScriptStop */
+    GUEST_CALL(JslGuest(cpu, 0xd860, AT(KdcHleScriptStop)));
     StzAbs(cpu, 0xd864, GAME_OVER_STATE);
-    JSR_AWAY(0xd867, 0x83d8cc);   /* GameOverPicture */
+    JSR_AWAY(0xd867, AT(GameOverPicture));
     /* This word is FINAL_BATTLE here: no card after the last boss. */
-    LdaAbs(cpu, 0xd86a, TERRAIN_BUCKETS_ENABLED);
+    LdaAbs(cpu, 0xd86a, FINAL_BATTLE);
     if (!Bne(cpu, 0xd86d)) {
-        JSR_AWAY(0xd86f, 0x83d944);   /* GameOverScoreCard */
+        JSR_AWAY(0xd86f, AT(GameOverScoreCard));
     }
-    StzAbs(cpu, 0xd872, TERRAIN_BUCKETS_ENABLED);
-    JSR_AWAY(0xd875, 0x83d9ab);   /* GameOverContinue */
+    StzAbs(cpu, 0xd872, FINAL_BATTLE);
+    JSR_AWAY(0xd875, AT(GameOverContinue));
     LdaImm(cpu, 0xd878, ENERGY_ONE_PLAYER);
     LdxAbs(cpu, 0xd87b, TWO_PLAYER);
     if (!Beq(cpu, 0xd87e)) LdaImm(cpu, 0xd880, ENERGY_TWO_PLAYERS);
@@ -57,18 +60,18 @@ static RecompReturn GameOver(CpuState *cpu) {
  * the choice share. */
 static RecompReturn GameOverGraphicsLoad(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslBody(cpu, 0xd88d, 0x80, SceneReset));
+    GUEST_CALL(JslBody(cpu, 0xd88d, SceneReset));
     LdaImm(cpu, 0xd891, GAME_OVER_LAYOUT);
-    GUEST_CALL(JslBody(cpu, 0xd894, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xd894, DisplayLayoutLoad));
     LdaImm(cpu, 0xd898, 0x8b);
-    LdxImm(cpu, 0xd89b, 0xbeab);
-    JSL_AWAY(0xd89e, 0x80ca9c);   /* GraphicsDecode */
-    GUEST_CALL(QueueUpload(cpu, 0xd8a2, 0xd8bb));
+    LdxImm(cpu, 0xd89b, GAME_OVER_TILES);
+    JSL_AWAY(0xd89e, AT(GraphicsDecode));
+    GUEST_CALL(QueueUpload(cpu, 0xd8a2, GAME_OVER_TILE_UPLOADS));
     LdaImm(cpu, 0xd8a9, 0x91);
-    LdxImm(cpu, 0xd8ac, 0x8d80);
-    JSL_AWAY(0xd8af, 0x80ca9c);   /* GraphicsDecode */
+    LdxImm(cpu, 0xd8ac, GAME_OVER_TILEMAPS);
+    JSL_AWAY(0xd8af, AT(GraphicsDecode));
     LdaImm(cpu, 0xd8b3, 0x17);
-    JSL_AWAY(0xd8b6, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xd8b6, AT(PaletteLoad));
     return Rts(cpu, 0xd8ba);
     }
 }
@@ -77,7 +80,7 @@ static RecompReturn GameOverGraphicsLoad(CpuState *cpu) {
  * ends the screen. */
 static RecompReturn GameOverPicture(CpuState *cpu) {
     GUEST_RESUMABLE {
-    JSR_AWAY(0xd8cc, 0x83d88d);   /* GameOverGraphicsLoad */
+    JSR_AWAY(0xd8cc, AT(GameOverGraphicsLoad));
     /* Background 1 in front; the sprites are added to it by color math. */
     Sep(cpu, 0xd8cf, 0x20);
     LdaImm(cpu, 0xd8d1, 1);
@@ -92,27 +95,27 @@ static RecompReturn GameOverPicture(CpuState *cpu) {
     StaLong(cpu, 0xd8eb, COLDATA);
     Rep(cpu, 0xd8ef, 0x20);
     /* The tilemap, and the two tasks of the picture. */
-    GUEST_CALL(QueueUpload(cpu, 0xd8f1, 0xd93b));
+    GUEST_CALL(QueueUpload(cpu, 0xd8f1, PICTURE_TILEMAP_UPLOAD));
     GUEST_CALL(CreateTask(cpu, 0xd8f8, TASK_GAME_OVER_TIMER));
     GUEST_CALL(CreateTask(cpu, 0xd8ff, TASK_GAME_OVER_FIGURE));
     /* Load the music while the screen fades in, and start it eight frames later. */
     SetAbs(cpu, 0xd906, FADE_REQUEST, FADE_IN);
     LdaImm(cpu, 0xd90c, MUSIC_GAME_OVER);
-    GUEST_CALL(JslGuest(cpu, 0xd90f, 0x80b521));   /* KdcHleMusicLoad */
-    JSL_AWAY(0xd913, 0x808fc8);   /* ScreenFadeInWait */
+    GUEST_CALL(JslGuest(cpu, 0xd90f, AT(KdcHleMusicLoad)));
+    JSL_AWAY(0xd913, AT(ScreenFadeInWait));
     LdaImm(cpu, 0xd917, 8);
-    JSL_AWAY(0xd91a, 0x808faa);   /* MenuWaitFrames */
+    JSL_AWAY(0xd91a, AT(MenuWaitFrames));
     LdaImm(cpu, 0xd91e, MUSIC_GAME_OVER);
-    GUEST_CALL(JslGuest(cpu, 0xd921, 0x80b4f1));   /* KdcHleMusicStart */
+    GUEST_CALL(JslGuest(cpu, 0xd921, AT(KdcHleMusicStart)));
     do {
         /* Until a button or the end of the picture's time. */
-        JSL_AWAY(0xd925, 0x808f5b);
+        JSL_AWAY(0xd925, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0xd929, PAD_BUTTONS);
         AndImm(cpu, 0xd92c, BUTTONS_SKIP);
         if (Bne(cpu, 0xd92f)) break;
         LdaAbs(cpu, 0xd931, GAME_OVER_STATE);
     } while (Beq(cpu, 0xd934));
-    JSL_AWAY(0xd936, 0x808fd8);   /* ScreenFadeOut */
+    JSL_AWAY(0xd936, AT(ScreenFadeOut));
     return Rts(cpu, 0xd93a);
     }
 }
@@ -120,16 +123,16 @@ static RecompReturn GameOverPicture(CpuState *cpu) {
 /* $83:D944: Show the score card of the course until a button is pressed. */
 static RecompReturn GameOverScoreCard(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslBody(cpu, 0xd944, 0x80, SceneReset));
+    GUEST_CALL(JslBody(cpu, 0xd944, SceneReset));
     /* Layout, graphics and palette as in a course, then the card. */
     LdaImm(cpu, 0xd948, 0);
-    GUEST_CALL(JslBody(cpu, 0xd94b, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xd94b, DisplayLayoutLoad));
     LdaImm(cpu, 0xd94f, 0);
-    JSL_AWAY(0xd952, 0x80ce45);   /* GraphicsLoad */
+    JSL_AWAY(0xd952, AT(GraphicsLoad));
     LdaImm(cpu, 0xd956, 0);
-    JSL_AWAY(0xd959, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xd959, AT(PaletteLoad));
     SetAbs(cpu, 0xd95d, CARDS_LOADING, 1);
-    JSL_AWAY(0xd963, 0x83c8dd);   /* ScoreCards */
+    JSL_AWAY(0xd963, AT(ScoreCards));
     /* Only the card and the sprites, without color math. */
     Sep(cpu, 0xd967, 0x20);
     LdaImm(cpu, 0xd969, 0x11);
@@ -141,17 +144,17 @@ static RecompReturn GameOverScoreCard(CpuState *cpu) {
     StaLong(cpu, 0xd97d, CGWSEL);
     Rep(cpu, 0xd981, 0x20);
     SetAbs(cpu, 0xd983, FADE_REQUEST, FADE_IN);
-    JSL_AWAY(0xd989, 0x808fc8);   /* ScreenFadeInWait */
+    JSL_AWAY(0xd989, AT(ScreenFadeInWait));
     LdaImm(cpu, 0xd98d, 8);
-    JSL_AWAY(0xd990, 0x808faa);   /* MenuWaitFrames */
+    JSL_AWAY(0xd990, AT(MenuWaitFrames));
     do {
         /* Wait for a button. */
-        JSL_AWAY(0xd994, 0x808f5b);
+        JSL_AWAY(0xd994, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0xd998, PAD_BUTTONS);
         AndImm(cpu, 0xd99b, BUTTONS_SKIP);
     } while (Beq(cpu, 0xd99e));
     SetAbs(cpu, 0xd9a0, GAME_OVER_STATE, STATE_WAITING);
-    JSL_AWAY(0xd9a6, 0x808fd8);   /* ScreenFadeOut */
+    JSL_AWAY(0xd9a6, AT(ScreenFadeOut));
     return Rts(cpu, 0xd9aa);
     }
 }
@@ -160,7 +163,7 @@ static RecompReturn GameOverScoreCard(CpuState *cpu) {
  * 1. */
 static RecompReturn GameOverContinue(CpuState *cpu) {
     GUEST_RESUMABLE {
-    JSR_AWAY(0xd9ab, 0x83d88d);   /* GameOverGraphicsLoad */
+    JSR_AWAY(0xd9ab, AT(GameOverGraphicsLoad));
     /* The second screenful of the same graphics. */
     SetAbs(cpu, 0xd9ae, BG_SCROLL_Y, 0x100);
     Sep(cpu, 0xd9b4, 0x20);
@@ -171,34 +174,34 @@ static RecompReturn GameOverContinue(CpuState *cpu) {
     StaLong(cpu, 0xd9c2, CGADSUB);
     StaLong(cpu, 0xd9c6, CGWSEL);
     Rep(cpu, 0xd9ca, 0x20);
-    GUEST_CALL(QueueUpload(cpu, 0xd9cc, 0xda26));
+    GUEST_CALL(QueueUpload(cpu, 0xd9cc, CHOICE_TILEMAP_UPLOADS));
     /* Its palette and its four tasks: the choice and the actors. */
     LdaImm(cpu, 0xd9d3, 0x1a);
-    JSL_AWAY(0xd9d6, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xd9d6, AT(PaletteLoad));
     LdaImm(cpu, 0xd9da, TASK_CONTINUE_CURSOR);
-    GUEST_CALL(JslGuest(cpu, 0xd9dd, 0x80e526));   /* KdcHleTaskCreateScreen */
-    LdaImm(cpu, 0xd9e1, 0xb5);
-    GUEST_CALL(JslGuest(cpu, 0xd9e4, 0x80e526));   /* KdcHleTaskCreateScreen */
-    LdaImm(cpu, 0xd9e8, 0xb8);
-    GUEST_CALL(JslGuest(cpu, 0xd9eb, 0x80e526));   /* KdcHleTaskCreateScreen */
-    LdaImm(cpu, 0xd9ef, 0xb9);
-    GUEST_CALL(JslGuest(cpu, 0xd9f2, 0x80e526));   /* KdcHleTaskCreateScreen */
+    GUEST_CALL(JslGuest(cpu, 0xd9dd, AT(KdcHleTaskCreateScreen)));
+    LdaImm(cpu, 0xd9e1, TASK_STILL_PICTURE);
+    GUEST_CALL(JslGuest(cpu, 0xd9e4, AT(KdcHleTaskCreateScreen)));
+    LdaImm(cpu, 0xd9e8, TASK_SLEEPING_CHARACTER);
+    GUEST_CALL(JslGuest(cpu, 0xd9eb, AT(KdcHleTaskCreateScreen)));
+    LdaImm(cpu, 0xd9ef, TASK_SLEEP_BUBBLES);
+    GUEST_CALL(JslGuest(cpu, 0xd9f2, AT(KdcHleTaskCreateScreen)));
     /* Load the music while the screen fades in, and start it eight frames later. */
     SetAbs(cpu, 0xd9f6, FADE_REQUEST, FADE_IN);
     LdaImm(cpu, 0xd9fc, MUSIC_CONTINUE);
-    GUEST_CALL(JslGuest(cpu, 0xd9ff, 0x80b521));   /* KdcHleMusicLoad */
-    JSL_AWAY(0xda03, 0x808fc8);   /* ScreenFadeInWait */
+    GUEST_CALL(JslGuest(cpu, 0xd9ff, AT(KdcHleMusicLoad)));
+    JSL_AWAY(0xda03, AT(ScreenFadeInWait));
     LdaImm(cpu, 0xda07, 8);
-    JSL_AWAY(0xda0a, 0x808faa);   /* MenuWaitFrames */
+    JSL_AWAY(0xda0a, AT(MenuWaitFrames));
     LdaImm(cpu, 0xda0e, MUSIC_CONTINUE);
-    GUEST_CALL(JslGuest(cpu, 0xda11, 0x80b4f1));   /* KdcHleMusicStart */
+    GUEST_CALL(JslGuest(cpu, 0xda11, AT(KdcHleMusicStart)));
     do {
         /* The task of the choice ends the screen. */
-        JSL_AWAY(0xda15, 0x808f5b);
+        JSL_AWAY(0xda15, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0xda19, GAME_OVER_STATE);
         CmpImm(cpu, 0xda1c, CONTINUE_DONE);
     } while (Bne(cpu, 0xda1f));
-    JSL_AWAY(0xda21, 0x808fd8);   /* ScreenFadeOut */
+    JSL_AWAY(0xda21, AT(ScreenFadeOut));
     return Rts(cpu, 0xda25);
     }
 }

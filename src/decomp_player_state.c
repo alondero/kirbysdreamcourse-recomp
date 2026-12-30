@@ -3,100 +3,102 @@
  * The game keeps one live player record in WRAM and one saved word per player
  * for every field. Saved words sit in {player 1, player 2} pairs four bytes
  * apart, indexed by the word offset in $180B or $1807. A turn change stores
- * the outgoing player and loads the incoming one. */
+ * the outgoing player and loads the incoming one.
+ *
+ * The saved copy of a live word NAME is PLAYER_NAME, except that those of ACTIVE_EFFECT and
+ * AIM_ANGLE are PLAYER_EFFECT and PLAYER_AIM, and those of the picture words PLAYER_VIEW. */
 #include "decomp_player_state.h"
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
 
 enum {
-    ACTIVE_PLAYER = 0x1807,        /* word offset of the player on turn */
-    MARSHALLED_PLAYER = 0x180b,    /* word offset used by load and store */
-    LIVE_REST_WORD = 0xda2c,
-    STORED_REST_SOURCE = 0xd9da,
     BALL_LIVE = 0xd9ec,            /* sixteen consecutive words */
     BALL_SNAPSHOT = 0xda0c,
+
+    GRAVITY = 0xda38,
 };
 
-/* Saved words are named by address only where their live twin is unproven. */
+/* One word of the live record and where the players' copies of it are kept. */
 typedef struct PlayerField {
     uint16_t live;
     uint16_t saved;
 } PlayerField;
 
 static const PlayerField kPlayerFields[] = {
-    { 0xd9be, 0xd842 },
-    { 0xd9c0, 0xd846 },
-    { 0xd9c2, 0xd84a },
-    { 0x6b7e, 0xd84e },
-    { 0xd9c4, 0xd852 },  /* current ability */
-    { 0xd9c6, 0xd856 },
-    { 0xd9c8, 0xd85a },  /* active effect */
-    { 0xd9ca, 0xd85e },  /* negative: activation spent */
-    { 0xd9b4, 0xd82e },  /* aim angle */
-    { 0xd9b6, 0xd832 },  /* loft */
-    { 0xd9cc, 0xd866 },
-    { 0xd9ce, 0xd86a },
-    { 0xd9d0, 0xd86e },
-    { 0xd9ee, 0xd872 },
-    { 0xd9d2, 0xd876 },
-    { 0xd9d4, 0xd87a },  /* velocity X */
-    { 0xd9d6, 0xd87e },  /* velocity Y */
-    { 0xd9d8, 0xd882 },  /* velocity Z */
-    { 0xda2c, 0xd886 },  /* stored from $D9DA */
-    { 0xd9e2, 0xd892 },
-    { 0xd9ec, 0xd8a6 },  /* airborne */
-    { 0xd9f0, 0xd8aa },  /* X fraction */
-    { 0xd9f2, 0xd8ae },  /* X */
-    { 0xd9f4, 0xd8b2 },  /* Y fraction */
-    { 0xd9f6, 0xd8b6 },  /* Y */
-    { 0xd9f8, 0xd8ba },  /* Z fraction */
-    { 0xd9fa, 0xd8be },  /* Z */
-    { 0xd9fc, 0xd8c2 },  /* course cell index */
-    { 0xd9fe, 0xd8c6 },  /* cell shape */
-    { 0xda00, 0xd8ca },  /* cell elevation */
-    { 0xda02, 0xd8ce },
-    { 0xda04, 0xd8d2 },  /* surface table selector */
-    { 0xda06, 0xd8d6 },  /* surface height fraction */
-    { 0xda08, 0xd8da },  /* surface height */
-    { 0xda0a, 0xd8de },
-    { 0xda2e, 0xd91e },
-    { 0xda30, 0xd922 },
-    { 0xda32, 0xd926 },
-    { 0xda34, 0xd92a },
-    { 0xda36, 0xd92e },
-    { 0xda38, 0xd932 },
-    { 0xda3a, 0xd936 },
-    { 0xda3c, 0xd93a },
-    { 0xda3e, 0xd93e },
-    { 0xda40, 0xd942 },
-    { 0xda42, 0xd946 },
-    { 0xda46, 0xd94e },
-    { 0xda48, 0xd952 },
-    { 0xda4a, 0xd956 },
-    { 0xda6a, 0xd95e },
-    { 0xda6c, 0xd962 },
-    { 0xda6e, 0xd966 },
-    { 0xda56, 0xd96e },
-    { 0xda58, 0xd972 },
-    { 0xda5a, 0xd976 },
-    { 0xda5c, 0xd97a },
-    { 0xda5e, 0xd97e },
-    { 0xda60, 0xd982 },
-    { 0xda62, 0xd986 },
-    { 0xda64, 0xd98a },
-    { 0xda66, 0xd98e },
-    { 0xda68, 0xd992 },
-    { 0xecdd, 0xd9a2 },
-    { 0xda76, 0xd9a6 },
-    { 0xda78, 0xd9aa },
-    { 0xda7a, 0xd9ae },
+    { STOPPED, PLAYER_STOPPED },
+    { SLOW_FRAMES, PLAYER_SLOW_FRAMES },
+    { HIT_EFFECT_OBJECT, PLAYER_HIT_EFFECT_OBJECT },
+    { CUP_DEPTH, PLAYER_CUP_DEPTH },
+    { ABILITY, PLAYER_ABILITY },
+    { LAST_EFFECT, PLAYER_LAST_EFFECT },
+    { ACTIVE_EFFECT, PLAYER_EFFECT },
+    { ABILITY_SPENT, PLAYER_ABILITY_SPENT },  /* negative: activation spent */
+    { AIM_ANGLE, PLAYER_AIM },
+    { LOFT, PLAYER_LOFT },
+    { SPIN_X, PLAYER_SPIN_X },
+    { SPIN_Y, PLAYER_SPIN_Y },
+    { SPINNING, PLAYER_SPINNING },
+    { IN_WATER, PLAYER_IN_WATER },
+    { FELL_OUT, PLAYER_FELL_OUT },
+    { VELOCITY_X, PLAYER_VELOCITY_X },
+    { VELOCITY_Y, PLAYER_VELOCITY_Y },
+    { VELOCITY_Z, PLAYER_VELOCITY_Z },
+    { WARP_HEADING_BASE, PLAYER_HEADING },  /* stored from HEADING */
+    { LAST_HEADING, PLAYER_LAST_HEADING },
+    { AIRBORNE, PLAYER_AIRBORNE },  /* the sixteen words of BALL_LIVE, but for IN_WATER */
+    { X_FRACTION, PLAYER_X_FRACTION },
+    { X_CELL, PLAYER_X_CELL },
+    { Y_FRACTION, PLAYER_Y_FRACTION },
+    { Y_CELL, PLAYER_Y_CELL },
+    { Z_FRACTION, PLAYER_Z_FRACTION },
+    { Z_LEVEL, PLAYER_Z_LEVEL },
+    { CELL, PLAYER_CELL },  /* course cell index */
+    { SHAPE, PLAYER_SHAPE },
+    { ELEVATION, PLAYER_ELEVATION },
+    { ORIENTATION, PLAYER_ORIENTATION },
+    { SURFACE, PLAYER_SURFACE },  /* surface table selector */
+    { FLOOR_FRACTION, PLAYER_FLOOR_FRACTION },
+    { FLOOR_LEVEL, PLAYER_FLOOR_LEVEL },
+    { FLOOR_KIND, PLAYER_FLOOR_KIND },
+    { DEFAULT_FRICTION, PLAYER_DEFAULT_FRICTION },  /* what a shot starts with */
+    { DEFAULT_BOUNCE_SPEED, PLAYER_DEFAULT_BOUNCE_SPEED },
+    { DEFAULT_BOUNCE_HEIGHT, PLAYER_DEFAULT_BOUNCE_HEIGHT },
+    { DEFAULT_WALL_RESTITUTION, PLAYER_DEFAULT_WALL_RESTITUTION },
+    { DEFAULT_WALL_RESTITUTION_Z, PLAYER_DEFAULT_WALL_RESTITUTION_Z },
+    { GRAVITY, PLAYER_GRAVITY },
+    { FRICTION, PLAYER_FRICTION },  /* what the last floor or effect made of it */
+    { BOUNCE_SPEED, PLAYER_BOUNCE_SPEED },
+    { BOUNCE_HEIGHT, PLAYER_BOUNCE_HEIGHT },
+    { WALL_RESTITUTION, PLAYER_WALL_RESTITUTION },
+    { WALL_RESTITUTION_Z, PLAYER_WALL_RESTITUTION_Z },
+    { STOP_SPEED, PLAYER_STOP_SPEED },
+    { AIR_STEPS, PLAYER_AIR_STEPS },
+    { SINKING, PLAYER_SINKING },
+    { BALL_LAYER, PLAYER_LAYER },
+    { BALL_PRIORITY, PLAYER_PRIORITY },
+    { 0xda6e, 0xd966 },  /* 0 on the tee; no routine reads it for itself */
+    { BALL_PICTURE_X_FRACTION, PLAYER_VIEW_X_FRACTION },
+    { BALL_PICTURE_X, PLAYER_VIEW_X },
+    { BALL_PICTURE_Y_FRACTION, PLAYER_VIEW_Y_FRACTION },
+    { BALL_PICTURE_Y, PLAYER_VIEW_Y },
+    { OLD_PICTURE_X_FRACTION, PLAYER_OLD_VIEW_X_FRACTION },
+    { OLD_PICTURE_X, PLAYER_OLD_VIEW_X },
+    { OLD_PICTURE_Y_FRACTION, PLAYER_OLD_VIEW_Y_FRACTION },
+    { OLD_PICTURE_Y, PLAYER_OLD_VIEW_Y },
+    { SHADOW_PICTURE_X, SHADOW_X },
+    { SHADOW_PICTURE_Y, SHADOW_Y },
+    { BEHIND_TERRAIN, PLAYER_BEHIND_TERRAIN },  /* the ball is hidden by terrain or below it */
+    { ROLL_MODE, PLAYER_ROLL_MODE },
+    { ROLL_MODE_WAIT, PLAYER_ROLL_MODE_WAIT },
+    { ROLL_MODE_TIME, PLAYER_ROLL_MODE_TIME },
 };
 enum { PLAYER_FIELD_COUNT = sizeof(kPlayerFields) / sizeof(kPlayerFields[0]) };
 
 /* $82:EFCF: saved words of the marshalled player into the live record. */
 static RecompReturn PlayerStateLoad(CpuState *cpu) {
     uint16_t pc = 0xefd2;
-    LdxAbs(cpu, 0xefcf, MARSHALLED_PLAYER);
+    LdxAbs(cpu, 0xefcf, LIVE_PLAYER);
     for (unsigned i = 0; i < PLAYER_FIELD_COUNT; ++i, pc += 6) {
         LdaAbsX(cpu, pc, kPlayerFields[i].saved);
         StaAbs(cpu, (uint16_t)(pc + 3), kPlayerFields[i].live);
@@ -104,24 +106,27 @@ static RecompReturn PlayerStateLoad(CpuState *cpu) {
     return Rtl(cpu, pc);
 }
 
-/* $82:F15F: the inverse copy, except that the word loaded into $DA2C is
- * stored back from $D9DA. That is how the original behaves. */
+/* $82:F15F: the inverse copy, except that PLAYER_HEADING, which is loaded into
+ * WARP_HEADING_BASE, is stored back from HEADING. That is how the original behaves. */
 static RecompReturn PlayerStateStore(CpuState *cpu) {
     uint16_t pc = 0xf162;
-    LdxAbs(cpu, 0xf15f, MARSHALLED_PLAYER);
+    LdxAbs(cpu, 0xf15f, LIVE_PLAYER);
     for (unsigned i = 0; i < PLAYER_FIELD_COUNT; ++i, pc += 6) {
         uint16_t live = kPlayerFields[i].live;
-        LdaAbs(cpu, pc, live == LIVE_REST_WORD ? STORED_REST_SOURCE : live);
+        LdaAbs(cpu, pc, live == WARP_HEADING_BASE ? HEADING : live);
         StaAbsX(cpu, (uint16_t)(pc + 3), kPlayerFields[i].saved);
     }
     return Rtl(cpu, pc);
 }
 
-/* $82:F2EF: clear the saved velocity, airborne flag and $D86E word. */
+/* $82:F2EF: clear the waiting player's saved velocity, airborne flag and
+ * spin flag. */
 static RecompReturn PlayerMotionClear(CpuState *cpu) {
-    static const uint16_t kCleared[] = { 0xd87a, 0xd87e, 0xd882, 0xd8a6, 0xd86e };
+    static const uint16_t kCleared[] = {
+        PLAYER_VELOCITY_X, PLAYER_VELOCITY_Y, PLAYER_VELOCITY_Z, PLAYER_AIRBORNE, PLAYER_SPINNING,
+    };
     uint16_t pc = 0xf2f2;
-    LdxAbs(cpu, 0xf2ef, ACTIVE_PLAYER);
+    LdxAbs(cpu, 0xf2ef, WAITING_PLAYER);
     for (unsigned i = 0; i < 5; ++i, pc += 3) StzAbsX(cpu, pc, kCleared[i]);
     return Rtl(cpu, pc);
 }

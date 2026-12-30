@@ -5,6 +5,16 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+/* Maps in the game's work RAM. decomp_scene_memory.h has the first four names without KDC_,
+ * the fourth as SCREEN_TILES; not every file that needs this header can include that one. */
+enum {
+    /* For each row of the course: number of its first tile word, first and last column. */
+    KDC_ROW_OFFSET = 0x8bb0, KDC_ROW_FIRST = 0x93b0, KDC_ROW_LAST = 0x9bb0,
+    KDC_SCENERY_TILES = 0xdadc,      /* 32x32, without the HUD */
+    KDC_COURSE_TILES = 0x13000, KDC_COURSE_LAYER_BYTES = 0x6800,        /* two layers */
+    KDC_SELECT_TILES = 0x10000, KDC_SELECT_LAYER_BYTES = 0x5000,        /* two layers */
+};
+
 struct Ppu;
 /* Live gameplay, excluding the finale and scorecards. */
 bool KdcIsCourse(const struct Ppu *ppu);
@@ -70,11 +80,11 @@ static inline uint16_t KdcCourseSelectTile(const uint8_t *ram, unsigned layer,
         return 0;
     unsigned page = (unsigned)(row / 32) * 3 + (unsigned)(column / 32);
     unsigned index = page * 1024 + (unsigned)(row & 31) * 32 + (unsigned)(column & 31);
-    return KdcReadWord(ram, 0x10000 + layer * 0x5000 + 2 * index);
+    return KdcReadWord(ram, KDC_SELECT_TILES + layer * KDC_SELECT_LAYER_BYTES + 2 * index);
 }
 
 /* The game composites its HUD panel into the course BG3 map ($3C00) over
- * the clean scenery map at WRAM $DADC. For BG3 map pixel row v, report the
+ * the clean scenery map at KDC_SCENERY_TILES. For BG3 map pixel row v, report the
  * screen columns [left, right] spanned by changed entries, including
  * transparent interiors; no fixed screen rectangle is assumed. */
 static inline bool KdcHudSpan(const uint16_t *bg3_map, const uint8_t *ram,
@@ -84,7 +94,7 @@ static inline bool KdcHudSpan(const uint16_t *bg3_map, const uint8_t *ram,
     for (int x = 0; x < 256; ++x) {
         unsigned u = (x + hscroll) & 255;
         unsigned index = ((v & 255) / 8) * 32 + u / 8;
-        if (bg3_map[index] == KdcReadWord(ram, 0xdadc + 2 * index)) continue;
+        if (bg3_map[index] == KdcReadWord(ram, KDC_SCENERY_TILES + 2 * index)) continue;
         if (x < first) first = x;
         last = x;
     }
@@ -99,13 +109,13 @@ static inline uint16_t KdcCourseTile(const uint8_t *ram, unsigned layer,
                                      int column, int row)
 {
     if (layer > 1 || row < 0 || row >= 1024 || column < 0) return 0;
-    unsigned left = KdcReadWord(ram, 0x93b0 + 2 * row);
-    unsigned right = KdcReadWord(ram, 0x9bb0 + 2 * row);
+    unsigned left = KdcReadWord(ram, KDC_ROW_FIRST + 2 * row);
+    unsigned right = KdcReadWord(ram, KDC_ROW_LAST + 2 * row);
     if (left >= right || (unsigned)column < left || (unsigned)column > right)
         return 0;
-    unsigned index = KdcReadWord(ram, 0x8bb0 + 2 * row) + column - left;
-    if (index >= 0x3400) return 0;
-    return KdcReadWord(ram, 0x13000 + layer * 0x6800 + 2 * index);
+    unsigned index = KdcReadWord(ram, KDC_ROW_OFFSET + 2 * row) + column - left;
+    if (index >= KDC_COURSE_LAYER_BYTES / 2) return 0;
+    return KdcReadWord(ram, KDC_COURSE_TILES + layer * KDC_COURSE_LAYER_BYTES + 2 * index);
 }
 
 #endif

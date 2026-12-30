@@ -13,8 +13,10 @@
 
 enum {
     /* Memory and tables. */
-    LAG = 0x4b, FRAME_FLAG = 0x4d, BRIGHTNESS = 0x7e, OBSEL_SHADOW = 0x82, BGMODE_SHADOW = 0x83,
-    FADE_BUSY = 0xab,
+    LAG = 0x4b, FRAME_FLAG = 0x4d, OBSEL_SHADOW = 0x82, BGMODE_SHADOW = 0x83,
+
+    /* The part of KdcHleSoundSilence that clears the effect channels. */
+    CLEAR_CHANNELS = 0xb5e3,
 
     /* Values. */
     FORCED_BLANK = 0x80,
@@ -27,7 +29,7 @@ static RecompReturn BrightnessSet(CpuState *cpu) {
     Php(cpu, 0x84b1);
     Sep(cpu, 0x84b2, 0x20);
     AndImm(cpu, 0x84b4, 0xf);
-    StaDp(cpu, 0x84b6, 0x7e);
+    StaDp(cpu, 0x84b6, BRIGHTNESS);
     Plp(cpu, 0x84b8);
     return Rts(cpu, 0x84b9);
 }
@@ -76,12 +78,13 @@ static RecompReturn ScreenModeSet(CpuState *cpu) {
 /* $80:8508: A = code of the two sprite sizes, 0-7; X = VRAM word address of the sprite
  * tiles, a multiple of $2000. Set both in the register and its shadow. */
 static RecompReturn SpriteTilesSet(CpuState *cpu) {
+    enum { SIZES = 0xb6 };
     Php(cpu, 0x8508);
     Sep(cpu, 0x8509, 0x20);
     /* The sizes are in bits 5-7. */
     for (unsigned i = 0; i < 5; ++i)
         AslA(cpu, (uint16_t)(0x850b + i));
-    StaDp(cpu, 0x8510, 0xb6);
+    StaDp(cpu, 0x8510, SIZES);
     Rep(cpu, 0x8512, 0x20);
     /* The address in steps of $2000 words is in bits 0-2. */
     Txa(cpu, 0x8514);
@@ -89,7 +92,7 @@ static RecompReturn SpriteTilesSet(CpuState *cpu) {
     Xba(cpu, 0x8517);
     for (unsigned i = 0; i < 5; ++i)
         LsrA(cpu, (uint16_t)(0x8518 + i));
-    OraDp(cpu, 0x851d, 0xb6);
+    OraDp(cpu, 0x851d, SIZES);
     StaAbs(cpu, 0x851f, OBSEL_SHADOW);
     StaLong(cpu, 0x8522, OBSEL);
     Plp(cpu, 0x8526);
@@ -99,16 +102,17 @@ static RecompReturn SpriteTilesSet(CpuState *cpu) {
 /* $80:8528: A = distance of the second table of sprite tiles from the first, 0-3 in steps of
  * $1000 words, plus one step. Set it in the register and its shadow. */
 static RecompReturn SpriteSecondTilesSet(CpuState *cpu) {
+    enum { DISTANCE = 0xb6 };
     Php(cpu, 0x8528);
     Sep(cpu, 0x8529, 0x20);
     AndImm(cpu, 0x852b, 3);
     AslA(cpu, 0x852d);
     AslA(cpu, 0x852e);
     AslA(cpu, 0x852f);
-    StaDp(cpu, 0x8530, 0xb6);
+    StaDp(cpu, 0x8530, DISTANCE);
     LdaAbs(cpu, 0x8532, OBSEL_SHADOW);
     AndImm(cpu, 0x8535, 0xe7);
-    OraDp(cpu, 0x8537, 0xb6);
+    OraDp(cpu, 0x8537, DISTANCE);
     StaAbs(cpu, 0x8539, OBSEL_SHADOW);
     StaLong(cpu, 0x853c, OBSEL);
     Plp(cpu, 0x8540);
@@ -136,19 +140,19 @@ static RecompReturn ByteSquare(CpuState *cpu) {
  * Returns A shifted right by that many, and keeps its sign. */
 static RecompReturn ShiftRightSigned(CpuState *cpu) {
     /* Two loops, for positive and negative numbers. */
-    if (Bmi(cpu, 0xa4a4)) goto at_a4af;
+    if (Bmi(cpu, 0xa4a4)) goto count_negative;
     Bra(cpu, 0xa4a6);
-    goto at_a4a9;
+    goto count_positive;
     do {
         LsrA(cpu, 0xa4a8);
-    at_a4a9:
+    count_positive:
         Dex(cpu, 0xa4a9);
     } while (Bpl(cpu, 0xa4aa));
     return Rtl(cpu, 0xa4ac);
     do {
         Sec(cpu, 0xa4ad);
         RorA(cpu, 0xa4ae);
-    at_a4af:
+    count_negative:
         Dex(cpu, 0xa4af);
     } while (Bpl(cpu, 0xa4b0));
     return Rtl(cpu, 0xa4b2);
@@ -159,29 +163,29 @@ static RecompReturn ShiftRightSigned(CpuState *cpu) {
 static RecompReturn SoundEffectsStop(CpuState *cpu) {
     Sep(cpu, 0xb5ca, 0x20);
     LdaImm(cpu, 0xb5cc, 0);
-    StaLong(cpu, 0xb5ce, 0x002141);
+    StaLong(cpu, 0xb5ce, APU_EFFECT);
     Rep(cpu, 0xb5d2, 0x20);
     Bra(cpu, 0xb5d4);
-    return JumpAway(cpu, 0x80b5e3);
+    return JumpAway(cpu, WITHIN(KdcHleSoundSilence, CLEAR_CHANNELS));
 }
 
 /* $80:BBAA: For callers in other banks: work out the first column of tiles that the camera
  * shows. */
 static RecompReturn CameraColumnLong(CpuState *cpu) {
-    GUEST_CALL(JsrGuest(cpu, 0xbbaa, 0x80bbae));   /* KdcHleTilemapCameraColumn */
+    GUEST_CALL(JsrGuest(cpu, 0xbbaa, AT(KdcHleTilemapCameraColumn)));
     return Rtl(cpu, 0xbbad);
 }
 
 /* $80:BBBF: For callers in other banks: work out the first row of tiles that the camera
  * shows. */
 static RecompReturn CameraRowLong(CpuState *cpu) {
-    GUEST_CALL(JsrGuest(cpu, 0xbbbf, 0x80bbc3));   /* KdcHleTilemapCameraRow */
+    GUEST_CALL(JsrGuest(cpu, 0xbbbf, AT(KdcHleTilemapCameraRow)));
     return Rtl(cpu, 0xbbc2);
 }
 
 /* $80:BBD4: For callers in other banks: assemble one row of the course's tilemap. */
 static RecompReturn TilemapRowDrawLong(CpuState *cpu) {
-    GUEST_CALL(JsrGuest(cpu, 0xbbd4, 0x80bbd8));   /* KdcHleTilemapDrawRow */
+    GUEST_CALL(JsrGuest(cpu, 0xbbd4, AT(KdcHleTilemapDrawRow)));
     return Rtl(cpu, 0xbbd7);
 }
 

@@ -217,7 +217,7 @@ Current honest status:
   closed decoded control-flow cycle.
 - **Complete behavioral replacements:** see the [progress map](decompilation-progress/index.html)
   for the count. Nine inventory entries are not counted. The vectors `I_RESET` and `I_NMI`, and
-  `KdcFn_808000` and `KdcFn_80819E` behind them, begin with the processor-mode instructions of reset and the NMI. `KdcFn_80D8A6`,
+  `ResetStart` and `NmiStart` behind them, begin with the processor-mode instructions of reset and the NMI. `KdcFn_80D8A6`,
   `KdcFn_81CD9C`, `KdcFn_81D29C`, `KdcFn_82A96B` and `KdcFn_82AD6B` are not functions: the
   static scan read past the ends of jump tables, and the addresses hold data or the middle of
   an instruction.
@@ -242,13 +242,16 @@ Current honest status:
 Both are committed, named and maintained by hand. The scene units were drafted from lifted C:
 a private tool put in the names, notes, comments and constants that were written for each
 routine after reading it, and folded repeated instructions into loops. The files are now the
-source; nothing generates them again.
+source; nothing generates them again. [Reading and changing recovered code](reading-recovered-code.md)
+explains a line of it, where its names live and how to change it.
 
 ### What is not finished
 
 - **The C is written at the level of the processor.** One call stands for one instruction, so
   that registers, cycles and frame deadlines stay exact. Names, comments and control flow
-  explain the logic, but it is not yet address-free C with types of its own. That is Stage 4.
+  explain the logic, but it has no types of its own yet. That is Stage 4. The place of each
+  original instruction is still in the code, as its [PC tag](reading-recovered-code.md#one-line).
+- **Some words have no name.** `recomp/readability_exceptions.toml` lists each with the reason.
 - **Names rest on reading.** The oracle proves what the code does, not what we call it. Each
   page in `docs/` lists its open questions, such as actors whose picture was never identified.
 - **No byte match.** No entry is `matching`; there is no 65816 build of the source.
@@ -296,7 +299,8 @@ routine that may wait for a frame.
    widths, `DBR`/`DP` assumptions, incoming edges, outgoing calls, data
    references, and failure behavior against the verified USA ROM.
 3. Add or update its symbol entry (and verified `size`, if known) in
-   [recomp/symbols.toml](../recomp/symbols.toml).
+   [recomp/symbols.toml](../recomp/symbols.toml). `python tools/name_inventory.py` names it after
+   its C function.
 4. Add or update its `[[replacement]]` entry in
    [decompilation.toml](../decompilation.toml) with `symbol`, `label`, `unit`,
    `status`, `source`, `documentation`, and `verification`. Use `behavioral`

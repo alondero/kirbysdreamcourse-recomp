@@ -12,15 +12,22 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c,
-    TASK_WORD_H = 0x551c, TASK_WORD_I = 0x559c, TASK_WORD_E = 0x561c, TASK_LAYOUTS = 0x5e1c,
-    TASK_LOOPS = 0x631c, TASK_LOOPS_A = 0x639c, TASK_RETURN_PC = 0x641c,
-    TASK_RETURN_BANK = 0x649c, RESULT_CARDS = 0x6974, LAST_FOE_TASK = 0x69fe, CUP_OPEN = 0x6a02,
-    GOAL_STARS = 0x6a14, OTHER_GOAL_STARS = 0x6a16, CUP_SHAPE = 0x6b86, CUP_SCENE_A = 0x6b88,
-    CUP_SCENE_B = 0x6b8a, CUP_SCENE_C = 0x6b8c, CUP_SCENE_D = 0x6b8e, PLAYER_STOPPED = 0xd842,
-    PLAYER_2_STOPPED = 0xd844, PLAYER_VELOCITY_X = 0xd87a, PLAYER_VELOCITY_Y = 0xd87e,
-    PLAYER_SINKING = 0xd956, OTHER_PLAYER_SINKING = 0xd958, CUP_RIM_LAYOUTS = 0x84d38d,
+    /* Direct page. */
+    DP_LAYOUT = 0xc0, DP_TASK_ENTRY = 0xde, DP_TASK_ENTRY_BANK = 0xe0,
+
+    /* The words of the star over the cup. */
+    STAR_TOUCHED = TASK_WORD_B, STAR_TOUCHED_BY = TASK_WORD_A,
+    STAR_OWNER = TASK_WORD_C,       /* 0 or 2, OWNER_NONE for nobody */
+    STAR_LEVEL = TASK_WORD_D, STAR_LEVEL_FRAMES = TASK_WORD_H,
+    STAR_PICTURE_FRAMES = TASK_WORD_I,
+    STAR_TURN_STEP = TASK_WORD_E,   /* 1 or -1 picture */
+
+    /* The words of its twin. */
+    TWIN_OWNER = TASK_WORD_B,
+    TWIN_LEAP = TASK_WORD_A,        /* 0 out of the cup, 1 away */
+
+    /* Tables. */
+    CUP_RIM_LAYOUTS = 0x84d38d,
     CUP_RIM_UPLOADS = 0x84d393, CUP_PART_LAYOUTS = 0x84d45a, CUP_MAKER_OFFSET_X = 0x84d676,
     CUP_MAKER_OFFSET_Y = 0x84d67c, GOAL_STAR_OFFSET_Y = 0x84d90f, GOAL_STAR_LAYOUTS = 0x84d915,
     GOAL_STAR_OWNER_LAYOUTS = 0x84dadf, GOAL_STAR_TWIN_LAYOUTS = 0x84db64,
@@ -64,7 +71,7 @@ static RecompReturn CupRimTask(CpuState *cpu) {
     AddImm(cpu, 0xd305, 0);
     Tax(cpu, 0xd309);
     LdaLongX(cpu, 0xd30a, CUP_RIM_UPLOADS);
-    GUEST_CALL(JslGuest(cpu, 0xd30e, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xd30e, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xd312, DP_TASK);
     SLEEP(0xd314, 7);
     /* Second step. */
@@ -74,7 +81,7 @@ static RecompReturn CupRimTask(CpuState *cpu) {
     AddImm(cpu, 0xd324, 4);
     Tax(cpu, 0xd328);
     LdaLongX(cpu, 0xd329, CUP_RIM_UPLOADS);
-    GUEST_CALL(JslGuest(cpu, 0xd32d, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xd32d, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xd331, DP_TASK);
     SLEEP(0xd333, 7);
     /* Third step. */
@@ -84,7 +91,7 @@ static RecompReturn CupRimTask(CpuState *cpu) {
     AddImm(cpu, 0xd343, 8);
     Tax(cpu, 0xd347);
     LdaLongX(cpu, 0xd348, CUP_RIM_UPLOADS);
-    GUEST_CALL(JslGuest(cpu, 0xd34c, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xd34c, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xd350, DP_TASK);
     SLEEP(0xd352, 7);
     /* Fourth step. */
@@ -94,13 +101,13 @@ static RecompReturn CupRimTask(CpuState *cpu) {
     AddImm(cpu, 0xd362, 0xc);
     Tax(cpu, 0xd366);
     LdaLongX(cpu, 0xd367, CUP_RIM_UPLOADS);
-    GUEST_CALL(JslGuest(cpu, 0xd36b, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xd36b, AT(KdcHleUploadListQueue)));
     LdyDp(cpu, 0xd36f, DP_TASK);
     SLEEP(0xd371, 6);
     /* Nothing more to do. */
     LdyDp(cpu, 0xd378, DP_TASK);
     SetAbsY(cpu, 0xd37a, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xd380, 0x84d378);
+    SetTaskResumeHere(cpu, 0xd380, CupRimTask);
     return Rtl(cpu, 0xd38c);
     }
 }
@@ -124,8 +131,7 @@ static RecompReturn CupPartTask(CpuState *cpu) {
         }
     }
     LdyDp(cpu, 0xd454, DP_TASK);
-    JmpLong(cpu, 0xd456, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd456, KdcHleTaskFree);
     }
 }
 
@@ -133,17 +139,18 @@ static RecompReturn CupPartTask(CpuState *cpu) {
  * until CUP_SCENE_C, plays its pictures, counts CUP_SCENE_B up so that the cup opens, and
  * sinks into it together with task $50. */
 static RecompReturn CupMakerTask(CpuState *cpu) {
+    enum { SINK_FRAMES = TASK_WORD_B, SWIRL_MAKER = TASK_WORD_B };
     GUEST_RESUMABLE {
     /* The place in the cell depends on the shape. */
     LdaAbs(cpu, 0xd460, CUP_SHAPE);
     AslA(cpu, 0xd463);
     Tax(cpu, 0xd464);
-    LdaAbsY(cpu, 0xd465, TASK_X);
+    LdaAbsY(cpu, 0xd465, TASK_SCREEN_X);
     AddLongX(cpu, 0xd468, CUP_MAKER_OFFSET_X);
-    StaAbsY(cpu, 0xd46d, TASK_X);
-    LdaAbsY(cpu, 0xd470, TASK_Y);
+    StaAbsY(cpu, 0xd46d, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xd470, TASK_SCREEN_Y);
     AddLongX(cpu, 0xd473, CUP_MAKER_OFFSET_Y);
-    StaAbsY(cpu, 0xd478, TASK_Y);
+    StaAbsY(cpu, 0xd478, TASK_SCREEN_Y);
     SetAbsY(cpu, 0xd47b, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xd481, TASK_LAYOUTS, LAYOUTS_CUP_MAKER);
     do {
@@ -216,18 +223,18 @@ static RecompReturn CupMakerTask(CpuState *cpu) {
     /* Sink, a pixel in each frame. */
     SetAbsY(cpu, 0xd5cc, TASK_VELOCITY_Y_FRACTION, 0);
     SetAbsY(cpu, 0xd5d2, TASK_VELOCITY_Y, 1);
-    SetAbsY(cpu, 0xd5d8, TASK_WORD_B, 0x14);
-    SetTaskUpdate(cpu, 0xd5de, 0x84d682);   /* CupMakerSink */
+    SetAbsY(cpu, 0xd5d8, SINK_FRAMES, 0x14);
+    SetTaskUpdate(cpu, 0xd5de, AT(CupMakerSink));
     /* The swirl belongs to it. */
     Tya(cpu, 0xd5ea);
     Pha(cpu, 0xd5eb);
-    LdxAbsY(cpu, 0xd5ec, TASK_X);
-    LdaAbsY(cpu, 0xd5ef, TASK_Y);
+    LdxAbsY(cpu, 0xd5ec, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xd5ef, TASK_SCREEN_Y);
     Tay(cpu, 0xd5f2);
     LdaImm(cpu, 0xd5f3, TASK_CUP_SWIRL);
-    GUEST_CALL(JslGuest(cpu, 0xd5f6, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+    GUEST_CALL(JslGuest(cpu, 0xd5f6, AT(KdcHleTaskCreateWorld)));
     Pla(cpu, 0xd5fa);
-    StaAbsY(cpu, 0xd5fb, TASK_WORD_B);
+    StaAbsY(cpu, 0xd5fb, SWIRL_MAKER);
     Tay(cpu, 0xd5fe);
     for (;;) {
         /* Turn until the update ends the task. */
@@ -258,14 +265,14 @@ static RecompReturn CupMakerTask(CpuState *cpu) {
 /* $84:D682: Update of the figure while it sinks: after 21 frames count CUP_SCENE_D up and
  * end. */
 static RecompReturn CupMakerSink(CpuState *cpu) {
-    LdaAbsY(cpu, 0xd682, TASK_WORD_B);
+    enum { SINK_FRAMES = TASK_WORD_B };
+    LdaAbsY(cpu, 0xd682, SINK_FRAMES);
     DecA(cpu, 0xd685);
-    StaAbsY(cpu, 0xd686, TASK_WORD_B);
+    StaAbsY(cpu, 0xd686, SINK_FRAMES);
     if (!Bmi(cpu, 0xd689)) return Rtl(cpu, 0xd68b);
     IncAbs(cpu, 0xd68c, CUP_SCENE_D);
     LdyDp(cpu, 0xd68f, DP_TASK);
-    JmpLong(cpu, 0xd691, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd691, KdcHleTaskFree);
 }
 
 /* $84:D695: Task $4F, one picture by CUP_SHAPE at the cup until the figure is gone
@@ -284,8 +291,7 @@ static RecompReturn CupCoverTask(CpuState *cpu) {
         LdaAbs(cpu, 0xd6b8, CUP_SCENE_D);
     } while (Beq(cpu, 0xd6bb));
     LdyDp(cpu, 0xd6bd, DP_TASK);
-    JmpLong(cpu, 0xd6bf, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd6bf, KdcHleTaskFree);
     }
 }
 
@@ -295,7 +301,7 @@ static RecompReturn CupSwirlTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0xd6c3, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xd6c9, TASK_LAYOUTS, LAYOUTS_CUP_SWIRL);
-    SetTaskUpdate(cpu, 0xd6cf, 0x84d70b);   /* CupSwirlCheck */
+    SetTaskUpdate(cpu, 0xd6cf, AT(CupSwirlCheck));
     for (;;) {
         SetAbsY(cpu, 0xd6db, TASK_ANIMATION, 0);
         SLEEP(0xd6e1, 1);
@@ -318,8 +324,7 @@ static RecompReturn CupSwirlCheck(CpuState *cpu) {
     LdaAbs(cpu, 0xd70b, CUP_SCENE_D);
     if (!Beq(cpu, 0xd70e)) {
         LdyDp(cpu, 0xd710, DP_TASK);
-        JmpLong(cpu, 0xd712, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xd712, KdcHleTaskFree);
     }
     return Rtl(cpu, 0xd716);
 }
@@ -327,9 +332,9 @@ static RecompReturn CupSwirlCheck(CpuState *cpu) {
 /* $84:D717: Task $61. Alone: wait 90 frames and count CUP_SCENE_A up. With two players it is
  * the star over the cup, worth two stars to its owner: it leaps out of the cup, turns there,
  * takes the side of a ball that touches it, and at the end of the hole leaps away and starts
- * the reward marks. TASK_WORD_B = touched, by the player in TASK_WORD_A; TASK_WORD_C =
- * owner, 0 or 2, 4 for nobody. */
+ * the reward marks. */
 static RecompReturn GoalStarTask(CpuState *cpu) {
+    enum { STAR_BASE_Y = 0xb0 };
     GUEST_RESUMABLE {
     /* Alone there is no star, only its time. */
     LdaAbs(cpu, 0xd717, TWO_PLAYER);
@@ -337,34 +342,33 @@ static RecompReturn GoalStarTask(CpuState *cpu) {
         SLEEP(0xd71c, 89);
         IncAbs(cpu, 0xd723, CUP_SCENE_A);
         LdyDp(cpu, 0xd726, DP_TASK);
-        JmpLong(cpu, 0xd728, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xd728, KdcHleTaskFree);
     }
     /* Over the cup, not to be seen yet. */
-    GUEST_CALL(JslBody(cpu, 0xd72c, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xd72c, TaskMotionClear));
     SetAbsY(cpu, 0xd730, TASK_ANIMATION, PICTURE_NONE);
     SetAbsY(cpu, 0xd736, TASK_LAYOUTS, LAYOUTS_GOAL_STAR);
-    SetTaskDraw(cpu, 0xd73c, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xd73c, AT(TaskMotionDrawWorld));
     SetAbsY(cpu, 0xd748, TASK_SPRITE_BUCKET, 8);
     LdxAbs(cpu, 0xd74e, LAST_FOE_TASK);
-    LdaAbsX(cpu, 0xd751, TASK_X);
+    LdaAbsX(cpu, 0xd751, TASK_SCREEN_X);
     AddImm(cpu, 0xd754, 0xfffd);
-    StaAbsY(cpu, 0xd758, TASK_X);
-    LdaAbsX(cpu, 0xd75b, TASK_Y);
+    StaAbsY(cpu, 0xd758, TASK_SCREEN_X);
+    LdaAbsX(cpu, 0xd75b, TASK_SCREEN_Y);
     AddImm(cpu, 0xd75e, 0x18);
-    StaDp(cpu, 0xd762, 0xb0);
+    StaDp(cpu, 0xd762, STAR_BASE_Y);
     LdaAbs(cpu, 0xd764, CUP_SHAPE);
     LdaWordTable(cpu, 0xd767, GOAL_STAR_OFFSET_Y);
-    AddDp(cpu, 0xd76d, 0xb0);
-    StaAbsY(cpu, 0xd770, TASK_Y);
+    AddDp(cpu, 0xd76d, STAR_BASE_Y);
+    StaAbsY(cpu, 0xd770, TASK_SCREEN_Y);
     /* Nobody has touched it and nobody owns it. */
-    SetAbsY(cpu, 0xd773, TASK_WORD_B, 0);
-    StaAbsY(cpu, 0xd779, TASK_WORD_A);
+    SetAbsY(cpu, 0xd773, STAR_TOUCHED, 0);
+    StaAbsY(cpu, 0xd779, STAR_TOUCHED_BY);
     IncA(cpu, 0xd77c);
-    StaAbsY(cpu, 0xd77d, TASK_WORD_H);
-    StaAbsY(cpu, 0xd780, TASK_WORD_E);
-    SetAbsY(cpu, 0xd783, TASK_WORD_C, OWNER_NONE);
-    SetAbsY(cpu, 0xd789, TASK_WORD_D, 5);
+    StaAbsY(cpu, 0xd77d, STAR_LEVEL_FRAMES);
+    StaAbsY(cpu, 0xd780, STAR_TURN_STEP);
+    SetAbsY(cpu, 0xd783, STAR_OWNER, OWNER_NONE);
+    SetAbsY(cpu, 0xd789, STAR_LEVEL, 5);
     do {
         /* Wait until the cup is open. */
         SLEEP(0xd78f, 0);
@@ -373,12 +377,11 @@ static RecompReturn GoalStarTask(CpuState *cpu) {
     SLEEP(0xd79b, 19);
     /* Leap out together with the twin. */
     GUEST_CALL(JsrBody(cpu, 0xd7a2, GoalStarTwinCreate));
-    StzAbsX(cpu, 0xd7a5, TASK_WORD_A);
+    StzAbsX(cpu, 0xd7a5, TWIN_LEAP);
     SetAbsY(cpu, 0xd7a8, TASK_ANIMATION, 2);
     TASK_MOVE_PULLED(0xd7ae, 0x41, 0x20, 5, 0, 0xc0, 0x40);
-    SetTaskReturn(cpu, 0xd7ba, 0x84d7ca);
-    JmpLong(cpu, 0xd7c6, 0x84);
-    return GoalStarLeapOut(cpu);
+    SetTaskReturnBehindJump(cpu, 0xd7ba, GoalStarTask);
+    return JmlBody(cpu, 0xd7c6, GoalStarLeapOut);
     /* Now it is one star again. */
 case 0xd7ca:
     LdaAbs(cpu, 0xd7ca, CUP_SHAPE);
@@ -412,7 +415,7 @@ case 0xd7ca:
     IncTask(cpu, 0xd835, TASK_ANIMATION);
     SLEEP(0xd839, 3);
     /* Ready. From here on the update turns it. */
-    SetTaskUpdate(cpu, 0xd840, 0x84da04);   /* GoalStarTurn */
+    SetTaskUpdate(cpu, 0xd840, AT(GoalStarTurn));
     IncAbs(cpu, 0xd84c, CUP_SCENE_A);
     for (;;) {
         /* Until both balls are in the cup and stand still. */
@@ -426,11 +429,11 @@ case 0xd7ca:
             if (Bne(cpu, 0xd867)) break;
         }
         /* A ball has touched it. */
-        LdaAbsY(cpu, 0xd869, TASK_WORD_B);
+        LdaAbsY(cpu, 0xd869, STAR_TOUCHED);
         if (!Beq(cpu, 0xd86c)) {
-            JSR_AWAY(0xd86e, 0x84da48);   /* GoalStarTouched */
+            JSR_AWAY(0xd86e, AT(GoalStarTouched));
             LdxDp(cpu, 0xd871, DP_TASK);
-            StzAbsX(cpu, 0xd873, TASK_WORD_B);
+            StzAbsX(cpu, 0xd873, STAR_TOUCHED);
             Txy(cpu, 0xd876);
             Bra(cpu, 0xd877);
         }
@@ -446,57 +449,55 @@ case 0xd7ca:
         SLEEP(0xd88b, 0);
         Tyx(cpu, 0xd892);
         LdaAbsY(cpu, 0xd893, TASK_ANIMATION);
-        AddAbsX(cpu, 0xd896, TASK_WORD_E);
+        AddAbsX(cpu, 0xd896, STAR_TURN_STEP);
         AndImm(cpu, 0xd89a, 7);
         StaAbsY(cpu, 0xd89d, TASK_ANIMATION);
     } while (Bne(cpu, 0xd8a0));
     /* Leap away with the twin, in the owner's colors. */
-    LdaAbsY(cpu, 0xd8a2, TASK_X);
+    LdaAbsY(cpu, 0xd8a2, TASK_SCREEN_X);
     AddImm(cpu, 0xd8a5, 4);
-    StaAbsY(cpu, 0xd8a9, TASK_X);
+    StaAbsY(cpu, 0xd8a9, TASK_SCREEN_X);
     GUEST_CALL(JsrBody(cpu, 0xd8ac, GoalStarTwinCreate));
-    SetAbsX(cpu, 0xd8af, TASK_WORD_A, 1);
-    LdxAbsY(cpu, 0xd8b5, TASK_WORD_C);
+    SetAbsX(cpu, 0xd8af, TWIN_LEAP, 1);
+    LdxAbsY(cpu, 0xd8b5, STAR_OWNER);
     LdaLongX(cpu, 0xd8b8, GOAL_STAR_TWIN_LAYOUTS);
     StaAbsY(cpu, 0xd8bc, TASK_LAYOUTS);
     SetAbsY(cpu, 0xd8bf, TASK_ANIMATION, 0);
-    LdaAbsY(cpu, 0xd8c5, TASK_X);
+    LdaAbsY(cpu, 0xd8c5, TASK_SCREEN_X);
     AddImm(cpu, 0xd8c8, 4);
-    StaAbsY(cpu, 0xd8cc, TASK_X);
+    StaAbsY(cpu, 0xd8cc, TASK_SCREEN_X);
     TASK_MOVE_PULLED(0xd8cf, 0x43, 0, 2, 0, 0xc0, 0x34);
-    SetTaskReturn(cpu, 0xd8db, 0x84d8eb);
-    JmpLong(cpu, 0xd8e7, 0x84);
-    return GoalStarLeapAway(cpu);
+    SetTaskReturnBehindJump(cpu, 0xd8db, GoalStarTask);
+    return JmlBody(cpu, 0xd8e7, GoalStarLeapAway);
     /* Gone. The reward marks follow. */
 case 0xd8eb:
     SetAbsY(cpu, 0xd8eb, TASK_VELOCITY_X, 0);
     StaAbsY(cpu, 0xd8f1, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0xd8f4, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0xd8f7, TASK_VELOCITY_Y_FRACTION);
-    GUEST_CALL(JslBody(cpu, 0xd8fa, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xd8fa, TaskMotionClear));
     SLEEP(0xd8fe, 4);
-    GUEST_CALL(JslGuest(cpu, 0xd905, 0x82af90));   /* KdcHleFloorTasks5E */
+    GUEST_CALL(JslGuest(cpu, 0xd905, AT(KdcHleFloorTasks5E)));
     LdyDp(cpu, 0xd909, DP_TASK);
-    JmpLong(cpu, 0xd90b, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xd90b, KdcHleTaskFree);
     }
 }
 
 /* $84:D91B: Create task $62, the second half of the star's leap, five pixels to the right
- * with the same owner. X = the goal star, Y = the twin on return; the caller sets its
- * TASK_WORD_A. */
+ * with the same owner. Returns X = the twin and Y = the goal star; the caller sets
+ * TWIN_LEAP. */
 static RecompReturn GoalStarTwinCreate(CpuState *cpu) {
     LdaImm(cpu, 0xd91b, TASK_GOAL_STAR_TWIN);
-    GUEST_CALL(JslGuest(cpu, 0xd91e, 0x80e4f2));   /* KdcHleTaskCreateWorld */
+    GUEST_CALL(JslGuest(cpu, 0xd91e, AT(KdcHleTaskCreateWorld)));
     Tyx(cpu, 0xd922);
     LdyDp(cpu, 0xd923, DP_TASK);
-    LdaAbsY(cpu, 0xd925, TASK_X);
+    LdaAbsY(cpu, 0xd925, TASK_SCREEN_X);
     AddImm(cpu, 0xd928, 5);
-    StaAbsX(cpu, 0xd92c, TASK_X);
-    LdaAbsY(cpu, 0xd92f, TASK_Y);
-    StaAbsX(cpu, 0xd932, TASK_Y);
-    LdaAbsY(cpu, 0xd935, TASK_WORD_C);
-    StaAbsX(cpu, 0xd938, TASK_WORD_B);
+    StaAbsX(cpu, 0xd92c, TASK_SCREEN_X);
+    LdaAbsY(cpu, 0xd92f, TASK_SCREEN_Y);
+    StaAbsX(cpu, 0xd932, TASK_SCREEN_Y);
+    LdaAbsY(cpu, 0xd935, STAR_OWNER);
+    StaAbsX(cpu, 0xd938, TWIN_OWNER);
     return Rts(cpu, 0xd93b);
 }
 
@@ -523,10 +524,10 @@ static RecompReturn GoalStarLeapOut(CpuState *cpu) {
     }
     /* Return to the task. */
     LdaAbsY(cpu, 0xd976, TASK_RETURN_PC);
-    StaDp(cpu, 0xd979, 0xde);
+    StaDp(cpu, 0xd979, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xd97b, TASK_RETURN_BANK);
-    StaDp(cpu, 0xd97e, 0xe0);
-    return JmlAway(cpu, 0xd980, 0x1ede);
+    StaDp(cpu, 0xd97e, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xd980, TASK_ENTRY);
     }
 }
 
@@ -572,70 +573,71 @@ static RecompReturn GoalStarLeapAway(CpuState *cpu) {
     }
     /* Return to the task. */
     LdaAbsY(cpu, 0xd9f7, TASK_RETURN_PC);
-    StaDp(cpu, 0xd9fa, 0xde);
+    StaDp(cpu, 0xd9fa, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xd9fc, TASK_RETURN_BANK);
-    StaDp(cpu, 0xd9ff, 0xe0);
-    return JmlAway(cpu, 0xda01, 0x1ede);
+    StaDp(cpu, 0xd9ff, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xda01, TASK_ENTRY);
     }
 }
 
-/* $84:DA04: Update of the goal star: turn at the rate of level TASK_WORD_D, and go to a
- * slower level when that one's time is over, down to level 6. TASK_WORD_E = 1 or -1, the
- * direction. */
+/* $84:DA04: Update of the goal star: turn at the rate of STAR_LEVEL, and go to a slower
+ * level when that one's time is over, down to level 6. */
 static RecompReturn GoalStarTurn(CpuState *cpu) {
-    DecTask(cpu, 0xda04, TASK_WORD_H);
+    DecTask(cpu, 0xda04, STAR_LEVEL_FRAMES);
     if (!Bne(cpu, 0xda08)) {
         /* The next slower level and its time. */
-        LdaAbsY(cpu, 0xda0a, TASK_WORD_D);
+        LdaAbsY(cpu, 0xda0a, STAR_LEVEL);
         CmpImm(cpu, 0xda0d, SLOWEST_LEVEL);
-        if (!Beq(cpu, 0xda10)) IncAbsX(cpu, 0xda12, TASK_WORD_D);
+        if (!Beq(cpu, 0xda10)) IncAbsX(cpu, 0xda12, STAR_LEVEL);
         LdaWordTable(cpu, 0xda15, STAR_LEVEL_TIMES);
-        StaAbsY(cpu, 0xda1b, TASK_WORD_H);
-        SetAbsY(cpu, 0xda1e, TASK_WORD_I, 1);
+        StaAbsY(cpu, 0xda1b, STAR_LEVEL_FRAMES);
+        SetAbsY(cpu, 0xda1e, STAR_PICTURE_FRAMES, 1);
     }
-    DecTask(cpu, 0xda24, TASK_WORD_I);
+    DecTask(cpu, 0xda24, STAR_PICTURE_FRAMES);
     if (!Bne(cpu, 0xda28)) {
         /* The next picture, after the frames of this level. */
-        LdaAbsY(cpu, 0xda2a, TASK_WORD_D);
+        LdaAbsY(cpu, 0xda2a, STAR_LEVEL);
         DecA(cpu, 0xda2d);
         Tax(cpu, 0xda2e);
         LdaLongX(cpu, 0xda2f, STAR_PICTURE_TIMES);
         AndImm(cpu, 0xda33, 0xff);
-        StaAbsY(cpu, 0xda36, TASK_WORD_I);
+        StaAbsY(cpu, 0xda36, STAR_PICTURE_FRAMES);
         Tyx(cpu, 0xda39);
         LdaAbsY(cpu, 0xda3a, TASK_ANIMATION);
-        AddAbsX(cpu, 0xda3d, TASK_WORD_E);
+        AddAbsX(cpu, 0xda3d, STAR_TURN_STEP);
         AndImm(cpu, 0xda41, 7);
         StaAbsY(cpu, 0xda44, TASK_ANIMATION);
     }
     return Rtl(cpu, 0xda47);
 }
 
-/* $84:DA48: Y = the goal star. The player in TASK_WORD_A takes it: the faster the ball, the
- * faster it turns and the brighter the sound. It gets the owner's colors and counts for two
- * in GOAL_STARS. */
+/* $84:DA48: Y = the goal star. The player in STAR_TOUCHED_BY takes it: the faster the ball,
+ * the faster it turns and the brighter the sound. It gets the owner's colors and counts for
+ * two in GOAL_STARS. */
 static RecompReturn GoalStarTouched(CpuState *cpu) {
+    enum { SPEED_ALONG_X = 0xb0, NEW_OWNER = 0xb0, MOVES_MORE_ALONG_X = 0xb6 };
     GUEST_RESUMABLE {
-    SetAbsY(cpu, 0xda48, TASK_WORD_D, 1);
-    StaAbsY(cpu, 0xda4e, TASK_WORD_H);
-    LdxAbsY(cpu, 0xda51, TASK_WORD_A);
-    StzDp(cpu, 0xda54, 0xb6);
-    /* The larger of the two speeds. */
+    SetAbsY(cpu, 0xda48, STAR_LEVEL, 1);
+    StaAbsY(cpu, 0xda4e, STAR_LEVEL_FRAMES);
+    LdxAbsY(cpu, 0xda51, STAR_TOUCHED_BY);
+    StzDp(cpu, 0xda54, MOVES_MORE_ALONG_X);
+    /* The larger of the two speeds. FoeStarSpinDirection expects the note about X in $04, not in
+     * $B6, and so finds an old value there. */
     LdaAbsX(cpu, 0xda56, PLAYER_VELOCITY_X);
     if (!Bpl(cpu, 0xda59)) {
         EorImm(cpu, 0xda5b, 0xffff);
         IncA(cpu, 0xda5e);
     }
-    StaDp(cpu, 0xda5f, 0xb0);
+    StaDp(cpu, 0xda5f, SPEED_ALONG_X);
     LdaAbsX(cpu, 0xda61, PLAYER_VELOCITY_Y);
     if (!Bpl(cpu, 0xda64)) {
         EorImm(cpu, 0xda66, 0xffff);
         IncA(cpu, 0xda69);
     }
-    CmpDp(cpu, 0xda6a, 0xb0);
+    CmpDp(cpu, 0xda6a, SPEED_ALONG_X);
     if (!Bcs(cpu, 0xda6c)) {
-        LdaDp(cpu, 0xda6e, 0xb0);
-        IncDp(cpu, 0xda70, 0xb6);
+        LdaDp(cpu, 0xda6e, SPEED_ALONG_X);
+        IncDp(cpu, 0xda70, MOVES_MORE_ALONG_X);
     }
     /* Level 0 to 4, from the fastest ball to the slowest. */
     Tax(cpu, 0xda72);
@@ -654,25 +656,25 @@ static RecompReturn GoalStarTouched(CpuState *cpu) {
             }
         }
     }
-    StaAbsY(cpu, 0xda8e, TASK_WORD_D);
+    StaAbsY(cpu, 0xda8e, STAR_LEVEL);
     AddImm(cpu, 0xda91, SOUND_STAR_TURNS);
-    GUEST_CALL(JslGuest(cpu, 0xda95, 0x80b542));   /* KdcHleSoundEffectPlay */
+    GUEST_CALL(JslGuest(cpu, 0xda95, AT(KdcHleSoundEffectPlay)));
     /* The direction, from the ball's way. */
-    LdxAbsY(cpu, 0xda99, TASK_WORD_A);
-    JSL_AWAY(0xda9c, 0x859951);   /* FoeStarSpinDirection */
+    LdxAbsY(cpu, 0xda99, STAR_TOUCHED_BY);
+    JSL_AWAY(0xda9c, AT(FoeStarSpinDirection));
     LdyDp(cpu, 0xdaa0, DP_TASK);
-    StaAbsY(cpu, 0xdaa2, TASK_WORD_E);
+    StaAbsY(cpu, 0xdaa2, STAR_TURN_STEP);
     Tyx(cpu, 0xdaa5);
-    StzAbsX(cpu, 0xdaa6, TASK_WORD_B);
+    StzAbsX(cpu, 0xdaa6, STAR_TOUCHED);
     /* The new owner and its colors. */
-    LdaAbsY(cpu, 0xdaa9, TASK_WORD_A);
+    LdaAbsY(cpu, 0xdaa9, STAR_TOUCHED_BY);
     Tax(cpu, 0xdaac);
-    StaAbsY(cpu, 0xdaad, TASK_WORD_C);
-    StaDp(cpu, 0xdab0, 0xb0);
+    StaAbsY(cpu, 0xdaad, STAR_OWNER);
+    StaDp(cpu, 0xdab0, NEW_OWNER);
     LdaAbs(cpu, 0xdab2, CUP_SHAPE);
     AslA(cpu, 0xdab5);
     AslA(cpu, 0xdab6);
-    AddDp(cpu, 0xdab7, 0xb0);
+    AddDp(cpu, 0xdab7, NEW_OWNER);
     Tax(cpu, 0xdaba);
     LdaLongX(cpu, 0xdabb, GOAL_STAR_OWNER_LAYOUTS);
     StaAbsY(cpu, 0xdabf, TASK_LAYOUTS);
@@ -681,76 +683,73 @@ static RecompReturn GoalStarTouched(CpuState *cpu) {
     if (!Beq(cpu, 0xdac5)) {
         StzAbs(cpu, 0xdac7, GOAL_STARS);
         StzAbs(cpu, 0xdaca, OTHER_GOAL_STARS);
-        LdxAbsY(cpu, 0xdacd, TASK_WORD_A);
+        LdxAbsY(cpu, 0xdacd, STAR_TOUCHED_BY);
         SetAbsX(cpu, 0xdad0, GOAL_STARS, STAR_WORTH);
-        GUEST_CALL(JslBody(cpu, 0xdad6, 0x83, BuildTwoPlayerStarColumns));
-        GUEST_CALL(JslBody(cpu, 0xdada, 0x83, UploadTwoPlayerStarColumns));
+        GUEST_CALL(JslBody(cpu, 0xdad6, BuildTwoPlayerStarColumns));
+        GUEST_CALL(JslBody(cpu, 0xdada, UploadTwoPlayerStarColumns));
     }
     return Rts(cpu, 0xdade);
     }
 }
 
-/* $84:DAEB: Task $62, the second half of the star's leap. TASK_WORD_B = the owner's layouts,
- * TASK_WORD_A = 0 for the leap out of the cup, 1 for the leap away. Ends with the leap. */
+/* $84:DAEB: Task $62, the second half of the star's leap. It wears the
+ * owner's colors and ends with the leap. */
 static RecompReturn GoalStarTwinTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslBody(cpu, 0xdaeb, 0x80, TaskMotionClear));
-    LdxAbsY(cpu, 0xdaef, TASK_WORD_B);
+    GUEST_CALL(JslBody(cpu, 0xdaeb, TaskMotionClear));
+    LdxAbsY(cpu, 0xdaef, TWIN_OWNER);
     LdaLongX(cpu, 0xdaf2, GOAL_STAR_TWIN_LAYOUTS);
     StaAbsY(cpu, 0xdaf6, TASK_LAYOUTS);
-    SetTaskDraw(cpu, 0xdaf9, 0x80e96c);   /* TaskMotionDrawWorld */
+    SetTaskDraw(cpu, 0xdaf9, AT(TaskMotionDrawWorld));
     /* Which leap? */
-    LdaAbsY(cpu, 0xdb05, TASK_WORD_A);
+    LdaAbsY(cpu, 0xdb05, TWIN_LEAP);
     if (!Bne(cpu, 0xdb08)) {
         SetAbsY(cpu, 0xdb0a, TASK_ANIMATION, 2);
         TASK_MOVE_PULLED(0xdb10, 0x3e, 0xd, 5, 0, 0xc0, 0x40);
-        SetTaskReturn(cpu, 0xdb1c, 0x84db2c);
-        JmpLong(cpu, 0xdb28, 0x84);
-        return GoalStarLeapOut(cpu);
+        SetTaskReturnBehindJump(cpu, 0xdb1c, GoalStarTwinTask);
+        return JmlBody(cpu, 0xdb28, GoalStarLeapOut);
     case 0xdb2c:
         LdyDp(cpu, 0xdb2c, DP_TASK);
-        JmpLong(cpu, 0xdb2e, 0x80);
-        return KdcHleTaskFree(cpu);
+        return JmlBody(cpu, 0xdb2e, KdcHleTaskFree);
     }
     /* The leap away. */
     SetAbsY(cpu, 0xdb32, TASK_ANIMATION, 0);
-    LdaAbsY(cpu, 0xdb38, TASK_X);
+    LdaAbsY(cpu, 0xdb38, TASK_SCREEN_X);
     AddImm(cpu, 0xdb3b, 0xfffc);
-    StaAbsY(cpu, 0xdb3f, TASK_X);
+    StaAbsY(cpu, 0xdb3f, TASK_SCREEN_X);
     TASK_MOVE_PULLED(0xdb42, 0x3c, 0, 2, 0, 0xc0, 0x34);
-    SetTaskReturn(cpu, 0xdb4e, 0x84db5e);
-    JmpLong(cpu, 0xdb5a, 0x84);
-    return GoalStarLeapAway(cpu);
+    SetTaskReturnBehindJump(cpu, 0xdb4e, GoalStarTwinTask);
+    return JmlBody(cpu, 0xdb5a, GoalStarLeapAway);
 case 0xdb5e:
     LdyDp(cpu, 0xdb5e, DP_TASK);
-    JmpLong(cpu, 0xdb60, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xdb60, KdcHleTaskFree);
     }
 }
 
 /* $84:EF28: Task $5E, a mark that rises from the cup when a hole of a match ends.
- * TASK_WORD_B = frames before it starts. It rises for 12 frames, slower and slower, stands
+ * It rises for 12 frames, slower and slower, stands
  * for 24 and ends. */
 static RecompReturn CupRewardTask(CpuState *cpu) {
+    enum { START_DELAY = TASK_WORD_B };
     GUEST_RESUMABLE {
     SetAbsY(cpu, 0xef28, TASK_VELOCITY_X, 0);
     StaAbsY(cpu, 0xef2e, TASK_VELOCITY_Y);
     StaAbsY(cpu, 0xef31, TASK_VELOCITY_X_FRACTION);
     StaAbsY(cpu, 0xef34, TASK_VELOCITY_Y_FRACTION);
     /* The second mark comes later. */
-    LdaAbsY(cpu, 0xef37, TASK_WORD_B);
+    LdaAbsY(cpu, 0xef37, START_DELAY);
     if (!Beq(cpu, 0xef3a)) {
-        JSL_AWAY(0xef3c, 0x80e445);   /* TaskSleep */
+        JSL_AWAY(0xef3c, AT(TaskSleep));
     }
     /* Above the cup. */
     LdxAbs(cpu, 0xef40, LAST_FOE_TASK);
-    LdaAbsX(cpu, 0xef43, TASK_X);
+    LdaAbsX(cpu, 0xef43, TASK_SCREEN_X);
     AddImm(cpu, 0xef46, 0x20);
-    StaAbsY(cpu, 0xef4a, TASK_X);
-    LdaAbsX(cpu, 0xef4d, TASK_Y);
+    StaAbsY(cpu, 0xef4a, TASK_SCREEN_X);
+    LdaAbsX(cpu, 0xef4d, TASK_SCREEN_Y);
     AddImm(cpu, 0xef50, 8);
-    StaAbsY(cpu, 0xef54, TASK_Y);
-    SetTaskDraw(cpu, 0xef57, 0x84f04b);   /* RewardMarkDraw */
+    StaAbsY(cpu, 0xef54, TASK_SCREEN_Y);
+    SetTaskDraw(cpu, 0xef57, AT(RewardMarkDraw));
     /* Up from behind it. */
     SetAbsY(cpu, 0xef63, TASK_SPRITE_BUCKET, 8);
     SetAbsY(cpu, 0xef69, TASK_VELOCITY_Y_FRACTION, 0);
@@ -769,25 +768,23 @@ static RecompReturn CupRewardTask(CpuState *cpu) {
     SetAbsY(cpu, 0xefae, TASK_VELOCITY_Y, 0);
     SLEEP(0xefb4, 23);
     LdyDp(cpu, 0xefbb, DP_TASK);
-    JmpLong(cpu, 0xefbd, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xefbd, KdcHleTaskFree);
     }
 }
 
 /* $84:F04B: Draw callback of the reward marks, here and in src/decomp_enemy_effects.c:
  * advance the position and draw their one layout. */
 static RecompReturn RewardMarkDraw(CpuState *cpu) {
-    GUEST_CALL(JslGuest(cpu, 0xf04b, 0x80e5e2));   /* KdcHleSpritePositionUpdate */
+    GUEST_CALL(JslGuest(cpu, 0xf04b, AT(KdcHleSpritePositionUpdate)));
     LdyDp(cpu, 0xf04f, DP_TASK);
-    SetDp(cpu, 0xf051, 0xc0, LAYOUT_REWARD_MARK);
-    LdxAbsY(cpu, 0xf056, TASK_X);
+    SetDp(cpu, 0xf051, DP_LAYOUT, LAYOUT_REWARD_MARK);
+    LdxAbsY(cpu, 0xf056, TASK_SCREEN_X);
     LdaAbsY(cpu, 0xf059, TASK_SPRITE_BUCKET);
     Pha(cpu, 0xf05c);
-    LdaAbsY(cpu, 0xf05d, TASK_Y);
+    LdaAbsY(cpu, 0xf05d, TASK_SCREEN_Y);
     Tay(cpu, 0xf060);
     Pla(cpu, 0xf061);
-    JmpLong(cpu, 0xf062, 0x80);
-    return KdcHleSpriteSubmitWorld(cpu);
+    return JmlBody(cpu, 0xf062, KdcHleSpriteSubmitWorld);
 }
 
 /* $84:F066: Task $5F: the puff where an enemy disappears. Five pictures of 4 frames, then
@@ -807,8 +804,7 @@ static RecompReturn EnemyPuffTask(CpuState *cpu) {
     SetAbsY(cpu, 0xf0a6, TASK_ANIMATION, 4);
     SLEEP(0xf0ac, 3);
     LdyDp(cpu, 0xf0b3, DP_TASK);
-    JmpLong(cpu, 0xf0b5, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xf0b5, KdcHleTaskFree);
     }
 }
 

@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -338,6 +339,15 @@ def function_name(pc24: int, roles: dict[int, list[str]]) -> str:
     return f"KdcFn_{pc24:06X}"
 
 
+def kept_names(path: Path | None, rows) -> dict[int, str]:
+    """Names that the present inventory gives these addresses; tools/name_inventory.py put them there."""
+    if path is None or not path.is_file():
+        return {}
+    table = tomllib.loads(path.read_text(encoding="utf-8-sig")).get("func", [])
+    named = {row.get("bank", 0) << 16 | int(row["addr"], 16): row["name"] for row in table}
+    return {pc: name for pc, name in named.items() if pc in rows}
+
+
 def write_discovery_cfg(cfg_dir: Path, seeds: dict[Seed, set[str]], rom: bytes) -> None:
     roles = vector_roles(rom)
     by_bank: dict[int, set[int]] = defaultdict(set)
@@ -609,14 +619,15 @@ def build_rows(
 
 
 def invert_static_callers(edges: list[Edge], names: dict[int, str]) -> dict[int, list[str]]:
-    callers: dict[int, set[str]] = defaultdict(set)
+    callers: dict[int, set[tuple[int, str]]] = defaultdict(set)
     for edge in edges:
         caller_name = names.get(edge.source.pc24)
         target_name = names.get(edge.target.pc24)
         if caller_name is None or target_name is None:
             continue
-        callers[edge.target.pc24].add(f"{caller_name}@{edge.site:06x}:{edge.kind}")
-    return {pc: sorted(values) for pc, values in callers.items()}
+        callers[edge.target.pc24].add((edge.source.pc24, f"{caller_name}@{edge.site:06x}:{edge.kind}"))
+    # By address, so that a new name moves nothing.
+    return {pc: [text for _, text in sorted(values)] for pc, values in callers.items()}
 
 
 def overlap_groups(rows: dict[int, Row], names: dict[int, str], physical_banks: int) -> list[dict[str, Any]]:
@@ -860,7 +871,7 @@ def generate(args: argparse.Namespace) -> tuple[str, dict[str, int]]:
         manifest = run_native_analyzer(args.rom, cfg_dir, seeds, framework, work)
         rows = build_rows(rom, manifest, decoder, seeds, args.physical_banks)
     roles = vector_roles(rom)
-    names = {pc: function_name(pc, roles) for pc in rows}
+    names = {pc: function_name(pc, roles) for pc in rows} | kept_names(args.out, rows)
     if len(set(names.values())) != len(names):
         raise ValueError("generated function names are not unique")
     callers = invert_static_callers(edges, names)

@@ -17,10 +17,13 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
-    PICTURE_PLAYER = 0x17f9, TASK_LAYOUTS = 0x5e1c, TASK_LOOPS_A = 0x639c,
-    GAME_OVER_SLEEP = 0x6984, GAME_OVER_STAR_TASK = 0x6986, GAME_OVER_FALL = 0x6988,
-    GAME_OVER_STATE = 0xece3,
+    /* Direct page. */
+    DP_LAYOUT = 0xc0, DP_SCREEN_X = 0xc2,
+
+    /* Priority of the sprites of many layouts, which name this word. */
+
+    /* Data in bank $85. */
+    CHARACTER_UPLOADS = 0xa20c, SCENE_PART_ROUTINES = 0xa236,
 
     /* Values. */
     PICTURE_LANDED = 1, SOUND_FIGURE_SHAKES = 2, SOUND_SPARKS = 8, POSE_JUMP = 9,
@@ -40,13 +43,13 @@ static RecompReturn SparkFlyUp(CpuState *cpu);
  * 21. A higher number would hang. */
 static RecompReturn GameOverSceneTask(CpuState *cpu) {
     /* Everything starts without motion. */
-    GUEST_CALL(JslBody(cpu, 0xa225, 0x80, TaskMotionClear));
+    GUEST_CALL(JslBody(cpu, 0xa225, TaskMotionClear));
     LdaAbsY(cpu, 0xa229, TASK_CLONE_NUMBER);
     CmpImm(cpu, 0xa22c, SCENE_PARTS);
     while (Bcs(cpu, 0xa22f)) {}
     AslA(cpu, 0xa231);
     Tax(cpu, 0xa232);
-    return JmpTableAway(cpu, 0xa233, 0xa236);
+    return JmpTableAway(cpu, 0xa233, SCENE_PART_ROUTINES);
 }
 
 /* $85:A262: Clone 0: start the three parts of the scene after Continue, the sparks, the star
@@ -56,28 +59,26 @@ static RecompReturn ContinueSceneStart(CpuState *cpu) {
     TASK_CLONE(0xa266, 2);
     TASK_CLONE(0xa26a, 1);
     LdyDp(cpu, 0xa26e, DP_TASK);
-    JmpLong(cpu, 0xa270, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa270, KdcHleTaskFree);
 }
 
 /* $85:A274: Draw callback of the character: move it and queue the sprite with the layout
  * number TASK_ANIMATION itself, which the pose code returned. */
 static RecompReturn ContinueCharacterDraw(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xa274, 0x80, TaskMotionStep));
-    GUEST_CALL(JslGuest(cpu, 0xa278, 0x80e5e2));   /* KdcHleSpritePositionUpdate */
+    GUEST_CALL(JslBody(cpu, 0xa274, TaskMotionStep));
+    GUEST_CALL(JslGuest(cpu, 0xa278, AT(KdcHleSpritePositionUpdate)));
     LdyDp(cpu, 0xa27c, DP_TASK);
     LdaAbsY(cpu, 0xa27e, TASK_ANIMATION);
-    StaDp(cpu, 0xa281, 0xc0);
+    StaDp(cpu, 0xa281, DP_LAYOUT);
     /* Layout, x and y for the sprite queue; A = bucket. */
-    LdaAbsY(cpu, 0xa283, TASK_X);
-    StaDp(cpu, 0xa286, 0xc2);
+    LdaAbsY(cpu, 0xa283, TASK_SCREEN_X);
+    StaDp(cpu, 0xa286, DP_SCREEN_X);
     LdaAbsY(cpu, 0xa288, TASK_SPRITE_BUCKET);
     Pha(cpu, 0xa28b);
-    LdaAbsY(cpu, 0xa28c, TASK_Y);
+    LdaAbsY(cpu, 0xa28c, TASK_SCREEN_Y);
     Tay(cpu, 0xa28f);
     Pla(cpu, 0xa290);
-    JmpLong(cpu, 0xa291, 0x80);
-    return KdcSpriteQueueEnqueue(cpu);
+    return JmlBody(cpu, 0xa291, KdcSpriteQueueEnqueue);
 }
 
 /* $85:A295: Clone 1, the character: wakes with two high jumps and lower ones, moves on in
@@ -86,11 +87,11 @@ static RecompReturn ContinueCharacterDraw(CpuState *cpu) {
 static RecompReturn ContinueCharacter(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Its own tiles and draw callback: the poses are layouts of the ball's kind. */
-    GUEST_CALL(QueueUpload(cpu, 0xa295, 0xa20c));
+    GUEST_CALL(QueueUpload(cpu, 0xa295, CHARACTER_UPLOADS));
     LdyDp(cpu, 0xa29c, DP_TASK);
-    SetTaskDraw(cpu, 0xa29e, 0x85a274);   /* ContinueCharacterDraw */
+    SetTaskDraw(cpu, 0xa29e, AT(ContinueCharacterDraw));
     SetAbsY(cpu, 0xa2aa, TASK_SPRITE_BUCKET, 3);
-    SetAbs(cpu, 0xa2b0, 0xeceb, 3);
+    SetAbs(cpu, 0xa2b0, LAYOUT_PRIORITY, 3);
     /* It lay here. */
     TASK_PLACE(0xa2b6, 0x6c, 0xb8);
     /* Fast up, with a strong pull down. */
@@ -176,9 +177,9 @@ static RecompReturn ContinueCharacter(CpuState *cpu) {
     SLEEP(0xa3f3, 3);
     /* Out of sight: change to the picture of the character on the star. */
     SetAbsY(cpu, 0xa3fa, TASK_SPRITE_BUCKET, 3);
-    GUEST_CALL(QueueUpload(cpu, 0xa400, 0xa20c));
+    GUEST_CALL(QueueUpload(cpu, 0xa400, CHARACTER_UPLOADS));
     LdyDp(cpu, 0xa407, DP_TASK);
-    SetTaskDraw(cpu, 0xa409, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xa409, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xa415, TASK_LAYOUTS, LAYOUTS_STAR);
     SetAbsY(cpu, 0xa41b, TASK_ANIMATION, 1);
     /* The burst where the star took it up. */
@@ -187,10 +188,10 @@ static RecompReturn ContinueCharacter(CpuState *cpu) {
     TASK_HALT(0xa42a);
     TASK_DRIFT(0xa42d, 0, 0);
     /* From here on it goes where the star goes. */
-    SetTaskUpdate(cpu, 0xa434, 0x85a468);   /* ContinueCharacterFollow */
+    SetTaskUpdate(cpu, 0xa434, AT(ContinueCharacterFollow));
     LdyDp(cpu, 0xa440, DP_TASK);
     SetAbsY(cpu, 0xa442, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0xa448, 0x85a440);
+    SetTaskResumeHere(cpu, 0xa448, ContinueCharacter);
     return Rtl(cpu, 0xa454);
     }
 }
@@ -201,7 +202,7 @@ static RecompReturn ContinueCharacterPose(CpuState *cpu) {
     LdaImm(cpu, 0xa455, POSE_JUMP);
     LdxImm(cpu, 0xa458, 0);
     StxAbs(cpu, 0xa45b, PICTURE_PLAYER);
-    GUEST_CALL(JslBody(cpu, 0xa45e, 0x87, KirbyPictureShow));
+    GUEST_CALL(JslBody(cpu, 0xa45e, KirbyPictureShow));
     LdyDp(cpu, 0xa462, DP_TASK);
     StaAbsY(cpu, 0xa464, TASK_ANIMATION);
     return Rts(cpu, 0xa467);
@@ -210,10 +211,10 @@ static RecompReturn ContinueCharacterPose(CpuState *cpu) {
 /* $85:A468: Update of the character on the star: take the place of GAME_OVER_STAR_TASK. */
 static RecompReturn ContinueCharacterFollow(CpuState *cpu) {
     LdxAbs(cpu, 0xa468, GAME_OVER_STAR_TASK);
-    LdaAbsX(cpu, 0xa46b, TASK_X);
-    StaAbsY(cpu, 0xa46e, TASK_X);
-    LdaAbsX(cpu, 0xa471, TASK_Y);
-    StaAbsY(cpu, 0xa474, TASK_Y);
+    LdaAbsX(cpu, 0xa46b, TASK_SCREEN_X);
+    StaAbsY(cpu, 0xa46e, TASK_SCREEN_X);
+    LdaAbsX(cpu, 0xa471, TASK_SCREEN_Y);
+    StaAbsY(cpu, 0xa474, TASK_SCREEN_Y);
     return Rtl(cpu, 0xa477);
 }
 
@@ -226,7 +227,7 @@ static RecompReturn ContinueStar(CpuState *cpu) {
     StyAbs(cpu, 0xa478, GAME_OVER_STAR_TASK);
     GUEST_CALL(PlaySound(cpu, 0xa47b, SOUND_STAR_LEAVES));
     LdyDp(cpu, 0xa482, DP_TASK);
-    SetTaskDraw(cpu, 0xa484, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xa484, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xa490, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xa496, TASK_LAYOUTS, LAYOUTS_STAR);
     /* It starts where the character lay, and rises. */
@@ -267,8 +268,7 @@ static RecompReturn ContinueStar(CpuState *cpu) {
     SLEEP(0xa55d, 59);
     SetAbs(cpu, 0xa564, GAME_OVER_STATE, 1);
     LdyDp(cpu, 0xa56a, DP_TASK);
-    JmpLong(cpu, 0xa56c, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa56c, KdcHleTaskFree);
     }
 }
 
@@ -282,8 +282,7 @@ static RecompReturn QuitSceneStart(CpuState *cpu) {
     TASK_CLONE(0xa584, 0x15);
     TASK_CLONE(0xa588, 8);
     LdyDp(cpu, 0xa58c, DP_TASK);
-    JmpLong(cpu, 0xa58e, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa58e, KdcHleTaskFree);
 }
 
 /* $85:A592: Clone 4, the figure that was the cursor: a long part of drops, shakes, hops and
@@ -291,7 +290,7 @@ static RecompReturn QuitSceneStart(CpuState *cpu) {
 static RecompReturn QuitFigure(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* It stands exactly where the cursor stood. */
-    SetTaskDraw(cpu, 0xa592, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xa592, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xa59e, TASK_SPRITE_BUCKET, 5);
     SetAbsY(cpu, 0xa5a4, TASK_LAYOUTS, LAYOUTS_CURSOR);
     TASK_PLACE(0xa5aa, 0x40, 0x60);
@@ -411,8 +410,7 @@ static RecompReturn QuitFigure(CpuState *cpu) {
     SLEEP(0xa7d1, 59);
     SetAbs(cpu, 0xa7d8, GAME_OVER_STATE, 1);
     LdyDp(cpu, 0xa7de, DP_TASK);
-    JmpLong(cpu, 0xa7e0, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa7e0, KdcHleTaskFree);
     }
 }
 
@@ -420,7 +418,7 @@ static RecompReturn QuitFigure(CpuState *cpu) {
  * probably marks of hits, while the figure shakes. */
 static RecompReturn QuitHitMarks(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xa7e4, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xa7e4, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xa7f0, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xa7f6, TASK_LAYOUTS, LAYOUTS_FALLING);
     /* Wait 399 frames, until the figure trembles. */
@@ -450,8 +448,7 @@ static RecompReturn QuitHitMarks(CpuState *cpu) {
     TASK_MOVE(0xa87e, 0xa0, 0, 6, 0);
     SHOW_FRAME(0xa887, 6, 3);
     LdyDp(cpu, 0xa88c, DP_TASK);
-    JmpLong(cpu, 0xa88e, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa88e, KdcHleTaskFree);
     }
 }
 
@@ -460,7 +457,7 @@ static RecompReturn QuitHitMarks(CpuState *cpu) {
  * and leaves. */
 static RecompReturn QuitFallingThing(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xa892, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xa892, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xa89e, TASK_SPRITE_BUCKET, 5);
     SetAbsY(cpu, 0xa8a4, TASK_LAYOUTS, LAYOUTS_FALLING);
     TASK_PLACE(0xa8aa, 0x3e, 0);
@@ -486,8 +483,7 @@ static RecompReturn QuitFallingThing(CpuState *cpu) {
     TASK_MOVE(0xa8fd, 0x40, 0, 2, 0);
     SHOW_FRAME(0xa906, 8, 63);
     LdyDp(cpu, 0xa90b, DP_TASK);
-    JmpLong(cpu, 0xa90d, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa90d, KdcHleTaskFree);
     }
 }
 
@@ -501,7 +497,7 @@ static RecompReturn QuitDustThree(CpuState *cpu) {
         LdaAbs(cpu, 0xa916, GAME_OVER_FALL);
         CmpImm(cpu, 0xa919, PICTURE_LANDED);
     } while (Bne(cpu, 0xa91c));
-    SetTaskDraw(cpu, 0xa91e, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xa91e, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xa92a, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xa930, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     /* First cloud: five pictures of 4 frames that drift apart from the ground. */
@@ -538,8 +534,7 @@ static RecompReturn QuitDustThree(CpuState *cpu) {
     SHOW_FRAME(0xa9d7, 0xa, 3);
     SHOW_FRAME(0xa9dc, 0xb, 3);
     LdyDp(cpu, 0xa9e1, DP_TASK);
-    JmpLong(cpu, 0xa9e3, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xa9e3, KdcHleTaskFree);
     }
 }
 
@@ -552,7 +547,7 @@ static RecompReturn QuitDustTwo(CpuState *cpu) {
         LdaAbs(cpu, 0xa9ec, GAME_OVER_FALL);
         CmpImm(cpu, 0xa9ef, PICTURE_LANDED);
     } while (Bne(cpu, 0xa9f2));
-    SetTaskDraw(cpu, 0xa9f4, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xa9f4, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xaa00, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xaa06, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     /* First cloud. */
@@ -577,8 +572,7 @@ static RecompReturn QuitDustTwo(CpuState *cpu) {
     SHOW_FRAME(0xaa6e, 0xa, 3);
     SHOW_FRAME(0xaa73, 0xb, 3);
     LdyDp(cpu, 0xaa78, DP_TASK);
-    JmpLong(cpu, 0xaa7a, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xaa7a, KdcHleTaskFree);
     }
 }
 
@@ -591,8 +585,7 @@ static RecompReturn QuitSparksStart(CpuState *cpu) {
     TASK_CLONE(0xaa8e, 0xf);
     TASK_CLONE(0xaa92, 0x10);
     LdyDp(cpu, 0xaa96, DP_TASK);
-    JmpLong(cpu, 0xaa98, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xaa98, KdcHleTaskFree);
 }
 
 /* $85:AA9C: Clone 9: start the four sparks of the scene after Continue, clones 17 to 20, and
@@ -603,8 +596,7 @@ static RecompReturn ContinueSparksStart(CpuState *cpu) {
     TASK_CLONE(0xaaa4, 0x13);
     TASK_CLONE(0xaaa8, 0x14);
     LdyDp(cpu, 0xaaac, DP_TASK);
-    JmpLong(cpu, 0xaaae, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xaaae, KdcHleTaskFree);
 }
 
 /* $85:AAB2: Clone 11: wait for the landing, then a spark from the right that flies as
@@ -635,7 +627,7 @@ static RecompReturn ContinueSparkRight(CpuState *cpu) {
  * flickering five times, then the end. */
 static RecompReturn SparkFlyRight(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xaad9, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xaad9, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xaae5, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xaaeb, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     /* A flat arc to the right. */
@@ -653,8 +645,7 @@ static RecompReturn SparkFlyRight(CpuState *cpu) {
         JmpAbs(cpu, 0xab23);
     }
     LdyDp(cpu, 0xab26, DP_TASK);
-    JmpLong(cpu, 0xab28, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xab28, KdcHleTaskFree);
     }
 }
 
@@ -686,7 +677,7 @@ static RecompReturn ContinueSparkLeft(CpuState *cpu) {
  * and the end. */
 static RecompReturn SparkFlyUpLeft(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xab4f, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xab4f, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xab5b, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xab61, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     /* A high arc. */
@@ -703,8 +694,7 @@ static RecompReturn SparkFlyUpLeft(CpuState *cpu) {
         JmpAbs(cpu, 0xab93);
     }
     LdyDp(cpu, 0xab96, DP_TASK);
-    JmpLong(cpu, 0xab98, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xab98, KdcHleTaskFree);
     }
 }
 
@@ -719,7 +709,7 @@ static RecompReturn QuitSparkUpRight(CpuState *cpu) {
         CmpImm(cpu, 0xaba4, PICTURE_LANDED);
     } while (Bne(cpu, 0xaba7));
     TASK_PLACE(0xaba9, 0x74, 0xc3);
-    SetTaskDraw(cpu, 0xabb0, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xabb0, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xabbc, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xabc2, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     /* An arc up and to the right. */
@@ -736,8 +726,7 @@ static RecompReturn QuitSparkUpRight(CpuState *cpu) {
         JmpAbs(cpu, 0xabf4);
     }
     LdyDp(cpu, 0xabf7, DP_TASK);
-    JmpLong(cpu, 0xabf9, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xabf9, KdcHleTaskFree);
     }
 }
 
@@ -769,7 +758,7 @@ static RecompReturn ContinueSparkFarLeft(CpuState *cpu) {
  * flickers, and the end. */
 static RecompReturn SparkFlySlow(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xac20, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xac20, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xac2c, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xac32, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     /* Up and to the left; the weak pull hardly bends the path. */
@@ -786,8 +775,7 @@ static RecompReturn SparkFlySlow(CpuState *cpu) {
         JmpAbs(cpu, 0xac64);
     }
     LdyDp(cpu, 0xac67, DP_TASK);
-    JmpLong(cpu, 0xac69, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xac69, KdcHleTaskFree);
     }
 }
 
@@ -815,7 +803,7 @@ static RecompReturn ContinueSparkUp(CpuState *cpu) {
  * and the end. */
 static RecompReturn SparkFlyUp(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xac8b, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xac8b, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xac97, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xac9d, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     /* Straight up, and quickly back. */
@@ -832,8 +820,7 @@ static RecompReturn SparkFlyUp(CpuState *cpu) {
         JmpAbs(cpu, 0xaccf);
     }
     LdyDp(cpu, 0xacd2, DP_TASK);
-    JmpLong(cpu, 0xacd4, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xacd4, KdcHleTaskFree);
     }
 }
 
@@ -848,7 +835,7 @@ static RecompReturn QuitSparkUpLeft(CpuState *cpu) {
         CmpImm(cpu, 0xace0, PICTURE_LANDED);
     } while (Bne(cpu, 0xace3));
     TASK_PLACE(0xace5, 0x58, 0xc5);
-    SetTaskDraw(cpu, 0xacec, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xacec, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xacf8, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xacfe, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     /* Up and slightly to the left. */
@@ -865,8 +852,7 @@ static RecompReturn QuitSparkUpLeft(CpuState *cpu) {
         JmpAbs(cpu, 0xad30);
     }
     LdyDp(cpu, 0xad33, DP_TASK);
-    JmpLong(cpu, 0xad35, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xad35, KdcHleTaskFree);
     }
 }
 
@@ -875,7 +861,7 @@ static RecompReturn QuitSparkUpLeft(CpuState *cpu) {
  * the sleep sound for the rest of the scene. */
 static RecompReturn QuitSleepAgain(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskDraw(cpu, 0xad39, 0x80e974);   /* TaskMotionDrawScreen */
+    SetTaskDraw(cpu, 0xad39, AT(TaskMotionDrawScreen));
     SetAbsY(cpu, 0xad45, TASK_SPRITE_BUCKET, 4);
     SetAbsY(cpu, 0xad4b, TASK_LAYOUTS, LAYOUTS_EFFECTS);
     TASK_PLACE(0xad51, 0x49, 0x26);

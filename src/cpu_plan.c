@@ -8,12 +8,17 @@
 #include "cpu_plan.h"
 #include "cpu_opponent.h"
 #include "cpu_preview.h"
+#include "decomp_routines.h"
+#include "decomp_scene_memory.h"
 #include "offscreen.h"
 #include "snes_overlay_draw.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* The path of the guide: whole cells and levels, after the fractions of the shared map. */
+enum { POINT_X = 0xbb46, POINT_Y = 0xc346, POINT_Z = 0xcb46 };
 
 #define MAX_CANDIDATES 128u
 #define MAX_POINTS 1024u
@@ -80,15 +85,16 @@ static void Enqueue(KdcCpuShot s)
 static void Prepare(const uint8_t *r)
 {
     const Policy *p = policy;
-    max_power = Word(r, 0x6b3c);
+    max_power = Word(r, POWER_MAX);
     if (!max_power || max_power > 63) max_power = 63;
     /* The guide handicap (3, 2 or 1 lofted bounces) also sets how far ahead
      * the CPU judges a roll: all of it, about half, or the on-screen guide. */
-    bounces = Word(r, 0x6acc);
+    bounces = Word(r, MARKERS_ALLOWED);
     if (bounces < 1 || bounces > 3) bounces = 3;
     horizon = bounces == 3 ? 240 : bounces == 2 ? 120 : 40;
     KdcCpuCollectTargets(r, &targets);
-    double ox = Fixed(r, 0xd8ac, 0xd8b0), oy = Fixed(r, 0xd8b4, 0xd8b8);
+    double ox = Fixed(r, PLAYER_X_FRACTION + PLAYER_2, PLAYER_X_CELL + PLAYER_2);
+    double oy = Fixed(r, PLAYER_Y_FRACTION + PLAYER_2, PLAYER_Y_CELL + PLAYER_2);
     unsigned angles[8], angle_count = 0, chosen = 0;
     for (unsigned j = 0; j < targets.count && j < p->targets; ++j) {
         double nearest = 1e30;
@@ -104,7 +110,7 @@ static void Prepare(const uint8_t *r)
         int a = (int)lround(atan2(targets.at[next].y - oy, targets.at[next].x - ox) * 180 / PI);
         angles[angle_count++] = (unsigned)((a + 360) % 360);
     }
-    if (!angle_count) angles[angle_count++] = Word(r, 0xd9b4) % 360;
+    if (!angle_count) angles[angle_count++] = Word(r, AIM_ANGLE) % 360;
     if (p->banks) {
         angles[angle_count++] = (angles[0] + 45) % 360;
         angles[angle_count++] = (angles[0] + 315) % 360;
@@ -123,12 +129,13 @@ static void Prepare(const uint8_t *r)
  * guess cannot see walls or slopes: that is the cost of a shorter guide. */
 static unsigned ReadPath(const uint8_t *r)
 {
-    unsigned count = Word(r, 0x6aee);
+    unsigned count = Word(r, POINT_COUNT);
     if (!count || count > 512) return 0;
     for (unsigned i = 0; i < count; ++i) {
         unsigned o = i * 2;
-        path[i] = (KdcCpuPoint){Fixed(r, 0xb746 + o, 0xbb46 + o), Fixed(r, 0xbf46 + o, 0xc346 + o),
-                          Fixed(r, 0xc746 + o, 0xcb46 + o)};
+        path[i] = (KdcCpuPoint){Fixed(r, POINT_X_FRACTION + o, POINT_X + o),
+                                Fixed(r, POINT_Y_FRACTION + o, POINT_Y + o),
+                                Fixed(r, POINT_Z_FRACTION + o, POINT_Z + o)};
     }
     if (count < 3) return count;
     KdcCpuPoint a = path[count - 2], b = path[count - 1];
@@ -152,12 +159,13 @@ static double Score(const uint8_t *r, const KdcCpuShot *s)
     if (!count || !targets.count) return -1e20;
     double score = 0, nearest = 1e20;
     KdcCpuPoint end = path[count - 1];
-    bool outside = end.x < 0 || end.y < 0 || end.x >= Word(r, 0x8b92) || end.y >= Word(r, 0x8b94);
+    bool outside = end.x < 0 || end.y < 0 || end.x >= Word(r, COURSE_WIDTH) ||
+                   end.y >= Word(r, COURSE_HEIGHT);
     bool planned_drop = false;
     /* Hard can deliberately loft over the cup and use Stone to drop into
      * it. This only proposes the shot: a rollout tells whether it works. */
     bool stone_drop = difficulty == KDC_CPU_HARD && abilities && s->loft &&
-                      Word(image, 0xd9c4) == 1 && !(Word(image, 0xd9ca) & 0x8000);
+                      Word(image, ABILITY) == 1 && !(Word(image, ABILITY_SPENT) & 0x8000);
     double angle = s->angle * PI / 180;
     for (unsigned t = 0; t < targets.count; ++t) {
         if (targets.open && !targets.cup[t]) continue;
@@ -166,7 +174,7 @@ static double Score(const uint8_t *r, const KdcCpuShot *s)
             KdcCpuPoint q = path[i];
             double dx = q.x - targets.at[t].x, dy = q.y - targets.at[t].y, dz = q.z - targets.at[t].z;
             double d = dx * dx + dy * dy + dz * dz;
-            if (stone_drop && targets.cup[t] && i < Word(r, 0x6aee) && dz > 0.25 &&
+            if (stone_drop && targets.cup[t] && i < Word(r, POINT_COUNT) && dz > 0.25 &&
                 dx * dx + dy * dy < drop_distance)
                 drop_distance = dx * dx + dy * dy;
             if (targets.cup[t] && i) {
@@ -265,19 +273,21 @@ static enum { PREVIEWS, BASE, NEXT, PLAY, DONE } stage;
 bool KdcCpuShotOver(const KdcCpuSeat *seat, const uint8_t *r, bool *moved)
 {
     if (seat->phase != KDC_SEAT_FLIGHT) return false;
-    if (Word(r, 0x6b84) != 0xffff || Word(r, 0xd878) & 1) return true; /* won; off the course */
-    if (!Word(r, 0xd844)) *moved = true;
-    return *moved && Word(r, 0xd842) && Word(r, 0xd844) && !Word(r, 0xda4a);
+    /* Won; off the course. */
+    if (Word(r, HOLE_WINNER) != 0xffff || Word(r, PLAYER_2_FELL_OUT) & 1) return true;
+    if (!Word(r, PLAYER_2_STOPPED)) *moved = true;
+    return *moved && Word(r, PLAYER_STOPPED) && Word(r, PLAYER_2_STOPPED) && !Word(r, SINKING);
 }
 KdcCpuOutcome KdcCpuReadOutcome(const uint8_t *r)
 {
     KdcCpuOutcome o;
     memset(&o, 0, sizeof(o));
-    o.winner = Word(r, 0x6b84);
-    o.fell = Word(r, 0xd878) & 1;
-    o.stars[0] = Word(r, 0x6a10);
-    o.stars[1] = Word(r, 0x6a12);
-    for (unsigned i = 0; i < 6; ++i) memcpy(o.place + i * 2, r + 0xd8ac + i * 4, 2);
+    o.winner = Word(r, HOLE_WINNER);
+    o.fell = Word(r, PLAYER_2_FELL_OUT) & 1;
+    o.stars[0] = Word(r, PLAYER_STARS);
+    o.stars[1] = Word(r, OTHER_PLAYER_STARS);
+    for (unsigned i = 0; i < 6; ++i)
+        memcpy(o.place + i * 2, r + PLAYER_X_FRACTION + PLAYER_2 + i * 4, 2);
     return o;
 }
 
@@ -286,13 +296,14 @@ static double Worth(const uint8_t *r, const KdcCpuShot *shot, const KdcCpuOutcom
     const double effort = shot->power * 0.01;
     if (o->winner == 1) return 1000 - effort;
     if (o->winner == 0) return -1000;    /* it has holed the other ball */
-    double worth = 120 * ((double)o->stars[1] - Word(image, 0x6a12)) +
-                   60 * ((double)Word(image, 0x6a10) - o->stars[0]) - effort;
+    double worth = 120 * ((double)o->stars[1] - Word(image, OTHER_PLAYER_STARS)) +
+                   60 * ((double)Word(image, PLAYER_STARS) - o->stars[0]) - effort;
     if (o->fell) return worth - 400;
-    if (Word(r, 0xd9c4)) worth += 8;     /* an ability for the next shot, as in the guide */
+    if (Word(r, ABILITY)) worth += 8;     /* an ability for the next shot, as in the guide */
     KdcCpuTargets left;
     KdcCpuCollectTargets(r, &left);
-    double x = Fixed(r, 0xd8ac, 0xd8b0), y = Fixed(r, 0xd8b4, 0xd8b8), nearest = 1e20;
+    double x = Fixed(r, PLAYER_X_FRACTION + PLAYER_2, PLAYER_X_CELL + PLAYER_2);
+    double y = Fixed(r, PLAYER_Y_FRACTION + PLAYER_2, PLAYER_Y_CELL + PLAYER_2), nearest = 1e20;
     for (unsigned t = 0; t < left.count; ++t)
         if (!left.open || left.cup[t]) nearest = fmin(nearest, hypot(left.at[t].x - x, left.at[t].y - y));
     return nearest < 1e20 ? worth - nearest * 10 : worth;
@@ -328,8 +339,8 @@ static bool PlayFrame(Playing *p)
 
 static bool HasAbility(void)
 {
-    const unsigned ability = Word(image, 0xd9c4);
-    return abilities && ability >= 1 && ability <= 10 && !(Word(image, 0xd9ca) & 0x8000);
+    const unsigned ability = Word(image, ABILITY);
+    return abilities && ability >= 1 && ability <= 10 && !(Word(image, ABILITY_SPENT) & 0x8000);
 }
 
 static void AddFinalist(KdcCpuShot shot)
@@ -340,7 +351,8 @@ static void AddFinalist(KdcCpuShot shot)
 /* An ability can carry a ball that the guide sees fall short. */
 static void AddHardShots(void)
 {
-    const double x = Fixed(image, 0xd8ac, 0xd8b0), y = Fixed(image, 0xd8b4, 0xd8b8);
+    const double x = Fixed(image, PLAYER_X_FRACTION + PLAYER_2, PLAYER_X_CELL + PLAYER_2);
+    const double y = Fixed(image, PLAYER_Y_FRACTION + PLAYER_2, PLAYER_Y_CELL + PLAYER_2);
     double nearest = 1e30, angle = 0;
     for (unsigned t = 0; t < targets.count; ++t) {
         const double dx = targets.at[t].x - x, dy = targets.at[t].y - y;
@@ -467,7 +479,7 @@ static void Play(void)
             seat->flight_frames >= f->checkpoint_count * CHECKPOINT_GAP)
             CopyPlaying(&f->checkpoints[f->checkpoint_count++], &playing);
         if (seat->flight_frames) {
-            const double x = Fixed(r, 0xd9f0, 0xd9f2), y = Fixed(r, 0xd9f4, 0xd9f6);
+            const double x = Fixed(r, X_FRACTION, X_CELL), y = Fixed(r, Y_FRACTION, Y_CELL);
             for (unsigned t = 0; t < targets.count; ++t) {
                 const double d = hypot(targets.at[t].x - x, targets.at[t].y - y);
                 if ((targets.open && !targets.cup[t]) || d >= closest) continue;
@@ -527,7 +539,7 @@ static void BeginBase(void)
         fputs("CPU planner: out of memory\n", stderr);
         abort();
     }
-    KdcOffscreenBegin(&base.console, base.console.cpu.ram, &regs, image, 0x81a680);
+    KdcOffscreenBegin(&base.console, base.console.cpu.ram, &regs, image, AT(KdcFlowAimFrame));
     retrying = false;
     stage = KdcOffscreenFinishFrame(&base.console, Watch, &base.seat) ? BASE : DONE;
 }

@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,6 +131,30 @@ def promote_reset_symbols(symbols: str) -> str:
     return symbols[:match.start()] + block + symbols[match.end():]
 
 
+def address_symbols(symbols: str) -> str:
+    """The table with functions named by address: the generator defines a function for each name,
+    and the C in src/ has those names already. A row that cannot be renamed is an error here,
+    because its name would only fail much later, in the linker."""
+    head, *blocks = re.split(r"^(?=\[\[func\]\])", symbols, flags=re.MULTILINE)
+    renamed, expected = [head], []
+    for block in blocks:
+        row = tomllib.loads(block)["func"][0]
+        name = row["name"]
+        if not name.startswith("I_"):
+            name = f"KdcFn_{row['bank']:02X}{int(row['addr'], 16):04X}"
+            block, count = re.subn(r'^(\s*name\s*=\s*)(["\'])\w+\2', rf'\g<1>"{name}"', block,
+                                   flags=re.MULTILINE)
+            if count != 1:
+                raise ValueError(f"Cannot name the symbol {row['name']} after its address")
+        expected.append(name)
+        renamed.append(block)
+    result = "".join(renamed)
+    if [row["name"] for row in tomllib.loads(result).get("func", [])] != expected \
+            or len(expected) != len(tomllib.loads(symbols).get("func", [])):
+        raise ValueError("Cannot name every symbol after its address")
+    return result
+
+
 def _real_cmake_binary(path: Path) -> Path:
     if path.parent.name.lower() == "scripts":
         real = path.parent.parent / "Lib" / "site-packages" / "cmake" / "data" / "bin" / "cmake.exe"
@@ -214,7 +239,7 @@ def generate(args, project, framework, config):
     for bank_cfg in (ROOT / "recomp").glob("bank*.cfg"):
         shutil.copy2(bank_cfg, config)
     symbols = args.symbols.read_text(encoding="utf-8-sig")
-    symbols = promote_reset_symbols(symbols)
+    symbols = address_symbols(promote_reset_symbols(symbols))
     (config / "symbols.toml").write_text(symbols, encoding="utf-8")
     env = dict(os.environ, SNESRECOMP_EMIT_SIMPLE_BUS_TIMING="1", SNESRECOMP_EMIT_AOT_DENY_GATE="1")
     env["SNESRECOMP_EMIT_AOT_TRACE"] = "1" if args.trace_aot else ""

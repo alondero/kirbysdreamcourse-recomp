@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -972,7 +973,7 @@ entry_x = 1
             self.assertIn("func I_RESET ff00", bank00)
             self.assertIn("symbol 00ff06 I_NMI", bank00)
             self.assertIn("force_lle 00ff06", bank00)
-            self.assertIn("symbol 808860 KdcFn_808860", bank00)
+            self.assertIn("symbol 808860 SpritesClear", bank00)
             self.assertNotIn("force_lle 808860", bank00)
             self.assertNotIn("\nentry_hook ", bank00)
             for pc, helper in (
@@ -1026,6 +1027,47 @@ size = 4
         self.assertIn("inventory = false", reset_block)
         self.assertIn('name = "KdcFn_808000"', promoted)
         self.assertIn("inventory = true", promoted.split('name = "KdcFn_808000"', 1)[1])
+
+    def address_symbols(self, source: str) -> str:
+        sys.path.insert(0, str(ROOT / "tools"))
+        import setup  # type: ignore[import-not-found]
+        return setup.address_symbols(source)
+
+    def test_address_symbols_renames_every_function(self) -> None:
+        source = (ROOT / "recomp" / "symbols.toml").read_text(encoding="utf-8")
+        before = tomllib.loads(source)["func"]
+        after = tomllib.loads(self.address_symbols(source))["func"]
+        self.assertEqual(len(before), len(after))
+        for old, new in zip(before, after):
+            name = old["name"] if old["name"].startswith("I_") \
+                else f"KdcFn_{old['bank']:02X}{old['addr'].upper()}"
+            self.assertEqual({**old, "name": name}, new)
+
+    def test_address_symbols_reads_any_layout(self) -> None:
+        source = """
+[[func]]
+name = "I_NMI"
+addr = "ff06"
+bank = 0x00
+
+[[func]]
+# The order of the fields does not matter.
+bank = 0x80
+size = 4
+addr = "E44A"
+
+name="TaskSleep"  # a comment
+callers = ["TaskSleep@80e44a:jsl"]
+""".lstrip()
+        renamed = self.address_symbols(source)
+        self.assertEqual(["I_NMI", "KdcFn_80E44A"], [row["name"] for row in tomllib.loads(renamed)["func"]])
+        self.assertIn("# a comment", renamed)
+
+    def test_address_symbols_rejects_what_it_cannot_rename(self) -> None:
+        for source in ('[[func]]\n"name" = "TaskSleep"\naddr = "e44a"\nbank = 0x80\n',
+                       '  [[func]]\nname = "TaskSleep"\naddr = "e44a"\nbank = 0x80\n'):
+            with self.subTest(source), self.assertRaises(ValueError):
+                self.address_symbols(source)
 
 
 if __name__ == "__main__":

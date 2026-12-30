@@ -1,6 +1,8 @@
 #include "course_sprites.h"
 #include "course_view.h"
 #include "cpu_state.h"
+#include "decomp_scene_memory.h"
+#include "flow_points.h"
 #include "snes/cart.h"
 #include "snes/interp_bridge.h"
 #include "snes/ppu.h"
@@ -8,6 +10,55 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* A routine's address in its own bank. */
+#define NEAR(Routine) ((uint16_t)AT(Routine))
+
+/* Guest memory that the shared map does not name. */
+enum {
+    /* Direct page: of the sprite queue, of the projection, and the running index of the
+     * loops that submit the markers and the path. */
+    SPRITE_BASE_X = 0x36, SPRITE_BASE_Y = 0x38, LAYOUT_BANK = 0x9e,
+    DP_LAYOUT = 0xc0, DP_SCREEN_X = 0xc2, DP_ACTOR_LAYOUT = 0xe6,
+    PLACE_X_FRACTION = 0x40, PLACE_X_CELL = 0x42, PLACE_Y_FRACTION = 0x44,
+    PLACE_Y_CELL = 0x46, PLACE_Z_FRACTION = 0x48, PLACE_Z_LEVEL = 0x4a,
+    DP_MARKER = 0, DP_POINT = 2,
+    FOE_HOME_X = 0x5a1c, FOE_HOME_Y = 0x5a9c,   /* of a foe's task, by task */
+    POINT_X = 0xbb46, POINT_Y = 0xc346, POINT_Z = 0xcb46,
+    PARASOL_STAND_X = 0x85b6dc, PARASOL_STAND_Y = 0x85b6de,     /* ROM, by direction */
+};
+
+/* Calls inside a routine that submit a sprite, without the FastROM bit. */
+enum {
+    BALL_OVERLAY_CALL = 0x01a0b6,                               /* KdcHleBallOverlaySubmit */
+    PANEL_CALL_SLIDE_1 = 0x04902a, PANEL_CALL_SLIDE_2 = 0x049049,       /* ShotPanel */
+    PANEL_CALL_SLIDE_3 = 0x049068,
+    PANEL_CALL_POWER = 0x0490b6, PANEL_CALL_POINT = 0x0490e8,            /* ShotPanelDraw */
+    PANEL_CALL_AHEAD = 0x0490ff, PANEL_CALL_BALL = 0x04910b, PANEL_CALL_METER_FRAME = 0x049129,
+    PANEL_CALL_ENERGY = 0x049192,                               /* ShotPanelEnergyDraw */
+    LAST_BREATH_END = 0xe1ef,        /* in bank $85: LastBreathKirby counts LIFE_SCENE_DONE */
+};
+
+/* Types of tasks, kinds of objects and layout tables. */
+enum {
+    TASK_SHOT_NUMBER = 0x12, TASK_FOE = 0x49, TASK_CUP_RIM = 0x4a, TASK_GORDO = 0x4c,
+    TASK_GORDO_BOBS = 0x4d, TASK_KRACKO = 0x51, TASK_LIGHTNING = 0x54, TASK_SPARK_UP = 0x55,
+    TASK_SPARK_DOWN_RIGHT = 0x5b, TASK_REWARD_MARK = 0x5d, TASK_GOAL_STAR = 0x61,
+    TASK_GOAL_STAR_TWIN = 0x62, TASK_TEE_MARKER = 0x6c, TASK_SCORE_NUMBER = 0x8c,
+    TASK_SCORE_FLASH = 0x8d, TASK_LAST_BREATH = 0xbe,
+    TASK_BALL_STANCE = 0x1a,         /* draws the ball while the player aims */
+    KIND_CUP = 8, KIND_GORDO = 0x80, KIND_GORDO_BOBS_LATE = 0x94, KIND_KRACKO = 0xac,
+    LAYOUTS_GOAL_STAR = 0xc885, LAYOUTS_GOAL_STAR_TWIN = 0xc895, LAYOUTS_KRACKO = 0xccd3,
+    LAYOUTS_CUP = 0xcbcb, LAYOUTS_CUP_SLOPE_1 = 0xcbd5, LAYOUTS_CUP_SLOPE_2 = 0xcbdf,
+};
+
+/* Abilities and poses of the ball, as in decomp_shot_state.h. */
+enum {
+    PARASOL = 2, FIREBALL = 3, WHEEL = 6, HI_JUMP = 8,
+    POSE_GETTING_UP = 0x06, POSE_ACTIVATING = 0x08, POSE_FIREBALL = 0x15,
+    POSE_HI_JUMP = 0x18, POSE_HI_JUMP_FALLS = 0x19, POSE_WHEEL = 0x1a, POSE_WHEEL_AIR = 0x1b,
+    POSE_UFO = 0x25,
+};
 
 /* Host bounds, independent of the 128 native OAM slots. Exceeding either
  * bound invalidates the whole list and reports it instead of truncating it. */
@@ -130,7 +181,7 @@ static double Elevation(double physical)
 
 static void CheckAnchorMap(const uint8_t *ram)
 {
-    uint16_t map = KdcReadWord(ram, 0xabb2);
+    uint16_t map = KdcReadWord(ram, MAP_ID);
     if (map == anchor_map) return;
     anchor_map = map;
     projection_count = projection_next = 0;
@@ -143,65 +194,68 @@ void KdcObserveProjection(const CpuState *cpu, uint32_t pc)
     unsigned site = pc & 0x7fffff;
     if (cpu->m_flag || cpu->x_flag || cpu->emulation) return;
     CheckAnchorMap(cpu->ram);
-    if (site == 0x05977a) {
-        unsigned slot = DirectWord(cpu, 0xd2);
+    if (site == KDC_SITE(KdcHleEnemyShadowSubmit)) {
+        unsigned slot = DirectWord(cpu, DP_TASK);
         if (slot >= 128 || (slot & 1)) return;
         OrbitAnchor anchor = EnemyBaseAnchor(cpu, slot);
         if (!anchor.world)
-            anchor = ResolveAnchor(cpu, (int16_t)AbsoluteWord(cpu, 0x5f1c + slot),
-                                   (int16_t)AbsoluteWord(cpu, 0x5f9c + slot));
+            anchor = ResolveAnchor(cpu, (int16_t)AbsoluteWord(cpu, TASK_SCREEN_X + slot),
+                                   (int16_t)AbsoluteWord(cpu, TASK_SCREEN_Y + slot));
         if (!anchor.world && task_anchors[slot / 2].world) anchor = task_anchors[slot / 2];
         anchor.source_pc = pc;
         if (anchor.world) {
             anchor.origin_x = cpu->X; anchor.origin_y = cpu->Y;
-            anchor.z = ((int16_t)AbsoluteWord(cpu, 0x8b9e) -
+            anchor.z = ((int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_Y) -
                         16 * (anchor.y - anchor.x) - (int16_t)cpu->Y) / 16.0;
             anchor.ground = true; anchor.source_pc = pc;
         }
         SetPendingAnchor(anchor, cpu->X, cpu->Y);
         return;
     }
-    if (site == 0x01aefc || site == 0x01af2d || site == 0x01af58 ||
-        site == 0x01ae70 || site == 0x01aea1) {
-        bool landing = site == 0x01ae70 || site == 0x01aea1;
-        unsigned i = 2u * DirectWord(cpu, landing ? 0 : 2);
+    if (site == KDC_SITE(KdcHleTrailTerrain) || site == KDC_SITE(KdcHleTrailOccluder) ||
+        site == KDC_SITE(KdcHleTrailExtra) ||
+        site == KDC_SITE(KdcHleMarkerTerrain) || site == KDC_SITE(KdcHleMarkerOccluder)) {
+        bool landing = site == KDC_SITE(KdcHleMarkerTerrain) ||
+                       site == KDC_SITE(KdcHleMarkerOccluder);
+        unsigned i = 2u * DirectWord(cpu, landing ? DP_MARKER : DP_POINT);
         if (i >= (landing ? 6u : 1024u)) return;
-        int x = (int16_t)(DirectWord(cpu, 0xc2) + AbsoluteWord(cpu, 0x86));
-        int y = (int16_t)(cpu->Y + AbsoluteWord(cpu, 0x88));
+        int x = (int16_t)(DirectWord(cpu, DP_SCREEN_X) + AbsoluteWord(cpu, SCREEN_LEFT));
+        int y = (int16_t)(cpu->Y + AbsoluteWord(cpu, SCREEN_TOP));
         OrbitAnchor anchor = {
-            Fixed(cpu->ram, (landing ? 0x6b0c : 0xb746) + i,
-                           (landing ? 0x6b12 : 0xbb46) + i),
-            Fixed(cpu->ram, (landing ? 0x6b18 : 0xbf46) + i,
-                           (landing ? 0x6b1e : 0xc346) + i),
+            Fixed(cpu->ram, (landing ? MARKER_X_FRACTION : POINT_X_FRACTION) + i,
+                           (landing ? MARKER_X : POINT_X) + i),
+            Fixed(cpu->ram, (landing ? MARKER_Y_FRACTION : POINT_Y_FRACTION) + i,
+                           (landing ? MARKER_Y : POINT_Y) + i),
             0, x, y, pc, true, false, false, 0
         };
         if (landing) {
             /* The marker renderer retains U/V and its projected origin;
              * some creation paths do not retain Z. With U/V known, height
              * is determined up to the original one-pixel raster rounding. */
-            int projected_y = (int16_t)(AbsoluteWord(cpu, 0x8b9a) -
-                                        AbsoluteWord(cpu, 0x6b00 + i));
-            anchor.z = ((int16_t)AbsoluteWord(cpu, 0x8b9e) -
+            int projected_y = (int16_t)(AbsoluteWord(cpu, COURSE_PIXEL_HEIGHT) -
+                                        AbsoluteWord(cpu, MARKER_SCREEN_Y + i));
+            anchor.z = ((int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_Y) -
                         16 * (anchor.y - anchor.x) - projected_y) / 16.0;
         } else {
-            bool ground = site == 0x01af58;
+            bool ground = site == KDC_SITE(KdcHleTrailExtra);
             anchor.ground = ground;
-            anchor.z = Elevation(Fixed(cpu->ram, (ground ? 0xcf46 : 0xc746) + i,
-                                                 (ground ? 0xd346 : 0xcb46) + i));
+            anchor.z = Elevation(Fixed(cpu->ram,
+                (ground ? POINT_FLOOR_FRACTION : POINT_Z_FRACTION) + i,
+                (ground ? POINT_FLOOR : POINT_Z) + i));
         }
         anchor.motion_id = 0x20000u + (landing ? 0x1000u : 0) + i;
         SetPendingAnchor(anchor, x, y);
         return;
     }
-    if (site != 0x01a5cc) return;
+    if (site != KDC_SITE(KdcHleProjectPositionReturn)) return;
     unsigned d = cpu->D;
     if (d > 0xffb4) return;
     OrbitAnchor anchor = {
-        Fixed(cpu->ram, d + 0x40, d + 0x42),
-        Fixed(cpu->ram, d + 0x44, d + 0x46),
-        Elevation(Fixed(cpu->ram, d + 0x48, d + 0x4a)),
-        (int16_t)AbsoluteWord(cpu, 0x6a82),
-        (int16_t)(AbsoluteWord(cpu, 0x8b9a) - AbsoluteWord(cpu, 0x6a86)),
+        Fixed(cpu->ram, d + PLACE_X_FRACTION, d + PLACE_X_CELL),
+        Fixed(cpu->ram, d + PLACE_Y_FRACTION, d + PLACE_Y_CELL),
+        Elevation(Fixed(cpu->ram, d + PLACE_Z_FRACTION, d + PLACE_Z_LEVEL)),
+        (int16_t)AbsoluteWord(cpu, WORLD_X),
+        (int16_t)(AbsoluteWord(cpu, COURSE_PIXEL_HEIGHT) - AbsoluteWord(cpu, WORLD_Y)),
         pc, true, false, false, 0
     };
     projections[projection_next] = anchor;
@@ -219,13 +273,13 @@ static OrbitAnchor ResolveAnchor(const CpuState *cpu, int x, int y)
     /* Ball and its shadow are resolved by their separate live projected
      * origins. Prefer actual ball height when the two happen to coincide. */
     for (unsigned player = 0; player < 4; player += 2) {
-        if ((int16_t)KdcReadWord(ram, 0x87e + player) < 0) continue;
-        int bx = (int16_t)KdcReadWord(ram, 0x91e + player);
-        int by = (int16_t)KdcReadWord(ram, 0x93e + player);
+        if ((int16_t)KdcReadWord(ram, ACTOR_SCRIPT + player) < 0) continue;
+        int bx = (int16_t)KdcReadWord(ram, BALL_SPRITE_X + player);
+        int by = (int16_t)KdcReadWord(ram, BALL_SPRITE_Y + player);
         if (x == bx && y == by) {
-            result.x = Fixed(ram, 0xd8aa + player, 0xd8ae + player);
-            result.y = Fixed(ram, 0xd8b2 + player, 0xd8b6 + player);
-            result.z = Elevation(Fixed(ram, 0xd8ba + player, 0xd8be + player));
+            result.x = Fixed(ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
+            result.y = Fixed(ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
+            result.z = Elevation(Fixed(ram, PLAYER_Z_FRACTION + player, PLAYER_Z_LEVEL + player));
             result.world = true; result.unresolved = false;
             result.motion_id = 0x100u + player;
             return result;
@@ -234,16 +288,17 @@ static OrbitAnchor ResolveAnchor(const CpuState *cpu, int x, int y)
     /* Initial map objects can keep drawing without rerunning projection.
      * Only use this source while its current task origin still agrees. */
     for (unsigned i = 0; i < 64; i += 2) {
-        if (KdcReadWord(ram, 0xb4b8 + i) == 0xffff) break;
-        unsigned slot = KdcReadWord(ram, 0xb4f8 + i);
+        if (KdcReadWord(ram, OBJECT_KIND + i) == 0xffff) break;
+        unsigned slot = KdcReadWord(ram, OBJECT_TASK + i);
         if (slot >= 128 || (slot & 1) ||
-            (int16_t)KdcReadWord(ram, 0x4e1c + slot) < 0 ||
-            x != (int16_t)KdcReadWord(ram, 0xb638 + i) ||
-            y != (int16_t)KdcReadWord(ram, 0xb678 + i)) continue;
-        double u = KdcReadWord(ram, 0xb538 + i), v = KdcReadWord(ram, 0xb578 + i);
-        double z = Fixed(ram, 0xb5b8 + i, 0xb5f8 + i);
-        double projected_x = 32 * (u + v) + (int16_t)KdcReadWord(ram, 0x8b9c);
-        double projected_y = (int16_t)KdcReadWord(ram, 0x8b9e) - 16 * (v - u) - z * (11586.0 / 256);
+            (int16_t)KdcReadWord(ram, TASK_TYPE + slot) < 0 ||
+            x != (int16_t)KdcReadWord(ram, OBJECT_SCREEN_X + i) ||
+            y != (int16_t)KdcReadWord(ram, OBJECT_SCREEN_Y + i)) continue;
+        double u = KdcReadWord(ram, OBJECT_X + i), v = KdcReadWord(ram, OBJECT_Y + i);
+        double z = Fixed(ram, OBJECT_Z_FRACTION + i, OBJECT_Z_LEVEL + i);
+        double projected_x = 32 * (u + v) + (int16_t)KdcReadWord(ram, COURSE_ORIGIN_X);
+        double projected_y = (int16_t)KdcReadWord(ram, COURSE_ORIGIN_Y) - 16 * (v - u) -
+                             z * (11586.0 / 256);
         if (projected_x - x < -1 || projected_x - x > 1 ||
             projected_y - y < -1 || projected_y - y > 1) continue;
         /* Map entities are stored at the cell corner; their layouts and
@@ -275,22 +330,23 @@ static void SetPendingAnchor(OrbitAnchor anchor, int x, int y)
 static OrbitAnchor EnemyBaseAnchor(const CpuState *cpu, unsigned slot)
 {
     OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
-    if (slot >= 128 || (slot & 1) || AbsoluteWord(cpu, 0x4e1c + slot) != 0x49) return anchor;
-    /* The $85:91xx enemy animator retains its ground origin in $5A1C/$5A9C
-     * while bobbing/raising the $5F1C/$5F9C draw origin. Match that saved
-     * base to this task's registry entry; a projected XY cache alone cannot
+    if (slot >= 128 || (slot & 1) || AbsoluteWord(cpu, TASK_TYPE + slot) != TASK_FOE) return anchor;
+    /* The $85:91xx enemy animator retains its ground origin in FOE_HOME_X and
+     * FOE_HOME_Y while bobbing/raising the TASK_SCREEN_X, TASK_SCREEN_Y draw origin.
+     * Match that saved base to this task's registry entry; a projected XY cache alone cannot
      * identify an airborne enemy's ground position. */
-    int x = (int16_t)AbsoluteWord(cpu, 0x5a1c + slot);
-    int y = (int16_t)AbsoluteWord(cpu, 0x5a9c + slot);
+    int x = (int16_t)AbsoluteWord(cpu, FOE_HOME_X + slot);
+    int y = (int16_t)AbsoluteWord(cpu, FOE_HOME_Y + slot);
     for (unsigned i = 0; i < 64; i += 2) {
-        if (AbsoluteWord(cpu, 0xb4b8 + i) == 0xffff) break;
-        if (AbsoluteWord(cpu, 0xb4f8 + i) != slot ||
-            x != (int16_t)AbsoluteWord(cpu, 0xb638 + i) ||
-            y != (int16_t)AbsoluteWord(cpu, 0xb678 + i)) continue;
-        double u = AbsoluteWord(cpu, 0xb538 + i), v = AbsoluteWord(cpu, 0xb578 + i);
-        double physical_z = Fixed(cpu->ram, 0xb5b8 + i, 0xb5f8 + i);
-        double px = 32 * (u + v) + (int16_t)AbsoluteWord(cpu, 0x8b9c);
-        double py = (int16_t)AbsoluteWord(cpu, 0x8b9e) - 16 * (v - u) - physical_z * (11586.0 / 256);
+        if (AbsoluteWord(cpu, OBJECT_KIND + i) == 0xffff) break;
+        if (AbsoluteWord(cpu, OBJECT_TASK + i) != slot ||
+            x != (int16_t)AbsoluteWord(cpu, OBJECT_SCREEN_X + i) ||
+            y != (int16_t)AbsoluteWord(cpu, OBJECT_SCREEN_Y + i)) continue;
+        double u = AbsoluteWord(cpu, OBJECT_X + i), v = AbsoluteWord(cpu, OBJECT_Y + i);
+        double physical_z = Fixed(cpu->ram, OBJECT_Z_FRACTION + i, OBJECT_Z_LEVEL + i);
+        double px = 32 * (u + v) + (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_X);
+        double py = (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_Y) - 16 * (v - u) -
+                    physical_z * (11586.0 / 256);
         if (px - x < -1 || px - x > 1 || py - y < -1 || py - y > 1) continue;
         anchor.x = u + 0.5; anchor.y = v + 0.5; anchor.z = Elevation(physical_z);
         anchor.origin_x = (int16_t)(x + 32); anchor.origin_y = y;
@@ -304,35 +360,36 @@ static OrbitAnchor EnemyBaseAnchor(const CpuState *cpu, unsigned slot)
 static OrbitAnchor SpecialEnemyAnchor(const CpuState *cpu, unsigned slot, int x, int y, bool ground)
 {
     OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
-    if (slot >= 128 || (slot & 1) || (AbsoluteWord(cpu, 0x9e) & 0xff) != 0x89 ||
-        (AbsoluteWord(cpu, 0x521c + slot) & 0x7f) != 4) return anchor;
-    unsigned type = AbsoluteWord(cpu, 0x4e1c + slot);
-    unsigned draw = AbsoluteWord(cpu, 0x519c + slot);
-    bool cloud = type >= 0x51 && type <= 0x53 && draw == 0xe217 &&
-                 AbsoluteWord(cpu, 0x5e1c + slot) == 0xccd3;
-    bool moving_gordo = type == 0x4c && draw == 0xdf2f;
-    bool stationary_gordo = type == 0x4d && draw == 0xde68;
+    if (slot >= 128 || (slot & 1) || (AbsoluteWord(cpu, LAYOUT_BANK) & 0xff) != 0x89 ||
+        (AbsoluteWord(cpu, TASK_DRAW_BANK + slot) & 0x7f) != 4) return anchor;
+    unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
+    unsigned draw = AbsoluteWord(cpu, TASK_DRAW_PC + slot);
+    bool cloud = type >= TASK_KRACKO && type <= TASK_KRACKO + 2 && draw == NEAR(KrackoDraw) &&
+                 AbsoluteWord(cpu, TASK_LAYOUTS + slot) == LAYOUTS_KRACKO;
+    bool moving_gordo = type == TASK_GORDO && draw == NEAR(DrawGordo);
+    bool stationary_gordo = type == TASK_GORDO_BOBS && draw == NEAR(GordoDraw);
     bool gordo = moving_gordo || stationary_gordo;
     if (!cloud && !gordo) return anchor;
     /* The cloud and Gordo drawers bypass E55E and submit their shadows
      * separately through E60B. Verify the owning registry task and the
      * live draw origin because other tasks reuse these fields. */
-    unsigned ox = gordo && ground ? 0x561c : 0x5f1c;
-    unsigned oy = gordo && ground ? 0x569c : 0x5f9c;
+    unsigned ox = gordo && ground ? TASK_WORD_E : TASK_SCREEN_X;
+    unsigned oy = gordo && ground ? TASK_WORD_F : TASK_SCREEN_Y;
     if (x != (int16_t)AbsoluteWord(cpu, ox + slot) ||
         y != (int16_t)AbsoluteWord(cpu, oy + slot)) return anchor;
     for (unsigned i = 0; i < 64; i += 2) {
-        unsigned kind = AbsoluteWord(cpu, 0xb4b8 + i);
+        unsigned kind = AbsoluteWord(cpu, OBJECT_KIND + i);
         if (kind == 0xffff) break;
-        if (AbsoluteWord(cpu, 0xb4f8 + i) != slot) continue;
+        if (AbsoluteWord(cpu, OBJECT_TASK + i) != slot) continue;
         if (cloud) {
-            if (kind != type + 0x5b) continue;
-            double u = AbsoluteWord(cpu, 0xb538 + i), v = AbsoluteWord(cpu, 0xb578 + i);
-            double z = Fixed(cpu->ram, 0xb5b8 + i, 0xb5f8 + i);
-            int rx = (int16_t)AbsoluteWord(cpu, 0xb638 + i);
-            int ry = (int16_t)AbsoluteWord(cpu, 0xb678 + i);
-            double px = 32 * (u + v) + (int16_t)AbsoluteWord(cpu, 0x8b9c);
-            double py = (int16_t)AbsoluteWord(cpu, 0x8b9e) - 16 * (v - u) - z * (11586.0 / 256);
+            if (kind != type - TASK_KRACKO + KIND_KRACKO) continue;
+            double u = AbsoluteWord(cpu, OBJECT_X + i), v = AbsoluteWord(cpu, OBJECT_Y + i);
+            double z = Fixed(cpu->ram, OBJECT_Z_FRACTION + i, OBJECT_Z_LEVEL + i);
+            int rx = (int16_t)AbsoluteWord(cpu, OBJECT_SCREEN_X + i);
+            int ry = (int16_t)AbsoluteWord(cpu, OBJECT_SCREEN_Y + i);
+            double px = 32 * (u + v) + (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_X);
+            double py = (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_Y) - 16 * (v - u) -
+                        z * (11586.0 / 256);
             if (px - rx < -1 || px - rx > 1 || py - ry < -1 || py - ry > 1 ||
                 x != (int16_t)(rx + 32) || y != (int16_t)(ry - 1)) continue;
             /* $84:E166 centers the original corner origin and raises it
@@ -340,17 +397,18 @@ static OrbitAnchor SpecialEnemyAnchor(const CpuState *cpu, unsigned slot, int x,
             anchor.x = u + 0.5; anchor.y = v + 0.5; anchor.z = Elevation(z);
             anchor.origin_x = (int16_t)(rx + 32); anchor.origin_y = ry;
         } else {
-            if (moving_gordo ? (kind < 0x80 || kind > 0x93) : kind != 0x94) continue;
+            if (moving_gordo ? (kind < KIND_GORDO || kind >= KIND_GORDO_BOBS_LATE)
+                             : kind != KIND_GORDO_BOBS_LATE) continue;
             /* Both variants store their centered world position in the task.
              * The stationary variant leaves the registry's projected origin
              * at the cell corner and can draw without rerunning projection. */
-            anchor.x = Fixed(cpu->ram, 0x581c + slot, 0x589c + slot);
-            anchor.y = Fixed(cpu->ram, 0x591c + slot, 0x599c + slot);
-            anchor.z = Elevation(Fixed(cpu->ram, 0x5a1c + slot, 0x5a9c + slot));
-            anchor.origin_x = (int16_t)AbsoluteWord(cpu, 0x561c + slot);
-            anchor.origin_y = (int16_t)AbsoluteWord(cpu, 0x569c + slot);
-            double px = 32 * (anchor.x + anchor.y) + (int16_t)AbsoluteWord(cpu, 0x8b9c);
-            double py = (int16_t)AbsoluteWord(cpu, 0x8b9e) -
+            anchor.x = Fixed(cpu->ram, TASK_X_FRACTION + slot, TASK_X_CELL + slot);
+            anchor.y = Fixed(cpu->ram, GORDO_Y_FRACTION + slot, GORDO_Y_CELL + slot);
+            anchor.z = Elevation(Fixed(cpu->ram, TASK_Z_FRACTION + slot, TASK_Z_LEVEL + slot));
+            anchor.origin_x = (int16_t)AbsoluteWord(cpu, TASK_WORD_E + slot);
+            anchor.origin_y = (int16_t)AbsoluteWord(cpu, TASK_WORD_F + slot);
+            double px = 32 * (anchor.x + anchor.y) + (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_X);
+            double py = (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_Y) -
                         16 * (anchor.y - anchor.x + anchor.z);
             if (px - anchor.origin_x < -1 || px - anchor.origin_x > 1 ||
                 py - anchor.origin_y < -1 || py - anchor.origin_y > 1) continue;
@@ -365,25 +423,28 @@ static OrbitAnchor SpecialEnemyAnchor(const CpuState *cpu, unsigned slot, int x,
 static OrbitAnchor CupStarAnchor(const CpuState *cpu, unsigned slot)
 {
     OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
-    if (slot >= 128 || (slot & 1) || (AbsoluteWord(cpu, 0x9e) & 0xff) != 0x89) return anchor;
-    unsigned type = AbsoluteWord(cpu, 0x4e1c + slot);
-    unsigned table = AbsoluteWord(cpu, 0x5e1c + slot);
-    if ((type != 0x61 && type != 0x62) || AbsoluteWord(cpu, 0x519c + slot) != 0xe96c ||
-        (AbsoluteWord(cpu, 0x521c + slot) & 0x7f) != 0 ||
-        (table != 0xc885 && table != 0xc895)) return anchor;
-    /* $84:D74E places the goal star from the cup task $69FE's corner origin
+    if (slot >= 128 || (slot & 1) || (AbsoluteWord(cpu, LAYOUT_BANK) & 0xff) != 0x89) return anchor;
+    unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
+    unsigned table = AbsoluteWord(cpu, TASK_LAYOUTS + slot);
+    if ((type != TASK_GOAL_STAR && type != TASK_GOAL_STAR_TWIN) ||
+        AbsoluteWord(cpu, TASK_DRAW_PC + slot) != NEAR(TaskMotionDrawWorld) ||
+        (AbsoluteWord(cpu, TASK_DRAW_BANK + slot) & 0x7f) != 0 ||
+        (table != LAYOUTS_GOAL_STAR && table != LAYOUTS_GOAL_STAR_TWIN)) return anchor;
+    /* $84:D74E places the goal star from the corner origin of the cup task LAST_FOE_TASK
      * and animates it in screen pixels; $84:D91B adds a short-lived twin.
-     * $82:8B05 pairs that task with registry entry $6A0A, which $82:8B7A
+     * $82:8B05 pairs that task with registry entry LAST_FOE_OBJECT, which $82:8B7A
      * marks as the cup. Keep the rise and bob as art displacement above
      * the cell center. */
-    unsigned cup = AbsoluteWord(cpu, 0x69fe), i = AbsoluteWord(cpu, 0x6a0a);
+    unsigned cup = AbsoluteWord(cpu, LAST_FOE_TASK), i = AbsoluteWord(cpu, LAST_FOE_OBJECT);
     if (cup >= 128 || (cup & 1) || i >= 64 || (i & 1) ||
-        AbsoluteWord(cpu, 0xb4b8 + i) != 8 || AbsoluteWord(cpu, 0xb4f8 + i) != cup) return anchor;
-    double u = AbsoluteWord(cpu, 0xb538 + i), v = AbsoluteWord(cpu, 0xb578 + i);
-    double z = Fixed(cpu->ram, 0xb5b8 + i, 0xb5f8 + i);
-    int x = (int16_t)AbsoluteWord(cpu, 0xb638 + i), y = (int16_t)AbsoluteWord(cpu, 0xb678 + i);
-    double px = 32 * (u + v) + (int16_t)AbsoluteWord(cpu, 0x8b9c);
-    double py = (int16_t)AbsoluteWord(cpu, 0x8b9e) - 16 * (v - u) - z * (11586.0 / 256);
+        AbsoluteWord(cpu, OBJECT_KIND + i) != KIND_CUP ||
+        AbsoluteWord(cpu, OBJECT_TASK + i) != cup) return anchor;
+    double u = AbsoluteWord(cpu, OBJECT_X + i), v = AbsoluteWord(cpu, OBJECT_Y + i);
+    double z = Fixed(cpu->ram, OBJECT_Z_FRACTION + i, OBJECT_Z_LEVEL + i);
+    int x = (int16_t)AbsoluteWord(cpu, OBJECT_SCREEN_X + i);
+    int y = (int16_t)AbsoluteWord(cpu, OBJECT_SCREEN_Y + i);
+    double px = 32 * (u + v) + (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_X);
+    double py = (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_Y) - 16 * (v - u) - z * (11586.0 / 256);
     if (px - x < -1 || px - x > 1 || py - y < -1 || py - y > 1) return anchor;
     anchor.x = u + 0.5; anchor.y = v + 0.5; anchor.z = Elevation(z);
     anchor.origin_x = (int16_t)(x + 32); anchor.origin_y = (int16_t)y;
@@ -396,11 +457,11 @@ static OrbitAnchor BallAnchor(const CpuState *cpu, unsigned player)
 {
     OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
     if (player > 2 || (player & 1)) return anchor;
-    anchor.x = Fixed(cpu->ram, 0xd8aa + player, 0xd8ae + player);
-    anchor.y = Fixed(cpu->ram, 0xd8b2 + player, 0xd8b6 + player);
-    anchor.z = Elevation(Fixed(cpu->ram, 0xd8ba + player, 0xd8be + player));
-    anchor.origin_x = (int16_t)AbsoluteWord(cpu, 0x91e + player);
-    anchor.origin_y = (int16_t)AbsoluteWord(cpu, 0x93e + player);
+    anchor.x = Fixed(cpu->ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
+    anchor.y = Fixed(cpu->ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
+    anchor.z = Elevation(Fixed(cpu->ram, PLAYER_Z_FRACTION + player, PLAYER_Z_LEVEL + player));
+    anchor.origin_x = (int16_t)AbsoluteWord(cpu, BALL_SPRITE_X + player);
+    anchor.origin_y = (int16_t)AbsoluteWord(cpu, BALL_SPRITE_Y + player);
     anchor.world = true; anchor.unresolved = false;
     anchor.motion_id = 0x100u + player;
     return anchor;
@@ -415,35 +476,37 @@ static OrbitAnchor RecoverEffectAnchor(const CpuState *cpu, unsigned slot)
         anchor.motion_id = TaskMotion(slot);
         return anchor;
     }
-    unsigned type = AbsoluteWord(cpu, 0x4e1c + slot);
-    if ((type == 0x54 && AbsoluteWord(cpu, 0x519c + slot) == 0xe743 &&
-         (AbsoluteWord(cpu, 0x521c + slot) & 0x7f) == 4) ||
-        (type >= 0x55 && type <= 0x5b && AbsoluteWord(cpu, 0x509c + slot) == 0xe875 &&
-         (AbsoluteWord(cpu, 0x511c + slot) & 0x7f) == 4)) {
-        /* $84:E5CF stores the lightning's cloud parent in $579C;
+    unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
+    if ((type == TASK_LIGHTNING && AbsoluteWord(cpu, TASK_DRAW_PC + slot) == NEAR(LightningDraw) &&
+         (AbsoluteWord(cpu, TASK_DRAW_BANK + slot) & 0x7f) == 4) ||
+        (type >= TASK_SPARK_UP && type <= TASK_SPARK_DOWN_RIGHT &&
+         AbsoluteWord(cpu, TASK_CALLBACK_PC + slot) == NEAR(SparkUpdate) &&
+         (AbsoluteWord(cpu, TASK_CALLBACK_BANK + slot) & 0x7f) == 4)) {
+        /* $84:E5CF stores the lightning's cloud parent in TASK_WORD_G;
          * $84:E6xx copies that parent into each spark. Recover the same
          * frozen world anchor even after a host metadata reset. */
-        unsigned parent = AbsoluteWord(cpu, 0x579c + slot);
+        unsigned parent = AbsoluteWord(cpu, TASK_WORD_G + slot);
         if (parent < 128 && !(parent & 1))
             anchor = SpecialEnemyAnchor(cpu, parent,
-                (int16_t)AbsoluteWord(cpu, 0x5f1c + parent),
-                (int16_t)AbsoluteWord(cpu, 0x5f9c + parent), false);
-    } else if (type == 0x5d && AbsoluteWord(cpu, 0x519c + slot) == 0xf04b &&
-        (AbsoluteWord(cpu, 0x521c + slot) & 0x7f) == 4) {
-        anchor = EnemyBaseAnchor(cpu, AbsoluteWord(cpu, 0x531c + slot));
-    } else if (type == 0xbe && AbsoluteWord(cpu, 0xd798) == 0) {
-        unsigned root = AbsoluteWord(cpu, 0x589c + slot) == 0 ? slot :
-                        AbsoluteWord(cpu, 0x581c + slot);
+                (int16_t)AbsoluteWord(cpu, TASK_SCREEN_X + parent),
+                (int16_t)AbsoluteWord(cpu, TASK_SCREEN_Y + parent), false);
+    } else if (type == TASK_REWARD_MARK &&
+        AbsoluteWord(cpu, TASK_DRAW_PC + slot) == NEAR(RewardMarkDraw) &&
+        (AbsoluteWord(cpu, TASK_DRAW_BANK + slot) & 0x7f) == 4) {
+        anchor = EnemyBaseAnchor(cpu, AbsoluteWord(cpu, TASK_ENEMY + slot));
+    } else if (type == TASK_LAST_BREATH && AbsoluteWord(cpu, LIFE_SCENE_DONE) == 0) {
+        unsigned root = AbsoluteWord(cpu, TASK_CLONE_NUMBER + slot) == 0 ? slot :
+                        AbsoluteWord(cpu, TASK_CLONE_PARENT + slot);
         /* The two BE creators suspend gameplay until the root increments
-         * D798 at $85:E1EF. Ball zero's physical/projected coordinates stay
+         * LIFE_SCENE_DONE at $85:E1EF. Ball zero's physical/projected coordinates stay
          * frozen through this animation, so a loaded state needs no host
          * spawn history. Validate the live root before recovering it. */
         if (root < 128 && !(root & 1) &&
-            AbsoluteWord(cpu, 0x4e1c + root) == 0xbe &&
-            AbsoluteWord(cpu, 0x589c + root) == 0 &&
-            (AbsoluteWord(cpu, 0x501c + root) & 0x7f) == 5 &&
-            AbsoluteWord(cpu, 0x4f9c + root) >= 0xe0b7 &&
-            AbsoluteWord(cpu, 0x4f9c + root) <= 0xe1ef)
+            AbsoluteWord(cpu, TASK_TYPE + root) == TASK_LAST_BREATH &&
+            AbsoluteWord(cpu, TASK_CLONE_NUMBER + root) == 0 &&
+            (AbsoluteWord(cpu, TASK_RESUME_BANK + root) & 0x7f) == 5 &&
+            AbsoluteWord(cpu, TASK_RESUME_PC + root) >= NEAR(LastBreathKirby) &&
+            AbsoluteWord(cpu, TASK_RESUME_PC + root) <= LAST_BREATH_END)
             anchor = BallAnchor(cpu, 0);
     }
     if (anchor.world) {
@@ -455,12 +518,12 @@ static OrbitAnchor RecoverEffectAnchor(const CpuState *cpu, unsigned slot)
 
 static bool ShotHudCaller(uint32_t pc)
 {
-    /* $84:9079 draws the shot meter/crosshair relative to the fixed HUD
-     * origin $6B40/$6B42. $912E draws its remaining shot indicators. */
+    /* ShotPanelDraw draws the shot meter/crosshair relative to the fixed HUD
+     * origin METER_X/METER_Y. ShotPanelEnergyDraw draws the remaining energy. */
     switch (pc & 0x7fffff) {
-    case 0x04902a: case 0x049049: case 0x049068: case 0x0490b6:
-    case 0x0490e8: case 0x0490ff: case 0x04910b: case 0x049129:
-    case 0x049192: return true;
+    case PANEL_CALL_SLIDE_1: case PANEL_CALL_SLIDE_2: case PANEL_CALL_SLIDE_3:
+    case PANEL_CALL_POWER: case PANEL_CALL_POINT: case PANEL_CALL_AHEAD: case PANEL_CALL_BALL:
+    case PANEL_CALL_METER_FRAME: case PANEL_CALL_ENERGY: return true;
     default: return false;
     }
 }
@@ -468,76 +531,83 @@ static bool ShotHudCaller(uint32_t pc)
 static bool ScorecardTask(const CpuState *cpu, unsigned task)
 {
     if (task >= 128 || (task & 1) ||
-        (AbsoluteWord(cpu, 0x511c + task) & 0x7f) != 3) return false;
-    unsigned type = AbsoluteWord(cpu, 0x4e1c + task);
-    unsigned callback = AbsoluteWord(cpu, 0x509c + task);
+        (AbsoluteWord(cpu, TASK_CALLBACK_BANK + task) & 0x7f) != 3) return false;
+    unsigned type = AbsoluteWord(cpu, TASK_TYPE + task);
+    unsigned callback = AbsoluteWord(cpu, TASK_CALLBACK_PC + task);
     /* $83:D081 takes fixed scorecard coordinates from ROM tables and
      * creates type8C digits. Its type8D children animate those same digits
-     * at $D296; neither path subtracts the course camera. */
-    return (type == 0x8c && callback == 0xd177) ||
-           (type == 0x8d && callback == 0xd296);
+     * at $83:D296; neither path subtracts the course camera. */
+    return (type == TASK_SCORE_NUMBER && callback == NEAR(ScoreNumberUpdate)) ||
+           (type == TASK_SCORE_FLASH && callback == NEAR(ScoreDigitFlashDraw));
 }
 
 static KdcSpriteView PlayerView(const CpuState *cpu, unsigned player, bool attachment)
 {
     if (player > 2 || (player & 1)) return (KdcSpriteView){0};
-    unsigned direction = AbsoluteWord(cpu, 0xd75e + player);
-    unsigned facing = AbsoluteWord(cpu, 0xd75a + player);
+    unsigned direction = AbsoluteWord(cpu, PLAYER_IMAGE + player);
+    unsigned facing = AbsoluteWord(cpu, PLAYER_MIRROR + player);
     if (direction >= 16 || facing >= 16) return (KdcSpriteView){0};
     KdcSpriteView view = {.family = KDC_SPRITE_VIEW_BALL, .direction = (uint8_t)direction,
         .facing = (uint8_t)facing, .player = (uint8_t)player, .attachment = attachment};
-    /* The $82 shot code stores the aim $D9DE for player $180B. It only
+    /* The $82 shot code stores the aim HEADING_HALF_STEP for LIVE_PLAYER. It only
      * chooses between ball views VRAM cannot tell apart. */
-    unsigned aim = AbsoluteWord(cpu, 0xd9de);
-    if (player == AbsoluteWord(cpu, 0x180b) && aim < 16) {
+    unsigned aim = AbsoluteWord(cpu, HEADING_HALF_STEP);
+    if (player == AbsoluteWord(cpu, LIVE_PLAYER) && aim < 16) {
         view.aimed = true;
         view.aim = (uint8_t)aim;
     }
     /* The active parasol task uses the active player, unlike the detached
      * closing effect. Validate both callback and bank before selecting its
      * graphics family; the renderer additionally verifies the DMA source. */
-    if (player == AbsoluteWord(cpu, 0x1803) && AbsoluteWord(cpu, 0xd85a + player) == 2) {
+    if (player == AbsoluteWord(cpu, TURN_PLAYER) &&
+        AbsoluteWord(cpu, PLAYER_EFFECT + player) == PARASOL) {
         for (unsigned slot = 0; slot < 128; slot += 2) {
-            if ((int16_t)AbsoluteWord(cpu, 0x4e1c + slot) < 0) continue;
-            unsigned update = AbsoluteWord(cpu, 0x509c + slot);
-            unsigned draw = AbsoluteWord(cpu, 0x519c + slot);
-            if ((AbsoluteWord(cpu, 0x521c + slot) & 0x7f) == 5 && draw == 0xb6fc) {
+            if ((int16_t)AbsoluteWord(cpu, TASK_TYPE + slot) < 0) continue;
+            unsigned update = AbsoluteWord(cpu, TASK_CALLBACK_PC + slot);
+            unsigned draw = AbsoluteWord(cpu, TASK_DRAW_PC + slot);
+            if ((AbsoluteWord(cpu, TASK_DRAW_BANK + slot) & 0x7f) == 5 &&
+                draw == NEAR(ParasolStandDraw)) {
                 /* This stage freezes its displacement at entry. Recover
                  * that facing from the saved pair, not today's direction. */
                 unsigned matches = 0;
                 for (unsigned i = 0; i < 8; ++i) {
                     uint16_t x, y;
-                    if (!ReadWord(cpu, 0x85, 0xb6dc + 4 * i, &x) ||
-                        !ReadWord(cpu, 0x85, 0xb6de + 4 * i, &y)) return (KdcSpriteView){0};
-                    if (x == AbsoluteWord(cpu, 0x561c + slot) &&
-                        y == AbsoluteWord(cpu, 0x569c + slot)) {
+                    if (!ReadWord(cpu, PARASOL_STAND_X >> 16,
+                                  (uint16_t)PARASOL_STAND_X + 4 * i, &x) ||
+                        !ReadWord(cpu, PARASOL_STAND_Y >> 16,
+                                  (uint16_t)PARASOL_STAND_Y + 4 * i, &y)) return (KdcSpriteView){0};
+                    if (x == AbsoluteWord(cpu, TASK_WORD_E + slot) &&
+                        y == AbsoluteWord(cpu, TASK_WORD_F + slot)) {
                         view.facing = 2 * i;
                         ++matches;
                     }
                 }
                 if (matches != 1) return (KdcSpriteView){0};
                 view.family = KDC_SPRITE_VIEW_PARASOL_SIDE;
-            } else if ((AbsoluteWord(cpu, 0x511c + slot) & 0x7f) == 5 && update == 0xb381)
+            } else if ((AbsoluteWord(cpu, TASK_CALLBACK_BANK + slot) & 0x7f) == 5 &&
+                       update == NEAR(ParasolFloatUpdate))
                 view.family = KDC_SPRITE_VIEW_PARASOL_UP;
-            else if ((AbsoluteWord(cpu, 0x511c + slot) & 0x7f) == 5 && update == 0xb503)
+            else if ((AbsoluteWord(cpu, TASK_CALLBACK_BANK + slot) & 0x7f) == 5 &&
+                     update == NEAR(ParasolRollUpdate))
                 view.family = KDC_SPRITE_VIEW_PARASOL_TILT;
             else continue;
             return view;
         }
     }
     if (attachment) return (KdcSpriteView){0};
-    /* $D7D4: the pose the ball's script plays. Pose 08 shows the first image
-     * of the ability in $D85A in turn with the neutral ball. */
-    unsigned ability = AbsoluteWord(cpu, 0xd85a + player);
-    switch (AbsoluteWord(cpu, 0xd7d4 + player)) {
-    case 0x15: view.family = KDC_SPRITE_VIEW_FIREBALL; break;
-    case 0x1a: case 0x1b: view.family = KDC_SPRITE_VIEW_WHEEL; break;
-    case 0x06: case 0x07: case 0x18: case 0x19: view.family = KDC_SPRITE_VIEW_HIJUMP; break;
-    case 0x25: view.family = KDC_SPRITE_VIEW_UFO; break;
-    case 0x08:
-        if (ability == 3) view.family = KDC_SPRITE_VIEW_FIREBALL;
-        else if (ability == 6) view.family = KDC_SPRITE_VIEW_WHEEL;
-        else if (ability == 8) view.family = KDC_SPRITE_VIEW_HIJUMP;
+    /* The pose the ball's script plays. POSE_ACTIVATING shows the first image
+     * of the ability in PLAYER_EFFECT in turn with the neutral ball. */
+    unsigned ability = AbsoluteWord(cpu, PLAYER_EFFECT + player);
+    switch (AbsoluteWord(cpu, PLAYER_POSE + player)) {
+    case POSE_FIREBALL: view.family = KDC_SPRITE_VIEW_FIREBALL; break;
+    case POSE_WHEEL: case POSE_WHEEL_AIR: view.family = KDC_SPRITE_VIEW_WHEEL; break;
+    case POSE_GETTING_UP: case 0x07: case POSE_HI_JUMP: case POSE_HI_JUMP_FALLS:
+        view.family = KDC_SPRITE_VIEW_HIJUMP; break;
+    case POSE_UFO: view.family = KDC_SPRITE_VIEW_UFO; break;
+    case POSE_ACTIVATING:
+        if (ability == FIREBALL) view.family = KDC_SPRITE_VIEW_FIREBALL;
+        else if (ability == WHEEL) view.family = KDC_SPRITE_VIEW_WHEEL;
+        else if (ability == HI_JUMP) view.family = KDC_SPRITE_VIEW_HIJUMP;
         break;
     }
     return view;
@@ -599,15 +669,15 @@ static void Capture(const CpuState *cpu, unsigned bank, uint16_t layout,
     }
     Request *request = &requests[request_count++];
     *request = (Request){
-        .world_x = (int16_t)(x + AbsoluteWord(cpu, 0x86)),
-        .world_y = (int16_t)(y + AbsoluteWord(cpu, 0x88)),
-        .camera_x = (int16_t)AbsoluteWord(cpu, 0x86),
-        .camera_y = (int16_t)AbsoluteWord(cpu, 0x88),
+        .world_x = (int16_t)(x + AbsoluteWord(cpu, SCREEN_LEFT)),
+        .world_y = (int16_t)(y + AbsoluteWord(cpu, SCREEN_TOP)),
+        .camera_x = (int16_t)AbsoluteWord(cpu, SCREEN_LEFT),
+        .camera_y = (int16_t)AbsoluteWord(cpu, SCREEN_TOP),
         .layout = layout, .bank = (uint8_t)bank, .bucket = (uint8_t)bucket,
         .direct = direct, .recovered = recovered
     };
     request->anchor = ResolveAnchor(cpu, request->world_x, request->world_y);
-    unsigned task = DirectWord(cpu, 0xd2);
+    unsigned task = DirectWord(cpu, DP_TASK);
     bool used_pending = false;
     if (direct) {
         request->anchor.world = request->anchor.unresolved = false;
@@ -627,25 +697,26 @@ static void Capture(const CpuState *cpu, unsigned bank, uint16_t layout,
             previous->anchor.source_pc == request->anchor.source_pc)
             request->anchor = previous->anchor;
     }
-    if (task < 128 && !(task & 1) && task == AbsoluteWord(cpu, 0x6b4c) &&
-        AbsoluteWord(cpu, 0x4e1c + task) == 0x12) {
+    if (task < 128 && !(task & 1) && task == AbsoluteWord(cpu, SOLO_TASK) &&
+        AbsoluteWord(cpu, TASK_TYPE + task) == TASK_SHOT_NUMBER) {
         /* $81:BF18 seeds the floating shot-number label from the active
          * ball's screen position (the stock creation path is single-player).
          * Its bob/rise remains a billboard. */
-        request->anchor = BallAnchor(cpu, AbsoluteWord(cpu, 0x1803));
+        request->anchor = BallAnchor(cpu, AbsoluteWord(cpu, TURN_PLAYER));
     } else if (ShotHudCaller(source_pc) || ScorecardTask(cpu, task) ||
-               (task < 128 && !(task & 1) && AbsoluteWord(cpu, 0x519c + task) == 0x99fa &&
-                (AbsoluteWord(cpu, 0x521c + task) & 0x7f) == 4)) {
+               (task < 128 && !(task & 1) &&
+                AbsoluteWord(cpu, TASK_DRAW_PC + task) == NEAR(StatusBarDraw) &&
+                (AbsoluteWord(cpu, TASK_DRAW_BANK + task) & 0x7f) == 4)) {
         request->anchor.world = request->anchor.unresolved = false;
     }
     /* $81:A0B6 queues the held object from the player's screen-space
      * attachment registers. Its displaced origin is not a projection-cache
      * key. Keep the ball anchor and retain the displacement as motion. */
     unsigned player = cpu->X;
-    if (!direct && (source_pc & 0x7fffff) == 0x01a0b6 && player <= 2 && !(player & 1) &&
-        bank == 0x89 && layout == AbsoluteWord(cpu, 0x6aa4 + player) &&
-        (int16_t)x == (int16_t)AbsoluteWord(cpu, 0x6a9c + player) &&
-        (int16_t)y == (int16_t)AbsoluteWord(cpu, 0x6aa0 + player)) {
+    if (!direct && (source_pc & 0x7fffff) == BALL_OVERLAY_CALL && player <= 2 && !(player & 1) &&
+        bank == 0x89 && layout == AbsoluteWord(cpu, OVERLAY_LAYOUT + player) &&
+        (int16_t)x == (int16_t)AbsoluteWord(cpu, OVERLAY_X + player) &&
+        (int16_t)y == (int16_t)AbsoluteWord(cpu, OVERLAY_Y + player)) {
         KdcSpriteView view = PlayerView(cpu, player, true);
         if (view.family) {
             request->anchor = BallAnchor(cpu, player);
@@ -655,8 +726,8 @@ static void Capture(const CpuState *cpu, unsigned bank, uint16_t layout,
         }
     } else if (request->anchor.world && !request->anchor.ground &&
                (request->anchor.motion_id == 0x100 || request->anchor.motion_id == 0x102) &&
-               ((request->anchor.source_pc & 0x7fffff) == 0x009eec ||
-                (request->anchor.source_pc & 0x7fffff) == 0x009e9e)) {
+               ((request->anchor.source_pc & 0x7fffff) == KDC_SITE(KdcHleCourseActorCull) ||
+                (request->anchor.source_pc & 0x7fffff) == KDC_SITE(KdcHleActorSpriteCull))) {
         request->view = PlayerView(cpu, (unsigned)(request->anchor.motion_id - 0x100), false);
     }
     /* Resolve queued layouts at $8C12, after the dynamic-layout updater.
@@ -673,55 +744,55 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
 {
     source_pc = pc;
     unsigned address = pc & 0xffff;
-    if ((pc & 0x7fffff) == 0x04efc1 && cpu->Y < 128 && !(cpu->Y & 1)) {
+    if ((pc & 0x7fffff) == KDC_SITE(KdcHleRewardRise) && cpu->Y < 128 && !(cpu->Y & 1)) {
         /* Enemy reward marker: $84:EFD0 copies its parent task's origin,
          * adds (+33,-10), then animates upward entirely in screen pixels. */
-        unsigned parent = AbsoluteWord(cpu, 0x531c + cpu->Y);
+        unsigned parent = AbsoluteWord(cpu, TASK_ENEMY + cpu->Y);
         OrbitAnchor anchor = EnemyBaseAnchor(cpu, parent);
         if (!anchor.world && parent < 128 && !(parent & 1))
             anchor = task_anchors[parent / 2];
         task_anchors[cpu->Y / 2] = anchor;
         return;
     }
-    if ((pc & 0x7fffff) == 0x00e525 && cpu->Y < 128 && !(cpu->Y & 1)) {
-        int x = (int16_t)AbsoluteWord(cpu, 0x5f1c + cpu->Y);
-        int y = (int16_t)AbsoluteWord(cpu, 0x5f9c + cpu->Y);
+    if ((pc & 0x7fffff) == KDC_SITE(KdcHleTaskCreateWorldReturn) && cpu->Y < 128 && !(cpu->Y & 1)) {
+        int x = (int16_t)AbsoluteWord(cpu, TASK_SCREEN_X + cpu->Y);
+        int y = (int16_t)AbsoluteWord(cpu, TASK_SCREEN_Y + cpu->Y);
         OrbitAnchor anchor = ResolveAnchor(cpu, x, y);
         /* Both stock type-BE creators ($82:E230 and $87:E8E7) explicitly
          * copy ball zero's origin. Save it before the radial animation and
-         * its E776 clones move, including when the ball actor is hidden. */
-        if (AbsoluteWord(cpu, 0x4e1c + cpu->Y) == 0xbe &&
-            x == (int16_t)AbsoluteWord(cpu, 0x91e) &&
-            y == (int16_t)AbsoluteWord(cpu, 0x93e))
+         * its clones move, including when the ball actor is hidden. */
+        if (AbsoluteWord(cpu, TASK_TYPE + cpu->Y) == TASK_LAST_BREATH &&
+            x == (int16_t)AbsoluteWord(cpu, BALL_SPRITE_X) &&
+            y == (int16_t)AbsoluteWord(cpu, BALL_SPRITE_Y))
             anchor = BallAnchor(cpu, 0);
         task_anchors[cpu->Y / 2] = anchor;
         return;
     }
-    if (address == 0xdfc0 && cpu->Y < 128 && !(cpu->Y & 1)) {
+    if (address == NEAR(KdcHleTaskCreateInSlot) && cpu->Y < 128 && !(cpu->Y & 1)) {
         ++task_generation[cpu->Y / 2];
         task_anchors[cpu->Y / 2] = (OrbitAnchor){0};
         return;
     }
-    if (address == 0xe776 && cpu->X < 128 && cpu->Y < 128 &&
+    if (address == NEAR(KdcHleTaskCloneStop) && cpu->X < 128 && cpu->Y < 128 &&
         !(cpu->X & 1) && !(cpu->Y & 1)) {
         ++task_generation[cpu->Y / 2];
         task_anchors[cpu->Y / 2] = task_anchors[cpu->X / 2];
         return;
     }
-    if (address == 0x8823) {
+    if (address == NEAR(KdcSpriteQueueReset)) {
         building.count = 0;
         building.invalid = false;
         request_count = 0;
         pending_anchor_valid = false;
         return;
     }
-    if (address == 0x8841 || address == 0x8ae1) {
-        /* Unlike $8823, this clears queues without resetting the OAM
+    if (address == NEAR(KdcSpriteQueueClearRtl) || address == NEAR(KdcSpriteQueueClearNear)) {
+        /* Unlike KdcSpriteQueueReset, this clears queues without resetting the OAM
          * allocation pointer. Keep pieces already expanded into that OAM. */
         request_count = 0;
         return;
     }
-    if (address == 0x8c12) {
+    if (address == NEAR(KdcSpriteQueueConsumeBuckets)) {
         for (unsigned i = 0; i < request_count; ++i)
             if (!requests[i].direct) Expand(cpu, &requests[i]);
         /* Each request needs only one presentation copy, even if the game
@@ -729,8 +800,8 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
         request_count = 0;
         return;
     }
-    if (address == 0x82ca) {
-        /* Immediately before the fixed $0600 -> OAM DMA, not at the end of
+    if (address == NEAR(KdcHleOamUploadStart)) {
+        /* Immediately before the fixed OAM_SHADOW -> OAM DMA, not at the end of
          * a host frame, when the next simulation camera can be staged. */
         displayed = building;
         if (displayed.invalid && !reported_invalid) {
@@ -740,52 +811,55 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
         return;
     }
     if (cpu->m_flag || cpu->x_flag || cpu->emulation) return;
-    unsigned bank = AbsoluteWord(cpu, 0x9e) & 0xff;
+    unsigned bank = AbsoluteWord(cpu, LAYOUT_BANK) & 0xff;
     uint16_t layout;
     int x, y;
     unsigned bucket;
     bool recovered = true;
     switch (address) {
-    case 0xe55e: case 0xe5a6: {
-        unsigned slot = DirectWord(cpu, 0xd2);
+    case NEAR(KdcHleSpriteDrawWorldCull): case NEAR(KdcHleSpriteDrawScreenCull): {
+        unsigned slot = DirectWord(cpu, DP_TASK);
         if (slot >= 0x80 || (slot & 1)) return;
-        uint16_t animation = AbsoluteWord(cpu, 0x5d9c + slot);
+        uint16_t animation = AbsoluteWord(cpu, TASK_ANIMATION + slot);
         if (animation & 0x8000) return; /* intentionally hidden/deleted */
-        x = (int16_t)AbsoluteWord(cpu, 0x5f1c + slot);
-        y = (int16_t)AbsoluteWord(cpu, 0x5f9c + slot);
-        if (address == 0xe55e) {
+        x = (int16_t)AbsoluteWord(cpu, TASK_SCREEN_X + slot);
+        y = (int16_t)AbsoluteWord(cpu, TASK_SCREEN_Y + slot);
+        if (address == NEAR(KdcHleSpriteDrawWorldCull)) {
             OrbitAnchor anchor = EnemyBaseAnchor(cpu, slot);
             if (!anchor.world) anchor = CupStarAnchor(cpu, slot);
-            unsigned type = AbsoluteWord(cpu, 0x4e1c + slot);
-            if (!anchor.world && (type == 0xbe || type == 0x5d || (type >= 0x54 && type <= 0x5b)))
+            unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
+            if (!anchor.world && (type == TASK_LAST_BREATH || type == TASK_REWARD_MARK ||
+                                  (type >= TASK_LIGHTNING && type <= TASK_SPARK_DOWN_RIGHT)))
                 anchor = RecoverEffectAnchor(cpu, slot);
             if (!anchor.world) anchor = ResolveAnchor(cpu, x, y);
-            if (slot == AbsoluteWord(cpu, 0x6b4e) && AbsoluteWord(cpu, 0x4e1c + slot) == 0x1a)
-                anchor = BallAnchor(cpu, AbsoluteWord(cpu, 0x1803));
-            if (AbsoluteWord(cpu, 0x4e1c + slot) == 0x6c &&
-                x == (int16_t)AbsoluteWord(cpu, 0x6924) &&
-                y == (int16_t)AbsoluteWord(cpu, 0x6926)) {
+            if (slot == AbsoluteWord(cpu, METER_TASK) &&
+                AbsoluteWord(cpu, TASK_TYPE + slot) == TASK_BALL_STANCE)
+                anchor = BallAnchor(cpu, AbsoluteWord(cpu, TURN_PLAYER));
+            if (AbsoluteWord(cpu, TASK_TYPE + slot) == TASK_TEE_MARKER &&
+                x == (int16_t)AbsoluteWord(cpu, TEE_PICTURE_X) &&
+                y == (int16_t)AbsoluteWord(cpu, TEE_PICTURE_Y)) {
                 /* Fixed tee marker: do not follow Kirby after the shot.
                  * $80:C3CB seeds the tee U/V with half-cell fractions;
                  * $80:C3BF stores the marker one pixel above its ground. */
                 anchor = (OrbitAnchor){
-                    AbsoluteWord(cpu, 0x6b64) + 0.5, AbsoluteWord(cpu, 0x6b66) + 0.5,
-                    AbsoluteWord(cpu, 0x6b68), x, (int16_t)(y + 1), pc,
+                    AbsoluteWord(cpu, TEE_X) + 0.5, AbsoluteWord(cpu, TEE_Y) + 0.5,
+                    AbsoluteWord(cpu, TEE_LEVEL), x, (int16_t)(y + 1), pc,
                     true, false, true, 0
                 };
             }
             /* $85:91F3 turns the last enemy into the cup interior (frame
-             * zero); $84:D2F6 sets its separate type-4A rim to frame one.
+             * zero); $84:D2F6 sets its separate TASK_CUP_RIM to frame one.
              * The tables at $85:9268/$84:D38D select these three variants.
              * Both lie on the terrain: billboard depth would raise the
              * back rim above a ball that merely touches it. Other actors
              * and animation frames retain their original classification. */
-            unsigned cup_table = AbsoluteWord(cpu, 0x5e1c + slot);
-            unsigned cup_type = AbsoluteWord(cpu, 0x4e1c + slot);
+            unsigned cup_table = AbsoluteWord(cpu, TASK_LAYOUTS + slot);
+            unsigned cup_type = AbsoluteWord(cpu, TASK_TYPE + slot);
             if (anchor.world && bank == 0x89 &&
-                (cup_table == 0xcbcb || cup_table == 0xcbd5 || cup_table == 0xcbdf) &&
-                ((cup_type == 0x49 && animation == 0) ||
-                 (cup_type == 0x4a && animation == 1)))
+                (cup_table == LAYOUTS_CUP || cup_table == LAYOUTS_CUP_SLOPE_1 ||
+                 cup_table == LAYOUTS_CUP_SLOPE_2) &&
+                ((cup_type == TASK_FOE && animation == 0) ||
+                 (cup_type == TASK_CUP_RIM && animation == 1)))
                 anchor.ground = true;
             if (anchor.world) task_anchors[slot / 2] = anchor;
             else if (task_anchors[slot / 2].world) anchor = task_anchors[slot / 2];
@@ -793,30 +867,30 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
             SetPendingAnchor(anchor, x, y);
         } else {
             SetPendingAnchor((OrbitAnchor){.source_pc = pc},
-                x + AbsoluteWord(cpu, 0x86), y + AbsoluteWord(cpu, 0x88));
+                x + AbsoluteWord(cpu, SCREEN_LEFT), y + AbsoluteWord(cpu, SCREEN_TOP));
         }
-        if (address == 0xe55e) {
-            x = (int16_t)(x - AbsoluteWord(cpu, 0x86));
-            y = (int16_t)(y - AbsoluteWord(cpu, 0x88));
+        if (address == NEAR(KdcHleSpriteDrawWorldCull)) {
+            x = (int16_t)(x - AbsoluteWord(cpu, SCREEN_LEFT));
+            y = (int16_t)(y - AbsoluteWord(cpu, SCREEN_TOP));
         }
         if (!Rejected(x, y, -48, -32)) return; /* queue observer owns it */
-        uint16_t table = AbsoluteWord(cpu, 0x5e1c + slot);
+        uint16_t table = AbsoluteWord(cpu, TASK_LAYOUTS + slot);
         if (!ReadWord(cpu, bank, (uint16_t)(table + 2 * animation), &layout)) {
             building.invalid = true;
             return;
         }
-        bucket = AbsoluteWord(cpu, 0x5e9c + slot);
+        bucket = AbsoluteWord(cpu, TASK_SPRITE_BUCKET + slot);
         break;
     }
-    case 0xe60b: case 0xe635:
+    case NEAR(KdcHleSpriteSubmitWorld): case NEAR(KdcHleSpriteSubmitScreen):
         x = (int16_t)cpu->X;
         y = (int16_t)cpu->Y;
-        if (address == 0xe60b) {
+        if (address == NEAR(KdcHleSpriteSubmitWorld)) {
             /* A specialized producer (e.g. an enemy ground shadow) may
              * already have supplied exact provenance before this helper. */
             if (!pending_anchor_valid || pending_x != x || pending_y != y) {
                 OrbitAnchor anchor = ResolveAnchor(cpu, x, y);
-                unsigned slot = DirectWord(cpu, 0xd2);
+                unsigned slot = DirectWord(cpu, DP_TASK);
                 OrbitAnchor enemy = (cpu->A == 4 || cpu->A == 8) ?
                     SpecialEnemyAnchor(cpu, slot, x, y, cpu->A == 8) : (OrbitAnchor){0};
                 if (enemy.world) {
@@ -824,49 +898,50 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
                 } else {
                     OrbitAnchor effect = RecoverEffectAnchor(cpu, slot);
                     if (slot < 128 && !(slot & 1) && effect.world &&
-                        x == (int16_t)AbsoluteWord(cpu, 0x5f1c + slot) &&
-                        y == (int16_t)AbsoluteWord(cpu, 0x5f9c + slot))
+                        x == (int16_t)AbsoluteWord(cpu, TASK_SCREEN_X + slot) &&
+                        y == (int16_t)AbsoluteWord(cpu, TASK_SCREEN_Y + slot))
                         anchor = effect;
                 }
                 SetPendingAnchor(anchor, x, y);
             }
         }
         else SetPendingAnchor((OrbitAnchor){.source_pc = pc},
-            x + AbsoluteWord(cpu, 0x86), y + AbsoluteWord(cpu, 0x88));
-        if (address == 0xe60b) {
-            x = (int16_t)(x - AbsoluteWord(cpu, 0x86));
-            y = (int16_t)(y - AbsoluteWord(cpu, 0x88));
+            x + AbsoluteWord(cpu, SCREEN_LEFT), y + AbsoluteWord(cpu, SCREEN_TOP));
+        if (address == NEAR(KdcHleSpriteSubmitWorld)) {
+            x = (int16_t)(x - AbsoluteWord(cpu, SCREEN_LEFT));
+            y = (int16_t)(y - AbsoluteWord(cpu, SCREEN_TOP));
         }
         if (!Rejected(x, y, -48, -32)) return;
-        layout = DirectWord(cpu, 0xc0);
+        layout = DirectWord(cpu, DP_LAYOUT);
         bucket = cpu->A;
         break;
-    case 0x9e9e: case 0x9eec:
+    case KDC_SITE(KdcHleActorSpriteCull): case KDC_SITE(KdcHleCourseActorCull):
         if (cpu->X >= 0x20 || (cpu->X & 1)) return;
-        x = (int16_t)AbsoluteWord(cpu, 0x8de + cpu->X);
+        x = (int16_t)AbsoluteWord(cpu, ACTOR_SCREEN_X + cpu->X);
         y = (int16_t)cpu->Y;
         {
-            int wx = (int16_t)(x + AbsoluteWord(cpu, 0x86));
-            int wy = (int16_t)(y + AbsoluteWord(cpu, 0x88));
+            int wx = (int16_t)(x + AbsoluteWord(cpu, SCREEN_LEFT));
+            int wy = (int16_t)(y + AbsoluteWord(cpu, SCREEN_TOP));
             OrbitAnchor anchor = ResolveAnchor(cpu, wx, wy);
             if (cpu->X == 4 || cpu->X == 6) {
                 unsigned player = cpu->X - 4;
-                anchor.x = Fixed(cpu->ram, 0xd8aa + player, 0xd8ae + player);
-                anchor.y = Fixed(cpu->ram, 0xd8b2 + player, 0xd8b6 + player);
-                anchor.z = Elevation(Fixed(cpu->ram, 0xd8ba + player, 0xd8be + player)) +
-                    ((int16_t)AbsoluteWord(cpu, 0x93e + player) - wy) / 16.0;
+                anchor.x = Fixed(cpu->ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
+                anchor.y = Fixed(cpu->ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
+                anchor.z = Elevation(Fixed(cpu->ram, PLAYER_Z_FRACTION + player,
+                                           PLAYER_Z_LEVEL + player)) +
+                    ((int16_t)AbsoluteWord(cpu, BALL_SPRITE_Y + player) - wy) / 16.0;
                 anchor.world = true; anchor.unresolved = false;
                 anchor.ground = true;
                 anchor.motion_id = 0x100u + player;
             }
             SetPendingAnchor(anchor, wx, wy);
         }
-        if (!Rejected(x, y, address == 0x9eec ? -24 : -48,
-                      address == 0x9eec ? -24 : -32)) return;
-        layout = DirectWord(cpu, 0xe6);
-        bucket = AbsoluteWord(cpu, 0x2880);
+        if (!Rejected(x, y, address == KDC_SITE(KdcHleCourseActorCull) ? -24 : -48,
+                      address == KDC_SITE(KdcHleCourseActorCull) ? -24 : -32)) return;
+        layout = DirectWord(cpu, DP_ACTOR_LAYOUT);
+        bucket = AbsoluteWord(cpu, SPRITE_PRIORITY);
         break;
-    case 0x8b09:
+    case NEAR(KdcSpriteQueueEnqueue):
         {
             /* A direct JSL caller identifies otherwise unclassified draws
              * in diagnostics. Do not interpret arbitrary stack bytes as PC. */
@@ -878,14 +953,14 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
                 source_pc = (caller_bank << 16) | (ret - 3);
         }
         recovered = false;
-        x = (int16_t)DirectWord(cpu, 0xc2);
+        x = (int16_t)DirectWord(cpu, DP_SCREEN_X);
         y = (int16_t)cpu->Y;
-        layout = DirectWord(cpu, 0xc0);
+        layout = DirectWord(cpu, DP_LAYOUT);
         bucket = cpu->A;
         break;
-    case 0x8a3d:
-        Capture(cpu, cpu->DB, cpu->Y, (int16_t)DirectWord(cpu, 0x36),
-                (int16_t)DirectWord(cpu, 0x38), 0, true, false);
+    case NEAR(KdcSpriteLayoutExpandDirectLoop):
+        Capture(cpu, cpu->DB, cpu->Y, (int16_t)DirectWord(cpu, SPRITE_BASE_X),
+                (int16_t)DirectWord(cpu, SPRITE_BASE_Y), 0, true, false);
         return;
     default: return;
     }
@@ -904,6 +979,7 @@ static void InterpretedObserver(CpuState *cpu, uint32_t pc)
 
 static void HookInterpreter(void)
 {
+    /* As numbers, because a test compares them with the port's own list. */
     static const uint32_t sites[] = {
         0x808823, 0x808841, 0x808ae1, 0x8082ca, 0x808c12, 0x80e55e, 0x80e5a6, 0x80e60b,
         0x80e635, 0x809e9e, 0x809eec, 0x808b09, 0x808a3d, 0x80dfc0, 0x80e776, 0x80e525,
@@ -948,8 +1024,10 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
     unsigned count = 0, order = 0;
     const uint16_t *vram = PpuRenderVram(ppu);
     /* Score scenes scroll their backgrounds independently of the sprites. */
-    int camera_x = course ? KdcCourseScroll(ppu->hScroll[0], KdcReadWord(ram, 0x86)) : displayed.camera_x;
-    int camera_y = course ? KdcCourseScroll(ppu->vScroll[0], KdcReadWord(ram, 0x88)) : displayed.camera_y;
+    int camera_x = course ? KdcCourseScroll(ppu->hScroll[0], KdcReadWord(ram, SCREEN_LEFT))
+                          : displayed.camera_x;
+    int camera_y = course ? KdcCourseScroll(ppu->vScroll[0], KdcReadWord(ram, SCREEN_TOP))
+                          : displayed.camera_y;
     for (unsigned bucket = 0; bucket < 10; ++bucket) {
         for (unsigned i = 0; i < displayed.count; ++i) {
             const Piece *piece = &displayed.pieces[i];
@@ -1020,8 +1098,8 @@ void KdcVisitOrbitSprites(const Ppu *ppu, const uint8_t *ram,
                          KdcOrbitSpriteVisitor visitor, void *context)
 {
     if (!ppu || !ram || !visitor || displayed.invalid || !KdcHasCourseTerrain(ppu, ram)) return;
-    int camera_x = KdcCourseScroll(ppu->hScroll[0], KdcReadWord(ram, 0x86));
-    int camera_y = KdcCourseScroll(ppu->vScroll[0], KdcReadWord(ram, 0x88));
+    int camera_x = KdcCourseScroll(ppu->hScroll[0], KdcReadWord(ram, SCREEN_LEFT));
+    int camera_y = KdcCourseScroll(ppu->vScroll[0], KdcReadWord(ram, SCREEN_TOP));
     for (unsigned bucket = 0; bucket < 10; ++bucket) {
         for (unsigned i = 0; i < displayed.count; ++i) {
             const Piece *piece = &displayed.pieces[i];

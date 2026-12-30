@@ -13,11 +13,12 @@
 
 enum {
     /* Memory and tables. */
-    WINDOW_UPLOAD = 0x1811, WINDOW_UPLOAD_SIZE = 0x1812, WINDOW_SOURCE_BANK = 0x1816,
-    WINDOW_UPLOAD_END = 0x1819, SCREEN_TILES = 0xdadc, TEXT_PALETTES = 0x83b4ac,
-    WINDOW_ORNAMENT = 0x93f556,
+    WINDOW_UPLOAD_SIZE = 0x1812, WINDOW_SOURCE_BANK = 0x1816,
+    WINDOW_UPLOAD_END = 0x1819, TEXT_PALETTES = 0x83b4ac, WINDOW_ORNAMENT = 0x93f556,
+    TEXT_CODES = 0xb46a,                    /* jump table, one routine for each code */
 
     /* Direct page. */
+    TILE_KEPT = 0xb6,                       /* tile offset, while a control code is handled */
     TEXT = 0x00, TEXT_BANK = 0x02, TILES = 0x04, TILES_BANK = 0x06, LEFT_COLUMN = 0x08,
     RIGHT_COLUMN = 0x0a, COLUMN = 0x10, ROW = 0x12, TEXT_ATTRIBUTE = 0x14, TEXT_OFFSET = 0x16,
 
@@ -33,19 +34,20 @@ static RecompReturn WindowTileOffset(CpuState *cpu);
  * WINDOW_TILES, draw the text in it from column 3, and queue the upload to the tilemap at
  * VRAM $3C00. */
 static RecompReturn MenuWindow(CpuState *cpu) {
+    enum { FIRST_ROW = 0xb6 };
     GUEST_RESUMABLE {
     StaDp(cpu, 0xb33d, TEXT);
     StxDp(cpu, 0xb33f, TEXT_BANK);
-    StyDp(cpu, 0xb341, 0xb6);
+    StyDp(cpu, 0xb341, FIRST_ROW);
     /* The text goes to WINDOW_TILES, from column 3 up to column $1C, from row 1. */
-    SetDp(cpu, 0xb343, TILES, 0xe75c);
+    SetDp(cpu, 0xb343, TILES, WINDOW_TILES);
     SetDp(cpu, 0xb348, TILES_BANK, 0x7e);
     SetDp(cpu, 0xb34d, LEFT_COLUMN, 3);
     StaDp(cpu, 0xb352, COLUMN);
     SetDp(cpu, 0xb354, RIGHT_COLUMN, 0x1c);
     SetDp(cpu, 0xb359, ROW, 1);
     /* Y = offset of the window's first row in the copy of the screen. */
-    LdaDp(cpu, 0xb35e, 0xb6);
+    LdaDp(cpu, 0xb35e, FIRST_ROW);
     Xba(cpu, 0xb360);
     LsrA(cpu, 0xb361);
     LsrA(cpu, 0xb362);
@@ -65,17 +67,17 @@ static RecompReturn MenuWindow(CpuState *cpu) {
     /* An upload list with one entry: the window to its row of the tilemap. */
     SetAbs(cpu, 0xb37c, WINDOW_UPLOAD, 0);
     SetAbs(cpu, 0xb382, WINDOW_UPLOAD_SIZE, WINDOW_BYTES);
-    SetAbs(cpu, 0xb388, WINDOW_SOURCE, 0xe75c);
+    SetAbs(cpu, 0xb388, WINDOW_SOURCE, WINDOW_TILES);
     SetAbs(cpu, 0xb38e, WINDOW_SOURCE_BANK, 0x7e);
-    LdaDp(cpu, 0xb394, 0xb6);
+    LdaDp(cpu, 0xb394, FIRST_ROW);
     for (unsigned i = 0; i < 5; ++i)
         AslA(cpu, (uint16_t)(0xb396 + i));
     AddImm(cpu, 0xb39b, MENU_TILEMAP);
     StaAbs(cpu, 0xb39f, WINDOW_PLACE);
     SetAbs(cpu, 0xb3a2, WINDOW_UPLOAD_END, 0xff);
     /* Draw the text, then queue the upload. */
-    JSL_AWAY(0xb3a8, 0x83b406);   /* WindowTextStart */
-    GUEST_CALL(QueueUpload(cpu, 0xb3ac, 0x1811));
+    JSL_AWAY(0xb3a8, AT(WindowTextStart));
+    GUEST_CALL(QueueUpload(cpu, 0xb3ac, WINDOW_UPLOAD));
     return Rtl(cpu, 0xb3b3);
     }
 }
@@ -83,26 +85,27 @@ static RecompReturn MenuWindow(CpuState *cpu) {
 /* $83:B3B4: A:X = text. Empty four rows of the window and start its text there, without
  * drawing the frame again. Nothing is known to call it. */
 static RecompReturn MenuWindowPrint(CpuState *cpu) {
+    enum { ROW_POINTER = 0xbc, ROW_POINTER_BANK = 0xbe };
     GUEST_RESUMABLE {
     StaDp(cpu, 0xb3b4, TEXT);
     StxDp(cpu, 0xb3b6, TEXT_BANK);
-    SetDp(cpu, 0xb3b8, 0xbc, 0xdfdc);
-    SetDp(cpu, 0xb3bd, 0xbe, 0x7e);
+    SetDp(cpu, 0xb3b8, ROW_POINTER, SCREEN_TILES + 0x14 * 0x40);
+    SetDp(cpu, 0xb3bd, ROW_POINTER_BANK, 0x7e);
     LdxImm(cpu, 0xb3c2, 4);
     Bra(cpu, 0xb3c5);
-    goto at_b3db;
+    goto next_row;
     for (;;) {
-        StaDpLongY(cpu, 0xb3c7, 0xbc);
+        StaDpLongY(cpu, 0xb3c7, ROW_POINTER);
         Iny(cpu, 0xb3c9);
         Iny(cpu, 0xb3ca);
         CpyImm(cpu, 0xb3cb, 0x36);
         if (!Bcc(cpu, 0xb3ce)) {
             Dex(cpu, 0xb3d0);
             if (Beq(cpu, 0xb3d1)) break;
-            LdaDp(cpu, 0xb3d3, 0xbc);
+            LdaDp(cpu, 0xb3d3, ROW_POINTER);
             AddImm(cpu, 0xb3d5, 0x40);
-            StaDp(cpu, 0xb3d9, 0xbc);
-        at_b3db:
+            StaDp(cpu, 0xb3d9, ROW_POINTER);
+        next_row:
             LdyImm(cpu, 0xb3db, 0xa);
             LdaImm(cpu, 0xb3de, 0);
             Bra(cpu, 0xb3e1);
@@ -112,9 +115,9 @@ static RecompReturn MenuWindowPrint(CpuState *cpu) {
     SetDp(cpu, 0xb3e8, ROW, 0x14);
     SetDp(cpu, 0xb3ed, LEFT_COLUMN, 5);
     SetDp(cpu, 0xb3f2, RIGHT_COLUMN, 0x1a);
-    SetDp(cpu, 0xb3f7, TILES, 0xdadc);
+    SetDp(cpu, 0xb3f7, TILES, SCREEN_TILES);
     SetDp(cpu, 0xb3fc, TILES_BANK, 0x7e);
-    JSL_AWAY(0xb401, 0x83b406);   /* WindowTextStart */
+    JSL_AWAY(0xb401, AT(WindowTextStart));
     return Rtl(cpu, 0xb405);
     }
 }
@@ -140,12 +143,12 @@ static RecompReturn WindowTextDraw(CpuState *cpu) {
         CmpImm(cpu, 0xb419, TEXT_CONTROL);
         if (!Bcc(cpu, 0xb41c)) {
             Bra(cpu, 0xb41e);
-            goto at_b457;
+            goto control_code;
         }
         CmpImm(cpu, 0xb420, MARK_ABOVE);
         if (!Beq(cpu, 0xb423)) {
             CmpImm(cpu, 0xb425, SECOND_MARK_ABOVE);
-            if (Bne(cpu, 0xb428)) goto at_b43a;
+            if (Bne(cpu, 0xb428)) goto character;
         }
         /* A mark goes one row up and one tile back, and does not move the column. */
         OraDp(cpu, 0xb42a, TEXT_ATTRIBUTE);
@@ -158,7 +161,7 @@ static RecompReturn WindowTextDraw(CpuState *cpu) {
         IncDp(cpu, 0xb436, TEXT_OFFSET);
         Bra(cpu, 0xb438);
         continue;
-    at_b43a:
+    character:
         /* A normal character moves one tile to the right. */
         OraDp(cpu, 0xb43a, TEXT_ATTRIBUTE);
         Txy(cpu, 0xb43c);
@@ -172,10 +175,10 @@ static RecompReturn WindowTextDraw(CpuState *cpu) {
         CmpDp(cpu, 0xb448, RIGHT_COLUMN);
         if (!Bcc(cpu, 0xb44a)) break;
     }
-    return JumpAway(cpu, 0x83b44c);
-at_b457:
+    return JumpAway(cpu, AT(WindowTextNewLine));
+control_code:
     /* Codes $F0-$FF: keep the tile offset and jump through the table. */
-    StxDp(cpu, 0xb457, 0xb6);
+    StxDp(cpu, 0xb457, TILE_KEPT);
     IncDp(cpu, 0xb459, TEXT_OFFSET);
     Tay(cpu, 0xb45b);
     SubImm(cpu, 0xb45c, TEXT_CONTROL);
@@ -183,7 +186,7 @@ at_b457:
     while (Bcs(cpu, 0xb463)) {}
     AslA(cpu, 0xb465);
     Tax(cpu, 0xb466);
-    return JmpTableAway(cpu, 0xb467, 0xb46a);
+    return JmpTableAway(cpu, 0xb467, TEXT_CODES);
 }
 
 /* $83:B44C: Go on at the left column of the next row. Reached at the end of a line and for
@@ -194,7 +197,7 @@ static RecompReturn WindowTextNewLine(CpuState *cpu) {
     StaDp(cpu, 0xb450, COLUMN);
     GUEST_CALL(JsrBody(cpu, 0xb452, WindowTileOffset));
     Bra(cpu, 0xb455);
-    return JumpAway(cpu, 0x83b412);
+    return JumpAway(cpu, AT(WindowTextDraw));
 }
 
 /* $83:B48A: Y = control code $F6-$FD. Take the tile attributes for the next characters from
@@ -204,7 +207,7 @@ static RecompReturn WindowTextPalette(CpuState *cpu) {
     SubImm(cpu, 0xb48b, 0xf6);
     LdaWordTable(cpu, 0xb48f, TEXT_PALETTES);
     StaDp(cpu, 0xb495, TEXT_ATTRIBUTE);
-    LdxDp(cpu, 0xb497, 0xb6);
+    LdxDp(cpu, 0xb497, TILE_KEPT);
     JmpAbs(cpu, 0xb499);
     return WindowTextDraw(cpu);
 }
@@ -216,14 +219,15 @@ static RecompReturn WindowTextEnd(CpuState *cpu) {
 
 /* $83:B49D: Return X = offset in bytes of the tile at COLUMN and ROW. */
 static RecompReturn WindowTileOffset(CpuState *cpu) {
+    enum { ROW_OFFSET_IN_MAP = 0xb0 };
     LdaDp(cpu, 0xb49d, ROW);
     Xba(cpu, 0xb49f);
     LsrA(cpu, 0xb4a0);
     LsrA(cpu, 0xb4a1);
-    StaDp(cpu, 0xb4a2, 0xb0);
+    StaDp(cpu, 0xb4a2, ROW_OFFSET_IN_MAP);
     LdaDp(cpu, 0xb4a4, COLUMN);
     AslA(cpu, 0xb4a6);
-    AddDp(cpu, 0xb4a7, 0xb0);
+    AddDp(cpu, 0xb4a7, ROW_OFFSET_IN_MAP);
     Tax(cpu, 0xb4aa);
     return Rts(cpu, 0xb4ab);
 }

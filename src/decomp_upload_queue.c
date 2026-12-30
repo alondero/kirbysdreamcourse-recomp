@@ -11,6 +11,13 @@
 #include "decomp_upload_queue.h"
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
+
+/* Bodies that this unit calls directly, for JslBody and JmlBody. */
+enum {
+    AT_UploadQueue = AT(KdcHleUploadQueue),
+    AT_HdmaChannelStageLong = AT(KdcHleHdmaChannelStageLong),
+};
 
 enum {
     HDMA_STAGE = 0x0018,             /* control|register, table, bank, $43x0, bit */
@@ -24,14 +31,17 @@ enum {
     NMI_WAIT_DONE = 0x004d,
     DISPLAY_SHADOW = 0x007d,         /* word; bit 15 is forced blank */
     PALETTE_DIRTY = 0x00a0,          /* bit 0: colors 0-127, bit 1: 128-255 */
-    REQUEST_RING = 0x0200,
     PALETTE_SHADOW = 0x0400,
-    WINDOW_HDMA = 0x0836,
+
+    HDMA_CHANNEL_OFFSETS = 0x8087d5, /* channel * 16 */
 
     REQUEST_SIZE = 8,
     REQUEST_RING_MASK = 0x01ff,
     FRAME_BYTE_LIMIT = 0x1400,
     BUFFER_GUARD = 0x0400,
+
+    /* Where the interpreter takes over: transfers at once, and the three polls. */
+    UPLOAD_AT_ONCE = 0x8730, BUDGET_POLL = 0x86fc, RING_POLL = 0x8726, BUFFER_POLL = 0x878c,
 };
 
 /* Request record fields, addressed as direct page + X. */
@@ -46,7 +56,7 @@ static RecompReturn UploadQueue(CpuState *cpu) {
     Phy(cpu, 0x86e7);
     Tax(cpu, 0x86e8);
     LdyAbs(cpu, 0x86e9, DISPLAY_SHADOW);
-    if (Bmi(cpu, 0x86ec)) return GuestResumeOriginal(cpu, 0x8730);
+    if (Bmi(cpu, 0x86ec)) return GuestResumeOriginal(cpu, UPLOAD_AT_ONCE);
 
     LdaDpX(cpu, 0x86ee, REQ_SIZE);
     Clc(cpu, 0x86f0);
@@ -56,7 +66,7 @@ static RecompReturn UploadQueue(CpuState *cpu) {
     if (!Bcc(cpu, 0x86fa)) {
         /* Over budget: wait for the NMI to reset the count. */
         LdaAbs(cpu, 0x86fc, FRAME_BYTES);
-        if (Bne(cpu, 0x86ff)) return GuestResumeOriginal(cpu, 0x86fc);
+        if (Bne(cpu, 0x86ff)) return GuestResumeOriginal(cpu, BUDGET_POLL);
         LdaDpX(cpu, 0x8701, REQ_SIZE);
         StaAbs(cpu, 0x8703, FRAME_BYTES);
     }
@@ -76,7 +86,7 @@ static RecompReturn UploadQueue(CpuState *cpu) {
     AndImm(cpu, 0x8722, REQUEST_RING_MASK);
     Tay(cpu, 0x8725);
     CpyAbs(cpu, 0x8726, RING_READ);
-    if (Beq(cpu, 0x8729)) return GuestResumeOriginal(cpu, 0x8726); /* full */
+    if (Beq(cpu, 0x8729)) return GuestResumeOriginal(cpu, RING_POLL); /* full */
     StyAbs(cpu, 0x872b, RING_WRITE);
     Bra(cpu, 0x872e);
     Ply(cpu, 0x8765);
@@ -88,7 +98,9 @@ static RecompReturn UploadQueue(CpuState *cpu) {
  * the caller's program bank when A is in ROM space, else in its data bank. An
  * eleven-byte scratch frame is taken just below the caller's direct page. */
 static RecompReturn UploadListQueue(CpuState *cpu) {
-    enum { LIST = 0x00, LIST_HIGH = 0x01, LIST_BANK = 0x02, REQUEST = 0x03 };
+    enum { LIST = 0x00, LIST_HIGH = 0x01, LIST_BANK = 0x02, REQUEST = 0x03,
+           /* On the stack: two bytes of DB, D, P, then the frame of the JSL. */
+           CALLER_DB = 1, CALLER_PB = 7 };
     Php(cpu, 0x8696);
     Rep(cpu, 0x8697, 0x20);
     Phd(cpu, 0x8699);
@@ -106,10 +118,10 @@ static RecompReturn UploadListQueue(CpuState *cpu) {
     Plb(cpu, 0x86aa);
     LdaDp(cpu, 0x86ab, LIST_HIGH);
     if (!Bmi(cpu, 0x86ad)) {
-        LdaStack(cpu, 0x86af, 1);    /* caller's DB */
+        LdaStack(cpu, 0x86af, CALLER_DB);
         Bra(cpu, 0x86b1);
     } else {
-        LdaStack(cpu, 0x86b3, 7);    /* caller's PB, from the JSL frame */
+        LdaStack(cpu, 0x86b3, CALLER_PB);
     }
     StaDp(cpu, 0x86b5, LIST_BANK);
     Rep(cpu, 0x86b7, 0x30);
@@ -130,7 +142,7 @@ static RecompReturn UploadListQueue(CpuState *cpu) {
         Iny(cpu, 0x86cd);
         Iny(cpu, 0x86ce);
         LdaImm(cpu, 0x86cf, REQUEST);
-        GUEST_CALL(JslBody(cpu, 0x86d2, 0x80, UploadQueue));
+        GUEST_CALL(JslBody(cpu, 0x86d2, UploadQueue));
     }
     Plb(cpu, 0x86e2);
     Pld(cpu, 0x86e3);
@@ -162,7 +174,7 @@ static RecompReturn UploadBufferReserve(CpuState *cpu) {
         }
         StzAbs(cpu, 0x8789, NMI_WAIT_REQUEST);
         LdaAbs(cpu, 0x878c, NMI_WAIT_DONE);
-        if (Beq(cpu, 0x878f)) return GuestResumeOriginal(cpu, 0x878c);
+        if (Beq(cpu, 0x878f)) return GuestResumeOriginal(cpu, BUFFER_POLL);
         StzAbs(cpu, 0x8791, NMI_WAIT_DONE);
         Pla(cpu, 0x8794);
         Plx(cpu, 0x8795);
@@ -181,6 +193,7 @@ static RecompReturn UploadBufferReserveLong(CpuState *cpu) {
 /* $80:879D. A = channel, X = five-byte setting. A setting in ROM space is read
  * from the bank two frames up. Ends in RTS. */
 static RecompReturn HdmaChannelStage(CpuState *cpu) {
+    enum { SETTING = 0 /* at Y */, STACK_BANK = 7 };
     Php(cpu, 0x879d);
     Sep(cpu, 0x879e, 0x20);
     Rep(cpu, 0x87a0, 0x10);
@@ -188,23 +201,23 @@ static RecompReturn HdmaChannelStage(CpuState *cpu) {
     Txy(cpu, 0x87a3);
     if (!Bpl(cpu, 0x87a4)) {
         Tax(cpu, 0x87a6);
-        LdaStack(cpu, 0x87a7, 7);
+        LdaStack(cpu, 0x87a7, STACK_BANK);
         Pha(cpu, 0x87a9);
         Txa(cpu, 0x87aa);
         Plb(cpu, 0x87ab);
     }
-    LdxAbsY(cpu, 0x87ac, 0);
+    LdxAbsY(cpu, 0x87ac, SETTING);
     StxAbs(cpu, 0x87af, HDMA_STAGE);
-    LdxAbsY(cpu, 0x87b2, 2);
+    LdxAbsY(cpu, 0x87b2, SETTING + 2);
     StxAbs(cpu, 0x87b5, HDMA_STAGE + 2);
     Tax(cpu, 0x87b8);
-    LdaAbsY(cpu, 0x87b9, 4);
+    LdaAbsY(cpu, 0x87b9, SETTING + 4);
     StaAbs(cpu, 0x87bc, HDMA_STAGE + 4);
-    LdaLongX(cpu, 0x87bf, 0x8087d5);  /* channel * 16 */
+    LdaLongX(cpu, 0x87bf, HDMA_CHANNEL_OFFSETS);
     StaAbs(cpu, 0x87c3, HDMA_STAGE + 5);
     LdaImm(cpu, 0x87c6, 0x43);
     StaAbs(cpu, 0x87c8, HDMA_STAGE + 6);
-    LdaLongX(cpu, 0x87cb, 0x808815);  /* 1 << channel */
+    LdaLongX(cpu, 0x87cb, BIT_MASKS);
     StaAbs(cpu, 0x87cf, HDMA_STAGE + 7);
     Plb(cpu, 0x87d2);
     Plp(cpu, 0x87d3);
@@ -218,7 +231,7 @@ static RecompReturn HdmaChannelStageLong(CpuState *cpu) {
 }
 
 /* Channel 4 drives the window registers from the table at A. The setting's
- * bank byte at $083A is the caller's responsibility. */
+ * bank byte, WINDOW_HDMA + 4, is the caller's responsibility. */
 static RecompReturn StageWindowHdma(CpuState *cpu, uint16_t pc, uint16_t control) {
     Php(cpu, pc);
     Rep(cpu, (uint16_t)(pc + 0x1), 0x30);
@@ -227,7 +240,7 @@ static RecompReturn StageWindowHdma(CpuState *cpu, uint16_t pc, uint16_t control
     StaAbs(cpu, (uint16_t)(pc + 0x9), WINDOW_HDMA);
     LdaImm(cpu, (uint16_t)(pc + 0xc), 4);
     LdxImm(cpu, (uint16_t)(pc + 0xf), WINDOW_HDMA);
-    GUEST_CALL(JslBody(cpu, (uint16_t)(pc + 0x12), 0x80, HdmaChannelStageLong));
+    GUEST_CALL(JslBody(cpu, (uint16_t)(pc + 0x12), HdmaChannelStageLong));
     Plp(cpu, (uint16_t)(pc + 0x16));
     return Rtl(cpu, (uint16_t)(pc + 0x17));
 }

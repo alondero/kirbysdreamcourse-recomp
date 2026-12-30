@@ -2,23 +2,44 @@
 
 #include <stdint.h>
 
-#define KDC_SHAPE_PLANE        0x6B90u
-#define KDC_ELEVATION_PLANE    0x7390u
-#define KDC_EDGE_PLANE         0x7B90u
-#define KDC_DISPATCH_PLANE     0x8390u
-#define KDC_HEADER             0x8B90u
-#define KDC_MAP_TIMES_THREE    0xABB6u
-#define KDC_OCCLUSION_STREAM   0xA3B2u
+#include "decomp_routines.h"
+#include "decomp_scene_memory.h"
+#include "snes/snes_regs.h"
 
 #define HAL_REFERENCE_FALLTHROUGH_CYCLES 7u
 
-#define KDC_POS_X_FRACT        0xD9F0u
-#define KDC_POS_X_INT          0xD9F2u
-#define KDC_POS_Y_FRACT        0xD9F4u
-#define KDC_POS_Y_INT          0xD9F6u
-#define KDC_CELL_INDEX         0xD9FCu
-#define KDC_SURFACE_LOW        0xDA06u
-#define KDC_SURFACE_HIGH       0xDA08u
+/* Tables in ROM. Those of the maps have three bytes for each map: the header, then the
+ * compressed planes of the course. */
+enum {
+    MAP_PARAMETERS = 0x88A770, MAP_SHAPE_STREAMS = 0x88AA70, MAP_FLOOR_KIND_STREAMS = 0x88AD70,
+    MAP_ELEVATION_STREAMS = 0x88B070, MAP_FENCE_STREAMS = 0x88B370,
+    MAP_OCCLUSION_STREAMS = 0x88C570,
+    MAP_HEADER_BYTES = 0x20,
+    FENCE_RESPONSES = 0x8192D0, SURFACE_AXES = 0x8195E4,
+    SLOPE_HEIGHTS = 0x888190,
+    FLOOR_STEP = 0x5A82,             /* one level of elevation, as a fraction */
+};
+
+/* Direct page. */
+enum {
+    /* Of the decoder. */
+    STREAM_SOURCE = 0xA2, STREAM_SOURCE_BANK = 0xA4, STREAM_ORIGIN = 0xA5, RUN = 0xA7, KIND = 0xA9,
+    /* Of the loader. */
+    DP_HEADER = 0xBC, DP_HEADER_BANK = 0xBE,
+    /* Of the queries. */
+    TO_SIDE = 0x48, TEMP = 0xB0, SHAPE_INDEX = 0xBA,
+    /* The sampler's point, and what it finds there. */
+    SAMPLE_X_FRACTION = 0x00, SAMPLE_X_CELL = 0x02, SAMPLE_Y_FRACTION = 0x04, SAMPLE_Y_CELL = 0x06,
+    SAMPLE_FLOOR_FRACTION = 0x08, SAMPLE_FLOOR_LEVEL = 0x0A, SAMPLE_SHAPE = 0x0C,
+    SAMPLE_SURFACE = 0x0E, SAMPLE_ORIENTATION = 0x10, SAMPLE_ELEVATION = 0x12,
+    SAMPLE_FLOOR_KIND = 0x14, SAMPLE_CELL = 0x16,
+};
+
+/* Return addresses, less one, of the calls that decode the planes, in bank $82. */
+enum {
+    SHAPES_DECODED = 0xB21F, FLOOR_KINDS_DECODED = 0xB233, ELEVATIONS_DECODED = 0xB247,
+    FENCES_DECODED = 0xB25B, OCCLUSION_DECODED = 0xB26F,
+};
 
 static void kdc_charge_access(CpuState *cpu, uint8_t bank, uint16_t addr) {
     uint32_t speed = cpu_region_speed(((uint32_t)bank << 16) | addr);
@@ -219,16 +240,16 @@ static uint8_t hal_read8(CpuState *cpu, uint8_t bank, uint16_t addr) {
 }
 
 static uint8_t hal_stream_read(CpuState *cpu, uint16_t y) {
-    uint16_t offset = cpu_read16(cpu, 0, 0xA2);
-    uint8_t bank = cpu_read8(cpu, 0, 0xA4);
+    uint16_t offset = cpu_read16(cpu, 0, STREAM_SOURCE);
+    uint8_t bank = cpu_read8(cpu, 0, STREAM_SOURCE_BANK);
     uint32_t adr = (((uint32_t)bank << 16) | offset) + y;
     adr &= 0xFFFFFFu;
     return hal_read8(cpu, (uint8_t)(adr >> 16), (uint16_t)adr);
 }
 
 static uint16_t hal_stream_read16(CpuState *cpu, uint16_t y) {
-    uint16_t offset = cpu_read16(cpu, 0, 0xA2);
-    uint8_t bank = cpu_read8(cpu, 0, 0xA4);
+    uint16_t offset = cpu_read16(cpu, 0, STREAM_SOURCE);
+    uint8_t bank = cpu_read8(cpu, 0, STREAM_SOURCE_BANK);
     uint32_t base = ((uint32_t)bank << 16) | offset;
     uint32_t lo_adr = (base + y) & 0xFFFFFFu;
     uint32_t hi_adr = (base + (uint16_t)(y + 1)) & 0xFFFFFFu;
@@ -238,11 +259,11 @@ static uint16_t hal_stream_read16(CpuState *cpu, uint16_t y) {
 }
 
 static void hal_count_write(CpuState *cpu, uint16_t count) {
-    cpu_write16(cpu, 0, 0xA7, count);
+    cpu_write16(cpu, 0, RUN, count);
 }
 
 static uint16_t hal_count_read(CpuState *cpu) {
-    return cpu_read16(cpu, 0, 0xA7);
+    return cpu_read16(cpu, 0, RUN);
 }
 
 static void hal_count_dec(CpuState *cpu) {
@@ -282,9 +303,9 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
     cpu_mirrors_to_p(cpu);
     push8(cpu, (uint8_t)cpu->P);
 
-    cpu_write16(cpu, 0, 0xA2, source);
-    cpu_write8(cpu, 0, 0xA4, (uint8_t)initial_a);
-    cpu_write16(cpu, 0, 0xA5, destination);
+    cpu_write16(cpu, 0, STREAM_SOURCE, source);
+    cpu_write8(cpu, 0, STREAM_SOURCE_BANK, (uint8_t)initial_a);
+    cpu_write16(cpu, 0, STREAM_ORIGIN, destination);
 
     for (;;) {
         uint8_t command = hal_stream_read(cpu, y);
@@ -302,10 +323,10 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
             command = hal_stream_read(cpu, y);
             y++;
             uint8_t high = (uint8_t)(command & 0x03u);
-            cpu_write8(cpu, 0, 0xA8, high);
+            cpu_write8(cpu, 0, RUN + 1, high);
             uint8_t low = hal_stream_read(cpu, y);
             y++;
-            cpu_write8(cpu, 0, 0xA7, low);
+            cpu_write8(cpu, 0, RUN, low);
             hal_count_inc(cpu);
             count = (uint16_t)(((uint16_t)high << 8) | low);
             count++;
@@ -314,8 +335,8 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
             command = hal_stream_read(cpu, y);
             y++;
             count = (uint16_t)((command & 0x1Fu) + 1);
-            cpu_write8(cpu, 0, 0xA7, (uint8_t)count);
-            cpu_write8(cpu, 0, 0xA8, 0);
+            cpu_write8(cpu, 0, RUN, (uint8_t)count);
+            cpu_write8(cpu, 0, RUN + 1, 0);
         }
         operation = pull8(cpu);
         cpu->_flag_Z = operation == 0;
@@ -342,7 +363,7 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
             y++;
             a = (uint16_t)((a & 0xFF00u) | value);
             push16(cpu, y);
-            count = cpu_read16(cpu, 0, 0xA7);
+            count = cpu_read16(cpu, 0, RUN);
             while (count != 0) {
                 hal_write8(cpu, x, value);
                 x++;
@@ -355,7 +376,7 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
             y = (uint16_t)(y + 2);
             a = value;
             push16(cpu, y);
-            count = cpu_read16(cpu, 0, 0xA7);
+            count = cpu_read16(cpu, 0, RUN);
             while (count != 0) {
                 hal_write16(cpu, x, value);
                 x = (uint16_t)(x + 2);
@@ -368,7 +389,7 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
             y++;
             a = (uint16_t)((a & 0xFF00u) | value);
             push16(cpu, y);
-            count = cpu_read16(cpu, 0, 0xA7);
+            count = cpu_read16(cpu, 0, RUN);
             while (count != 0) {
                 hal_write8(cpu, x, (uint8_t)a);
                 x++;
@@ -384,25 +405,25 @@ static HalDecodeResult decode_hal_stream(CpuState *cpu, uint16_t initial_a,
                 cycles += 12 + 30 * command_count;
                 if (operation == 0xE0u) cycles += HAL_REFERENCE_FALLTHROUGH_CYCLES;
             }
-            cpu_write8(cpu, 0, 0xA9, operation);
+            cpu_write8(cpu, 0, KIND, operation);
             uint16_t encoded = hal_stream_read16(cpu, y);
             uint16_t reference = (uint16_t)((encoded << 8) | (encoded >> 8));
-            reference = (uint16_t)(reference + cpu_read16(cpu, 0, 0xA5));
+            reference = (uint16_t)(reference + cpu_read16(cpu, 0, STREAM_ORIGIN));
             a = reference;
             y = (uint16_t)(y + 2);
             push16(cpu, y);
             y = reference;
-            operation = cpu_read8(cpu, 0, 0xA9);
+            operation = cpu_read8(cpu, 0, KIND);
             a = (uint16_t)((a & 0xFF00u) | operation);
 
             if (operation == 0xA0u) {
                 while (count != 0) {
                     uint8_t value = hal_read_output8(cpu, y);
-                    cpu_write8(cpu, 0, 0xA9, value);
+                    cpu_write8(cpu, 0, KIND, value);
                     uint8_t reversed = value;
                     for (unsigned bit = 0; bit < 8; bit++) {
-                        uint8_t scratch = cpu_read8(cpu, 0, 0xA9);
-                        cpu_write8(cpu, 0, 0xA9, (uint8_t)(scratch << 1));
+                        uint8_t scratch = cpu_read8(cpu, 0, KIND);
+                        cpu_write8(cpu, 0, KIND, (uint8_t)(scratch << 1));
                         uint8_t carry = (uint8_t)(scratch >> 7);
                         reversed = (uint8_t)((reversed >> 1) | (carry << 7));
                     }
@@ -450,11 +471,11 @@ static void surface_add_base(CpuState *cpu) {
     cpu->X = cpu->Y;
     set_nz16(cpu, cpu->X);
     cpu->_flag_C = 0;
-    adc16(cpu, read_long16(cpu, 0x888000u, cpu->X));
-    write_abs16(cpu, KDC_SURFACE_LOW, cpu->A);
+    adc16(cpu, read_long16(cpu, ELEVATION_FRACTIONS, cpu->X));
+    write_abs16(cpu, FLOOR_FRACTION, cpu->A);
     lda16(cpu, 0);
-    adc16(cpu, read_long16(cpu, 0x8880C8u, cpu->X));
-    write_abs16(cpu, KDC_SURFACE_HIGH, cpu->A);
+    adc16(cpu, read_long16(cpu, ELEVATION_LEVELS, cpu->X));
+    write_abs16(cpu, FLOOR_LEVEL, cpu->A);
 }
 
 static void surface_simple_transform_add(CpuState *cpu, uint16_t value) {
@@ -465,14 +486,14 @@ static void surface_simple_transform_add(CpuState *cpu, uint16_t value) {
     adc16(cpu, 0);
     asl_a16(cpu);
     ldx16(cpu, cpu->A);
-    lda16(cpu, read_long16(cpu, 0x888190u, cpu->X));
+    lda16(cpu, read_long16(cpu, SLOPE_HEIGHTS, cpu->X));
     surface_add_base(cpu);
 }
 
 static void surface_simple_entry(CpuState *cpu, unsigned selector,
                                  uint16_t x_fract_addr, uint16_t y_fract_addr) {
     if (selector == 0) {
-        lda16(cpu, 0x5A82u);
+        lda16(cpu, FLOOR_STEP);
         surface_add_base(cpu);
         return;
     }
@@ -493,10 +514,10 @@ static void surface_diagonal_shared(CpuState *cpu) {
     lsr_a16(cpu);
     and16(cpu, 0x07FEu);
     ldx16(cpu, cpu->A);
-    lda16(cpu, read_long16(cpu, 0x888190u, cpu->X));
-    ldx16(cpu, read_dp16(cpu, 0xBA));
+    lda16(cpu, read_long16(cpu, SLOPE_HEIGHTS, cpu->X));
+    ldx16(cpu, read_dp16(cpu, SHAPE_INDEX));
     cpu->_flag_C = 1;
-    sbc16(cpu, read_long16(cpu, 0x819629u, cpu->X));
+    sbc16(cpu, read_long16(cpu, SHAPE_BASES, cpu->X));
     surface_add_base(cpu);
 }
 
@@ -521,7 +542,7 @@ static void surface_diagonal_entry(CpuState *cpu, unsigned selector,
             cpu->A = (uint16_t)(cpu->A + 1);
             set_nz16(cpu, cpu->A);
         }
-        cpu_write16(cpu, 0, (uint16_t)(cpu->D + 0xB0), cpu->A);
+        cpu_write16(cpu, 0, (uint16_t)(cpu->D + TEMP), cpu->A);
         lda16(cpu, y_fract);
         eor16(cpu, 0xFFFFu);
         if (negative_form) {
@@ -529,7 +550,7 @@ static void surface_diagonal_entry(CpuState *cpu, unsigned selector,
             set_nz16(cpu, cpu->A);
         }
         cpu->_flag_C = 0;
-        adc16(cpu, read_dp16(cpu, 0xB0));
+        adc16(cpu, read_dp16(cpu, TEMP));
     } else if (selector == 7) {
         lda16(cpu, y_fract);
         eor16(cpu, 0xFFFFu);
@@ -574,39 +595,39 @@ static unsigned surface_invalid_cycles(uint16_t orientation, unsigned stage) {
 }
 
 static uint16_t execute_surface_query(CpuState *cpu) {
-    uint16_t x_fract = read_abs16(cpu, KDC_POS_X_FRACT);
+    uint16_t x_fract = read_abs16(cpu, X_FRACTION);
     ldx16(cpu, x_fract);
-    uint16_t y_fract = read_abs16(cpu, KDC_POS_Y_FRACT);
+    uint16_t y_fract = read_abs16(cpu, Y_FRACTION);
     lda16(cpu, y_fract);
     ldy16(cpu, 0);
     cpu->_flag_C = 0;
-    adc16(cpu, read_abs16(cpu, KDC_POS_X_FRACT));
+    adc16(cpu, read_abs16(cpu, X_FRACTION));
     if (cpu->_flag_C) {
         cpu->Y = (uint16_t)(cpu->Y + 1);
         set_nz16(cpu, cpu->Y);
-        cmp16(cpu, x_fract, read_abs16(cpu, KDC_POS_Y_FRACT));
+        cmp16(cpu, x_fract, read_abs16(cpu, Y_FRACTION));
         if (!cpu->_flag_C) {
             cpu->Y = (uint16_t)(cpu->Y + 1);
             set_nz16(cpu, cpu->Y);
         }
     } else {
-        cmp16(cpu, x_fract, read_abs16(cpu, KDC_POS_Y_FRACT));
+        cmp16(cpu, x_fract, read_abs16(cpu, Y_FRACTION));
         if (!cpu->_flag_C) ldy16(cpu, 3);
     }
     uint16_t orientation = cpu->Y;
-    write_abs16(cpu, 0xDA02, cpu->Y);
+    write_abs16(cpu, ORIENTATION, cpu->Y);
 
-    lda16(cpu, read_abs16(cpu, 0x8B92));
+    lda16(cpu, read_abs16(cpu, COURSE_WIDTH));
     xba(cpu);
-    ora16(cpu, read_abs16(cpu, KDC_POS_Y_INT));
-    cpu_write16(cpu, 0, 0x4202, cpu->A);
-    lda16(cpu, read_abs16(cpu, KDC_POS_X_INT));
+    ora16(cpu, read_abs16(cpu, Y_CELL));
+    cpu_write16(cpu, 0, WRMPYA, cpu->A);
+    lda16(cpu, read_abs16(cpu, X_CELL));
     cpu->_flag_C = 0;
-    adc16(cpu, cpu_read16(cpu, 0, 0x4216));
-    write_abs16(cpu, KDC_CELL_INDEX, cpu->A);
+    adc16(cpu, cpu_read16(cpu, 0, RDMPYL));
+    write_abs16(cpu, CELL, cpu->A);
     ldx16(cpu, cpu->A);
 
-    lda16(cpu, read_abs16(cpu, KDC_POS_X_INT));
+    lda16(cpu, read_abs16(cpu, X_CELL));
     int invalid = 0;
     unsigned invalid_stage = 0;
     if (cpu->_flag_N) {
@@ -614,21 +635,21 @@ static uint16_t execute_surface_query(CpuState *cpu) {
         invalid_stage = 1;
     }
     if (!invalid) {
-        cmp16(cpu, cpu->A, read_abs16(cpu, 0x8B92));
+        cmp16(cpu, cpu->A, read_abs16(cpu, COURSE_WIDTH));
         if (cpu->_flag_C) {
             invalid = 1;
             invalid_stage = 2;
         }
     }
     if (!invalid) {
-        lda16(cpu, read_abs16(cpu, KDC_POS_Y_INT));
+        lda16(cpu, read_abs16(cpu, Y_CELL));
         if (cpu->_flag_N) {
             invalid = 1;
             invalid_stage = 3;
         }
     }
     if (!invalid) {
-        cmp16(cpu, cpu->A, read_abs16(cpu, 0x8B94));
+        cmp16(cpu, cpu->A, read_abs16(cpu, COURSE_HEIGHT));
         if (cpu->_flag_C) {
             invalid = 1;
             invalid_stage = 4;
@@ -637,10 +658,10 @@ static uint16_t execute_surface_query(CpuState *cpu) {
 
     uint16_t shape = 0;
     if (!invalid) {
-        lda16(cpu, read_long16(cpu, 0x7E7390u, cpu->X));
+        lda16(cpu, read_long16(cpu, WORK_RAM + CELL_ELEVATIONS, cpu->X));
         and16(cpu, 0x00FFu);
-        write_abs16(cpu, 0xDA00, cpu->A);
-        lda16(cpu, read_long16(cpu, 0x7E6B90u, cpu->X));
+        write_abs16(cpu, ELEVATION, cpu->A);
+        lda16(cpu, read_long16(cpu, WORK_RAM + CELL_SHAPES, cpu->X));
         and16(cpu, 0x00FFu);
         shape = cpu->A;
         if (shape == 0) {
@@ -650,66 +671,66 @@ static uint16_t execute_surface_query(CpuState *cpu) {
     }
 
     if (invalid) {
-        write_abs16(cpu, 0xD9FE, 0);
-        write_abs16(cpu, 0xDA00, 0);
-        write_abs16(cpu, 0xDA0A, 0);
-        write_abs16(cpu, KDC_SURFACE_LOW, 0);
-        write_abs16(cpu, KDC_SURFACE_HIGH, 0);
-        write_abs16(cpu, 0xDA04, 0);
+        write_abs16(cpu, SHAPE, 0);
+        write_abs16(cpu, ELEVATION, 0);
+        write_abs16(cpu, FLOOR_KIND, 0);
+        write_abs16(cpu, FLOOR_FRACTION, 0);
+        write_abs16(cpu, FLOOR_LEVEL, 0);
+        write_abs16(cpu, SURFACE, 0);
         return (uint16_t)surface_invalid_cycles(orientation, invalid_stage);
     }
 
-    write_abs16(cpu, 0xD9FE, shape);
-    lda16(cpu, read_long16(cpu, 0x7E8390u, cpu->X));
+    write_abs16(cpu, SHAPE, shape);
+    lda16(cpu, read_long16(cpu, WORK_RAM + CELL_FLOOR_KINDS, cpu->X));
     and16(cpu, 0x00FFu);
-    write_abs16(cpu, 0xDA0A, cpu->A);
+    write_abs16(cpu, FLOOR_KIND, cpu->A);
 
-    lda16(cpu, read_abs16(cpu, 0xD9FE));
+    lda16(cpu, read_abs16(cpu, SHAPE));
     asl_a16(cpu);
-    cpu_write16(cpu, 0, (uint16_t)(cpu->D + 0xBA), cpu->A);
+    cpu_write16(cpu, 0, (uint16_t)(cpu->D + SHAPE_INDEX), cpu->A);
     asl_a16(cpu);
     cpu->_flag_C = 0;
-    adc16(cpu, read_abs16(cpu, 0xDA02));
+    adc16(cpu, read_abs16(cpu, ORIENTATION));
     asl_a16(cpu);
     ldx16(cpu, cpu->A);
     uint16_t table_offset = cpu->X;
-    lda16(cpu, read_long16(cpu, 0x819D81u, cpu->X));
-    write_abs16(cpu, 0xDA04, cpu->A);
+    lda16(cpu, read_long16(cpu, CORNER_SURFACES, cpu->X));
+    write_abs16(cpu, SURFACE, cpu->A);
 
-    lda16(cpu, read_abs16(cpu, 0xDA00));
+    lda16(cpu, read_abs16(cpu, ELEVATION));
     asl_a16(cpu);
     cpu->Y = cpu->A;
     set_nz16(cpu, cpu->Y);
-    lda16(cpu, read_abs16(cpu, 0xD9FE));
+    lda16(cpu, read_abs16(cpu, SHAPE));
     and16(cpu, 0x0010u);
 
     if (!cpu->_flag_Z) {
-        lda16(cpu, read_long16(cpu, 0x819569u, table_offset));
+        lda16(cpu, read_long16(cpu, SHAPE_OFFSETS, table_offset));
         if (!cpu->_flag_N) {
             surface_add_base(cpu);
             return (uint16_t)(surface_orientation_cycles(orientation) + 213);
         }
-        lda16(cpu, read_abs16(cpu, 0xDA04));
+        lda16(cpu, read_abs16(cpu, SURFACE));
         asl_a16(cpu);
         ldx16(cpu, cpu->A);
         unsigned selector = (unsigned)(cpu->X / 2);
         surface_diagonal_entry(cpu, selector,
-                               KDC_POS_X_FRACT, KDC_POS_Y_FRACT, 0);
+                               X_FRACTION, Y_FRACTION, 0);
         return (uint16_t)(surface_orientation_cycles(orientation) + 191 +
                           surface_diagonal_entry_cycles(selector));
     }
 
-    ldx16(cpu, read_abs16(cpu, 0xDA04));
-    lda16(cpu, read_long16(cpu, 0x8195E4u, cpu->X));
+    ldx16(cpu, read_abs16(cpu, SURFACE));
+    lda16(cpu, read_long16(cpu, SURFACE_AXES, cpu->X));
     and16(cpu, 0x00FFu);
     asl_a16(cpu);
     ldx16(cpu, cpu->A);
     unsigned selector = (unsigned)(cpu->X / 2);
     if (selector == 0) {
-        lda16(cpu, 0x5A82u);
+        lda16(cpu, FLOOR_STEP);
         surface_add_base(cpu);
     } else {
-        surface_simple_entry(cpu, selector, KDC_POS_X_FRACT, KDC_POS_Y_FRACT);
+        surface_simple_entry(cpu, selector, X_FRACTION, Y_FRACTION);
     }
     return (uint16_t)(surface_orientation_cycles(orientation) + 190 +
                       surface_simple_entry_cycles(selector));
@@ -719,11 +740,11 @@ static void sampler_add_base(CpuState *cpu) {
     cpu->X = cpu->Y;
     set_nz16(cpu, cpu->X);
     cpu->_flag_C = 0;
-    adc16(cpu, read_long16(cpu, 0x888000u, cpu->X));
-    write_dp16(cpu, 0x08, cpu->A);
+    adc16(cpu, read_long16(cpu, ELEVATION_FRACTIONS, cpu->X));
+    write_dp16(cpu, SAMPLE_FLOOR_FRACTION, cpu->A);
     lda16(cpu, 0);
-    adc16(cpu, read_long16(cpu, 0x8880C8u, cpu->X));
-    write_dp16(cpu, 0x0A, cpu->A);
+    adc16(cpu, read_long16(cpu, ELEVATION_LEVELS, cpu->X));
+    write_dp16(cpu, SAMPLE_FLOOR_LEVEL, cpu->A);
 }
 
 static void sampler_simple_transform_add(CpuState *cpu, uint16_t value) {
@@ -734,21 +755,21 @@ static void sampler_simple_transform_add(CpuState *cpu, uint16_t value) {
     adc16(cpu, 0);
     asl_a16(cpu);
     ldx16(cpu, cpu->A);
-    lda16(cpu, read_long16(cpu, 0x888190u, cpu->X));
+    lda16(cpu, read_long16(cpu, SLOPE_HEIGHTS, cpu->X));
     sampler_add_base(cpu);
 }
 
 static void sampler_simple_entry(CpuState *cpu, unsigned selector) {
     if (selector == 0) {
-        lda16(cpu, 0x5A82u);
+        lda16(cpu, FLOOR_STEP);
         sampler_add_base(cpu);
         return;
     }
     uint16_t value;
-    if (selector == 1) value = read_dp16(cpu, 0x00);
-    else if (selector == 2) value = read_dp16(cpu, 0x04);
-    else if (selector == 3) value = (uint16_t)(read_dp16(cpu, 0x00) ^ 0xFFFFu);
-    else value = (uint16_t)(read_dp16(cpu, 0x04) ^ 0xFFFFu);
+    if (selector == 1) value = read_dp16(cpu, SAMPLE_X_FRACTION);
+    else if (selector == 2) value = read_dp16(cpu, SAMPLE_Y_FRACTION);
+    else if (selector == 3) value = (uint16_t)(read_dp16(cpu, SAMPLE_X_FRACTION) ^ 0xFFFFu);
+    else value = (uint16_t)(read_dp16(cpu, SAMPLE_Y_FRACTION) ^ 0xFFFFu);
     sampler_simple_transform_add(cpu, value);
 }
 
@@ -761,16 +782,16 @@ static void sampler_diagonal_shared(CpuState *cpu) {
     lsr_a16(cpu);
     and16(cpu, 0x07FEu);
     ldx16(cpu, cpu->A);
-    lda16(cpu, read_long16(cpu, 0x888190u, cpu->X));
-    ldx16(cpu, read_dp16(cpu, 0xBA));
+    lda16(cpu, read_long16(cpu, SLOPE_HEIGHTS, cpu->X));
+    ldx16(cpu, read_dp16(cpu, SHAPE_INDEX));
     cpu->_flag_C = 1;
-    sbc16(cpu, read_long16(cpu, 0x819629u, cpu->X));
+    sbc16(cpu, read_long16(cpu, SHAPE_BASES, cpu->X));
     sampler_add_base(cpu);
 }
 
 static void sampler_diagonal_entry(CpuState *cpu, unsigned selector) {
-    uint16_t x_fract = read_dp16(cpu, 0x00);
-    uint16_t y_fract = read_dp16(cpu, 0x04);
+    uint16_t x_fract = read_dp16(cpu, SAMPLE_X_FRACTION);
+    uint16_t y_fract = read_dp16(cpu, SAMPLE_Y_FRACTION);
     if (selector == 5) {
         lda16(cpu, x_fract);
         eor16(cpu, 0xFFFFu);
@@ -783,13 +804,13 @@ static void sampler_diagonal_entry(CpuState *cpu, unsigned selector) {
         eor16(cpu, 0xFFFFu);
         cpu->A = (uint16_t)(cpu->A + 1);
         set_nz16(cpu, cpu->A);
-        write_dp16(cpu, 0xB0, cpu->A);
+        write_dp16(cpu, TEMP, cpu->A);
         lda16(cpu, y_fract);
         eor16(cpu, 0xFFFFu);
         cpu->A = (uint16_t)(cpu->A + 1);
         set_nz16(cpu, cpu->A);
         cpu->_flag_C = 0;
-        adc16(cpu, read_dp16(cpu, 0xB0));
+        adc16(cpu, read_dp16(cpu, TEMP));
     } else if (selector == 7) {
         lda16(cpu, y_fract);
         eor16(cpu, 0xFFFFu);
@@ -832,85 +853,85 @@ static unsigned sampler_diagonal_entry_cycles(unsigned selector) {
 }
 
 static uint16_t execute_surface_sampler(CpuState *cpu) {
-    uint16_t x_fract = read_dp16(cpu, 0x00);
+    uint16_t x_fract = read_dp16(cpu, SAMPLE_X_FRACTION);
     ldx16(cpu, x_fract);
-    uint16_t y_fract = read_dp16(cpu, 0x04);
+    uint16_t y_fract = read_dp16(cpu, SAMPLE_Y_FRACTION);
     lda16(cpu, y_fract);
     ldy16(cpu, 0);
     cpu->_flag_C = 0;
-    adc16(cpu, read_dp16(cpu, 0x00));
+    adc16(cpu, read_dp16(cpu, SAMPLE_X_FRACTION));
     if (cpu->_flag_C) {
         cpu->Y = (uint16_t)(cpu->Y + 1);
         set_nz16(cpu, cpu->Y);
-        cmp16(cpu, x_fract, read_dp16(cpu, 0x04));
+        cmp16(cpu, x_fract, read_dp16(cpu, SAMPLE_Y_FRACTION));
         if (!cpu->_flag_C) {
             cpu->Y = (uint16_t)(cpu->Y + 1);
             set_nz16(cpu, cpu->Y);
         }
     } else {
-        cmp16(cpu, x_fract, read_dp16(cpu, 0x04));
+        cmp16(cpu, x_fract, read_dp16(cpu, SAMPLE_Y_FRACTION));
         if (!cpu->_flag_C) ldy16(cpu, 3);
     }
     uint16_t orientation = cpu->Y;
-    write_dp16(cpu, 0x10, cpu->Y);
+    write_dp16(cpu, SAMPLE_ORIENTATION, cpu->Y);
 
-    lda16(cpu, read_abs16(cpu, 0x8B92));
+    lda16(cpu, read_abs16(cpu, COURSE_WIDTH));
     xba(cpu);
-    ora16(cpu, read_dp16(cpu, 0x06));
-    cpu_write16(cpu, 0, 0x4202, cpu->A);
-    lda16(cpu, read_dp16(cpu, 0x02));
+    ora16(cpu, read_dp16(cpu, SAMPLE_Y_CELL));
+    cpu_write16(cpu, 0, WRMPYA, cpu->A);
+    lda16(cpu, read_dp16(cpu, SAMPLE_X_CELL));
     cpu->_flag_C = 0;
-    adc16(cpu, cpu_read16(cpu, 0, 0x4216));
-    write_dp16(cpu, 0x16, cpu->A);
+    adc16(cpu, cpu_read16(cpu, 0, RDMPYL));
+    write_dp16(cpu, SAMPLE_CELL, cpu->A);
     ldx16(cpu, cpu->A);
 
-    lda16(cpu, read_abs_indexed16(cpu, KDC_ELEVATION_PLANE, cpu->X));
+    lda16(cpu, read_abs_indexed16(cpu, CELL_ELEVATIONS, cpu->X));
     and16(cpu, 0x00FFu);
-    write_dp16(cpu, 0x12, cpu->A);
-    lda16(cpu, read_abs_indexed16(cpu, KDC_SHAPE_PLANE, cpu->X));
+    write_dp16(cpu, SAMPLE_ELEVATION, cpu->A);
+    lda16(cpu, read_abs_indexed16(cpu, CELL_SHAPES, cpu->X));
     and16(cpu, 0x00FFu);
     uint16_t shape = cpu->A;
     if (shape == 0) {
-        write_dp16(cpu, 0x08, 0);
-        write_dp16(cpu, 0x0A, 0);
-        write_dp16(cpu, 0x0C, 0);
-        write_dp16(cpu, 0x0E, 0);
-        write_dp16(cpu, 0x12, 0);
-        write_dp16(cpu, 0x14, 0);
+        write_dp16(cpu, SAMPLE_FLOOR_FRACTION, 0);
+        write_dp16(cpu, SAMPLE_FLOOR_LEVEL, 0);
+        write_dp16(cpu, SAMPLE_SHAPE, 0);
+        write_dp16(cpu, SAMPLE_SURFACE, 0);
+        write_dp16(cpu, SAMPLE_ELEVATION, 0);
+        write_dp16(cpu, SAMPLE_FLOOR_KIND, 0);
         return (uint16_t)(sampler_orientation_cycles(orientation) + 92);
     }
 
-    write_dp16(cpu, 0x0C, shape);
-    lda16(cpu, read_abs_indexed16(cpu, KDC_DISPATCH_PLANE, cpu->X));
+    write_dp16(cpu, SAMPLE_SHAPE, shape);
+    lda16(cpu, read_abs_indexed16(cpu, CELL_FLOOR_KINDS, cpu->X));
     and16(cpu, 0x00FFu);
-    write_dp16(cpu, 0x14, cpu->A);
+    write_dp16(cpu, SAMPLE_FLOOR_KIND, cpu->A);
 
-    lda16(cpu, read_dp16(cpu, 0x0C));
+    lda16(cpu, read_dp16(cpu, SAMPLE_SHAPE));
     asl_a16(cpu);
-    write_dp16(cpu, 0xBA, cpu->A);
+    write_dp16(cpu, SHAPE_INDEX, cpu->A);
     asl_a16(cpu);
     cpu->_flag_C = 0;
-    adc16(cpu, read_dp16(cpu, 0x10));
+    adc16(cpu, read_dp16(cpu, SAMPLE_ORIENTATION));
     asl_a16(cpu);
     ldx16(cpu, cpu->A);
     uint16_t table_offset = cpu->X;
-    lda16(cpu, read_long16(cpu, 0x819D81u, cpu->X));
-    write_dp16(cpu, 0x0E, cpu->A);
+    lda16(cpu, read_long16(cpu, CORNER_SURFACES, cpu->X));
+    write_dp16(cpu, SAMPLE_SURFACE, cpu->A);
 
-    lda16(cpu, read_dp16(cpu, 0x12));
+    lda16(cpu, read_dp16(cpu, SAMPLE_ELEVATION));
     asl_a16(cpu);
     cpu->Y = cpu->A;
     set_nz16(cpu, cpu->Y);
-    lda16(cpu, read_dp16(cpu, 0x0C));
+    lda16(cpu, read_dp16(cpu, SAMPLE_SHAPE));
     and16(cpu, 0x0010u);
 
     if (!cpu->_flag_Z) {
-        lda16(cpu, read_long16(cpu, 0x819569u, table_offset));
+        lda16(cpu, read_long16(cpu, SHAPE_OFFSETS, table_offset));
         if (!cpu->_flag_N) {
             sampler_add_base(cpu);
             return (uint16_t)(sampler_orientation_cycles(orientation) + 174);
         }
-        lda16(cpu, read_dp16(cpu, 0x0E));
+        lda16(cpu, read_dp16(cpu, SAMPLE_SURFACE));
         asl_a16(cpu);
         ldx16(cpu, cpu->A);
         unsigned selector = (unsigned)(cpu->X / 2);
@@ -919,8 +940,8 @@ static uint16_t execute_surface_sampler(CpuState *cpu) {
                           sampler_diagonal_entry_cycles(selector));
     }
 
-    ldx16(cpu, read_dp16(cpu, 0x0E));
-    lda16(cpu, read_long16(cpu, 0x8195E4u, cpu->X));
+    ldx16(cpu, read_dp16(cpu, SAMPLE_SURFACE));
+    lda16(cpu, read_long16(cpu, SURFACE_AXES, cpu->X));
     and16(cpu, 0x00FFu);
     asl_a16(cpu);
     ldx16(cpu, cpu->A);
@@ -931,22 +952,22 @@ static uint16_t execute_surface_sampler(CpuState *cpu) {
 }
 
 static uint16_t execute_edge_query(CpuState *cpu) {
-    uint16_t mask = read_long16(cpu, 0x808815u, cpu->X);
+    uint16_t mask = read_long16(cpu, FENCE_MASKS, cpu->X);
     lda16(cpu, mask);
-    and16(cpu, read_abs_indexed16(cpu, KDC_EDGE_PLANE, cpu->Y));
+    and16(cpu, read_abs_indexed16(cpu, CELL_FENCES, cpu->Y));
     and16(cpu, 0x000Fu);
     if (cpu->_flag_Z) return 24;
 
-    lda16(cpu, read_dp16(cpu, 0x48));
-    write_abs16(cpu, 0xD9E6, cpu->A);
-    lda16(cpu, read_abs16(cpu, 0xDA1E));
+    lda16(cpu, read_dp16(cpu, TO_SIDE));
+    write_abs16(cpu, EDGE_SIDE, cpu->A);
+    lda16(cpu, read_abs16(cpu, OLD_SHAPE));
     asl_a16(cpu);
     asl_a16(cpu);
-    adc16(cpu, read_dp16(cpu, 0x48));
+    adc16(cpu, read_dp16(cpu, TO_SIDE));
     ldx16(cpu, cpu->A);
-    lda16(cpu, read_long16(cpu, 0x8192D0u, cpu->X));
+    lda16(cpu, read_long16(cpu, FENCE_RESPONSES, cpu->X));
     and16(cpu, 0x00FFu);
-    write_abs16(cpu, 0xD9E8, cpu->A);
+    write_abs16(cpu, FENCE_RESPONSE, cpu->A);
     return 61;
 }
 
@@ -978,13 +999,13 @@ RecompReturn KdcHleCourseEdgeQuery(CpuState *cpu) {
 }
 
 static RecompReturn surface_simple_hle(CpuState *cpu, unsigned selector) {
-    surface_simple_entry(cpu, selector, KDC_POS_X_FRACT, KDC_POS_Y_FRACT);
+    surface_simple_entry(cpu, selector, X_FRACTION, Y_FRACTION);
     kdc_charge_cycles(cpu, surface_simple_entry_cycles(selector));
     return finish_long_call(cpu);
 }
 
 static RecompReturn surface_diagonal_hle(CpuState *cpu, unsigned selector) {
-    surface_diagonal_entry(cpu, selector, KDC_POS_X_FRACT, KDC_POS_Y_FRACT, 0);
+    surface_diagonal_entry(cpu, selector, X_FRACTION, Y_FRACTION, 0);
     kdc_charge_cycles(cpu, surface_diagonal_entry_cycles(selector));
     return finish_long_call(cpu);
 }
@@ -1106,7 +1127,7 @@ static HalDecodeResult decode_course_stream_call(CpuState *cpu, uint32_t table,
 RecompReturn KdcHleCourseStreamDecode(CpuState *cpu) {
     if (interp_bridge_has_direct_paired_bounce()) {
         return interp_bridge_lle_yield_unwind(
-            cpu, ((uint32_t)cpu->PB << 16) | 0x9F18u);
+            cpu, ((uint32_t)cpu->PB << 16) | (uint16_t)AT(KdcHleCourseStreamDecode));
     }
     HalDecodeResult result = decode_hal_stream(cpu, cpu->A, cpu->X, cpu->Y);
     cpu->A = result.a;
@@ -1119,56 +1140,59 @@ RecompReturn KdcHleCourseStreamDecode(CpuState *cpu) {
 RecompReturn KdcHleCourseCollisionLoad(CpuState *cpu) {
     if (interp_bridge_has_direct_paired_bounce()) {
         return interp_bridge_lle_yield_unwind(
-            cpu, ((uint32_t)cpu->PB << 16) | 0xB1CAu);
+            cpu, ((uint32_t)cpu->PB << 16) | (uint16_t)AT(KdcHleCourseCollisionLoad));
     }
-    write_abs16(cpu, KDC_SHAPE_PLANE, 0);
-    for (uint32_t addr = KDC_SHAPE_PLANE + 1; addr <= 0x8B91u; addr++) {
+    write_abs16(cpu, CELL_SHAPES, 0);
+    for (uint32_t addr = CELL_SHAPES + 1; addr <= CELL_COUNT + 1; addr++) {
         (void)read_abs8(cpu, (uint16_t)(addr - 1));
         write_abs8(cpu, (uint16_t)addr, 0);
     }
 
-    uint16_t index3 = read_abs16(cpu, KDC_MAP_TIMES_THREE);
-    uint16_t header_offset = read_long16(cpu, 0x88A770u, index3);
-    uint16_t header_bank_word = read_long16(cpu, 0x88A772u, index3);
-    write_dp16(cpu, 0xBC, header_offset);
-    write_dp16(cpu, 0xBE, header_bank_word);
-    for (uint16_t y = 0; y < 0x20; y = (uint16_t)(y + 2)) {
-        uint16_t indirect_offset = cpu_read16(cpu, 0, (uint16_t)(cpu->D + 0xBC));
-        uint8_t indirect_bank = cpu_read8(cpu, 0, (uint16_t)(cpu->D + 0xBE));
+    uint16_t index3 = read_abs16(cpu, MAP_LONG);
+    uint16_t header_offset = read_long16(cpu, MAP_PARAMETERS, index3);
+    uint16_t header_bank_word = read_long16(cpu, MAP_PARAMETERS + 2, index3);
+    write_dp16(cpu, DP_HEADER, header_offset);
+    write_dp16(cpu, DP_HEADER_BANK, header_bank_word);
+    for (uint16_t y = 0; y < MAP_HEADER_BYTES; y = (uint16_t)(y + 2)) {
+        uint16_t indirect_offset = cpu_read16(cpu, 0, (uint16_t)(cpu->D + DP_HEADER));
+        uint8_t indirect_bank = cpu_read8(cpu, 0, (uint16_t)(cpu->D + DP_HEADER_BANK));
         uint32_t adr = ((((uint32_t)indirect_bank << 16) | indirect_offset) + y) & 0xFFFFFFu;
         uint16_t value = cpu_read16(cpu, (uint8_t)(adr >> 16), (uint16_t)adr);
-        write_abs16(cpu, (uint16_t)(KDC_HEADER + y), value);
+        write_abs16(cpu, (uint16_t)(CELL_COUNT + y), value);
     }
 
-    write_abs16(cpu, 0x8B9C, 0);
-    lda16(cpu, read_abs16(cpu, 0x8B98));
+    write_abs16(cpu, COURSE_ORIGIN_X, 0);
+    lda16(cpu, read_abs16(cpu, COURSE_PIXEL_WIDTH));
     asl_a16(cpu);
     asl_a16(cpu);
     asl_a16(cpu);
-    write_abs16(cpu, 0x8B98, cpu->A);
-    lda16(cpu, read_abs16(cpu, 0x8B9A));
+    write_abs16(cpu, COURSE_PIXEL_WIDTH, cpu->A);
+    lda16(cpu, read_abs16(cpu, COURSE_PIXEL_HEIGHT));
     asl_a16(cpu);
     asl_a16(cpu);
     asl_a16(cpu);
-    write_abs16(cpu, 0x8B9A, cpu->A);
+    write_abs16(cpu, COURSE_PIXEL_HEIGHT, cpu->A);
     uint8_t final_carry = cpu->_flag_C;
 
     HalDecodeResult result;
     uint32_t stream_cycles = 0;
-    index3 = read_abs16(cpu, KDC_MAP_TIMES_THREE);
-    result = decode_course_stream_call(cpu, 0x88AA70u, index3, KDC_SHAPE_PLANE, 0xB21Fu);
+    index3 = read_abs16(cpu, MAP_LONG);
+    result = decode_course_stream_call(cpu, MAP_SHAPE_STREAMS, index3, CELL_SHAPES, SHAPES_DECODED);
     stream_cycles += result.cycles;
-    index3 = read_abs16(cpu, KDC_MAP_TIMES_THREE);
-    result = decode_course_stream_call(cpu, 0x88AD70u, index3, KDC_DISPATCH_PLANE, 0xB233u);
+    index3 = read_abs16(cpu, MAP_LONG);
+    result = decode_course_stream_call(cpu, MAP_FLOOR_KIND_STREAMS, index3, CELL_FLOOR_KINDS,
+                                       FLOOR_KINDS_DECODED);
     stream_cycles += result.cycles;
-    index3 = read_abs16(cpu, KDC_MAP_TIMES_THREE);
-    result = decode_course_stream_call(cpu, 0x88B070u, index3, KDC_ELEVATION_PLANE, 0xB247u);
+    index3 = read_abs16(cpu, MAP_LONG);
+    result = decode_course_stream_call(cpu, MAP_ELEVATION_STREAMS, index3, CELL_ELEVATIONS,
+                                       ELEVATIONS_DECODED);
     stream_cycles += result.cycles;
-    index3 = read_abs16(cpu, KDC_MAP_TIMES_THREE);
-    result = decode_course_stream_call(cpu, 0x88B370u, index3, KDC_EDGE_PLANE, 0xB25Bu);
+    index3 = read_abs16(cpu, MAP_LONG);
+    result = decode_course_stream_call(cpu, MAP_FENCE_STREAMS, index3, CELL_FENCES, FENCES_DECODED);
     stream_cycles += result.cycles;
-    index3 = read_abs16(cpu, KDC_MAP_TIMES_THREE);
-    result = decode_course_stream_call(cpu, 0x88C570u, index3, KDC_OCCLUSION_STREAM, 0xB26Fu);
+    index3 = read_abs16(cpu, MAP_LONG);
+    result = decode_course_stream_call(cpu, MAP_OCCLUSION_STREAMS, index3, OCCLUSION_RECORDS,
+                                       OCCLUSION_DECODED);
     stream_cycles += result.cycles;
 
     cpu->A = result.a;

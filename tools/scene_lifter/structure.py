@@ -349,7 +349,7 @@ class Structure:
             self.unit.note_call(self.head, target)
             name = self.names.routine(target)
             if far:
-                return f'GUEST_CALL(JslBody(cpu, {at}, 0x{target >> 16:02x}, {name}));'
+                return f'GUEST_CALL(JslBodyAt(cpu, {at}, 0x{target >> 16:02x}, {name}));'
             return f'GUEST_CALL(JsrBody(cpu, {at}, {name}));'
         if target in routines.callable_units and target not in WAITS:
             return f'GUEST_CALL({"Jsl" if far else "Jsr"}Guest(cpu, {at}, 0x{target:06x}));' + self._note(target)

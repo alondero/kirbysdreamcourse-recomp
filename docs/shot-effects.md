@@ -41,6 +41,5 @@ Task $34 with TASK_WORD_B = 0 is something else: the parasol over the ball when 
 ## Open questions
 
 - Nothing was found that creates tasks $29 (RisingPuffTask) and $2B (SandPuffTask). They are probably left over.
-- `src/decomp_shot_state.h` has three names that do not match the tasks: TASK_LANDING_STARS ($1D) is the fading of the ball's colors, TASK_STONE_FALLS ($34) the loose parasol, TASK_UFO_BEAM ($31) the UFO itself.
 - ParasolLose tests PLAYER_STOPPED of the player whose turn it is, but PLAYER_MISSES without the player's offset, so always for the first player. This is in the original. With two players the first picture of the lost parasol can therefore be wrong.
 - The effects from number 12 on, for which the parasol sets no pose, were not followed.

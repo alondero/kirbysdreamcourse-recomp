@@ -14,43 +14,23 @@
 
 #include "course_sprites.h"
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
 
-enum { TASK_SLOT_END = 0x80, PRIORITY_COUNT = 5 };
-
-/* Task arrays, one word per slot. */
+/* Bodies that this unit calls directly, for JslBody and JmlBody. */
 enum {
-    TASK_TYPE = 0x4e1c,              /* negative: free slot */
-    TASK_PRIORITY = 0x4e9c,          /* 0,2,4,6,8; negative: not scheduled */
-    TASK_LIST_INDEX = 0x4f1c,        /* position in its priority list */
-    TASK_RESUME_PC = 0x4f9c,
-    TASK_RESUME_BANK = 0x501c,
-    TASK_CALLBACK_PC = 0x509c,       /* zero: none */
-    TASK_CALLBACK_BANK = 0x511c,
-    TASK_DRAW_PC = 0x519c,           /* zero: none */
-    TASK_DRAW_BANK = 0x521c,
-    TASK_DELAY = 0x529c,             /* frames until the task resumes */
-    TASK_CLONE_PARENT = 0x581c,
-    TASK_CLONE_NUMBER = 0x589c,
-    TASK_ANIMATION = 0x5d9c,
-    TASK_X = 0x5f1c,
-    TASK_Y = 0x5f9c,
-    TASK_X_FRACTION = 0x601c,
-    TASK_Y_FRACTION = 0x609c,
-    TASK_VELOCITY_X = 0x611c,
-    TASK_VELOCITY_Y = 0x619c,
-    TASK_VELOCITY_X_FRACTION = 0x621c,
-    TASK_VELOCITY_Y_FRACTION = 0x629c,
-    TASK_SUSPENDED_PRIORITY = 0x679c,
+    AT_TaskCreate = AT(KdcHleTaskCreate),
+    AT_TaskFree = AT(KdcHleTaskFree),
 };
 
-/* Scheduler globals. */
 enum {
-    SUSPENDED_COUNT = 0x681c,
-    SCHEDULER_STATE = 0x681e,        /* negative outside the frame pass */
-    ACTIVE_COUNT = 0x6820,
-    NEXT_FREE_INDEX = 0x6822,
-    NEXT_FREE_SLOT = 0x6824,
-    SCREEN_FLIP_HEIGHT = 0x8b9a,
+    TASK_SLOT_END = 0x80, PRIORITY_COUNT = 5,
+    PRIORITY_SUSPENDED = 0x9999,     /* negative */
+
+    /* Jump tables with one block of code for each priority. */
+    JOIN_LIST_BLOCKS = 0xe009, LEAVE_LIST_BLOCKS = 0xe084, GATHER_BLOCKS = 0xe0f6,
+};
+
+enum {
     TASK_TYPE_TABLE = 0x80ed3a,      /* {resume PC, bank | priority << 8} */
 };
 
@@ -58,12 +38,11 @@ enum {
 enum {
     DP_CURRENT_SLOT = 0xd2,
     DP_REMAINING = 0xd4,
-    DP_TARGET_PC = 0xde,
-    DP_TARGET_BANK = 0xe0,
+    DP_TASK_ENTRY = 0xde,
+    DP_TASK_ENTRY_BANK = 0xe0,
     DP_SCRATCH = 0xb6,
 };
 
-#define TASK_DISPATCHER 0x80e434u
 #define DRAW_BANK 0x0080
 #define DRAW_WORLD 0xe55a
 #define DRAW_SCREEN 0xe5a2
@@ -111,7 +90,7 @@ static RecompReturn TaskCreate(CpuState *cpu) {
 /* $80:DFC0. A = task type, Y = the free slot it takes. */
 static RecompReturn TaskCreateInSlot(CpuState *cpu) {
     GuestBoundary(cpu, 0xdfc0);
-    KdcObserveSprites(cpu, 0x80dfc0);
+    KdcObserveSprites(cpu, AT(KdcHleTaskCreateInSlot));
     if (!GuestNative16(cpu)) return GuestDecline(cpu, 0xdfc0);
     StaAbsY(cpu, 0xdfc0, TASK_TYPE);
     AslA(cpu, 0xdfc3);
@@ -149,7 +128,7 @@ static RecompReturn TaskCreateInSlot(CpuState *cpu) {
     if (!Bpl(cpu, 0xe000)) return Rtl(cpu, 0xe002);
 
     LdxAbsY(cpu, 0xe003, TASK_PRIORITY);
-    uint16_t target = JmpTableX(cpu, 0xe006, 0xe009);
+    uint16_t target = JmpTableX(cpu, 0xe006, JOIN_LIST_BLOCKS);
     int index = BlockIndex(target, 0xe013, 15);
     if (index < 0) return GuestResumeOriginal(cpu, target);
     const PriorityList *list = &kLists[index];
@@ -179,7 +158,7 @@ static RecompReturn TaskFree(CpuState *cpu) {
 
     CpxImm(cpu, 0xe07c, 2 * PRIORITY_COUNT - 1);
     if (Bcs(cpu, 0xe07f)) return GuestResumeOriginal(cpu, 0xe07f); /* hangs */
-    uint16_t target = JmpTableX(cpu, 0xe081, 0xe084);
+    uint16_t target = JmpTableX(cpu, 0xe081, LEAVE_LIST_BLOCKS);
     int index = BlockIndex(target, 0xe08e, 10);
     if (index < 0) return GuestResumeOriginal(cpu, target);
     LdxAbsY(cpu, target, TASK_LIST_INDEX);
@@ -194,7 +173,7 @@ static RecompReturn TaskFree(CpuState *cpu) {
 static RecompReturn DispatchTask(CpuState *cpu, uint16_t pc) {
     StxDp(cpu, pc, DP_CURRENT_SLOT);
     Txy(cpu, (uint16_t)(pc + 2));
-    return JslGuest(cpu, (uint16_t)(pc + 3), TASK_DISPATCHER);
+    return JslGuest(cpu, (uint16_t)(pc + 3), AT(TaskDispatch));
 }
 
 /* Call an optional per-task routine; X = slot. */
@@ -202,9 +181,9 @@ static RecompReturn RunOptional(CpuState *cpu, uint16_t pc, uint16_t routine_pc,
                                 uint16_t routine_bank) {
     LdaAbsX(cpu, pc, routine_pc);
     if (Beq(cpu, (uint16_t)(pc + 0x3))) return RECOMP_RETURN_NORMAL;
-    StaDp(cpu, (uint16_t)(pc + 0x5), DP_TARGET_PC);
+    StaDp(cpu, (uint16_t)(pc + 0x5), DP_TASK_ENTRY);
     LdaAbsX(cpu, (uint16_t)(pc + 0x7), routine_bank);
-    StaDp(cpu, (uint16_t)(pc + 0xa), DP_TARGET_BANK);
+    StaDp(cpu, (uint16_t)(pc + 0xa), DP_TASK_ENTRY_BANK);
     return DispatchTask(cpu, (uint16_t)(pc + 0xc));
 }
 
@@ -238,9 +217,9 @@ static RecompReturn ResumeExpired(CpuState *cpu, uint16_t pc,
         DecAbsX(cpu, (uint16_t)(pc + 0x11), TASK_DELAY);
         if (Bpl(cpu, (uint16_t)(pc + 0x14))) continue;
         LdaAbsX(cpu, (uint16_t)(pc + 0x16), TASK_RESUME_PC);
-        StaDp(cpu, (uint16_t)(pc + 0x19), DP_TARGET_PC);
+        StaDp(cpu, (uint16_t)(pc + 0x19), DP_TASK_ENTRY);
         LdaAbsX(cpu, (uint16_t)(pc + 0x1b), TASK_RESUME_BANK);
-        StaDp(cpu, (uint16_t)(pc + 0x1e), DP_TARGET_BANK);
+        StaDp(cpu, (uint16_t)(pc + 0x1e), DP_TASK_ENTRY_BANK);
         GUEST_STEP(DispatchTask(cpu, (uint16_t)(pc + 0x20)));
     } while (NextEntry(cpu, (uint16_t)(pc + 0x27), list));
     return RECOMP_RETURN_NORMAL;
@@ -302,7 +281,7 @@ static RecompReturn GatherTasks(CpuState *cpu) {
         } while (Bmi(cpu, 0xe0ec));
         CpxImm(cpu, 0xe0ee, 2 * PRIORITY_COUNT - 1);
         if (Bcs(cpu, 0xe0f1)) return GuestResumeOriginal(cpu, 0xe0f1); /* hangs */
-        uint16_t pc = JmpTableX(cpu, 0xe0f3, 0xe0f6);
+        uint16_t pc = JmpTableX(cpu, 0xe0f3, GATHER_BLOCKS);
         int index = BlockIndex(pc, 0xe100, 20);
         if (index < 0) return GuestResumeOriginal(cpu, pc);
         const PriorityList *list = &kLists[index];
@@ -349,7 +328,7 @@ static RecompReturn TaskRunFrame(CpuState *cpu) {
 
 /* ---- Suspension --------------------------------------------------------- */
 
-/* $80:E46B. The placeholder priority $9999 is negative, so suspended tasks
+/* $80:E46B. PRIORITY_SUSPENDED is negative, so suspended tasks
  * keep their slot but are skipped by the frame pass. */
 static RecompReturn TaskSuspendAll(CpuState *cpu) {
     LdyImm(cpu, 0xe46b, 0xfffe);
@@ -360,7 +339,7 @@ static RecompReturn TaskSuspendAll(CpuState *cpu) {
             LdaAbsY(cpu, 0xe470, TASK_PRIORITY);
         } while (Bmi(cpu, 0xe473));
         StaAbsY(cpu, 0xe475, TASK_SUSPENDED_PRIORITY);
-        LdaImm(cpu, 0xe478, 0x9999);
+        LdaImm(cpu, 0xe478, PRIORITY_SUSPENDED);
         StaAbsY(cpu, 0xe47b, TASK_PRIORITY);
         IncAbs(cpu, 0xe47e, SUSPENDED_COUNT);
         DecAbs(cpu, 0xe481, ACTIVE_COUNT);
@@ -404,7 +383,7 @@ static RecompReturn TaskResumeAll(CpuState *cpu) {
 static RecompReturn BeginSpriteTask(CpuState *cpu, uint16_t pc, uint16_t draw) {
     Phx(cpu, pc);
     Phy(cpu, (uint16_t)(pc + 0x1));
-    GUEST_STEP(JslBody(cpu, (uint16_t)(pc + 0x2), 0x80, TaskCreate));
+    GUEST_STEP(JslBody(cpu, (uint16_t)(pc + 0x2), TaskCreate));
     LdaImm(cpu, (uint16_t)(pc + 0x6), draw);
     StaAbsY(cpu, (uint16_t)(pc + 0x9), TASK_DRAW_PC);
     LdaImm(cpu, (uint16_t)(pc + 0xc), DRAW_BANK);
@@ -416,12 +395,12 @@ static RecompReturn BeginSpriteTask(CpuState *cpu, uint16_t pc, uint16_t draw) {
 /* Common suffix: store the position, stop the sprite, hide its animation. */
 static void FinishSpriteTask(CpuState *cpu, uint16_t pc) {
     static const uint16_t kCleared[] = {
-        TASK_X_FRACTION, TASK_Y_FRACTION, TASK_VELOCITY_X, TASK_VELOCITY_Y,
+        TASK_SCREEN_X_FRACTION, TASK_SCREEN_Y_FRACTION, TASK_VELOCITY_X, TASK_VELOCITY_Y,
         TASK_VELOCITY_X_FRACTION, TASK_VELOCITY_Y_FRACTION,
     };
-    StaAbsY(cpu, pc, TASK_Y);
+    StaAbsY(cpu, pc, TASK_SCREEN_Y);
     Pla(cpu, (uint16_t)(pc + 0x3));
-    StaAbsY(cpu, (uint16_t)(pc + 0x4), TASK_X);
+    StaAbsY(cpu, (uint16_t)(pc + 0x4), TASK_SCREEN_X);
     LdaImm(cpu, (uint16_t)(pc + 0x7), 0);
     for (unsigned i = 0; i < 6; ++i)
         StaAbsY(cpu, (uint16_t)(pc + 0xa + 3 * i), kCleared[i]);
@@ -433,7 +412,7 @@ static void FinishSpriteTask(CpuState *cpu, uint16_t pc) {
 static RecompReturn TaskCreateWorldFlipped(CpuState *cpu) {
     GUEST_CALL(BeginSpriteTask(cpu, 0xe4b6, DRAW_WORLD));
     StaDp(cpu, 0xe4c9, DP_SCRATCH);
-    LdaAbs(cpu, 0xe4cb, SCREEN_FLIP_HEIGHT);
+    LdaAbs(cpu, 0xe4cb, COURSE_PIXEL_HEIGHT);
     Sec(cpu, 0xe4ce);
     SbcDp(cpu, 0xe4cf, DP_SCRATCH);
     FinishSpriteTask(cpu, 0xe4d1);
@@ -443,7 +422,7 @@ static RecompReturn TaskCreateWorldFlipped(CpuState *cpu) {
 /* $80:E525. Y = the finished sprite task. */
 static RecompReturn TaskCreateWorldReturn(CpuState *cpu) {
     GuestBoundary(cpu, 0xe525);
-    KdcObserveSprites(cpu, 0x80e525);
+    KdcObserveSprites(cpu, AT(KdcHleTaskCreateWorldReturn));
     return Rtl(cpu, 0xe525);
 }
 
@@ -485,7 +464,7 @@ static RecompReturn TaskFreeType(CpuState *cpu) {
         if (!Bne(cpu, 0xe66d)) {
             Pha(cpu, 0xe66f);
             Phy(cpu, 0xe670);
-            GUEST_CALL(JslBody(cpu, 0xe671, 0x80, TaskFree));
+            GUEST_CALL(JslBody(cpu, 0xe671, TaskFree));
             Ply(cpu, 0xe675);
             Pla(cpu, 0xe676);
         }
@@ -526,7 +505,7 @@ static RecompReturn TaskCloneStop(CpuState *cpu) {
         TASK_VELOCITY_X, TASK_VELOCITY_Y, TASK_VELOCITY_X_FRACTION, TASK_VELOCITY_Y_FRACTION,
     };
     GuestBoundary(cpu, 0xe776);
-    KdcObserveSprites(cpu, 0x80e776);
+    KdcObserveSprites(cpu, AT(KdcHleTaskCloneStop));
     if (!GuestNative16(cpu)) return GuestDecline(cpu, 0xe776);
     LdaImm(cpu, 0xe776, 0);
     for (unsigned i = 0; i < 4; ++i)
@@ -541,11 +520,13 @@ static RecompReturn TaskCloneStop(CpuState *cpu) {
 /* $80:E74A. Create another task of the current one's type at its position, with
  * A as its clone number. Returns X = the clone, Y = the current task. */
 static RecompReturn TaskClone(CpuState *cpu) {
-    static const uint16_t kCopied[] = { TASK_X, TASK_Y, TASK_X_FRACTION, TASK_Y_FRACTION };
+    static const uint16_t kCopied[] = {
+        TASK_SCREEN_X, TASK_SCREEN_Y, TASK_SCREEN_X_FRACTION, TASK_SCREEN_Y_FRACTION,
+    };
     Pha(cpu, 0xe74a);
     LdyDp(cpu, 0xe74b, DP_CURRENT_SLOT);
     LdaAbsY(cpu, 0xe74d, TASK_TYPE);
-    GUEST_CALL(JslBody(cpu, 0xe750, 0x80, TaskCreate));
+    GUEST_CALL(JslBody(cpu, 0xe750, TaskCreate));
     Pla(cpu, 0xe754);
     StaAbsY(cpu, 0xe755, TASK_CLONE_NUMBER);
     LdxDp(cpu, 0xe758, DP_CURRENT_SLOT);

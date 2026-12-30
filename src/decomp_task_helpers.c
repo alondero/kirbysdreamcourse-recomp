@@ -17,7 +17,7 @@
 
 enum {
     /* Memory and tables. */
-    TASK_ENTRY = 0x1ede, TASK_LOOPS_A = 0x639c, COSINES = 0x80eaba, SINES_DOWN = 0x80eb3a,
+    COSINES = 0x80eaba, SINES_DOWN = 0x80eb3a,
 
     /* Direct page. */
     VECTOR_X = 0x00, VECTOR_Y = 0x02, PRODUCT = 0x04, PRODUCT_HIGH = 0x05, FACTOR_ONE = 0x08,
@@ -57,7 +57,7 @@ RecompReturn TasksReset(CpuState *cpu) {
         Inx(cpu, 0xdfaf);
         CpxImm(cpu, 0xdfb0, SLOTS_END);
     } while (Bne(cpu, 0xdfb3));
-    GUEST_CALL(JslBody(cpu, 0xdfb5, 0x80, TaskServicesCopy));
+    GUEST_CALL(JslBody(cpu, 0xdfb5, TaskServicesCopy));
     return Rtl(cpu, 0xdfb9);
 }
 
@@ -119,54 +119,60 @@ RecompReturn TaskSuspend(CpuState *cpu) {
 /* $80:E67F: Copy the twelve short task services from $80:E732-$80:E96B to $1018, where every
  * bank can call them. */
 static RecompReturn TaskServicesCopy(CpuState *cpu) {
+    enum {
+        /* Where each service lies in work RAM. */
+        RAM_CLONE = 0x1018, RAM_SHOW_FRAME = 0x1030, RAM_PLACE = 0x105e, RAM_HEAD = 0x1084,
+        RAM_RUN = 0x10a3, RAM_PULLED = 0x10c2, RAM_DRIFT = 0x10e7, RAM_MOVE_PULLED = 0x1104,
+        RAM_HALT = 0x1151, RAM_MOVE = 0x116a, RAM_HEAD_PULLED = 0x119d, RAM_RUN_PULLED = 0x11d6,
+    };
     /* Each service is copied by itself: length less 1, source, place. */
     LdaImm(cpu, 0xe67f, 0x17);
-    LdxImm(cpu, 0xe682, 0xe732);
-    LdyImm(cpu, 0xe685, 0x1018);
+    LdxImm(cpu, 0xe682, (uint16_t)AT(ServiceClone));
+    LdyImm(cpu, 0xe685, RAM_CLONE);
     Mvn(cpu, 0xe688, 0x80, 0x7e);
     LdaImm(cpu, 0xe68b, 0x2d);
-    LdxImm(cpu, 0xe68e, 0xe78d);
-    LdyImm(cpu, 0xe691, 0x1030);
+    LdxImm(cpu, 0xe68e, (uint16_t)AT(ServiceShowFrame));
+    LdyImm(cpu, 0xe691, RAM_SHOW_FRAME);
     Mvn(cpu, 0xe694, 0x80, 0x7e);
     LdaImm(cpu, 0xe697, 0x25);
-    LdxImm(cpu, 0xe69a, 0xe7bb);
-    LdyImm(cpu, 0xe69d, 0x105e);
+    LdxImm(cpu, 0xe69a, (uint16_t)AT(ServicePlace));
+    LdyImm(cpu, 0xe69d, RAM_PLACE);
     Mvn(cpu, 0xe6a0, 0x80, 0x7e);
     LdaImm(cpu, 0xe6a3, 0x1e);
-    LdxImm(cpu, 0xe6a6, 0xe7e1);
-    LdyImm(cpu, 0xe6a9, 0x1084);
+    LdxImm(cpu, 0xe6a6, (uint16_t)AT(ServiceHead));
+    LdyImm(cpu, 0xe6a9, RAM_HEAD);
     Mvn(cpu, 0xe6ac, 0x80, 0x7e);
     LdaImm(cpu, 0xe6af, 0x1e);
-    LdxImm(cpu, 0xe6b2, 0xe800);
-    LdyImm(cpu, 0xe6b5, 0x10a3);
+    LdxImm(cpu, 0xe6b2, (uint16_t)AT(ServiceRun));
+    LdyImm(cpu, 0xe6b5, RAM_RUN);
     Mvn(cpu, 0xe6b8, 0x80, 0x7e);
     LdaImm(cpu, 0xe6bb, 0x24);
-    LdxImm(cpu, 0xe6be, 0xe81f);
-    LdyImm(cpu, 0xe6c1, 0x10c2);
+    LdxImm(cpu, 0xe6be, (uint16_t)AT(ServicePulled));
+    LdyImm(cpu, 0xe6c1, RAM_PULLED);
     Mvn(cpu, 0xe6c4, 0x80, 0x7e);
     LdaImm(cpu, 0xe6c7, 0x1c);
-    LdxImm(cpu, 0xe6ca, 0xe844);
-    LdyImm(cpu, 0xe6cd, 0x10e7);
+    LdxImm(cpu, 0xe6ca, (uint16_t)AT(ServiceDrift));
+    LdyImm(cpu, 0xe6cd, RAM_DRIFT);
     Mvn(cpu, 0xe6d0, 0x80, 0x7e);
     LdaImm(cpu, 0xe6d3, 0x4c);
-    LdxImm(cpu, 0xe6d6, 0xe861);
-    LdyImm(cpu, 0xe6d9, 0x1104);
+    LdxImm(cpu, 0xe6d6, (uint16_t)AT(ServiceMovePulled));
+    LdyImm(cpu, 0xe6d9, RAM_MOVE_PULLED);
     Mvn(cpu, 0xe6dc, 0x80, 0x7e);
     LdaImm(cpu, 0xe6df, 0x18);
-    LdxImm(cpu, 0xe6e2, 0xe8ae);
-    LdyImm(cpu, 0xe6e5, 0x1151);
+    LdxImm(cpu, 0xe6e2, (uint16_t)AT(ServiceHalt));
+    LdyImm(cpu, 0xe6e5, RAM_HALT);
     Mvn(cpu, 0xe6e8, 0x80, 0x7e);
     LdaImm(cpu, 0xe6eb, 0x32);
-    LdxImm(cpu, 0xe6ee, 0xe8c7);
-    LdyImm(cpu, 0xe6f1, 0x116a);
+    LdxImm(cpu, 0xe6ee, (uint16_t)AT(ServiceMove));
+    LdyImm(cpu, 0xe6f1, RAM_MOVE);
     Mvn(cpu, 0xe6f4, 0x80, 0x7e);
     LdaImm(cpu, 0xe6f7, 0x38);
-    LdxImm(cpu, 0xe6fa, 0xe8fa);
-    LdyImm(cpu, 0xe6fd, 0x119d);
+    LdxImm(cpu, 0xe6fa, (uint16_t)AT(ServiceHeadPulled));
+    LdyImm(cpu, 0xe6fd, RAM_HEAD_PULLED);
     Mvn(cpu, 0xe700, 0x80, 0x7e);
     LdaImm(cpu, 0xe703, 0x38);
-    LdxImm(cpu, 0xe706, 0xe933);
-    LdyImm(cpu, 0xe709, 0x11d6);
+    LdxImm(cpu, 0xe706, (uint16_t)AT(ServiceRunPulled));
+    LdyImm(cpu, 0xe709, RAM_RUN_PULLED);
     Mvn(cpu, 0xe70c, 0x80, 0x7e);
     return Rtl(cpu, 0xe70f);
 }
@@ -184,17 +190,15 @@ RecompReturn TaskMotionClear(CpuState *cpu) {
 /* $80:E96C: Y = task. Draw callback: take one step of the mover, then draw at a place on the
  * course. */
 static RecompReturn TaskMotionDrawWorld(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xe96c, 0x80, TaskMotionStep));
-    JmpLong(cpu, 0xe970, 0x80);
-    return KdcHleSpriteDrawWorld(cpu);
+    GUEST_CALL(JslBody(cpu, 0xe96c, TaskMotionStep));
+    return JmlBody(cpu, 0xe970, KdcHleSpriteDrawWorld);
 }
 
 /* $80:E974: Y = task. Draw callback: take one step of the mover, then draw at a place on the
  * screen. */
 static RecompReturn TaskMotionDrawScreen(CpuState *cpu) {
-    GUEST_CALL(JslBody(cpu, 0xe974, 0x80, TaskMotionStep));
-    JmpLong(cpu, 0xe978, 0x80);
-    return KdcHleSpriteDrawScreen(cpu);
+    GUEST_CALL(JslBody(cpu, 0xe974, TaskMotionStep));
+    return JmlBody(cpu, 0xe978, KdcHleSpriteDrawScreen);
 }
 
 /* $80:E97C: Y = task. Make the task's velocity from heading and speed, drift and pull; then
@@ -343,7 +347,7 @@ static RecompReturn MultiplyLowWord(CpuState *cpu) {
     /* Low byte times low byte. */
     StyDp(cpu, 0xea76, FACTOR_ONE);
     StaDp(cpu, 0xea78, FACTOR_TWO);
-    StzDp(cpu, 0xea7a, 0x06);
+    StzDp(cpu, 0xea7a, PRODUCT + 2);
     LdaDp(cpu, 0xea7c, FACTOR_ONE_HIGH);
     Sep(cpu, 0xea7e, 0x20);
     Tya(cpu, 0xea80);

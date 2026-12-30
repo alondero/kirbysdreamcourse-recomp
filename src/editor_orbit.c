@@ -2,6 +2,7 @@
 #include "course_camera.h"
 #include "course_geometry.h"
 #include "course_terrain.h"
+#include "decomp_scene_memory.h"
 #include "editor_map.h"
 #include "editor_view.h"
 #include "hole_editor.h"
@@ -183,8 +184,8 @@ static bool MeshMatches(void)
 {
     size_t cells = (size_t)geometry.width * geometry.height;
     return mesh_valid && mesh_width == geometry.width && mesh_height == geometry.height &&
-        !memcmp(mesh_shape, geometry.ram + 0x6b90, cells) &&
-        !memcmp(mesh_elevation, geometry.ram + 0x7390, cells);
+        !memcmp(mesh_shape, geometry.ram + CELL_SHAPES, cells) &&
+        !memcmp(mesh_elevation, geometry.ram + CELL_ELEVATIONS, cells);
 }
 
 static bool MeshUpdate(void)
@@ -270,8 +271,8 @@ static bool MeshUpdate(void)
         }
     mesh_width = geometry.width;
     mesh_height = geometry.height;
-    memcpy(mesh_shape, geometry.ram + 0x6b90, cells);
-    memcpy(mesh_elevation, geometry.ram + 0x7390, cells);
+    memcpy(mesh_shape, geometry.ram + CELL_SHAPES, cells);
+    memcpy(mesh_elevation, geometry.ram + CELL_ELEVATIONS, cells);
     mesh_valid = true;
     return true;
 }

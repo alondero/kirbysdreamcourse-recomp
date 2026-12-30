@@ -4,9 +4,7 @@
  * glow while the power of a shot builds up, the puff and the stars of the shot, and the
  * marks over a ball that has lost its energy.
  *
- * The tasks take place and bucket from the ball's sprite. Work words of a task: TASK_WORD_B
- * is the player's word offset in the two marks and the direction in BallStanceTask;
- * TASK_LOOPS counts repeats.
+ * The tasks take place and bucket from the ball's sprite.
  *
  * docs/course-actors.md. */
 #include "decomp_course_scenes.h"
@@ -15,25 +13,29 @@
 
 enum {
     /* Memory and tables. */
-    FRAME_COUNTER = 0x4e, PAD_PRESSED = 0x6b, PALETTES_CHANGED = 0xa0, SPRITE_PALETTE_B2 = 0x0564,
-    SPRITE_PALETTE_C4 = 0x0588, BALL_SPRITE_X = 0x091e, BALL_SPRITE_Y = 0x093e,
-    TASK_WORD_B = 0x531c, TASK_LAYOUTS = 0x5e1c, TASK_LOOPS = 0x631c, NO_ENERGY_MARK = 0x692e,
-    OUT_OF_ACTION = 0x6932, KNOCKED_OUT = 0x6936, BALL_IN_FRONT = 0x6a90, PLAYER_ENERGY = 0xd7f0,
-    PLAYER_IN_WATER = 0xd872, PLAYER_FELL_OUT = 0xd876, PLAYER_VELOCITY_X = 0xd87a,
-    PLAYER_VELOCITY_Y = 0xd87e, PLAYER_SURFACE = 0xd8d2, PLAYER_SINKING = 0xd956,
-    OTHER_PLAYER_SINKING = 0xd958, KNOCKED_OUT_PICTURES = 0x84c8f9, STANCE_PICTURES = 0x84cae3,
+    FRAME_COUNTER = 0x4e, PALETTES_CHANGED = 0xa0, SPRITE_PALETTE_B2 = 0x0564,
+    SPRITE_PALETTE_C4 = 0x0588,
+    FULL_POWER_ROUTINES = 0xc3ee,           /* by the clone number: start, 8 directions */
+    BALL_PICTURE_UPLOADS = 0xccc7, BALL_PICTURE_UPLOADS_2 = 0xcd21, /* the ordinary picture */
+    KNOCKED_OUT_PICTURES = 0x84c8f9, STANCE_PICTURES = 0x84cae3,
     POWER_GLOW_ROWS = 0x84cc26, POWER_PICTURES = 0x84cc36, POWER_PICTURES_PLAYER_2 = 0x84cc56,
     TEE_MARKER_COLORS = 0x98ce1c, READY_SIGN_COLORS = 0x98ce3c,
 
     /* Values. */
     SPRITE_COLORS = 2, SHOT_FLIES = 2, SOUND_LAND = 3, BALL_PALETTE = 3, BALL_PALETTE_2 = 4,
     STANCE_LEFT = 6, STANCE_RIGHT = 7, FULL_POWER_ROW = 8, SOUND_HOP = 0x27,
-    TASK_NO_ENERGY_PART = 0x7d, BUTTON_A = 0x80, BALL_COLORS = 0x82, BALL_COLORS_2 = 0x92,
+    TASK_NO_ENERGY_ALARM = 0x7d, BUTTON_A = 0x80, BALL_COLORS = 0x82, BALL_COLORS_2 = 0x92,
     LAYOUTS_CHARACTER = 0x9295, LAYOUTS_CHARACTER_2 = 0x92f3, LAYOUTS_ABILITY_STAR = 0x93bf,
     LAYOUTS_FULL_POWER = 0x93cb, LAYOUTS_SHOT_PUFF = 0x93dd, LAYOUTS_KNOCKED_OUT = 0x9435,
     LAYOUTS_KNOCKED_OUT_2 = 0x943d, LAYOUTS_NO_ENERGY = 0x9445, LAYOUTS_NO_ENERGY_2 = 0x945d,
     LAYOUTS_TEE_MARKER = 0xb2fd, GLOW_PALETTES = 0xf552, GLOW_PALETTES_2 = 0xf5ce,
     GLOW_PALETTES_WATER = 0xf64a, PICTURE_NONE = 0xffff,
+
+    /* Work words. */
+    TEE_COLOR_STEP = TASK_WORD_B,
+    MARK_PLAYER = TASK_WORD_B,              /* the player's word offset, in the two marks */
+    STANCE_BACK = TASK_WORD_B,              /* 0 take the stance, 1 back out of it */
+    GLOW_COLORS = TASK_WORD_B,              /* address of the player's glow palette */
 };
 
 static RecompReturn ReadySignColorsSet(CpuState *cpu);
@@ -55,12 +57,12 @@ static RecompReturn TeeMarkerTask(CpuState *cpu) {
     SLEEP(0xbabd, 4);
     IncTask(cpu, 0xbac4, TASK_ANIMATION);
     /* Then only the color changes, every four frames. */
-    StzAbsX(cpu, 0xbac8, TASK_WORD_B);
+    StzAbsX(cpu, 0xbac8, TEE_COLOR_STEP);
     for (;;) {
-        LdaAbsY(cpu, 0xbacb, TASK_WORD_B);
+        LdaAbsY(cpu, 0xbacb, TEE_COLOR_STEP);
         IncA(cpu, 0xbace);
         AndImm(cpu, 0xbacf, 0xf);
-        StaAbsY(cpu, 0xbad2, TASK_WORD_B);
+        StaAbsY(cpu, 0xbad2, TEE_COLOR_STEP);
         LdaWordTable(cpu, 0xbad5, TEE_MARKER_COLORS);
         StaAbs(cpu, 0xbadb, SPRITE_PALETTE_C4);
         LdaImm(cpu, 0xbade, SPRITE_COLORS);
@@ -89,8 +91,7 @@ static RecompReturn ReadySignColorsTask(CpuState *cpu) {
         JmpAbs(cpu, 0xbb13);
     }
     LdyDp(cpu, 0xbb16, DP_TASK);
-    JmpLong(cpu, 0xbb18, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xbb18, KdcHleTaskFree);
     }
 }
 
@@ -113,37 +114,36 @@ static RecompReturn FullPowerStarsTask(CpuState *cpu) {
     while (Bcs(cpu, 0xc3e7)) {}
     AslA(cpu, 0xc3e9);
     Tax(cpu, 0xc3ea);
-    return JmpTableAway(cpu, 0xc3eb, 0xc3ee);
+    return JmpTableAway(cpu, 0xc3eb, FULL_POWER_ROUTINES);
 }
 
 /* $84:C400: Clone 0: go to the ball of the player on turn, make the clones 8 to 1 there,
  * each with the mover as its draw callback, and end. */
 static RecompReturn FullPowerStarsStart(CpuState *cpu) {
     /* At the ball, in its bucket. */
-    LdxAbs(cpu, 0xc400, PLAYER_WORD);
+    LdxAbs(cpu, 0xc400, TURN_PLAYER);
     LdaAbsX(cpu, 0xc403, BALL_SPRITE_X);
-    StaAbsY(cpu, 0xc406, TASK_X);
+    StaAbsY(cpu, 0xc406, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xc409, BALL_SPRITE_Y);
-    StaAbsY(cpu, 0xc40c, TASK_Y);
+    StaAbsY(cpu, 0xc40c, TASK_SCREEN_Y);
     LdaAbsX(cpu, 0xc40f, BALL_BUCKET);
     StaAbsY(cpu, 0xc412, TASK_SPRITE_BUCKET);
     LdaImm(cpu, 0xc415, 8);
     do {
         /* One clone for each direction. */
         Pha(cpu, 0xc418);
-        GUEST_CALL(JslGuest(cpu, 0xc419, 0x80e74a));   /* KdcHleTaskClone */
+        GUEST_CALL(JslGuest(cpu, 0xc419, AT(KdcHleTaskClone)));
         LdaAbsY(cpu, 0xc41d, TASK_SPRITE_BUCKET);
         StaAbsX(cpu, 0xc420, TASK_SPRITE_BUCKET);
         Txy(cpu, 0xc423);
-        SetTaskDraw(cpu, 0xc424, 0x80e96c);   /* TaskMotionDrawWorld */
+        SetTaskDraw(cpu, 0xc424, AT(TaskMotionDrawWorld));
         SetAbsY(cpu, 0xc430, TASK_LAYOUTS, LAYOUTS_FULL_POWER);
-        GUEST_CALL(JslBody(cpu, 0xc436, 0x80, TaskMotionClear));
+        GUEST_CALL(JslBody(cpu, 0xc436, TaskMotionClear));
         Pla(cpu, 0xc43a);
         DecA(cpu, 0xc43b);
     } while (Bne(cpu, 0xc43c));
     LdyDp(cpu, 0xc43e, DP_TASK);
-    JmpLong(cpu, 0xc440, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc440, KdcHleTaskFree);
 }
 
 /* $84:C444: Clone 1: fly down, braked hard at first, then drift on slowly while the star
@@ -175,8 +175,7 @@ static RecompReturn FullPowerStarDown(CpuState *cpu) {
     SHOW_FRAME(0xc4b0, 7, 2);
     SHOW_FRAME(0xc4b5, 8, 5);
     LdyDp(cpu, 0xc4ba, DP_TASK);
-    JmpLong(cpu, 0xc4bc, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc4bc, KdcHleTaskFree);
     }
 }
 
@@ -207,8 +206,7 @@ static RecompReturn FullPowerStarDownRight(CpuState *cpu) {
     SHOW_FRAME(0xc522, 7, 2);
     SHOW_FRAME(0xc527, 8, 5);
     LdyDp(cpu, 0xc52c, DP_TASK);
-    JmpLong(cpu, 0xc52e, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc52e, KdcHleTaskFree);
     }
 }
 
@@ -240,8 +238,7 @@ static RecompReturn FullPowerStarRight(CpuState *cpu) {
     SHOW_FRAME(0xc599, 7, 2);
     SHOW_FRAME(0xc59e, 8, 5);
     LdyDp(cpu, 0xc5a3, DP_TASK);
-    JmpLong(cpu, 0xc5a5, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc5a5, KdcHleTaskFree);
     }
 }
 
@@ -272,8 +269,7 @@ static RecompReturn FullPowerStarUpRight(CpuState *cpu) {
     SHOW_FRAME(0xc60b, 7, 2);
     SHOW_FRAME(0xc610, 8, 5);
     LdyDp(cpu, 0xc615, DP_TASK);
-    JmpLong(cpu, 0xc617, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc617, KdcHleTaskFree);
     }
 }
 
@@ -306,8 +302,7 @@ static RecompReturn FullPowerStarUp(CpuState *cpu) {
     SHOW_FRAME(0xc687, 7, 2);
     SHOW_FRAME(0xc68c, 8, 5);
     LdyDp(cpu, 0xc691, DP_TASK);
-    JmpLong(cpu, 0xc693, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc693, KdcHleTaskFree);
     }
 }
 
@@ -338,8 +333,7 @@ static RecompReturn FullPowerStarUpLeft(CpuState *cpu) {
     SHOW_FRAME(0xc6f9, 7, 2);
     SHOW_FRAME(0xc6fe, 8, 5);
     LdyDp(cpu, 0xc703, DP_TASK);
-    JmpLong(cpu, 0xc705, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc705, KdcHleTaskFree);
     }
 }
 
@@ -371,8 +365,7 @@ static RecompReturn FullPowerStarLeft(CpuState *cpu) {
     SHOW_FRAME(0xc770, 7, 2);
     SHOW_FRAME(0xc775, 8, 5);
     LdyDp(cpu, 0xc77a, DP_TASK);
-    JmpLong(cpu, 0xc77c, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc77c, KdcHleTaskFree);
     }
 }
 
@@ -403,30 +396,29 @@ static RecompReturn FullPowerStarDownLeft(CpuState *cpu) {
     SHOW_FRAME(0xc7e2, 7, 2);
     SHOW_FRAME(0xc7e7, 8, 5);
     LdyDp(cpu, 0xc7ec, DP_TASK);
-    JmpLong(cpu, 0xc7ee, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc7ee, KdcHleTaskFree);
     }
 }
 
-/* $84:C7F2: Task $13: a mark that turns above a ball without energy. TASK_WORD_B = the
- * player's word offset. After 30 frames it starts task $7D, which draws a second part, and
- * repeats its 12 pictures. */
+/* $84:C7F2: Task $13: a mark that turns above a ball without energy. After 30 frames it
+ * starts the alarm, NoEnergyAlarm in src/decomp_ball_effects.c, and repeats its 12
+ * pictures. */
 static RecompReturn NoEnergyMarkTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     SLEEP(0xc7f2, 29);
     LdaImm(cpu, 0xc7f9, LAYOUTS_NO_ENERGY);
-    LdxAbsY(cpu, 0xc7fc, TASK_WORD_B);
+    LdxAbsY(cpu, 0xc7fc, MARK_PLAYER);
     if (!Beq(cpu, 0xc7ff)) {
         /* Player 2 has other colors. */
         LdaImm(cpu, 0xc801, LAYOUTS_NO_ENERGY_2);
     }
     StaAbsY(cpu, 0xc804, TASK_LAYOUTS);
-    SetTaskUpdate(cpu, 0xc807, 0x84c84c);   /* NoEnergyMarkFollow */
-    /* The second part belongs to the same player. */
-    GUEST_CALL(CreateTask(cpu, 0xc813, TASK_NO_ENERGY_PART));
+    SetTaskUpdate(cpu, 0xc807, AT(NoEnergyMarkFollow));
+    /* The alarm belongs to the same player. */
+    GUEST_CALL(CreateTask(cpu, 0xc813, TASK_NO_ENERGY_ALARM));
     LdxDp(cpu, 0xc81a, DP_TASK);
-    LdaAbsX(cpu, 0xc81c, TASK_WORD_B);
-    StaAbsY(cpu, 0xc81f, TASK_WORD_B);
+    LdaAbsX(cpu, 0xc81c, MARK_PLAYER);
+    StaAbsY(cpu, 0xc81f, MARK_PLAYER);
     Txy(cpu, 0xc822);
     for (;;) {
         SetAbsY(cpu, 0xc823, TASK_ANIMATION, 0);
@@ -448,7 +440,7 @@ static RecompReturn NoEnergyMarkTask(CpuState *cpu) {
 /* $84:C84C: Update of the mark: stay at the ball. End, and clear NO_ENERGY_MARK, when the
  * ball sinks into the cup, has fallen out, is knocked out or has energy again. */
 static RecompReturn NoEnergyMarkFollow(CpuState *cpu) {
-    LdxAbsY(cpu, 0xc84c, TASK_WORD_B);
+    LdxAbsY(cpu, 0xc84c, MARK_PLAYER);
     LdaAbsX(cpu, 0xc84f, NO_ENERGY_MARK);
     if (!Beq(cpu, 0xc852)) {
         LdaAbsX(cpu, 0xc854, PLAYER_SINKING);
@@ -466,9 +458,9 @@ static RecompReturn NoEnergyMarkFollow(CpuState *cpu) {
                     if (!Bne(cpu, 0xc86e)) {
                         /* Stay at the ball. */
                         LdaAbsX(cpu, 0xc870, BALL_SPRITE_X);
-                        StaAbsY(cpu, 0xc873, TASK_X);
+                        StaAbsY(cpu, 0xc873, TASK_SCREEN_X);
                         LdaAbsX(cpu, 0xc876, BALL_SPRITE_Y);
-                        StaAbsY(cpu, 0xc879, TASK_Y);
+                        StaAbsY(cpu, 0xc879, TASK_SCREEN_Y);
                         LdaAbsX(cpu, 0xc87c, BALL_BUCKET);
                         StaAbsY(cpu, 0xc87f, TASK_SPRITE_BUCKET);
                         return Rtl(cpu, 0xc882);
@@ -480,24 +472,22 @@ static RecompReturn NoEnergyMarkFollow(CpuState *cpu) {
     /* The mark goes. */
     StzAbsX(cpu, 0xc883, NO_ENERGY_MARK);
     LdyDp(cpu, 0xc886, DP_TASK);
-    JmpLong(cpu, 0xc888, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc888, KdcHleTaskFree);
 }
 
-/* $84:C88C: Task $14: the mark over a ball that a reaction left without energy. TASK_WORD_B
- * = the player's word offset. For ever: 48 frames nothing, then a small picture, one of
- * three large ones, the small one. */
+/* $84:C88C: Task $14: the mark over a ball that a reaction left without energy. For ever:
+ * 48 frames nothing, then a small picture, one of three large ones, the small one. */
 static RecompReturn KnockedOutMarkTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0xc88c, 0x84c901);   /* KnockedOutMarkCheck */
+    SetTaskUpdate(cpu, 0xc88c, AT(KnockedOutMarkCheck));
     LdaImm(cpu, 0xc898, LAYOUTS_KNOCKED_OUT);
-    LdxAbsY(cpu, 0xc89b, TASK_WORD_B);
+    LdxAbsY(cpu, 0xc89b, MARK_PLAYER);
     if (!Beq(cpu, 0xc89e)) LdaImm(cpu, 0xc8a0, LAYOUTS_KNOCKED_OUT_2);
     StaAbsY(cpu, 0xc8a3, TASK_LAYOUTS);
     LdaAbsX(cpu, 0xc8a6, BALL_SPRITE_X);
-    StaAbsY(cpu, 0xc8a9, TASK_X);
+    StaAbsY(cpu, 0xc8a9, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xc8ac, BALL_SPRITE_Y);
-    StaAbsY(cpu, 0xc8af, TASK_Y);
+    StaAbsY(cpu, 0xc8af, TASK_SCREEN_Y);
     SetAbsY(cpu, 0xc8b2, TASK_SPRITE_BUCKET, 1);
     for (;;) {
         /* A pause. */
@@ -523,7 +513,7 @@ static RecompReturn KnockedOutMarkTask(CpuState *cpu) {
 /* $84:C901: Update of the mark: end and clear KNOCKED_OUT when a ball sinks, the player
  * recovers or the ball moves. */
 static RecompReturn KnockedOutMarkCheck(CpuState *cpu) {
-    LdxAbsY(cpu, 0xc901, TASK_WORD_B);
+    LdxAbsY(cpu, 0xc901, MARK_PLAYER);
     LdaAbs(cpu, 0xc904, PLAYER_SINKING);
     OraAbs(cpu, 0xc907, OTHER_PLAYER_SINKING);
     if (!Bne(cpu, 0xc90a)) {
@@ -540,15 +530,14 @@ static RecompReturn KnockedOutMarkCheck(CpuState *cpu) {
     /* The mark goes. */
     StzAbsX(cpu, 0xc91f, KNOCKED_OUT);
     LdyDp(cpu, 0xc922, DP_TASK);
-    JmpLong(cpu, 0xc924, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc924, KdcHleTaskFree);
 }
 
 /* $84:C928: Task $15: the star that shows where a ball gets its ability. Play its pictures
  * once: two of its appearance, then 0 to 3 and 0 to 5. */
 static RecompReturn AbilityStarTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdxAbs(cpu, 0xc928, PLAYER_WORD);
+    LdxAbs(cpu, 0xc928, TURN_PLAYER);
     LdaAbsX(cpu, 0xc92b, BALL_BUCKET);
     StaAbsY(cpu, 0xc92e, TASK_SPRITE_BUCKET);
     SetAbsY(cpu, 0xc931, TASK_LAYOUTS, LAYOUTS_ABILITY_STAR);
@@ -580,38 +569,37 @@ static RecompReturn AbilityStarTask(CpuState *cpu) {
     IncTask(cpu, 0xc9b6, TASK_ANIMATION);
     SLEEP(0xc9ba, 3);
     LdyDp(cpu, 0xc9c1, DP_TASK);
-    JmpLong(cpu, 0xc9c3, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xc9c3, KdcHleTaskFree);
     }
 }
 
 /* $84:C9C7: Task $1A, before and after aiming a shot; METER_TASK holds it. It draws the
- * character of the player on turn in place of the ball. TASK_WORD_B = 0: hop from standing
+ * character of the player on turn in place of the ball. STANCE_BACK = 0: hop from standing
  * to lying on the ground, ready for the shot. 1: hop back, when the shot is called off.
  * METER_TASK is $FFFF at the end. */
 static RecompReturn BallStanceTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    GUEST_CALL(JslBody(cpu, 0xc9c7, 0x80, TaskMotionClear));
-    SetTaskDraw(cpu, 0xc9cb, 0x80e96c);   /* TaskMotionDrawWorld */
+    GUEST_CALL(JslBody(cpu, 0xc9c7, TaskMotionClear));
+    SetTaskDraw(cpu, 0xc9cb, AT(TaskMotionDrawWorld));
     /* The pictures of the player on turn. */
     LdaImm(cpu, 0xc9d7, LAYOUTS_CHARACTER);
     LdxAbs(cpu, 0xc9da, TURN);
     if (!Beq(cpu, 0xc9dd)) LdaImm(cpu, 0xc9df, LAYOUTS_CHARACTER_2);
     StaAbsY(cpu, 0xc9e2, TASK_LAYOUTS);
     /* At the ball, in front of it if the other ball is behind. */
-    LdxAbs(cpu, 0xc9e5, PLAYER_WORD);
+    LdxAbs(cpu, 0xc9e5, TURN_PLAYER);
     LdaAbsX(cpu, 0xc9e8, BALL_SPRITE_X);
-    StaAbsY(cpu, 0xc9eb, TASK_X);
+    StaAbsY(cpu, 0xc9eb, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xc9ee, BALL_SPRITE_Y);
-    StaAbsY(cpu, 0xc9f1, TASK_Y);
+    StaAbsY(cpu, 0xc9f1, TASK_SCREEN_Y);
     LdaAbsX(cpu, 0xc9f4, BALL_BUCKET);
     AddAbsX(cpu, 0xc9f7, BALL_IN_FRONT);
     StaAbsY(cpu, 0xc9fb, TASK_SPRITE_BUCKET);
-    LdaAbsY(cpu, 0xc9fe, TASK_WORD_B);
+    LdaAbsY(cpu, 0xc9fe, STANCE_BACK);
     if (!Bne(cpu, 0xca01)) {
         /* Take the stance: hide the ball, hop up from the standing picture. */
         GUEST_CALL(JsrBody(cpu, 0xca03, BallStanceFacing));
-        LdxAbs(cpu, 0xca06, PLAYER_WORD);
+        LdxAbs(cpu, 0xca06, TURN_PLAYER);
         SetAbsX(cpu, 0xca09, ACTOR_POSE, PICTURE_NONE);
         GUEST_CALL(PlaySound(cpu, 0xca0f, SOUND_HOP));
         LdyDp(cpu, 0xca16, DP_TASK);
@@ -622,7 +610,7 @@ static RecompReturn BallStanceTask(CpuState *cpu) {
         TASK_HALT(0xca33);
         /* Land, on the picture that suits the floor under the ball. */
         GUEST_CALL(PlaySound(cpu, 0xca36, SOUND_LAND));
-        LdyAbs(cpu, 0xca3d, PLAYER_WORD);
+        LdyAbs(cpu, 0xca3d, TURN_PLAYER);
         LdxAbsY(cpu, 0xca40, PLAYER_SURFACE);
         LdaLongX(cpu, 0xca43, STANCE_PICTURES);
         AndImm(cpu, 0xca47, 0xff);
@@ -632,10 +620,10 @@ static RecompReturn BallStanceTask(CpuState *cpu) {
         Bra(cpu, 0xca56);
     } else {
         /* Back: from the lying picture, hop up and stand. */
-        LdxAbs(cpu, 0xca58, PLAYER_WORD);
+        LdxAbs(cpu, 0xca58, TURN_PLAYER);
         SetAbsX(cpu, 0xca5b, ACTOR_POSE, PICTURE_NONE);
         GUEST_CALL(PlaySound(cpu, 0xca61, SOUND_HOP));
-        LdyAbs(cpu, 0xca68, PLAYER_WORD);
+        LdyAbs(cpu, 0xca68, TURN_PLAYER);
         LdxAbsY(cpu, 0xca6b, PLAYER_SURFACE);
         LdaLongX(cpu, 0xca6e, STANCE_PICTURES);
         AndImm(cpu, 0xca72, 0xff);
@@ -653,12 +641,11 @@ static RecompReturn BallStanceTask(CpuState *cpu) {
         SLEEP(0xcaab, 7);
     }
     /* Show the ball again and tell the aiming task. */
-    LdxAbs(cpu, 0xcab2, PLAYER_WORD);
+    LdxAbs(cpu, 0xcab2, TURN_PLAYER);
     SetAbsX(cpu, 0xcab5, ACTOR_POSE, 0);
     SetAbs(cpu, 0xcabb, METER_TASK, 0xffff);
     LdyDp(cpu, 0xcac1, DP_TASK);
-    JmpLong(cpu, 0xcac3, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcac3, KdcHleTaskFree);
     }
 }
 
@@ -667,7 +654,7 @@ static RecompReturn BallStanceTask(CpuState *cpu) {
 static RecompReturn BallStanceFacing(CpuState *cpu) {
     LdaImm(cpu, 0xcac7, STANCE_LEFT);
     Phy(cpu, 0xcaca);
-    LdyAbs(cpu, 0xcacb, PLAYER_WORD);
+    LdyAbs(cpu, 0xcacb, TURN_PLAYER);
     LdxAbsY(cpu, 0xcace, PLAYER_FACING_FINE);
     Ply(cpu, 0xcad1);
     CpxImm(cpu, 0xcad2, 7);
@@ -683,11 +670,11 @@ static RecompReturn BallStanceFacing(CpuState *cpu) {
  * then end. */
 static RecompReturn ShotPuffTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    LdxAbs(cpu, 0xcaee, PLAYER_WORD);
+    LdxAbs(cpu, 0xcaee, TURN_PLAYER);
     LdaAbsX(cpu, 0xcaf1, BALL_SPRITE_X);
-    StaAbsY(cpu, 0xcaf4, TASK_X);
+    StaAbsY(cpu, 0xcaf4, TASK_SCREEN_X);
     LdaAbsX(cpu, 0xcaf7, BALL_SPRITE_Y);
-    StaAbsY(cpu, 0xcafa, TASK_Y);
+    StaAbsY(cpu, 0xcafa, TASK_SCREEN_Y);
     LdaAbsX(cpu, 0xcafd, BALL_BUCKET);
     StaAbsY(cpu, 0xcb00, TASK_SPRITE_BUCKET);
     SetAbsY(cpu, 0xcb03, TASK_LAYOUTS, LAYOUTS_SHOT_PUFF);
@@ -704,8 +691,7 @@ static RecompReturn ShotPuffTask(CpuState *cpu) {
     IncTask(cpu, 0xcb42, TASK_ANIMATION);
     SLEEP(0xcb46, 1);
     LdyDp(cpu, 0xcb4d, DP_TASK);
-    JmpLong(cpu, 0xcb4f, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcb4f, KdcHleTaskFree);
     }
 }
 
@@ -714,9 +700,9 @@ static RecompReturn ShotPuffTask(CpuState *cpu) {
  * and sets METER_TASK to $FFFF. */
 static RecompReturn PowerGlowTask(CpuState *cpu) {
     GUEST_RESUMABLE {
-    SetTaskUpdate(cpu, 0xcb53, 0x84cbcf);   /* PowerGlowUpdate */
+    SetTaskUpdate(cpu, 0xcb53, AT(PowerGlowUpdate));
     /* The palette by player, and one of its own under water. */
-    LdyAbs(cpu, 0xcb5f, PLAYER_WORD);
+    LdyAbs(cpu, 0xcb5f, TURN_PLAYER);
     if (!Bne(cpu, 0xcb62)) {
         LdxImm(cpu, 0xcb64, GLOW_PALETTES);
         LdaAbsY(cpu, 0xcb67, PLAYER_IN_WATER);
@@ -731,7 +717,7 @@ static RecompReturn PowerGlowTask(CpuState *cpu) {
     }
     LdyDp(cpu, 0xcb7c, DP_TASK);
     Txa(cpu, 0xcb7e);
-    StaAbsY(cpu, 0xcb7f, TASK_WORD_B);
+    StaAbsY(cpu, 0xcb7f, GLOW_COLORS);
     for (;;) {
         /* Until button A is pressed or the shot has started. */
         LdaAbs(cpu, 0xcb82, PAD_PRESSED);
@@ -748,20 +734,19 @@ static RecompReturn PowerGlowTask(CpuState *cpu) {
     SLEEP(0xcba1, 19);
     /* The ordinary palette and picture of the ball. */
     LdaImm(cpu, 0xcba8, BALL_PALETTE);
-    LdxImm(cpu, 0xcbab, 0xccc7);
+    LdxImm(cpu, 0xcbab, BALL_PICTURE_UPLOADS);
     LdyAbs(cpu, 0xcbae, TURN);
     if (!Beq(cpu, 0xcbb1)) {
         LdaImm(cpu, 0xcbb3, BALL_PALETTE_2);
-        LdxImm(cpu, 0xcbb6, 0xcd21);
+        LdxImm(cpu, 0xcbb6, BALL_PICTURE_UPLOADS_2);
     }
     Phx(cpu, 0xcbb9);
-    JSL_AWAY(0xcbba, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xcbba, AT(PaletteLoad));
     Pla(cpu, 0xcbbe);
-    GUEST_CALL(JslGuest(cpu, 0xcbbf, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xcbbf, AT(KdcHleUploadListQueue)));
     SetAbs(cpu, 0xcbc3, METER_TASK, 0xffff);
     LdyDp(cpu, 0xcbc9, DP_TASK);
-    JmpLong(cpu, 0xcbcb, 0x80);
-    return KdcHleTaskFree(cpu);
+    return JmlBody(cpu, 0xcbcb, KdcHleTaskFree);
     }
 }
 
@@ -784,7 +769,7 @@ static RecompReturn PowerGlowUpdate(CpuState *cpu) {
     /* A row has seven colors. */
     OraImm(cpu, 0xcbe6, 0xe00);
     StaLong(cpu, 0xcbe9, WRMPYA);
-    LdaAbsY(cpu, 0xcbed, TASK_WORD_B);
+    LdaAbsY(cpu, 0xcbed, GLOW_COLORS);
     AddLong(cpu, 0xcbf0, RDMPYL);
     Tax(cpu, 0xcbf5);
     /* Copy it over the ball's colors. */
@@ -792,7 +777,7 @@ static RecompReturn PowerGlowUpdate(CpuState *cpu) {
     LdaAbs(cpu, 0xcbf9, TURN);
     if (!Beq(cpu, 0xcbfc)) LdyImm(cpu, 0xcbfe, BALL_COLORS_2);
     LdaImm(cpu, 0xcc01, 0xe);
-    GUEST_CALL(JslGuest(cpu, 0xcc04, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xcc04, AT(KdcHlePaletteCopy)));
     /* The picture, from the player's list of uploads. */
     LdaAbs(cpu, 0xcc08, POWER);
     LsrA(cpu, 0xcc0b);
@@ -802,11 +787,11 @@ static RecompReturn PowerGlowUpdate(CpuState *cpu) {
     LdaAbs(cpu, 0xcc0f, TURN);
     if (!Bne(cpu, 0xcc12)) {
         LdaLongX(cpu, 0xcc14, POWER_PICTURES);
-        GUEST_CALL(JslGuest(cpu, 0xcc18, 0x808696));   /* KdcHleUploadListQueue */
+        GUEST_CALL(JslGuest(cpu, 0xcc18, AT(KdcHleUploadListQueue)));
         return Rtl(cpu, 0xcc1c);
     }
     LdaLongX(cpu, 0xcc1d, POWER_PICTURES_PLAYER_2);
-    GUEST_CALL(JslGuest(cpu, 0xcc21, 0x808696));   /* KdcHleUploadListQueue */
+    GUEST_CALL(JslGuest(cpu, 0xcc21, AT(KdcHleUploadListQueue)));
     return Rtl(cpu, 0xcc25);
 }
 

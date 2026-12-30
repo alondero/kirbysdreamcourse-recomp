@@ -7,6 +7,7 @@
 #define _POSIX_C_SOURCE 199309L
 #endif
 #include "cpu_opponent.h"
+#include "decomp_scene_memory.h"
 #include "common_cpu_infra.h"
 #include "common_rtl.h"
 #include "cpu_plan.h"
@@ -27,6 +28,8 @@
 #else
 #include <time.h>
 #endif
+
+enum { PAD_2_NOW = 0x51 };           /* direct page: the buttons of the second pad */
 
 static unsigned difficulty, turn, score_wait;
 static unsigned order_frames, order_delay;
@@ -70,7 +73,7 @@ static bool Flag(const char *name)
     const char *v = getenv(name);
     return v && !strcmp(v, "1");
 }
-static bool Match(const uint8_t *r) { return difficulty && Word(r, 0x17ff) == 1; }
+static bool Match(const uint8_t *r) { return difficulty && Word(r, TWO_PLAYER) == 1; }
 static bool OwnTurn(const uint8_t *r) { return difficulty && KdcCpuOwnTurn(r); }
 
 /* Host time, for KDC_CPU_PROFILE=1 only: it never decides anything. */
@@ -111,7 +114,7 @@ static void Think(const uint8_t *r)
     /* One-frame reaction slips. The power meter moves a unit a frame; the lofted spin marker
      * moves a step every `marker` frames, so the faster marker of a more handicapped CPU
      * turns more slips into a wrong step. */
-    unsigned marker = Word(r, 0x6b5e);
+    unsigned marker = Word(r, CURL_PERIOD);
     if (marker < 1 || marker > 3) marker = 1;
     const int slip = (int)(Random() % 3) - 1;
     const int spin_slip = plan->shot.loft && Random() % marker == 0 ? slip : 0;
@@ -147,7 +150,8 @@ static void VerifyShot(const uint8_t *r)
 {
     if (!predicted.simulated || !KdcCpuShotOver(&seat, r, &moved)) return;
     const KdcCpuOutcome o = KdcCpuReadOutcome(r);
-    fprintf(stderr, "CPU plan: turn %u ability %u effect %u %s", turn, Word(r, 0xd9c4), Word(r, 0xd9c6),
+    fprintf(stderr, "CPU plan: turn %u ability %u effect %u %s", turn, Word(r, ABILITY),
+            Word(r, LAST_EFFECT),
             memcmp(&o, &predicted.outcome, sizeof(o)) ? "MISMATCH" : "MATCH");
     PrintOutcome("predicted", &predicted.outcome);
     PrintOutcome("played", &o);
@@ -160,7 +164,7 @@ void KdcCpuFrame(uint32_t *inputs)
     if (!difficulty) return;
     *inputs &= 0xfff; /* The physical second seat is CPU-owned. */
     const uint8_t *r = g_cpu.ram;
-    bool rolling = Match(r) && Word(r, 0xecf3) && !Word(r, 0xecf7);
+    bool rolling = Match(r) && Word(r, DICE_ROLLING) && !Word(r, DIE_2_RESULT);
     if (rolling) {
         if (!order_rolling) {
             order_rolling = true;
@@ -200,9 +204,9 @@ static void StartTurn(void)
 static void KeepHandicap(uint8_t *r)
 {
     unsigned level = KdcCpuHandicap(difficulty);
-    Put(r, 0xecfd, level); /* Power */
-    Put(r, 0xed01, level); /* Guide */
-    Put(r, 0xed05, level); /* Spin marker */
+    Put(r, POWER_LEVEL + PLAYER_2, level);
+    Put(r, GUIDE_LEVEL + PLAYER_2, level);
+    Put(r, SPIN_LEVEL + PLAYER_2, level);
 }
 
 static void Observe(CpuState *cpu, uint32_t pc)
@@ -210,27 +214,28 @@ static void Observe(CpuState *cpu, uint32_t pc)
     uint8_t *r = cpu->ram;
     pc &= 0x7fffff;
     if (KdcCpuPlanning()) {
-        if (pc == 0x01aa0e) KdcCpuPreviewObserve(r);
+        if (pc == KDC_SITE(KdcFlowPredictionLength)) KdcCpuPreviewObserve(r);
         return;
     }
     if (Match(r)) {
         switch (pc) {
-        case 0x00f48c: score_wait = 0; break;
-        case 0x03d495:
+        case KDC_SITE(KdcFlowHoleFinished): score_wait = 0; break;
+        case KDC_SITE(KdcFlowScorecardWait):
             /* The scorecard waits for the hole winner's controller, not P1.
              * Give the human two seconds to read a CPU win, then accept it. */
-            if (Word(r, 0x6b84) == 1 && ++score_wait >= 120) Put(r, 0x51, Word(r, 0x51) | 0x80);
+            if (Word(r, HOLE_WINNER) == 1 && ++score_wait >= 120)
+                Put(r, PAD_2_NOW, Word(r, PAD_2_NOW) | 0x80);
             break;
         /* $83:DD22 first draws the handicap grid; $83:DFC0 copies the
          * active player's column into play each turn. The CPU's column
          * shows, and plays under, its difficulty's settings. */
-        case 0x03dd22:
-        case 0x03dfc0: KeepHandicap(r); break;
+        case KDC_SITE(KdcFlowHandicapGrid):
+        case KDC_SITE(KdcFlowHandicapApply): KeepHandicap(r); break;
         }
     }
     if (!OwnTurn(r)) return;
-    if (pc == 0x01a619) { StartTurn(); return; }             /* Includes consecutive CPU turns. */
-    if (pc == 0x01a680) {
+    if (pc == KDC_SITE(KdcFlowTurnBegin)) { StartTurn(); return; } /* Also consecutive CPU turns. */
+    if (pc == KDC_SITE(KdcFlowAimFrame)) {
         if (seat.phase == KDC_SEAT_IDLE || seat.phase == KDC_SEAT_FLIGHT) StartTurn();
         if (seat.phase == KDC_SEAT_THINK && !seat.thought) {
             KdcOffscreenSetRom(g_rom, g_snes && g_snes->cart && g_snes->cart->type == CART_LOROM
@@ -245,7 +250,9 @@ void KdcCpuInitialize(void)
 {
     verify = Flag("KDC_CPU_PLAN_VERIFY");
     profile = Flag("KDC_CPU_PROFILE");
-    static const uint32_t sites[] = {0x81a619, 0x81aa0e, 0x80f48c, 0x83d495, 0x83dd22, 0x83dfc0};
+    static const uint32_t sites[] = {
+        AT(KdcFlowTurnBegin), AT(KdcFlowPredictionLength), AT(KdcFlowHoleFinished),
+        AT(KdcFlowScorecardWait), AT(KdcFlowHandicapGrid), AT(KdcFlowHandicapApply)};
     bool ok = true;
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) ok &= KdcFlowOn(sites[i], Observe);
     for (unsigned i = 0; i < KDC_CPU_SEAT_SITES; ++i) ok &= KdcFlowOn(kdc_cpu_seat_sites[i], Observe);

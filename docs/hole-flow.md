@@ -33,7 +33,7 @@ hole. After the eighth come the card with the total, the ceremony and the record
 
 ## State worth knowing
 
-- `TURN` is 0 or 1; `PLAYER_WORD` is twice that, the offset into words per player. `WAITING_INDEX` and `ACTIVE_PLAYER`
+- `TURN` is 0 or 1; `TURN_PLAYER` is twice that, the offset into words per player. `WAITING_INDEX` and `WAITING_PLAYER`
   are the same for the player who waits.
 - `PLAYER_SHOT_NUMBER` starts at 1 and counts up when a turn begins, so 2 in the cup means a hole in one.
 - `PLAYER_FELL_OUT`: bit 15 before the first shot, bit 0 after falling off.

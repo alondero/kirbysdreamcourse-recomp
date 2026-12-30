@@ -178,11 +178,13 @@ static void NearestTile(const PpuHdTileQuery *q, uint32_t pixels[1024])
                 ((c >> 5 & 31) * 255 / 31) << 8 | (c >> 10 & 31) * 255 / 31;
         }
 }
+/* The upload lists of src/decomp_status_bar.c, and the colors for them. */
+enum { PORTRAIT_UPLOADS = 0x849e07, PORTRAIT_COLORS = 0x94a849 };
 static void Ability(Canvas *c, int x, int y, unsigned ability)
 {
     if (!g_snes || !g_snes->cart || g_snes->cart->romImageSize != 0x100000 ||
         ability >= KDC_PRACTICE_ABILITIES) return;
-    unsigned script = 0x840000 | RomWord(0x849e07 + ability * 4);
+    unsigned script = 0x840000 | RomWord(PORTRAIT_UPLOADS + ability * 4);
     if (c->scale==4) {
         static uint32_t tiles[16][1024];
         static int cached=-1;
@@ -190,7 +192,7 @@ static void Ability(Canvas *c, int x, int y, unsigned ability)
         const uint64_t pack_revision = KdcHdPackRevision();
         if ((int)ability!=cached || pack_revision != cached_pack_revision) {
             PpuHdTileQuery q={.scale=4,.layer=4,.bpp=4};
-            for (unsigned k=1;k<16;++k) q.colors[k]=RomWord(0x94a849+k*2);
+            for (unsigned k=1;k<16;++k) q.colors[k]=RomWord(PORTRAIT_COLORS+k*2);
             for (unsigned i=0;i<16;++i) {
                 unsigned strip=script+((i/4)%2)*8;
                 unsigned source=RomWord(strip+3)|(RomByte(strip+5)<<16);
@@ -206,7 +208,7 @@ static void Ability(Canvas *c, int x, int y, unsigned ability)
     }
     uint32_t pal[16] = {0};
     for (unsigned i = 1; i < 16; ++i) {
-        unsigned color = RomWord(0x94a849 + i * 2);
+        unsigned color = RomWord(PORTRAIT_COLORS + i * 2);
         unsigned r = color & 31, g = (color >> 5) & 31, b = (color >> 10) & 31;
         pal[i] = 0xff000000u | ((r * 255 / 31) << 16) | ((g * 255 / 31) << 8) | (b * 255 / 31);
     }

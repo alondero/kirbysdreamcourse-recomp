@@ -6,18 +6,18 @@
 #include "decomp_math.h"
 
 #include "decomp_65816.h"
+#include "decomp_scene_memory.h"
+
+/* Bodies that this unit calls directly, for JslBody and JmlBody. */
+enum {
+    AT_MultiplySigned = AT(KdcHleMultiplySigned),
+};
 
 enum {
-    M7A = 0x211b, M7B = 0x211c,                  /* PPU multiplier: 16-bit, 8-bit */
-    MPYL = 0x2134, MPYM = 0x2135, MPYH = 0x2136,
-    WRMPYA = 0x4202, WRMPYB = 0x4203,            /* CPU multiplier and divider */
-    WRDIVL = 0x4204, WRDIVB = 0x4206,
-    RDDIVL = 0x4214, RDMPYL = 0x4216,
-
     RANDOM_STATE = 0x0079, RANDOM_SEED = 0x007b,
 
-    PRODUCT = 0x389e, PRODUCT_MID = 0x389f,      /* 32-bit result, by byte */
-    PRODUCT_HIGH = 0x38a0, PRODUCT_TOP = 0x38a1,
+    PRODUCT = 0x389e,      /* 32-bit result, by byte */
+    PRODUCT_HIGH = 0x38a0,
     FACTOR_A = 0x00b9, FACTOR_B = 0x00bb,        /* bank $00 */
 
     /* Direct page of Direction. */
@@ -29,8 +29,6 @@ enum {
     STREAM_ACTIVE = 0xab, STREAM_OUT = 0xad, STREAM_IN = 0xaf,
     STREAM_BUDGET = 0xb1, STREAM_STOP = 0xb3,
 };
-#define SINE_TABLE 0x80a5a2u
-#define COSINE_TABLE 0x80a656u
 #define ARCTANGENT_TABLE 0x80a928u
 
 /* $80:87DD. A = a random byte. The seed is a multiplicative generator, seed =
@@ -370,7 +368,7 @@ static RecompReturn MultiplySigned(CpuState *cpu) {
 /* $80:A367. A unsigned, X signed: undo the sign A was given. */
 static RecompReturn MultiplyMixed(CpuState *cpu) {
     Pha(cpu, 0xa367);
-    GUEST_CALL(JslBody(cpu, 0xa368, 0x80, MultiplySigned));
+    GUEST_CALL(JslBody(cpu, 0xa368, MultiplySigned));
     Pla(cpu, 0xa36c);
     if (!Bpl(cpu, 0xa36d)) {
         Txa(cpu, 0xa36f);

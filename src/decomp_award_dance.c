@@ -17,9 +17,10 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_LOOPS = 0x631c, TASK_LOOPS_A = 0x639c,
-    TASK_RETURN_PC = 0x641c, TASK_RETURN_BANK = 0x649c, AWARD_DANCE_STATE = 0x698a,
+    /* Direct page and task words. */
+    DP_TASK_ENTRY = 0xde, DP_TASK_ENTRY_BANK = 0xe0,
+    DANCER_POSE = TASK_WORD_A,      /* picture * $100 + facing */
+    DANCER_PLAYER = TASK_WORD_B,    /* 0 or 2 */
 
     /* Values. */
     FACING_FRONT = 0xe, SLEEP_LONG = 0x7fff, DANCE_OVER = 0xffff,
@@ -32,76 +33,76 @@ static RecompReturn DanceHopAndWalk(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Ready, facing the player. */
     LdaImm(cpu, 0xdffe, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe001, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe001, AwardPoseReady));
     SLEEP(0xe005, 15);
     /* A high hop on the spot. */
     TASK_MOVE(0xe00c, 0x40, 0, 7, -0xec);
     LdaImm(cpu, 0xe015, 0x300);
-    GUEST_CALL(JslBody(cpu, 0xe018, 0x85, AwardPoseGesture));
+    GUEST_CALL(JslBody(cpu, 0xe018, AwardPoseGesture));
     SLEEP(0xe01c, 15);
     /* Land. */
     TASK_HALT(0xe023);
-    GUEST_CALL(JslBody(cpu, 0xe026, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe026, AwardPoseLand));
     SLEEP(0xe02a, 3);
     /* Roll to the left in an arc. */
     TASK_MOVE_PULLED(0xe031, 0x48, 0, 4, 0, 0xc0, 0x42);
     LdaImm(cpu, 0xe03d, 0xa);
-    GUEST_CALL(JslBody(cpu, 0xe040, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe040, AwardPoseRollFacing));
     SLEEP(0xe044, 7);
     LdaImm(cpu, 0xe04b, 0x10a);
-    GUEST_CALL(JslBody(cpu, 0xe04e, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe04e, AwardPoseRollFacing));
     SLEEP(0xe052, 3);
     LdaImm(cpu, 0xe059, 0x20a);
-    GUEST_CALL(JslBody(cpu, 0xe05c, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe05c, AwardPoseRollFacing));
     SLEEP(0xe060, 3);
     LdaImm(cpu, 0xe067, 0x30a);
-    GUEST_CALL(JslBody(cpu, 0xe06a, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe06a, AwardPoseRollFacing));
     SLEEP(0xe06e, 3);
     LdaImm(cpu, 0xe075, 0x40a);
-    GUEST_CALL(JslBody(cpu, 0xe078, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe078, AwardPoseRollFacing));
     SLEEP(0xe07c, 3);
     LdaImm(cpu, 0xe083, 0x50a);
-    GUEST_CALL(JslBody(cpu, 0xe086, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe086, AwardPoseRollFacing));
     SLEEP(0xe08a, 7);
     /* Land and stand. */
     TASK_HALT(0xe091);
-    GUEST_CALL(JslBody(cpu, 0xe094, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe094, AwardPoseLand));
     SLEEP(0xe098, 5);
-    GUEST_CALL(JslBody(cpu, 0xe09f, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe09f, AwardPoseStand));
     SLEEP(0xe0a3, 14);
     /* Walk back to the right, six pictures. */
     TASK_DRIFT(0xe0aa, 0x88, 0);
     LdaImm(cpu, 0xe0b1, 0x101);
-    GUEST_CALL(JslBody(cpu, 0xe0b4, 0x85, AwardPoseWalk));
+    GUEST_CALL(JslBody(cpu, 0xe0b4, AwardPoseWalk));
     SLEEP(0xe0b8, 7);
     LdaImm(cpu, 0xe0bf, 0x201);
-    GUEST_CALL(JslBody(cpu, 0xe0c2, 0x85, AwardPoseWalk));
+    GUEST_CALL(JslBody(cpu, 0xe0c2, AwardPoseWalk));
     SLEEP(0xe0c6, 8);
     LdaImm(cpu, 0xe0cd, 0x301);
-    GUEST_CALL(JslBody(cpu, 0xe0d0, 0x85, AwardPoseWalk));
+    GUEST_CALL(JslBody(cpu, 0xe0d0, AwardPoseWalk));
     SLEEP(0xe0d4, 7);
     LdaImm(cpu, 0xe0db, 0x401);
-    GUEST_CALL(JslBody(cpu, 0xe0de, 0x85, AwardPoseWalk));
+    GUEST_CALL(JslBody(cpu, 0xe0de, AwardPoseWalk));
     SLEEP(0xe0e2, 7);
     LdaImm(cpu, 0xe0e9, 0x501);
-    GUEST_CALL(JslBody(cpu, 0xe0ec, 0x85, AwardPoseWalk));
+    GUEST_CALL(JslBody(cpu, 0xe0ec, AwardPoseWalk));
     SLEEP(0xe0f0, 8);
     LdaImm(cpu, 0xe0f7, 0x601);
-    GUEST_CALL(JslBody(cpu, 0xe0fa, 0x85, AwardPoseWalk));
+    GUEST_CALL(JslBody(cpu, 0xe0fa, AwardPoseWalk));
     SLEEP(0xe0fe, 7);
     /* Stop, squash and stand. */
     TASK_DRIFT(0xe105, 0, 0);
-    GUEST_CALL(JslBody(cpu, 0xe10c, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe10c, AwardPoseLand));
     SLEEP(0xe110, 15);
     LdaImm(cpu, 0xe117, 0);
-    GUEST_CALL(JslBody(cpu, 0xe11a, 0x85, AwardPoseGesture));
+    GUEST_CALL(JslBody(cpu, 0xe11a, AwardPoseGesture));
     SLEEP(0xe11e, 22);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe125, TASK_RETURN_PC);
-    StaDp(cpu, 0xe128, 0xde);
+    StaDp(cpu, 0xe128, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe12a, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe12d, 0xe0);
-    return JmlAway(cpu, 0xe12f, 0x1ede);
+    StaDp(cpu, 0xe12d, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe12f, TASK_ENTRY);
     }
 }
 
@@ -111,31 +112,31 @@ static RecompReturn DanceSpinHighLead(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Ready, facing the player. */
     LdaImm(cpu, 0xe132, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe135, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe135, AwardPoseReady));
     SLEEP(0xe139, 15);
     /* A high hop on the spot. */
     TASK_MOVE(0xe140, 0x40, 0, 7, -0xe2);
     LdaImm(cpu, 0xe149, 0);
-    GUEST_CALL(JslBody(cpu, 0xe14c, 0x85, AwardPoseGesture));
+    GUEST_CALL(JslBody(cpu, 0xe14c, AwardPoseGesture));
     SLEEP(0xe150, 15);
     /* Land. */
     TASK_HALT(0xe157);
-    GUEST_CALL(JslBody(cpu, 0xe15a, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe15a, AwardPoseLand));
     SLEEP(0xe15e, 15);
     /* The long jump: rises slowly for 32 frames and falls for as long. */
     TASK_MOVE_PULLED(0xe165, 0x40, 0, 4, 0, 0xc0, 0x22);
     for (;;) {
         /* One turn in eight steps of four frames, twice. */
-        SetAbsY(cpu, 0xe171, TASK_WORD_A, FACING_FRONT);
+        SetAbsY(cpu, 0xe171, DANCER_POSE, FACING_FRONT);
         SetAbsY(cpu, 0xe177, TASK_LOOPS, 8);
         for (;;) {
-            LdaAbsY(cpu, 0xe17d, TASK_WORD_A);
+            LdaAbsY(cpu, 0xe17d, DANCER_POSE);
             DecA(cpu, 0xe180);
             DecA(cpu, 0xe181);
             AndImm(cpu, 0xe182, 0xf);
-            StaAbsY(cpu, 0xe185, TASK_WORD_A);
+            StaAbsY(cpu, 0xe185, DANCER_POSE);
             OraImm(cpu, 0xe188, 0);
-            GUEST_CALL(JslBody(cpu, 0xe18b, 0x85, AwardPoseArmsUp));
+            GUEST_CALL(JslBody(cpu, 0xe18b, AwardPoseArmsUp));
             SLEEP(0xe18f, 3);
             DecTask(cpu, 0xe196, TASK_LOOPS);
             if (Beq(cpu, 0xe19a)) break;
@@ -149,16 +150,16 @@ static RecompReturn DanceSpinHighLead(CpuState *cpu) {
     }
     /* Land and stand. */
     TASK_HALT(0xe1b3);
-    GUEST_CALL(JslBody(cpu, 0xe1b6, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe1b6, AwardPoseLand));
     SLEEP(0xe1ba, 31);
-    GUEST_CALL(JslBody(cpu, 0xe1c1, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe1c1, AwardPoseStand));
     SLEEP(0xe1c5, 33);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe1cc, TASK_RETURN_PC);
-    StaDp(cpu, 0xe1cf, 0xde);
+    StaDp(cpu, 0xe1cf, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe1d1, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe1d4, 0xe0);
-    return JmlAway(cpu, 0xe1d6, 0x1ede);
+    StaDp(cpu, 0xe1d4, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe1d6, TASK_ENTRY);
     }
 }
 
@@ -169,18 +170,18 @@ static RecompReturn DanceSpinHighLeft(CpuState *cpu) {
     /* Ready, behind the middle dancer. */
     SetAbsY(cpu, 0xe1d9, TASK_SPRITE_BUCKET, 4);
     LdaImm(cpu, 0xe1df, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe1e2, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe1e2, AwardPoseReady));
     SLEEP(0xe1e6, 15);
     TASK_HALT(0xe1ed);
     /* Run to the right, a new picture every two frames. */
     TASK_DRIFT(0xe1f0, 0x140, 0);
-    SetAbsY(cpu, 0xe1f7, TASK_WORD_A, 3);
+    SetAbsY(cpu, 0xe1f7, DANCER_POSE, 3);
     SetAbsY(cpu, 0xe1fd, TASK_LOOPS, 6);
     for (;;) {
-        LdaAbsY(cpu, 0xe203, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe203, DANCER_POSE);
         AddImm(cpu, 0xe206, 0x100);
-        StaAbsY(cpu, 0xe20a, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xe20d, 0x85, AwardPoseWalk));
+        StaAbsY(cpu, 0xe20a, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xe20d, AwardPoseWalk));
         SLEEP(0xe211, 1);
         DecTask(cpu, 0xe218, TASK_LOOPS);
         if (Beq(cpu, 0xe21c)) break;
@@ -189,23 +190,23 @@ static RecompReturn DanceSpinHighLeft(CpuState *cpu) {
     /* Stop and crouch, with a rolling picture in between. */
     TASK_DRIFT(0xe221, 0, 0);
     LdaImm(cpu, 0xe228, 2);
-    GUEST_CALL(JslBody(cpu, 0xe22b, 0x85, AwardPoseCrouch));
+    GUEST_CALL(JslBody(cpu, 0xe22b, AwardPoseCrouch));
     SLEEP(0xe22f, 7);
     LdaImm(cpu, 0xe236, 0x602);
-    GUEST_CALL(JslBody(cpu, 0xe239, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe239, AwardPoseRollFacing));
     SLEEP(0xe23d, 7);
     LdaImm(cpu, 0xe244, 2);
-    GUEST_CALL(JslBody(cpu, 0xe247, 0x85, AwardPoseCrouch));
+    GUEST_CALL(JslBody(cpu, 0xe247, AwardPoseCrouch));
     SLEEP(0xe24b, 47);
     /* Walk back to the left. */
     TASK_DRIFT(0xe252, -0x90, 0);
-    SetAbsY(cpu, 0xe259, TASK_WORD_A, 1);
+    SetAbsY(cpu, 0xe259, DANCER_POSE, 1);
     SetAbsY(cpu, 0xe25f, TASK_LOOPS, 6);
     for (;;) {
-        LdaAbsY(cpu, 0xe265, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe265, DANCER_POSE);
         AddImm(cpu, 0xe268, 0x100);
-        StaAbsY(cpu, 0xe26c, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xe26f, 0x85, AwardPoseWalk));
+        StaAbsY(cpu, 0xe26c, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xe26f, AwardPoseWalk));
         SLEEP(0xe273, 3);
         DecTask(cpu, 0xe27a, TASK_LOOPS);
         if (Beq(cpu, 0xe27e)) break;
@@ -213,16 +214,16 @@ static RecompReturn DanceSpinHighLeft(CpuState *cpu) {
     }
     /* Stop, squash and stand. */
     TASK_DRIFT(0xe283, 0, 0);
-    GUEST_CALL(JslBody(cpu, 0xe28a, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe28a, AwardPoseLand));
     SLEEP(0xe28e, 27);
-    GUEST_CALL(JslBody(cpu, 0xe295, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe295, AwardPoseStand));
     SLEEP(0xe299, 33);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe2a0, TASK_RETURN_PC);
-    StaDp(cpu, 0xe2a3, 0xde);
+    StaDp(cpu, 0xe2a3, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe2a5, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe2a8, 0xe0);
-    return JmlAway(cpu, 0xe2aa, 0x1ede);
+    StaDp(cpu, 0xe2a8, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe2aa, TASK_ENTRY);
     }
 }
 
@@ -233,18 +234,18 @@ static RecompReturn DanceSpinHighRight(CpuState *cpu) {
     /* Ready, behind the middle dancer. */
     SetAbsY(cpu, 0xe2ad, TASK_SPRITE_BUCKET, 4);
     LdaImm(cpu, 0xe2b3, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe2b6, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe2b6, AwardPoseReady));
     SLEEP(0xe2ba, 15);
     TASK_HALT(0xe2c1);
     /* Run to the left, a new picture every two frames. */
     TASK_DRIFT(0xe2c4, -0x140, 0);
-    SetAbsY(cpu, 0xe2cb, TASK_WORD_A, 1);
+    SetAbsY(cpu, 0xe2cb, DANCER_POSE, 1);
     SetAbsY(cpu, 0xe2d1, TASK_LOOPS, 6);
     for (;;) {
-        LdaAbsY(cpu, 0xe2d7, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe2d7, DANCER_POSE);
         AddImm(cpu, 0xe2da, 0x100);
-        StaAbsY(cpu, 0xe2de, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xe2e1, 0x85, AwardPoseWalk));
+        StaAbsY(cpu, 0xe2de, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xe2e1, AwardPoseWalk));
         SLEEP(0xe2e5, 1);
         DecTask(cpu, 0xe2ec, TASK_LOOPS);
         if (Beq(cpu, 0xe2f0)) break;
@@ -253,23 +254,23 @@ static RecompReturn DanceSpinHighRight(CpuState *cpu) {
     /* Stop and crouch, with a rolling picture in between. */
     TASK_DRIFT(0xe2f5, 0, 0);
     LdaImm(cpu, 0xe2fc, 0xa);
-    GUEST_CALL(JslBody(cpu, 0xe2ff, 0x85, AwardPoseCrouch));
+    GUEST_CALL(JslBody(cpu, 0xe2ff, AwardPoseCrouch));
     SLEEP(0xe303, 7);
     LdaImm(cpu, 0xe30a, 0x60a);
-    GUEST_CALL(JslBody(cpu, 0xe30d, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe30d, AwardPoseRollFacing));
     SLEEP(0xe311, 7);
     LdaImm(cpu, 0xe318, 0xa);
-    GUEST_CALL(JslBody(cpu, 0xe31b, 0x85, AwardPoseCrouch));
+    GUEST_CALL(JslBody(cpu, 0xe31b, AwardPoseCrouch));
     SLEEP(0xe31f, 47);
     /* Walk back to the right. */
     TASK_DRIFT(0xe326, 0x90, 0);
-    SetAbsY(cpu, 0xe32d, TASK_WORD_A, 3);
+    SetAbsY(cpu, 0xe32d, DANCER_POSE, 3);
     SetAbsY(cpu, 0xe333, TASK_LOOPS, 6);
     for (;;) {
-        LdaAbsY(cpu, 0xe339, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe339, DANCER_POSE);
         AddImm(cpu, 0xe33c, 0x100);
-        StaAbsY(cpu, 0xe340, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xe343, 0x85, AwardPoseWalk));
+        StaAbsY(cpu, 0xe340, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xe343, AwardPoseWalk));
         SLEEP(0xe347, 3);
         DecTask(cpu, 0xe34e, TASK_LOOPS);
         if (Beq(cpu, 0xe352)) break;
@@ -277,16 +278,16 @@ static RecompReturn DanceSpinHighRight(CpuState *cpu) {
     }
     /* Stop, squash and stand. */
     TASK_DRIFT(0xe357, 0, 0);
-    GUEST_CALL(JslBody(cpu, 0xe35e, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe35e, AwardPoseLand));
     SLEEP(0xe362, 27);
-    GUEST_CALL(JslBody(cpu, 0xe369, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe369, AwardPoseStand));
     SLEEP(0xe36d, 33);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe374, TASK_RETURN_PC);
-    StaDp(cpu, 0xe377, 0xde);
+    StaDp(cpu, 0xe377, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe379, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe37c, 0xe0);
-    return JmlAway(cpu, 0xe37e, 0x1ede);
+    StaDp(cpu, 0xe37c, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe37e, TASK_ENTRY);
     }
 }
 
@@ -297,53 +298,53 @@ static RecompReturn DanceSwapLead(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Ready, facing the player. */
     LdaImm(cpu, 0xe381, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe384, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe384, AwardPoseReady));
     SLEEP(0xe388, 15);
     /* A high hop on the spot. */
     TASK_MOVE(0xe38f, 0x40, 0, 7, -0xec);
-    GUEST_CALL(JslBody(cpu, 0xe398, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe398, AwardPoseStand));
     SLEEP(0xe39c, 15);
     /* Land. */
     TASK_HALT(0xe3a3);
-    GUEST_CALL(JslBody(cpu, 0xe3a6, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe3a6, AwardPoseLand));
     SLEEP(0xe3aa, 3);
     /* A somersault straight up: roll through six pictures. */
     TASK_MOVE_PULLED(0xe3b1, 0x40, 0, 4, 0, 0xc0, 0x44);
-    SetAbsY(cpu, 0xe3bd, TASK_WORD_A, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe3c3, 0x85, AwardPoseRollFacing));
+    SetAbsY(cpu, 0xe3bd, DANCER_POSE, FACING_FRONT);
+    GUEST_CALL(JslBody(cpu, 0xe3c3, AwardPoseRollFacing));
     SLEEP(0xe3c7, 7);
     SetAbsY(cpu, 0xe3ce, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xe3d4, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe3d4, DANCER_POSE);
         AddImm(cpu, 0xe3d7, 0x100);
-        StaAbsY(cpu, 0xe3db, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xe3de, 0x85, AwardPoseRollFacing));
+        StaAbsY(cpu, 0xe3db, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xe3de, AwardPoseRollFacing));
         SLEEP(0xe3e2, 3);
         DecTask(cpu, 0xe3e9, TASK_LOOPS);
         if (Beq(cpu, 0xe3ed)) break;
         JmpAbs(cpu, 0xe3ef);
     }
     LdaImm(cpu, 0xe3f2, 0x50e);
-    GUEST_CALL(JslBody(cpu, 0xe3f5, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe3f5, AwardPoseRollFacing));
     SLEEP(0xe3f9, 7);
     /* Land, and be ready again. */
     TASK_HALT(0xe400);
-    GUEST_CALL(JslBody(cpu, 0xe403, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe403, AwardPoseLand));
     SLEEP(0xe407, 5);
     LdaImm(cpu, 0xe40e, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe411, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe411, AwardPoseReady));
     SLEEP(0xe415, 14);
     /* Slowly up and down again while he turns round once. */
     TASK_MOVE(0xe41c, 0x40, 0, 4, -0x29);
-    SetAbsY(cpu, 0xe425, TASK_WORD_A, 0xc);
+    SetAbsY(cpu, 0xe425, DANCER_POSE, 0xc);
     SetAbsY(cpu, 0xe42b, TASK_LOOPS, 8);
     for (;;) {
-        LdaAbsY(cpu, 0xe431, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe431, DANCER_POSE);
         IncA(cpu, 0xe434);
         IncA(cpu, 0xe435);
         AndImm(cpu, 0xe436, 0xff0f);
-        StaAbsY(cpu, 0xe439, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xe43c, 0x85, AwardPoseRollFacing));
+        StaAbsY(cpu, 0xe439, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xe43c, AwardPoseRollFacing));
         SLEEP(0xe440, 5);
         DecTask(cpu, 0xe447, TASK_LOOPS);
         if (Beq(cpu, 0xe44b)) break;
@@ -351,19 +352,19 @@ static RecompReturn DanceSwapLead(CpuState *cpu) {
     }
     /* Land and stand. */
     LdaImm(cpu, 0xe450, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe453, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe453, AwardPoseRollFacing));
     SLEEP(0xe457, 1);
     TASK_MOVE(0xe45e, 0, 0, 0, 0);
-    GUEST_CALL(JslBody(cpu, 0xe467, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe467, AwardPoseLand));
     SLEEP(0xe46b, 15);
-    GUEST_CALL(JslBody(cpu, 0xe472, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe472, AwardPoseStand));
     SLEEP(0xe476, 22);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe47d, TASK_RETURN_PC);
-    StaDp(cpu, 0xe480, 0xde);
+    StaDp(cpu, 0xe480, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe482, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe485, 0xe0);
-    return JmlAway(cpu, 0xe487, 0x1ede);
+    StaDp(cpu, 0xe485, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe487, TASK_ENTRY);
     }
 }
 
@@ -374,71 +375,71 @@ static RecompReturn DanceSwapLeft(CpuState *cpu) {
     /* Ready, in front of the right dancer. */
     SetAbsY(cpu, 0xe48a, TASK_SPRITE_BUCKET, 4);
     LdaImm(cpu, 0xe490, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe493, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe493, AwardPoseReady));
     SLEEP(0xe497, 15);
     /* A high hop on the spot. */
     TASK_MOVE(0xe49e, 0x40, 0, 7, -0xec);
-    GUEST_CALL(JslBody(cpu, 0xe4a7, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe4a7, AwardPoseStand));
     SLEEP(0xe4ab, 15);
     /* Land. */
     TASK_HALT(0xe4b2);
-    GUEST_CALL(JslBody(cpu, 0xe4b5, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe4b5, AwardPoseLand));
     SLEEP(0xe4b9, 3);
     /* Roll to the right in a high arc. */
     TASK_MOVE_PULLED(0xe4c0, 0x2f, 0, 4, 0, 0xc0, 0x3f);
-    SetAbsY(cpu, 0xe4cc, TASK_WORD_A, 2);
-    GUEST_CALL(JslBody(cpu, 0xe4d2, 0x85, AwardPoseRollFacing));
+    SetAbsY(cpu, 0xe4cc, DANCER_POSE, 2);
+    GUEST_CALL(JslBody(cpu, 0xe4d2, AwardPoseRollFacing));
     SLEEP(0xe4d6, 7);
     SetAbsY(cpu, 0xe4dd, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xe4e3, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe4e3, DANCER_POSE);
         AddImm(cpu, 0xe4e6, 0x100);
-        StaAbsY(cpu, 0xe4ea, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xe4ed, 0x85, AwardPoseRollFacing));
+        StaAbsY(cpu, 0xe4ea, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xe4ed, AwardPoseRollFacing));
         SLEEP(0xe4f1, 3);
         DecTask(cpu, 0xe4f8, TASK_LOOPS);
         if (Beq(cpu, 0xe4fc)) break;
         JmpAbs(cpu, 0xe4fe);
     }
     LdaImm(cpu, 0xe501, 0x502);
-    GUEST_CALL(JslBody(cpu, 0xe504, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe504, AwardPoseRollFacing));
     SLEEP(0xe508, 7);
     /* Land, and be ready again. */
     TASK_HALT(0xe50f);
-    GUEST_CALL(JslBody(cpu, 0xe512, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe512, AwardPoseLand));
     SLEEP(0xe516, 5);
     LdaImm(cpu, 0xe51d, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe520, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe520, AwardPoseReady));
     SLEEP(0xe524, 14);
     /* Turn round once, rolled up, in eight steps. */
     TASK_DRIFT(0xe52b, 0, 0);
-    SetAbsY(cpu, 0xe532, TASK_WORD_A, 0x60c);
+    SetAbsY(cpu, 0xe532, DANCER_POSE, 0x60c);
     SetAbsY(cpu, 0xe538, TASK_LOOPS, 8);
     for (;;) {
-        LdaAbsY(cpu, 0xe53e, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe53e, DANCER_POSE);
         IncA(cpu, 0xe541);
         IncA(cpu, 0xe542);
         AndImm(cpu, 0xe543, 0xff0f);
-        StaAbsY(cpu, 0xe546, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xe549, 0x85, AwardPoseRollFacing));
+        StaAbsY(cpu, 0xe546, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xe549, AwardPoseRollFacing));
         SLEEP(0xe54d, 5);
         DecTask(cpu, 0xe554, TASK_LOOPS);
         if (Beq(cpu, 0xe558)) break;
         JmpAbs(cpu, 0xe55a);
     }
     /* Squash and stand. */
-    GUEST_CALL(JslBody(cpu, 0xe55d, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe55d, AwardPoseLand));
     SLEEP(0xe561, 1);
     TASK_DRIFT(0xe568, 0, 0);
     SLEEP(0xe56f, 15);
-    GUEST_CALL(JslBody(cpu, 0xe576, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe576, AwardPoseStand));
     SLEEP(0xe57a, 22);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe581, TASK_RETURN_PC);
-    StaDp(cpu, 0xe584, 0xde);
+    StaDp(cpu, 0xe584, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe586, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe589, 0xe0);
-    return JmlAway(cpu, 0xe58b, 0x1ede);
+    StaDp(cpu, 0xe589, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe58b, TASK_ENTRY);
     }
 }
 
@@ -449,73 +450,73 @@ static RecompReturn DanceSwapRight(CpuState *cpu) {
     /* Ready, behind the left dancer. */
     SetAbsY(cpu, 0xe58e, TASK_SPRITE_BUCKET, 5);
     LdaImm(cpu, 0xe594, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe597, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe597, AwardPoseReady));
     SLEEP(0xe59b, 15);
     /* A high hop on the spot. */
     TASK_MOVE(0xe5a2, 0x40, 0, 7, -0xec);
-    GUEST_CALL(JslBody(cpu, 0xe5ab, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe5ab, AwardPoseStand));
     SLEEP(0xe5af, 15);
     /* Land. */
     TASK_HALT(0xe5b6);
-    GUEST_CALL(JslBody(cpu, 0xe5b9, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe5b9, AwardPoseLand));
     SLEEP(0xe5bd, 3);
     /* Roll to the left in a high arc. */
     TASK_MOVE_PULLED(0xe5c4, 0x50, 0, 4, 0, 0xc0, 0x3f);
-    SetAbsY(cpu, 0xe5d0, TASK_WORD_A, 0xa);
-    GUEST_CALL(JslBody(cpu, 0xe5d6, 0x85, AwardPoseRollFacing));
+    SetAbsY(cpu, 0xe5d0, DANCER_POSE, 0xa);
+    GUEST_CALL(JslBody(cpu, 0xe5d6, AwardPoseRollFacing));
     SLEEP(0xe5da, 7);
     SetAbsY(cpu, 0xe5e1, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xe5e7, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe5e7, DANCER_POSE);
         AddImm(cpu, 0xe5ea, 0x100);
-        StaAbsY(cpu, 0xe5ee, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xe5f1, 0x85, AwardPoseRollFacing));
+        StaAbsY(cpu, 0xe5ee, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xe5f1, AwardPoseRollFacing));
         SLEEP(0xe5f5, 3);
         DecTask(cpu, 0xe5fc, TASK_LOOPS);
         if (Beq(cpu, 0xe600)) break;
         JmpAbs(cpu, 0xe602);
     }
     LdaImm(cpu, 0xe605, 0x50a);
-    GUEST_CALL(JslBody(cpu, 0xe608, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe608, AwardPoseRollFacing));
     SLEEP(0xe60c, 7);
     /* Land, and be ready again. */
     TASK_HALT(0xe613);
     LdaImm(cpu, 0xe616, 0x60a);
-    GUEST_CALL(JslBody(cpu, 0xe619, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe619, AwardPoseRollFacing));
     SLEEP(0xe61d, 5);
     LdaImm(cpu, 0xe624, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe627, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe627, AwardPoseReady));
     SLEEP(0xe62b, 14);
     /* Turn round once the other way. */
     TASK_DRIFT(0xe632, 0, 0);
-    SetAbsY(cpu, 0xe639, TASK_WORD_A, 0);
+    SetAbsY(cpu, 0xe639, DANCER_POSE, 0);
     SetAbsY(cpu, 0xe63f, TASK_LOOPS, 8);
     for (;;) {
-        LdaAbsY(cpu, 0xe645, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe645, DANCER_POSE);
         DecA(cpu, 0xe648);
         DecA(cpu, 0xe649);
         AndImm(cpu, 0xe64a, 0xf);
-        StaAbsY(cpu, 0xe64d, TASK_WORD_A);
+        StaAbsY(cpu, 0xe64d, DANCER_POSE);
         OraImm(cpu, 0xe650, 0x600);
-        GUEST_CALL(JslBody(cpu, 0xe653, 0x85, AwardPoseRollFacing));
+        GUEST_CALL(JslBody(cpu, 0xe653, AwardPoseRollFacing));
         SLEEP(0xe657, 5);
         DecTask(cpu, 0xe65e, TASK_LOOPS);
         if (Beq(cpu, 0xe662)) break;
         JmpAbs(cpu, 0xe664);
     }
     /* Squash and stand. */
-    GUEST_CALL(JslBody(cpu, 0xe667, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe667, AwardPoseLand));
     SLEEP(0xe66b, 1);
     TASK_DRIFT(0xe672, 0, 0);
     SLEEP(0xe679, 15);
-    GUEST_CALL(JslBody(cpu, 0xe680, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe680, AwardPoseStand));
     SLEEP(0xe684, 22);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe68b, TASK_RETURN_PC);
-    StaDp(cpu, 0xe68e, 0xde);
+    StaDp(cpu, 0xe68e, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe690, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe693, 0xe0);
-    return JmlAway(cpu, 0xe695, 0x1ede);
+    StaDp(cpu, 0xe693, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe695, TASK_ENTRY);
     }
 }
 
@@ -536,10 +537,10 @@ static RecompReturn DanceHopAndWalkShadow(CpuState *cpu) {
     SLEEP(0xe6d0, 38);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe6d7, TASK_RETURN_PC);
-    StaDp(cpu, 0xe6da, 0xde);
+    StaDp(cpu, 0xe6da, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe6dc, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe6df, 0xe0);
-    return JmlAway(cpu, 0xe6e1, 0x1ede);
+    StaDp(cpu, 0xe6df, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe6e1, TASK_ENTRY);
     }
 }
 
@@ -550,10 +551,10 @@ static RecompReturn DanceSpinHighLeadShadow(CpuState *cpu) {
     SLEEP(0xe6e4, 176);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe6eb, TASK_RETURN_PC);
-    StaDp(cpu, 0xe6ee, 0xde);
+    StaDp(cpu, 0xe6ee, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe6f0, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe6f3, 0xe0);
-    return JmlAway(cpu, 0xe6f5, 0x1ede);
+    StaDp(cpu, 0xe6f3, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe6f5, TASK_ENTRY);
     }
 }
 
@@ -574,10 +575,10 @@ static RecompReturn DanceSpinHighLeftShadow(CpuState *cpu) {
     SLEEP(0xe730, 61);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe737, TASK_RETURN_PC);
-    StaDp(cpu, 0xe73a, 0xde);
+    StaDp(cpu, 0xe73a, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe73c, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe73f, 0xe0);
-    return JmlAway(cpu, 0xe741, 0x1ede);
+    StaDp(cpu, 0xe73f, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe741, TASK_ENTRY);
     }
 }
 
@@ -598,10 +599,10 @@ static RecompReturn DanceSpinHighRightShadow(CpuState *cpu) {
     SLEEP(0xe77c, 61);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe783, TASK_RETURN_PC);
-    StaDp(cpu, 0xe786, 0xde);
+    StaDp(cpu, 0xe786, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe788, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe78b, 0xe0);
-    return JmlAway(cpu, 0xe78d, 0x1ede);
+    StaDp(cpu, 0xe78b, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe78d, TASK_ENTRY);
     }
 }
 
@@ -617,10 +618,10 @@ static RecompReturn DanceSwapLeadShadow(CpuState *cpu) {
     SLEEP(0xe7ac, 38);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe7b3, TASK_RETURN_PC);
-    StaDp(cpu, 0xe7b6, 0xde);
+    StaDp(cpu, 0xe7b6, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe7b8, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe7bb, 0xe0);
-    return JmlAway(cpu, 0xe7bd, 0x1ede);
+    StaDp(cpu, 0xe7bb, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe7bd, TASK_ENTRY);
     }
 }
 
@@ -636,10 +637,10 @@ static RecompReturn DanceSwapLeftShadow(CpuState *cpu) {
     SLEEP(0xe7dc, 109);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe7e3, TASK_RETURN_PC);
-    StaDp(cpu, 0xe7e6, 0xde);
+    StaDp(cpu, 0xe7e6, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe7e8, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe7eb, 0xe0);
-    return JmlAway(cpu, 0xe7ed, 0x1ede);
+    StaDp(cpu, 0xe7eb, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe7ed, TASK_ENTRY);
     }
 }
 
@@ -655,10 +656,10 @@ static RecompReturn DanceSwapRightShadow(CpuState *cpu) {
     SLEEP(0xe80c, 109);
     /* Return to the ceremony, which goes on with the finale. */
     LdaAbsY(cpu, 0xe813, TASK_RETURN_PC);
-    StaDp(cpu, 0xe816, 0xde);
+    StaDp(cpu, 0xe816, DP_TASK_ENTRY);
     LdaAbsY(cpu, 0xe818, TASK_RETURN_BANK);
-    StaDp(cpu, 0xe81b, 0xe0);
-    return JmlAway(cpu, 0xe81d, 0x1ede);
+    StaDp(cpu, 0xe81b, DP_TASK_ENTRY_BANK);
+    return JmlAway(cpu, 0xe81d, TASK_ENTRY);
     }
 }
 
@@ -667,59 +668,59 @@ static RecompReturn DanceSwapRightShadow(CpuState *cpu) {
 static RecompReturn FinaleTwoHops(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Squash, then the first hop to the upper right. */
-    GUEST_CALL(JslBody(cpu, 0xe820, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe820, AwardPoseLand));
     SLEEP(0xe824, 7);
     TASK_MOVE_PULLED(0xe82b, 0x30, 0, 3, 0, 0xc0, 0x40);
     LdaImm(cpu, 0xe837, 0x40c);
-    GUEST_CALL(JslBody(cpu, 0xe83a, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe83a, AwardPoseRollFacing));
     SLEEP(0xe83e, 10);
     LdaImm(cpu, 0xe845, 0x30c);
-    GUEST_CALL(JslBody(cpu, 0xe848, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe848, AwardPoseRollFacing));
     SLEEP(0xe84c, 10);
     /* Touch the ground. */
     TASK_HALT(0xe853);
     LdaImm(cpu, 0xe856, 0x20c);
-    GUEST_CALL(JslBody(cpu, 0xe859, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe859, AwardPoseRollFacing));
     SLEEP(0xe85d, 7);
     /* The second hop. */
     TASK_MOVE_PULLED(0xe864, 0x30, 0, 3, 0, 0xc0, 0x40);
     LdaImm(cpu, 0xe870, 0x10c);
-    GUEST_CALL(JslBody(cpu, 0xe873, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe873, AwardPoseRollFacing));
     SLEEP(0xe877, 10);
     LdaImm(cpu, 0xe87e, 0xc);
-    GUEST_CALL(JslBody(cpu, 0xe881, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe881, AwardPoseRollFacing));
     SLEEP(0xe885, 10);
     /* Land and stand. */
     TASK_HALT(0xe88c);
-    GUEST_CALL(JslBody(cpu, 0xe88f, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe88f, AwardPoseLand));
     SLEEP(0xe893, 15);
-    GUEST_CALL(JslBody(cpu, 0xe89a, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe89a, AwardPoseStand));
     SLEEP(0xe89e, 23);
     /* The long jump back to the left. */
     TASK_MOVE_PULLED(0xe8a5, 0x4d, 0, 3, 0, 0xc0, 0x1f);
     LdaImm(cpu, 0xe8b1, 0xc);
-    GUEST_CALL(JslBody(cpu, 0xe8b4, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe8b4, AwardPoseRollFacing));
     SLEEP(0xe8b8, 17);
     LdaImm(cpu, 0xe8bf, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe8c2, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe8c2, AwardPoseRollFacing));
     SLEEP(0xe8c6, 5);
     LdaImm(cpu, 0xe8cd, 0);
-    GUEST_CALL(JslBody(cpu, 0xe8d0, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe8d0, AwardPoseRollFacing));
     SLEEP(0xe8d4, 9);
     LdaImm(cpu, 0xe8db, 0x500);
-    GUEST_CALL(JslBody(cpu, 0xe8de, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe8de, AwardPoseRollFacing));
     SLEEP(0xe8e2, 16);
     /* Land. */
     TASK_HALT(0xe8e9);
-    GUEST_CALL(JslBody(cpu, 0xe8ec, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xe8ec, AwardPoseLand));
     SLEEP(0xe8f0, 15);
     /* The last pose for 90 frames, then tell the scene that the dance is over. */
-    GUEST_CALL(JslBody(cpu, 0xe8f7, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xe8f7, AwardPoseStand));
     SLEEP(0xe8fb, 89);
     SetAbs(cpu, 0xe902, AWARD_DANCE_STATE, DANCE_OVER);
     LdyDp(cpu, 0xe908, DP_TASK);
     SetAbsY(cpu, 0xe90a, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xe910, 0x83e908);
+    SetTaskResumeHere(cpu, 0xe910, FinaleTwoHops);
     return Rtl(cpu, 0xe91c);
     }
 }
@@ -730,56 +731,56 @@ static RecompReturn FinaleWalkBack(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Crouch, then a rolling jump to the right. */
     LdaImm(cpu, 0xe91d, 0x602);
-    GUEST_CALL(JslBody(cpu, 0xe920, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe920, AwardPoseRollFacing));
     SLEEP(0xe924, 7);
     TASK_MOVE_PULLED(0xe92b, 0x33, 0, 4, 0, 0xc0, 0x40);
     LdaImm(cpu, 0xe937, 2);
-    GUEST_CALL(JslBody(cpu, 0xe93a, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe93a, AwardPoseRollFacing));
     SLEEP(0xe93e, 7);
     LdaImm(cpu, 0xe945, 0x102);
-    GUEST_CALL(JslBody(cpu, 0xe948, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe948, AwardPoseRollFacing));
     SLEEP(0xe94c, 3);
     LdaImm(cpu, 0xe953, 0x202);
-    GUEST_CALL(JslBody(cpu, 0xe956, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe956, AwardPoseRollFacing));
     SLEEP(0xe95a, 3);
     LdaImm(cpu, 0xe961, 0x302);
-    GUEST_CALL(JslBody(cpu, 0xe964, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe964, AwardPoseRollFacing));
     SLEEP(0xe968, 3);
     LdaImm(cpu, 0xe96f, 0x402);
-    GUEST_CALL(JslBody(cpu, 0xe972, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe972, AwardPoseRollFacing));
     SLEEP(0xe976, 3);
     LdaImm(cpu, 0xe97d, 0x502);
-    GUEST_CALL(JslBody(cpu, 0xe980, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe980, AwardPoseRollFacing));
     SLEEP(0xe984, 7);
     /* On the ground: stop, squash and stand ready. */
     TASK_MOVE_PULLED(0xe98b, 0, 6, 0, 0, 0, 0);
     LdaImm(cpu, 0xe997, 0x602);
-    GUEST_CALL(JslBody(cpu, 0xe99a, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xe99a, AwardPoseRollFacing));
     SLEEP(0xe99e, 15);
     LdaImm(cpu, 0xe9a5, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xe9a8, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe9a8, AwardPoseReady));
     SLEEP(0xe9ac, 23);
     /* Turn to the right side. */
     LdaImm(cpu, 0xe9b3, 0);
-    GUEST_CALL(JslBody(cpu, 0xe9b6, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe9b6, AwardPoseReady));
     SLEEP(0xe9ba, 3);
     LdaImm(cpu, 0xe9c1, 2);
-    GUEST_CALL(JslBody(cpu, 0xe9c4, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xe9c4, AwardPoseReady));
     SLEEP(0xe9c8, 3);
     /* Walk back to the left and turn an eighth every four frames. */
     TASK_DRIFT(0xe9cf, -0xb0, 0);
-    SetAbsY(cpu, 0xe9d6, TASK_WORD_A, 4);
+    SetAbsY(cpu, 0xe9d6, DANCER_POSE, 4);
     SetAbsY(cpu, 0xe9dc, TASK_LOOPS, 0xd);
     for (;;) {
-        LdxAbsY(cpu, 0xe9e2, TASK_WORD_B);
-        LdaAbsY(cpu, 0xe9e5, TASK_WORD_A);
+        LdxAbsY(cpu, 0xe9e2, DANCER_PLAYER);
+        LdaAbsY(cpu, 0xe9e5, DANCER_POSE);
         IncA(cpu, 0xe9e8);
         IncA(cpu, 0xe9e9);
         AndImm(cpu, 0xe9ea, 0xff0f);
-        StaAbsY(cpu, 0xe9ed, TASK_WORD_A);
+        StaAbsY(cpu, 0xe9ed, DANCER_POSE);
         Tay(cpu, 0xe9f0);
         LdaImm(cpu, 0xe9f1, 1);
-        GUEST_CALL(JslBody(cpu, 0xe9f4, 0x85, AwardPoseSet));
+        GUEST_CALL(JslBody(cpu, 0xe9f4, AwardPoseSet));
         SLEEP(0xe9f8, 3);
         DecTask(cpu, 0xe9ff, TASK_LOOPS);
         if (Beq(cpu, 0xea03)) break;
@@ -788,15 +789,15 @@ static RecompReturn FinaleWalkBack(CpuState *cpu) {
     /* Stop and squash. */
     TASK_DRIFT(0xea08, 0, 0);
     LdaImm(cpu, 0xea0f, 0x602);
-    GUEST_CALL(JslBody(cpu, 0xea12, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xea12, AwardPoseRollFacing));
     SLEEP(0xea16, 15);
     /* The last pose for 90 frames, then tell the scene that the dance is over. */
-    GUEST_CALL(JslBody(cpu, 0xea1d, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xea1d, AwardPoseStand));
     SLEEP(0xea21, 89);
     SetAbs(cpu, 0xea28, AWARD_DANCE_STATE, DANCE_OVER);
     LdyDp(cpu, 0xea2e, DP_TASK);
     SetAbsY(cpu, 0xea30, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xea36, 0x83ea2e);
+    SetTaskResumeHere(cpu, 0xea36, FinaleWalkBack);
     return Rtl(cpu, 0xea42);
     }
 }
@@ -808,16 +809,16 @@ static RecompReturn FinaleSpinAndFloat(CpuState *cpu) {
     GUEST_RESUMABLE {
     for (;;) {
         /* One turn, arms up, in eight steps of three frames; twice. */
-        SetAbsY(cpu, 0xea43, TASK_WORD_A, 0xc);
+        SetAbsY(cpu, 0xea43, DANCER_POSE, 0xc);
         SetAbsY(cpu, 0xea49, TASK_LOOPS, 8);
         for (;;) {
-            LdaAbsY(cpu, 0xea4f, TASK_WORD_A);
+            LdaAbsY(cpu, 0xea4f, DANCER_POSE);
             IncA(cpu, 0xea52);
             IncA(cpu, 0xea53);
             AndImm(cpu, 0xea54, 0xf);
-            StaAbsY(cpu, 0xea57, TASK_WORD_A);
+            StaAbsY(cpu, 0xea57, DANCER_POSE);
             OraImm(cpu, 0xea5a, 0);
-            GUEST_CALL(JslBody(cpu, 0xea5d, 0x85, AwardPoseArmsUp));
+            GUEST_CALL(JslBody(cpu, 0xea5d, AwardPoseArmsUp));
             SLEEP(0xea61, 2);
             DecTask(cpu, 0xea68, TASK_LOOPS);
             if (Beq(cpu, 0xea6c)) break;
@@ -830,66 +831,66 @@ static RecompReturn FinaleSpinAndFloat(CpuState *cpu) {
         JmpAbs(cpu, 0xea82);
     }
     /* Squash, then stand ready. */
-    GUEST_CALL(JslBody(cpu, 0xea85, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xea85, AwardPoseLand));
     SLEEP(0xea89, 15);
     LdaImm(cpu, 0xea90, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xea93, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xea93, AwardPoseReady));
     SLEEP(0xea97, 15);
     /* Dash to the upper right and hang there. */
     TASK_MOVE(0xea9e, 0x20, 0, 4, 0);
     LdaImm(cpu, 0xeaa7, 0);
-    GUEST_CALL(JslBody(cpu, 0xeaaa, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xeaaa, AwardPoseRollFacing));
     SLEEP(0xeaae, 7);
     TASK_MOVE(0xeab5, 0, 0, 0, 0);
     LdaImm(cpu, 0xeabe, 0x300);
-    GUEST_CALL(JslBody(cpu, 0xeac1, 0x85, AwardPoseGesture));
+    GUEST_CALL(JslBody(cpu, 0xeac1, AwardPoseGesture));
     SLEEP(0xeac5, 15);
     /* Dash to the upper left and hang there. */
     TASK_MOVE(0xeacc, 0x60, 0, 4, 0);
     LdaImm(cpu, 0xead5, 0xc);
-    GUEST_CALL(JslBody(cpu, 0xead8, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xead8, AwardPoseRollFacing));
     SLEEP(0xeadc, 7);
     TASK_MOVE(0xeae3, 0, 0, 0, 0);
     LdaImm(cpu, 0xeaec, 0x300);
-    GUEST_CALL(JslBody(cpu, 0xeaef, 0x85, AwardPoseGesture));
+    GUEST_CALL(JslBody(cpu, 0xeaef, AwardPoseGesture));
     SLEEP(0xeaf3, 7);
     /* Fall slowly, a new picture every four frames. */
     TASK_PULLED(0xeafa, 0xc0, 0x19);
     LdaImm(cpu, 0xeb00, 0);
-    GUEST_CALL(JslBody(cpu, 0xeb03, 0x85, AwardPoseDizzy));
+    GUEST_CALL(JslBody(cpu, 0xeb03, AwardPoseDizzy));
     SLEEP(0xeb07, 3);
     LdaImm(cpu, 0xeb0e, 0x100);
-    GUEST_CALL(JslBody(cpu, 0xeb11, 0x85, AwardPoseDizzy));
+    GUEST_CALL(JslBody(cpu, 0xeb11, AwardPoseDizzy));
     SLEEP(0xeb15, 3);
     LdaImm(cpu, 0xeb1c, 0x200);
-    GUEST_CALL(JslBody(cpu, 0xeb1f, 0x85, AwardPoseDizzy));
+    GUEST_CALL(JslBody(cpu, 0xeb1f, AwardPoseDizzy));
     SLEEP(0xeb23, 3);
     LdaImm(cpu, 0xeb2a, 0x101);
-    GUEST_CALL(JslBody(cpu, 0xeb2d, 0x85, AwardPoseDizzy));
+    GUEST_CALL(JslBody(cpu, 0xeb2d, AwardPoseDizzy));
     SLEEP(0xeb31, 3);
     LdaImm(cpu, 0xeb38, 1);
-    GUEST_CALL(JslBody(cpu, 0xeb3b, 0x85, AwardPoseDizzy));
+    GUEST_CALL(JslBody(cpu, 0xeb3b, AwardPoseDizzy));
     SLEEP(0xeb3f, 3);
     LdaImm(cpu, 0xeb46, 0x103);
-    GUEST_CALL(JslBody(cpu, 0xeb49, 0x85, AwardPoseDizzy));
+    GUEST_CALL(JslBody(cpu, 0xeb49, AwardPoseDizzy));
     SLEEP(0xeb4d, 3);
     LdaImm(cpu, 0xeb54, 0x203);
-    GUEST_CALL(JslBody(cpu, 0xeb57, 0x85, AwardPoseDizzy));
+    GUEST_CALL(JslBody(cpu, 0xeb57, AwardPoseDizzy));
     SLEEP(0xeb5b, 3);
     LdaImm(cpu, 0xeb62, 0x102);
-    GUEST_CALL(JslBody(cpu, 0xeb65, 0x85, AwardPoseDizzy));
+    GUEST_CALL(JslBody(cpu, 0xeb65, AwardPoseDizzy));
     SLEEP(0xeb69, 3);
     /* Land. */
     TASK_PULLED(0xeb70, 0, 0);
-    GUEST_CALL(JslBody(cpu, 0xeb76, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xeb76, AwardPoseLand));
     SLEEP(0xeb7a, 15);
     /* The last pose for 90 frames, then tell the scene that the dance is over. */
-    GUEST_CALL(JslBody(cpu, 0xeb81, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xeb81, AwardPoseStand));
     SLEEP(0xeb85, 89);
     SetAbs(cpu, 0xeb8c, AWARD_DANCE_STATE, DANCE_OVER);
     LdyDp(cpu, 0xeb92, DP_TASK);
     SetAbsY(cpu, 0xeb94, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xeb9a, 0x83eb92);
+    SetTaskResumeHere(cpu, 0xeb9a, FinaleSpinAndFloat);
     return Rtl(cpu, 0xeba6);
     }
 }
@@ -901,23 +902,23 @@ static RecompReturn FinaleTurnLead(CpuState *cpu) {
     /* Between the two others; wait and squash. */
     SetAbsY(cpu, 0xeba7, TASK_SPRITE_BUCKET, 4);
     LdaImm(cpu, 0xebad, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xebb0, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xebb0, AwardPoseReady));
     SLEEP(0xebb4, 27);
-    GUEST_CALL(JslBody(cpu, 0xebbb, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xebbb, AwardPoseLand));
     SLEEP(0xebbf, 35);
     /* In front for the turns. */
     SetAbsY(cpu, 0xebc6, TASK_SPRITE_BUCKET, 3);
     for (;;) {
         /* One turn in eight steps, twice. */
-        SetAbsY(cpu, 0xebcc, TASK_WORD_A, 0xc);
+        SetAbsY(cpu, 0xebcc, DANCER_POSE, 0xc);
         SetAbsY(cpu, 0xebd2, TASK_LOOPS, 8);
         for (;;) {
-            LdaAbsY(cpu, 0xebd8, TASK_WORD_A);
+            LdaAbsY(cpu, 0xebd8, DANCER_POSE);
             IncA(cpu, 0xebdb);
             IncA(cpu, 0xebdc);
             AndImm(cpu, 0xebdd, 0xff0f);
-            StaAbsY(cpu, 0xebe0, TASK_WORD_A);
-            GUEST_CALL(JslBody(cpu, 0xebe3, 0x85, AwardPoseReady));
+            StaAbsY(cpu, 0xebe0, DANCER_POSE);
+            GUEST_CALL(JslBody(cpu, 0xebe3, AwardPoseReady));
             SLEEP(0xebe7, 3);
             DecTask(cpu, 0xebee, TASK_LOOPS);
             if (Beq(cpu, 0xebf2)) break;
@@ -930,16 +931,16 @@ static RecompReturn FinaleTurnLead(CpuState *cpu) {
         JmpAbs(cpu, 0xec08);
     }
     /* Squash. */
-    GUEST_CALL(JslBody(cpu, 0xec0b, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xec0b, AwardPoseLand));
     SLEEP(0xec0f, 29);
     /* The last pose for 90 frames, then tell the scene that the dance is over. */
-    GUEST_CALL(JslBody(cpu, 0xec16, 0x85, AwardPoseStand));
+    GUEST_CALL(JslBody(cpu, 0xec16, AwardPoseStand));
     SLEEP(0xec1a, 33);
     SLEEP(0xec21, 89);
     SetAbs(cpu, 0xec28, AWARD_DANCE_STATE, DANCE_OVER);
     LdyDp(cpu, 0xec2e, DP_TASK);
     SetAbsY(cpu, 0xec30, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xec36, 0x83ec2e);
+    SetTaskResumeHere(cpu, 0xec36, FinaleTurnLead);
     return Rtl(cpu, 0xec42);
     }
 }
@@ -951,85 +952,85 @@ static RecompReturn FinaleTurnFromRight(CpuState *cpu) {
     /* In front: the first rolling jump to the left. */
     SetAbsY(cpu, 0xec43, TASK_SPRITE_BUCKET, 3);
     TASK_MOVE_PULLED(0xec49, 0x48, 0, 4, 0, 0xc0, 0x45);
-    SetAbsY(cpu, 0xec55, TASK_WORD_A, 0xa);
-    GUEST_CALL(JslBody(cpu, 0xec5b, 0x85, AwardPoseRollFacing));
+    SetAbsY(cpu, 0xec55, DANCER_POSE, 0xa);
+    GUEST_CALL(JslBody(cpu, 0xec5b, AwardPoseRollFacing));
     SLEEP(0xec5f, 5);
     SetAbsY(cpu, 0xec66, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xec6c, TASK_WORD_A);
+        LdaAbsY(cpu, 0xec6c, DANCER_POSE);
         AddImm(cpu, 0xec6f, 0x100);
-        StaAbsY(cpu, 0xec73, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xec76, 0x85, AwardPoseRollFacing));
+        StaAbsY(cpu, 0xec73, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xec76, AwardPoseRollFacing));
         SLEEP(0xec7a, 3);
         DecTask(cpu, 0xec81, TASK_LOOPS);
         if (Beq(cpu, 0xec85)) break;
         JmpAbs(cpu, 0xec87);
     }
     LdaImm(cpu, 0xec8a, 0x50a);
-    GUEST_CALL(JslBody(cpu, 0xec8d, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xec8d, AwardPoseRollFacing));
     SLEEP(0xec91, 5);
     /* Touch the ground. */
     TASK_HALT(0xec98);
     LdaImm(cpu, 0xec9b, 0x60a);
-    GUEST_CALL(JslBody(cpu, 0xec9e, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xec9e, AwardPoseRollFacing));
     SLEEP(0xeca2, 7);
     /* The second, a little lower. */
     TASK_MOVE_PULLED(0xeca9, 0x48, 0, 4, 0, 0xc0, 0x4c);
-    SetAbsY(cpu, 0xecb5, TASK_WORD_A, 0xa);
-    GUEST_CALL(JslBody(cpu, 0xecbb, 0x85, AwardPoseRollFacing));
+    SetAbsY(cpu, 0xecb5, DANCER_POSE, 0xa);
+    GUEST_CALL(JslBody(cpu, 0xecbb, AwardPoseRollFacing));
     SLEEP(0xecbf, 5);
     SetAbsY(cpu, 0xecc6, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xeccc, TASK_WORD_A);
+        LdaAbsY(cpu, 0xeccc, DANCER_POSE);
         AddImm(cpu, 0xeccf, 0x100);
-        StaAbsY(cpu, 0xecd3, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xecd6, 0x85, AwardPoseRollFacing));
+        StaAbsY(cpu, 0xecd3, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xecd6, AwardPoseRollFacing));
         SLEEP(0xecda, 3);
         DecTask(cpu, 0xece1, TASK_LOOPS);
         if (Beq(cpu, 0xece5)) break;
         JmpAbs(cpu, 0xece7);
     }
     LdaImm(cpu, 0xecea, 0x50a);
-    GUEST_CALL(JslBody(cpu, 0xeced, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xeced, AwardPoseRollFacing));
     SLEEP(0xecf1, 5);
     /* Land. */
     TASK_HALT(0xecf8);
     LdaImm(cpu, 0xecfb, 0x60a);
-    GUEST_CALL(JslBody(cpu, 0xecfe, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xecfe, AwardPoseRollFacing));
     SLEEP(0xed02, 15);
     /* Behind the middle dancer: back to the right. */
     SetAbsY(cpu, 0xed09, TASK_SPRITE_BUCKET, 4);
     TASK_MOVE_PULLED(0xed0f, 0x34, 0, 4, 0, 0xc0, 0x45);
-    SetAbsY(cpu, 0xed1b, TASK_WORD_A, 2);
-    GUEST_CALL(JslBody(cpu, 0xed21, 0x85, AwardPoseRollFacing));
+    SetAbsY(cpu, 0xed1b, DANCER_POSE, 2);
+    GUEST_CALL(JslBody(cpu, 0xed21, AwardPoseRollFacing));
     SLEEP(0xed25, 7);
     SetAbsY(cpu, 0xed2c, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xed32, TASK_WORD_A);
+        LdaAbsY(cpu, 0xed32, DANCER_POSE);
         AddImm(cpu, 0xed35, 0x100);
-        StaAbsY(cpu, 0xed39, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xed3c, 0x85, AwardPoseRollFacing));
+        StaAbsY(cpu, 0xed39, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xed3c, AwardPoseRollFacing));
         SLEEP(0xed40, 3);
         DecTask(cpu, 0xed47, TASK_LOOPS);
         if (Beq(cpu, 0xed4b)) break;
         JmpAbs(cpu, 0xed4d);
     }
     LdaImm(cpu, 0xed50, 0x502);
-    GUEST_CALL(JslBody(cpu, 0xed53, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xed53, AwardPoseRollFacing));
     SLEEP(0xed57, 7);
     /* Land and turn to the side. */
     TASK_HALT(0xed5e);
     LdaImm(cpu, 0xed61, 0x602);
-    GUEST_CALL(JslBody(cpu, 0xed64, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xed64, AwardPoseRollFacing));
     SLEEP(0xed68, 15);
     /* The last pose. */
-    GUEST_CALL(JslBody(cpu, 0xed6f, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xed6f, AwardPoseLand));
     SLEEP(0xed73, 29);
     LdaImm(cpu, 0xed7a, 0);
-    GUEST_CALL(JslBody(cpu, 0xed7d, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xed7d, AwardPoseRollFacing));
     LdyDp(cpu, 0xed81, DP_TASK);
     SetAbsY(cpu, 0xed83, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xed89, 0x83ed81);
+    SetTaskResumeHere(cpu, 0xed89, FinaleTurnFromRight);
     return Rtl(cpu, 0xed95);
     }
 }
@@ -1041,38 +1042,38 @@ static RecompReturn FinaleTurnFromLeft(CpuState *cpu) {
     /* Behind; wait until the other one has passed. */
     SetAbsY(cpu, 0xed96, TASK_SPRITE_BUCKET, 5);
     LdaImm(cpu, 0xed9c, FACING_FRONT);
-    GUEST_CALL(JslBody(cpu, 0xed9f, 0x85, AwardPoseReady));
+    GUEST_CALL(JslBody(cpu, 0xed9f, AwardPoseReady));
     SLEEP(0xeda3, 63);
-    GUEST_CALL(JslBody(cpu, 0xedaa, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xedaa, AwardPoseLand));
     SLEEP(0xedae, 35);
     /* The rolling jump to the right. */
     TASK_MOVE_PULLED(0xedb5, 0x3b, 0, 4, 0, 0xc0, 0x4c);
-    SetAbsY(cpu, 0xedc1, TASK_WORD_A, 2);
-    GUEST_CALL(JslBody(cpu, 0xedc7, 0x85, AwardPoseRollFacing));
+    SetAbsY(cpu, 0xedc1, DANCER_POSE, 2);
+    GUEST_CALL(JslBody(cpu, 0xedc7, AwardPoseRollFacing));
     SLEEP(0xedcb, 5);
     SetAbsY(cpu, 0xedd2, TASK_LOOPS, 4);
     for (;;) {
-        LdaAbsY(cpu, 0xedd8, TASK_WORD_A);
+        LdaAbsY(cpu, 0xedd8, DANCER_POSE);
         AddImm(cpu, 0xeddb, 0x100);
-        StaAbsY(cpu, 0xeddf, TASK_WORD_A);
-        GUEST_CALL(JslBody(cpu, 0xede2, 0x85, AwardPoseRollFacing));
+        StaAbsY(cpu, 0xeddf, DANCER_POSE);
+        GUEST_CALL(JslBody(cpu, 0xede2, AwardPoseRollFacing));
         SLEEP(0xede6, 3);
         DecTask(cpu, 0xeded, TASK_LOOPS);
         if (Beq(cpu, 0xedf1)) break;
         JmpAbs(cpu, 0xedf3);
     }
     LdaImm(cpu, 0xedf6, 0x502);
-    GUEST_CALL(JslBody(cpu, 0xedf9, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xedf9, AwardPoseRollFacing));
     SLEEP(0xedfd, 5);
     /* Land, squash and turn to the side. */
     TASK_HALT(0xee04);
-    GUEST_CALL(JslBody(cpu, 0xee07, 0x85, AwardPoseLand));
+    GUEST_CALL(JslBody(cpu, 0xee07, AwardPoseLand));
     SLEEP(0xee0b, 29);
     LdaImm(cpu, 0xee12, 0xc);
-    GUEST_CALL(JslBody(cpu, 0xee15, 0x85, AwardPoseRollFacing));
+    GUEST_CALL(JslBody(cpu, 0xee15, AwardPoseRollFacing));
     LdyDp(cpu, 0xee19, DP_TASK);
     SetAbsY(cpu, 0xee1b, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xee21, 0x83ee19);
+    SetTaskResumeHere(cpu, 0xee21, FinaleTurnFromLeft);
     return Rtl(cpu, 0xee2d);
     }
 }
@@ -1098,7 +1099,7 @@ static RecompReturn FinaleTwoHopsShadow(CpuState *cpu) {
     /* Stay under the last pose. */
     LdyDp(cpu, 0xee82, DP_TASK);
     SetAbsY(cpu, 0xee84, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xee8a, 0x83ee82);
+    SetTaskResumeHere(cpu, 0xee8a, FinaleTwoHopsShadow);
     return Rtl(cpu, 0xee96);
     }
 }
@@ -1119,7 +1120,7 @@ static RecompReturn FinaleWalkBackShadow(CpuState *cpu) {
     /* Stay under the last pose. */
     LdyDp(cpu, 0xeecf, DP_TASK);
     SetAbsY(cpu, 0xeed1, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xeed7, 0x83eecf);
+    SetTaskResumeHere(cpu, 0xeed7, FinaleWalkBackShadow);
     return Rtl(cpu, 0xeee3);
     }
 }
@@ -1141,7 +1142,7 @@ static RecompReturn FinaleSpinAndFloatShadow(CpuState *cpu) {
     /* Stay under the last pose. */
     LdyDp(cpu, 0xef1c, DP_TASK);
     SetAbsY(cpu, 0xef1e, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xef24, 0x83ef1c);
+    SetTaskResumeHere(cpu, 0xef24, FinaleSpinAndFloatShadow);
     return Rtl(cpu, 0xef30);
     }
 }
@@ -1154,7 +1155,7 @@ static RecompReturn FinaleTurnLeadShadow(CpuState *cpu) {
     /* Stay under the last pose. */
     LdyDp(cpu, 0xef38, DP_TASK);
     SetAbsY(cpu, 0xef3a, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xef40, 0x83ef38);
+    SetTaskResumeHere(cpu, 0xef40, FinaleTurnLeadShadow);
     return Rtl(cpu, 0xef4c);
     }
 }
@@ -1179,7 +1180,7 @@ static RecompReturn FinaleTurnFromRightShadow(CpuState *cpu) {
     /* Stay under the last pose. */
     LdyDp(cpu, 0xef9a, DP_TASK);
     SetAbsY(cpu, 0xef9c, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xefa2, 0x83ef9a);
+    SetTaskResumeHere(cpu, 0xefa2, FinaleTurnFromRightShadow);
     return Rtl(cpu, 0xefae);
     }
 }
@@ -1196,7 +1197,7 @@ static RecompReturn FinaleTurnFromLeftShadow(CpuState *cpu) {
     /* Stay under the last pose. */
     LdyDp(cpu, 0xefd2, DP_TASK);
     SetAbsY(cpu, 0xefd4, TASK_DELAY, SLEEP_LONG);
-    SetTaskResume(cpu, 0xefda, 0x83efd2);
+    SetTaskResumeHere(cpu, 0xefda, FinaleTurnFromLeftShadow);
     return Rtl(cpu, 0xefe6);
     }
 }

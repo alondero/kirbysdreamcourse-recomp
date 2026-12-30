@@ -1,13 +1,16 @@
 #include "cpu_preview.h"
+#include "decomp_scene_memory.h"
 #include "common_rtl.h"
+#include "decomp_routines.h"
 #include "offscreen.h"
 #include "snes/interp_bridge.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { WRAM_SIZE = KDC_OFFSCREEN_RAM, PREVIEW = 0x81a9b8,
-       POINT_COUNT = 0x6aee, POINTS = 0xb746, POINTS_END = 0xcf46 };
+enum { WRAM_SIZE = KDC_OFFSCREEN_RAM, PREVIEW = AT(KdcHleAimPath),
+       /* Of the path, x, y and z of every point, fractions and cells. */
+       POINTS = POINT_X_FRACTION, POINTS_END = POINT_FLOOR_FRACTION };
 
 static uint8_t *native_ram, *bridge_ram, *snapshot;
 static size_t snapshot_capacity;
@@ -18,7 +21,7 @@ bool KdcCpuPlanning(void) { return planning; }
 const char *KdcCpuSnapshotIdentity(const char *identity) { return planning ? NULL : identity; }
 void KdcCpuPreviewObserve(uint8_t *r)
 {
-    if (planning && !KdcCpuWord(r, 0x6ad6)) KdcCpuPut(r, 0x6ad2, bridge_horizon);
+    if (planning && !KdcCpuWord(r, PREVIEW_KIND)) KdcCpuPut(r, STEP_LIMIT, bridge_horizon);
 }
 
 static bool Flag(const char *name)
@@ -35,14 +38,14 @@ static uint8_t *Allocate(size_t size)
 
 static void Choose(uint8_t *r, const KdcCpuShot *s, unsigned bounces)
 {
-    KdcCpuPut(r, 0xd9b4, s->angle);
-    KdcCpuPut(r, 0xd9b6, s->loft);
-    KdcCpuPut(r, 0xd9b8, s->spin_x);
-    KdcCpuPut(r, 0xd9ba, s->spin_y);
-    KdcCpuPut(r, 0x6ad6, s->loft ? 2 : 0);
-    KdcCpuPut(r, 0x6ad8, s->loft ? 0 : 1);
-    KdcCpuPut(r, 0x6b3c, s->power); /* The guide takes its power from here. */
-    KdcCpuPut(r, 0x6ace, bounces);  /* A patient player's full lofted guide. */
+    KdcCpuPut(r, AIM_ANGLE, s->angle);
+    KdcCpuPut(r, LOFT, s->loft);
+    KdcCpuPut(r, CHOSEN_SPIN_SIDE, s->spin_x);
+    KdcCpuPut(r, CHOSEN_SPIN_AHEAD, s->spin_y);
+    KdcCpuPut(r, PREVIEW_KIND, s->loft ? 2 : 0);
+    KdcCpuPut(r, SHOT_ROLLS, s->loft ? 0 : 1);
+    KdcCpuPut(r, POWER_MAX, s->power); /* The guide takes its power from here. */
+    KdcCpuPut(r, MARKER_LIMIT, bounces);  /* A patient player's full lofted guide. */
 }
 
 static const uint8_t *Native(const CpuState *regs, const uint8_t *image, const KdcCpuShot *shot,

@@ -66,6 +66,8 @@ a hand-written unit.
 2. Write `src/decomp_<unit>.c` from them. Name routines, memory and constants that the
    evidence supports, explain what is not obvious, and document the unit. Replace
    instruction sequences by what they compute only where the exact timing survives.
+   `python tools/check_readability.py` lists what still needs a name; see
+   [reading-recovered-code.md](reading-recovered-code.md).
 3. End the file with the `KdcRoutine` table of its routines, `kdc_<unit>_routines`, in the
    format of the generated files. `CMakeLists.txt` finds the file by
    that table. Declare what other files call in `src/decomp_course_scenes.h`.

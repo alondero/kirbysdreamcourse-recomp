@@ -24,7 +24,7 @@
 
 enum {
     kRows = 1024,          /* rows of the three row tables at $8BB0/$93B0/$9BB0 */
-    kMapBytes = 2 * 0x6800, /* both planes' packed tile words at $13000 */
+    kMapBytes = 2 * KDC_COURSE_LAYER_BYTES, /* both planes' packed tile words */
     kCharWords = 0x4000,   /* 1024 4bpp characters from VRAM word 0 */
     kMaxTiles = 1 << 16,   /* refuse implausible maps instead of allocating */
     kStrip = 4,            /* character rows enlarged per parallel piece */
@@ -209,9 +209,9 @@ void KdcTerrainGetStats(KdcTerrainStats *stats)
 
 static void ReadTables(const uint8_t *ram, uint8_t *tables)
 {
-    memcpy(tables, ram + 0x8bb0, 2 * kRows);
-    memcpy(tables + 2 * kRows, ram + 0x93b0, 2 * kRows);
-    memcpy(tables + 4 * kRows, ram + 0x9bb0, 2 * kRows);
+    memcpy(tables, ram + KDC_ROW_OFFSET, 2 * kRows);
+    memcpy(tables + 2 * kRows, ram + KDC_ROW_FIRST, 2 * kRows);
+    memcpy(tables + 4 * kRows, ram + KDC_ROW_LAST, 2 * kRows);
 }
 
 /* Size the grid to the rows the game's own lookup accepts (KdcCourseTile). */
@@ -219,7 +219,8 @@ static bool Layout(const uint8_t *ram)
 {
     int left = 1 << 30, right = -1, top = -1, bottom = -1;
     for (int row = 0; row < kRows; ++row) {
-        int first = KdcReadWord(ram, 0x93b0 + 2 * row), last = KdcReadWord(ram, 0x9bb0 + 2 * row);
+        int first = KdcReadWord(ram, KDC_ROW_FIRST + 2 * row);
+        int last = KdcReadWord(ram, KDC_ROW_LAST + 2 * row);
         if (first >= last) continue;
         if (top < 0) top = row;
         bottom = row;
@@ -650,7 +651,7 @@ const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *pale
         if ((enlarge_all && !state.prewarm_active) || all || (luma_dirty & (1u << p)))
             memcpy(state.luma + p * 16, luma + p * 16, 16 * sizeof(*luma));
     const bool chars_changed = all || memcmp(vram, state.chars, sizeof(state.chars));
-    const bool map_changed = all || memcmp(ram + 0x13000, state.map, kMapBytes);
+    const bool map_changed = all || memcmp(ram + KDC_COURSE_TILES, state.map, kMapBytes);
     if (!hd && state.hd_valid) {
         FreeTerrainBlockCache();
         free(state.hd);
@@ -690,7 +691,7 @@ const KdcTerrain *KdcTerrainFromTiles(const uint16_t *vram, const uint16_t *pale
     if (chars_changed || map_changed || luma_dirty)
         KdcParallelFor((unsigned)state.rows, ComposeRow, &compose);
     memcpy(state.chars, vram, sizeof(state.chars));
-    memcpy(state.map, ram + 0x13000, kMapBytes);
+    memcpy(state.map, ram + KDC_COURSE_TILES, kMapBytes);
     state.valid = true;
 
     /* Enlarge what changed together with everything a change can reach. */
@@ -869,11 +870,11 @@ static void EnlargeScenery(void *context, unsigned index)
 
 static uint64_t ScenerySource(const Ppu *ppu, const uint16_t *vram, const uint8_t *ram)
 {
-    uint64_t hash = HashBytes(UINT64_C(0xcbf29ce484222325), ram + 0xdadc, 2048);
+    uint64_t hash = HashBytes(UINT64_C(0xcbf29ce484222325), ram + KDC_SCENERY_TILES, 2048);
     for (unsigned i = 0; i < 32; i += 4)
         hash = HashBytes(hash, ppu->cgram + i + 1, 3 * sizeof(uint16_t));
     for (unsigned cell = 0; cell < 1024; ++cell) {
-        const unsigned word = KdcReadWord(ram, 0xdadc + 2 * cell);
+        const unsigned word = KdcReadWord(ram, KDC_SCENERY_TILES + 2 * cell);
         hash = HashBytes(hash, vram + 0x4000 + (word & 1023) * 8, 8 * sizeof(uint16_t));
     }
     return hash;
@@ -887,7 +888,7 @@ static void CaptureSceneryPreview(SceneryPreview *preview, const Ppu *ppu, const
     memset(preview->ready, 0, sizeof(preview->ready));
     SceneryLuma(preview->luma, ppu->cgram);
     for (unsigned cell = 0; cell < 1024; ++cell) {
-        const unsigned word = KdcReadWord(ram, 0xdadc + 2 * cell);
+        const unsigned word = KdcReadWord(ram, KDC_SCENERY_TILES + 2 * cell);
         DecodeSceneryCell(preview->native + (cell / 32 * 256 + cell % 32) * 8,
                           vram + 0x4000 + (word & 1023) * 8, word);
     }
@@ -1085,7 +1086,7 @@ static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *pale
 
 const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd)
 {
-    return SceneryImage(vram, palette, ram + 0xdadc, hd);
+    return SceneryImage(vram, palette, ram + KDC_SCENERY_TILES, hd);
 }
 
 const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd)

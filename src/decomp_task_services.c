@@ -14,7 +14,6 @@
 
 enum { OPERANDS = 0xbc, OPERANDS_BANK = 0xbe, NO_PICTURE = 0xff };
 
-#define TASK_CLONE_CREATE 0x80e74au
 
 /* 14 bytes at the start of a service: point $BC at the operands and move the return address
  * behind them. An RTS adds one, so `last` is the number of operand bytes less one. */
@@ -64,7 +63,7 @@ static RecompReturn ServiceClone(CpuState *cpu) {
     OperandsOpen(cpu, 0x1018, 0);
     LdaDpLong(cpu, 0x1026, OPERANDS);
     AndImm(cpu, 0x1028, 0xff);
-    GUEST_CALL(JslGuest(cpu, 0x102b, TASK_CLONE_CREATE));
+    GUEST_CALL(JslGuest(cpu, 0x102b, AT(KdcHleTaskClone)));
     return Rts(cpu, 0x102f);
 }
 
@@ -98,11 +97,11 @@ static RecompReturn ServiceShowFrame(CpuState *cpu) {
 /* $80:E7BB, at $105E. Operands: X, Y. Clears the fractions. */
 static RecompReturn ServicePlace(CpuState *cpu) {
     OperandsOpen(cpu, 0x105e, 3);
-    OperandWord(cpu, 0x106c, TASK_X);
+    OperandWord(cpu, 0x106c, TASK_SCREEN_X);
     OperandSkip(cpu, 0x1071);
-    OperandWord(cpu, 0x1075, TASK_Y);
-    SetAbsY(cpu, 0x107a, TASK_X_FRACTION, 0);
-    StaAbsY(cpu, 0x1080, TASK_Y_FRACTION);
+    OperandWord(cpu, 0x1075, TASK_SCREEN_Y);
+    SetAbsY(cpu, 0x107a, TASK_SCREEN_X_FRACTION, 0);
+    StaAbsY(cpu, 0x1080, TASK_SCREEN_Y_FRACTION);
     return Rts(cpu, 0x1083);
 }
 

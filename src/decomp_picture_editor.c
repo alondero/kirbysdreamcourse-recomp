@@ -18,21 +18,35 @@
 
 enum {
     /* Memory and tables. */
-    PAD_NOW = 0x4f, PAD_BUTTONS = 0x5f, BG_SCROLL_X = 0x86, EDITOR_WINDOW_STEP = 0x4dda,
+    PAD_NOW = 0x4f, BG_SCROLL_X = 0x86, WINDOW_TABLE_BANK = WINDOW_HDMA + 4,
+    EDITOR_WINDOW_STEP = 0x4dda,
     EDITOR_WINDOW_TABLE = 0x4ddc, EDITOR_WINDOW_LINES = 0x4ddf, EDITOR_WINDOW_LEFT = 0x4de0,
-    EDITOR_WINDOW_RIGHT = 0x4de1, TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c,
-    TASK_WORD_C = 0x541c, TASK_WORD_D = 0x549c, STAMP_BUFFER = 0x6b90, SAVE_MEMBER = 0xeab7,
-    CURSOR_X = 0xec71, CURSOR_Y = 0xec73, EDITOR_REGION = 0xec7b, WHEEL_TASK = 0xec7d,
-    DIRECTION_TIME = 0xec7f, TOOL = 0xec83, WHEEL_TIME = 0xec85, KEPT_AND_BACK = 0xec87,
+    EDITOR_WINDOW_RIGHT = 0x4de1,
+    EDITOR_REGION = 0xec7b, WHEEL_TASK = 0xec7d,
+    DIRECTION_TIME = 0xec7f, WHEEL_TIME = 0xec85,
     EDITOR_WINDOW_START = 0x81d98f, COLOR_CYCLE_A = 0x81dade, COLOR_CYCLE_B = 0x81dae6,
     COLOR_CYCLE_C = 0x81daec, COLOR_CYCLE_D = 0x81daf2, COLOR_CYCLE_E = 0x81dafa,
     TOOL_CURSORS = 0x81dbf0, TOOL_ANGLES = 0x81dc00, TOOL_SPRITES = 0x81dc10,
     REGION_LEFT = 0x81e0c7, REGION_TOP = 0x81e0c9, REGION_RIGHT = 0x81e0cb,
     REGION_BOTTOM = 0x81e0cd, WHEEL_X = 0x81e3f6, WHEEL_Y = 0x81e476,
+    EDITOR_A_ACTIONS = 0xe16e, EDITOR_B_ACTIONS = 0xe1fa,    /* by region */
+    FILE_PICTURES_LIST = 0xcf56,            /* upload list */
+    BUTTON_COLORS_LIT = 0xf278, BUTTON_COLORS = 0xf27e,
 
     /* Direct page. */
     PICTURE_SOURCE = 0x20, PICTURE_SOURCE_BANK = 0x22, PICTURE_TARGET = 0x24,
     PICTURE_TARGET_BANK = 0x26,
+    ENLARGE_SOURCE = 0x10, ENLARGE_SOURCE_BANK = 0x12,       /* for PictureEnlarge */
+    SPRITE_LAYOUT = 0xc0, SPRITE_X = 0xc2,                   /* for the sprite queue */
+
+    /* Words of EditorWheelTask: the wheel, then timer and place in the list of each of the
+     * five color cycles. */
+    WHEEL_ANGLE = TASK_WORD_A, WHEEL_TURN = TASK_WORD_B,
+    CYCLE_A_TIME = TASK_WORD_C, CYCLE_A_PLACE = TASK_WORD_D,
+    CYCLE_B_TIME = TASK_WORD_H, CYCLE_B_PLACE = TASK_WORD_I,
+    CYCLE_C_TIME = TASK_WORD_E, CYCLE_C_PLACE = TASK_WORD_F,
+    CYCLE_D_TIME = TASK_WORD_J, CYCLE_D_PLACE = TASK_WORD_G,
+    CYCLE_E_TIME = 0x581c, CYCLE_E_PLACE = 0x589c,
 
     /* Values. */
     UPLOAD_LOAD = 0, REGION_PICTURE = 1, COLOR_DRAWN = 1, UPLOAD_PICTURE = 1, REGION_WHOLE = 2,
@@ -41,8 +55,9 @@ enum {
     WHEEL_FAST_AFTER = 0x20, BUTTONS_L_R = 0x30, WINDOW_FRAMES = 0x38, BUTTON_X = 0x40,
     WHEEL_CIRCLE_MASK = 0x7f, BUTTON_A = 0x80, TASK_EDITOR_WHEEL = 0x9a, PAD_RIGHT = 0x100,
     PAD_LEFT = 0x200, PAD_DOWN = 0x400, PAD_UP = 0x800, PAD_ANY_DIRECTION = 0xf00,
-    EDITED_PICTURE = 0x39da, BUTTON_Y = 0x4000, BUTTON_B = 0x8000, BUTTONS_A_B = 0x8080,
-    CURSOR_PEN = 0x8172, CURSOR_ERASER = 0x817c, CURSOR_HIDDEN = 0xff00,
+    BLANK_PICTURE = 0x3bba, BUTTON_Y = 0x4000, BUTTON_B = 0x8000,
+    BUTTONS_A_B = 0x8080,
+    CURSOR_PEN = 0x8172, CURSOR_ERASER = 0x817c, WHEEL_MARK = 0x8186, CURSOR_HIDDEN = 0xff00,
 };
 
 static RecompReturn EditorShowChange(CpuState *cpu);
@@ -57,7 +72,7 @@ static RecompReturn EditorWindow(CpuState *cpu) {
     if (!Bmi(cpu, 0xd8e4)) {
         /* Close it: run the table backwards, then show no window. */
         SetAbs(cpu, 0xd8e6, EDITOR_WINDOW_STEP, 0xffff);
-        JSR_AWAY(0xd8ec, 0x81d94f);   /* EditorWindowGrow */
+        JSR_AWAY(0xd8ec, AT(EditorWindowGrow));
         Sep(cpu, 0xd8ef, 0x20);
         LdaImm(cpu, 0xd8f1, 0x16);
         StaLong(cpu, 0xd8f3, TM);
@@ -65,7 +80,7 @@ static RecompReturn EditorWindow(CpuState *cpu) {
         StaLong(cpu, 0xd8f9, W12SEL);
         StaLong(cpu, 0xd8fd, TMW);
         Rep(cpu, 0xd901, 0x20);
-        GUEST_CALL(JslGuest(cpu, 0xd903, 0x8090c1));   /* KdcHleHdmaDisableChannel4 */
+        GUEST_CALL(JslGuest(cpu, 0xd903, AT(KdcHleHdmaDisableChannel4)));
         return Rts(cpu, 0xd907);
     }
     /* Open it: background 1 is only seen in the window. */
@@ -88,11 +103,11 @@ static RecompReturn EditorWindow(CpuState *cpu) {
         CpxImm(cpu, 0xd931, 0xd);
     } while (Bcc(cpu, 0xd934));
     Rep(cpu, 0xd936, 0x20);
-    SetAbs(cpu, 0xd938, 0x083a, 0x7e);
-    LdaImm(cpu, 0xd93e, 0x4ddc);
-    GUEST_CALL(JslGuest(cpu, 0xd941, 0x809091));   /* KdcHleHdmaStageWindow1 */
+    SetAbs(cpu, 0xd938, WINDOW_TABLE_BANK, 0x7e);
+    LdaImm(cpu, 0xd93e, EDITOR_WINDOW_TABLE);
+    GUEST_CALL(JslGuest(cpu, 0xd941, AT(KdcHleHdmaStageWindow1)));
     SetAbs(cpu, 0xd945, EDITOR_WINDOW_STEP, 1);
-    JSR_AWAY(0xd94b, 0x81d94f);   /* EditorWindowGrow */
+    JSR_AWAY(0xd94b, AT(EditorWindowGrow));
     return Rts(cpu, 0xd94e);
     }
 }
@@ -126,7 +141,7 @@ static RecompReturn EditorWindowGrow(CpuState *cpu) {
         StaAbs(cpu, 0xd97d, EDITOR_WINDOW_RIGHT);
         /* One frame. */
         Phx(cpu, 0xd980);
-        JSL_AWAY(0xd981, 0x808f5b);
+        JSL_AWAY(0xd981, AT(KdcFlowFrameStep));
         Plx(cpu, 0xd985);
         Inx(cpu, 0xd986);
         CpxImm(cpu, 0xd987, WINDOW_FRAMES);
@@ -136,31 +151,31 @@ static RecompReturn EditorWindowGrow(CpuState *cpu) {
     }
 }
 
-/* $81:D999: Task type $9A, the sprites of the editor. TASK_WORD_A is the angle of the wheel,
- * $80 in a circle and $10 per tool; TASK_WORD_B is added to it in each frame. */
+/* $81:D999: Task type $9A, the sprites of the editor. WHEEL_ANGLE is the angle of the wheel,
+ * $80 in a circle and $10 per tool; WHEEL_TURN is added to it in each frame. */
 static RecompReturn EditorWheelTask(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* The wheel stands still with the pen on top. The color timers run out in the first
      * frame. */
-    SetAbsX(cpu, 0xd999, TASK_WORD_B, 0);
-    StaAbsX(cpu, 0xd99f, TASK_WORD_A);
-    SetAbsX(cpu, 0xd9a2, TASK_WORD_C, 1);
+    SetAbsX(cpu, 0xd999, WHEEL_TURN, 0);
+    StaAbsX(cpu, 0xd99f, WHEEL_ANGLE);
+    SetAbsX(cpu, 0xd9a2, CYCLE_A_TIME, 1);
     for (unsigned i = 0; i < 4; ++i)
-        StaAbsX(cpu, (uint16_t)(0xd9a8 + 3 * i), (uint16_t)(0x551c + 256 * i));
-    SetAbsX(cpu, 0xd9b4, TASK_WORD_D, 0xfffe);
+        StaAbsX(cpu, (uint16_t)(0xd9a8 + 3 * i), (uint16_t)(CYCLE_B_TIME + 256 * i));
+    SetAbsX(cpu, 0xd9b4, CYCLE_A_PLACE, 0xfffe);
     for (unsigned i = 0; i < 4; ++i)
-        StaAbsX(cpu, (uint16_t)(0xd9ba + 3 * i), (uint16_t)(0x559c + 256 * i));
+        StaAbsX(cpu, (uint16_t)(0xd9ba + 3 * i), (uint16_t)(CYCLE_B_PLACE + 256 * i));
     StzAbs(cpu, 0xd9c6, EDITOR_REGION);
     /* The routines for each frame. */
-    SetTaskUpdate(cpu, 0xd9c9, 0x81da01);   /* EditorColorsUpdate */
-    SetTaskDraw(cpu, 0xd9d5, 0x81db02);   /* EditorSpritesDraw */
+    SetTaskUpdate(cpu, 0xd9c9, AT(EditorColorsUpdate));
+    SetTaskDraw(cpu, 0xd9d5, AT(EditorSpritesDraw));
     SLEEP(0xd9e1, 2);
     /* Prepare the blank picture for the button that clears. */
-    GUEST_CALL(JslBody(cpu, 0xd9e8, 0x81, EditorBlankPicture));
+    GUEST_CALL(JslBody(cpu, 0xd9e8, EditorBlankPicture));
     /* Nothing else to do; the task sleeps. */
     LdyDp(cpu, 0xd9ec, DP_TASK);
     SetAbsY(cpu, 0xd9ee, TASK_DELAY, 0x7fff);
-    SetTaskResume(cpu, 0xd9f4, 0x81d9ec);
+    SetTaskResumeHere(cpu, 0xd9f4, EditorWheelTask);
     return Rtl(cpu, 0xda00);
     }
 }
@@ -168,110 +183,111 @@ static RecompReturn EditorWheelTask(CpuState *cpu) {
 /* $81:DA01: Each frame of EditorWheelTask: run five color cycles, each with a timer and a
  * place in its list. */
 static RecompReturn EditorColorsUpdate(CpuState *cpu) {
+    enum { COLORS = 0xb6 };
     /* First cycle, 8 frames per step. A zero in the list means its start again. */
     LdxDp(cpu, 0xda01, DP_TASK);
-    DecAbsX(cpu, 0xda03, TASK_WORD_C);
+    DecAbsX(cpu, 0xda03, CYCLE_A_TIME);
     if (!Bne(cpu, 0xda06)) {
         Txy(cpu, 0xda08);
-        SetAbsY(cpu, 0xda09, TASK_WORD_C, 8);
-        LdaAbsY(cpu, 0xda0f, TASK_WORD_D);
+        SetAbsY(cpu, 0xda09, CYCLE_A_TIME, 8);
+        LdaAbsY(cpu, 0xda0f, CYCLE_A_PLACE);
         IncA(cpu, 0xda12);
         IncA(cpu, 0xda13);
         do {
             Tax(cpu, 0xda14);
             LdaLongX(cpu, 0xda15, COLOR_CYCLE_A);
         } while (Beq(cpu, 0xda19));
-        StaDp(cpu, 0xda1b, 0xb6);
+        StaDp(cpu, 0xda1b, COLORS);
         Txa(cpu, 0xda1d);
-        StaAbsY(cpu, 0xda1e, TASK_WORD_D);
+        StaAbsY(cpu, 0xda1e, CYCLE_A_PLACE);
         LdaImm(cpu, 0xda21, 6);
-        LdxDp(cpu, 0xda24, 0xb6);
+        LdxDp(cpu, 0xda24, COLORS);
         LdyImm(cpu, 0xda26, 0xb1);
-        GUEST_CALL(JslGuest(cpu, 0xda29, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0xda29, AT(KdcHlePaletteCopy)));
     }
     /* Second cycle, 10 frames. */
     LdxDp(cpu, 0xda2d, DP_TASK);
-    DecAbsX(cpu, 0xda2f, 0x551c);
+    DecAbsX(cpu, 0xda2f, CYCLE_B_TIME);
     if (!Bne(cpu, 0xda32)) {
         Txy(cpu, 0xda34);
-        SetAbsY(cpu, 0xda35, 0x551c, 0xa);
-        LdaAbsY(cpu, 0xda3b, 0x559c);
+        SetAbsY(cpu, 0xda35, CYCLE_B_TIME, 0xa);
+        LdaAbsY(cpu, 0xda3b, CYCLE_B_PLACE);
         IncA(cpu, 0xda3e);
         IncA(cpu, 0xda3f);
         do {
             Tax(cpu, 0xda40);
             LdaLongX(cpu, 0xda41, COLOR_CYCLE_B);
         } while (Beq(cpu, 0xda45));
-        StaDp(cpu, 0xda47, 0xb6);
+        StaDp(cpu, 0xda47, COLORS);
         Txa(cpu, 0xda49);
-        StaAbsY(cpu, 0xda4a, 0x559c);
+        StaAbsY(cpu, 0xda4a, CYCLE_B_PLACE);
         LdaImm(cpu, 0xda4d, 0xa);
-        LdxDp(cpu, 0xda50, 0xb6);
+        LdxDp(cpu, 0xda50, COLORS);
         LdyImm(cpu, 0xda52, 0xa4);
-        GUEST_CALL(JslGuest(cpu, 0xda55, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0xda55, AT(KdcHlePaletteCopy)));
     }
     /* Third cycle, 10 frames. */
     LdxDp(cpu, 0xda59, DP_TASK);
-    DecAbsX(cpu, 0xda5b, 0x561c);
+    DecAbsX(cpu, 0xda5b, CYCLE_C_TIME);
     if (!Bne(cpu, 0xda5e)) {
         Txy(cpu, 0xda60);
-        SetAbsY(cpu, 0xda61, 0x561c, 0xa);
-        LdaAbsY(cpu, 0xda67, 0x569c);
+        SetAbsY(cpu, 0xda61, CYCLE_C_TIME, 0xa);
+        LdaAbsY(cpu, 0xda67, CYCLE_C_PLACE);
         IncA(cpu, 0xda6a);
         IncA(cpu, 0xda6b);
         do {
             Tax(cpu, 0xda6c);
             LdaLongX(cpu, 0xda6d, COLOR_CYCLE_C);
         } while (Beq(cpu, 0xda71));
-        StaDp(cpu, 0xda73, 0xb6);
+        StaDp(cpu, 0xda73, COLORS);
         Txa(cpu, 0xda75);
-        StaAbsY(cpu, 0xda76, 0x569c);
+        StaAbsY(cpu, 0xda76, CYCLE_C_PLACE);
         LdaImm(cpu, 0xda79, 0xc);
-        LdxDp(cpu, 0xda7c, 0xb6);
+        LdxDp(cpu, 0xda7c, COLORS);
         LdyImm(cpu, 0xda7e, 0xb4);
-        GUEST_CALL(JslGuest(cpu, 0xda81, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0xda81, AT(KdcHlePaletteCopy)));
     }
     /* Fourth cycle, 8 frames. */
     LdxDp(cpu, 0xda85, DP_TASK);
-    DecAbsX(cpu, 0xda87, 0x571c);
+    DecAbsX(cpu, 0xda87, CYCLE_D_TIME);
     if (!Bne(cpu, 0xda8a)) {
         Txy(cpu, 0xda8c);
-        SetAbsY(cpu, 0xda8d, 0x571c, 8);
-        LdaAbsY(cpu, 0xda93, 0x579c);
+        SetAbsY(cpu, 0xda8d, CYCLE_D_TIME, 8);
+        LdaAbsY(cpu, 0xda93, CYCLE_D_PLACE);
         IncA(cpu, 0xda96);
         IncA(cpu, 0xda97);
         do {
             Tax(cpu, 0xda98);
             LdaLongX(cpu, 0xda99, COLOR_CYCLE_D);
         } while (Beq(cpu, 0xda9d));
-        StaDp(cpu, 0xda9f, 0xb6);
+        StaDp(cpu, 0xda9f, COLORS);
         Txa(cpu, 0xdaa1);
-        StaAbsY(cpu, 0xdaa2, 0x579c);
+        StaAbsY(cpu, 0xdaa2, CYCLE_D_PLACE);
         LdaImm(cpu, 0xdaa5, 6);
-        LdxDp(cpu, 0xdaa8, 0xb6);
+        LdxDp(cpu, 0xdaa8, COLORS);
         LdyImm(cpu, 0xdaaa, 0xbb);
-        GUEST_CALL(JslGuest(cpu, 0xdaad, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0xdaad, AT(KdcHlePaletteCopy)));
     }
     /* Fifth cycle, 8 frames. */
     LdxDp(cpu, 0xdab1, DP_TASK);
-    DecAbsX(cpu, 0xdab3, TASK_CLONE_PARENT);
+    DecAbsX(cpu, 0xdab3, CYCLE_E_TIME);
     if (!Bne(cpu, 0xdab6)) {
         Txy(cpu, 0xdab8);
-        SetAbsY(cpu, 0xdab9, TASK_CLONE_PARENT, 8);
-        LdaAbsY(cpu, 0xdabf, TASK_CLONE_NUMBER);
+        SetAbsY(cpu, 0xdab9, CYCLE_E_TIME, 8);
+        LdaAbsY(cpu, 0xdabf, CYCLE_E_PLACE);
         IncA(cpu, 0xdac2);
         IncA(cpu, 0xdac3);
         do {
             Tax(cpu, 0xdac4);
             LdaLongX(cpu, 0xdac5, COLOR_CYCLE_E);
         } while (Beq(cpu, 0xdac9));
-        StaDp(cpu, 0xdacb, 0xb6);
+        StaDp(cpu, 0xdacb, COLORS);
         Txa(cpu, 0xdacd);
-        StaAbsY(cpu, 0xdace, TASK_CLONE_NUMBER);
+        StaAbsY(cpu, 0xdace, CYCLE_E_PLACE);
         LdaImm(cpu, 0xdad1, 2);
-        LdxDp(cpu, 0xdad4, 0xb6);
+        LdxDp(cpu, 0xdad4, COLORS);
         LdyImm(cpu, 0xdad6, 0xbe);
-        GUEST_CALL(JslGuest(cpu, 0xdad9, 0x8090c8));   /* KdcHlePaletteCopy */
+        GUEST_CALL(JslGuest(cpu, 0xdad9, AT(KdcHlePaletteCopy)));
     }
     return Rtl(cpu, 0xdadd);
 }
@@ -279,68 +295,69 @@ static RecompReturn EditorColorsUpdate(CpuState *cpu) {
 /* $81:DB02: Draw EditorWheelTask: turn the wheel, show its mark and the eight tools, light
  * the button under the cursor, and show the cursor or the stamp in use. */
 static RecompReturn EditorSpritesDraw(CpuState *cpu) {
+    enum { ANGLE = 0xb6, TOOL_WORD = 0xba };
     /* Turn the wheel. */
-    LdaAbsX(cpu, 0xdb02, TASK_WORD_B);
-    AddAbsX(cpu, 0xdb05, TASK_WORD_A);
-    StaAbsX(cpu, 0xdb09, TASK_WORD_A);
+    LdaAbsX(cpu, 0xdb02, WHEEL_TURN);
+    AddAbsX(cpu, 0xdb05, WHEEL_ANGLE);
+    StaAbsX(cpu, 0xdb09, WHEEL_ANGLE);
     /* The mark of the tool in use, at the top of the wheel. */
-    SetDp(cpu, 0xdb0c, 0xc0, 0x8186);
+    SetDp(cpu, 0xdb0c, SPRITE_LAYOUT, WHEEL_MARK);
     LdaLong(cpu, 0xdb11, WHEEL_X);
     AndImm(cpu, 0xdb15, 0xff);
     SubImm(cpu, 0xdb18, 0x100);
     SubAbs(cpu, 0xdb1c, BG_SCROLL_X);
-    StaDp(cpu, 0xdb20, 0xc2);
+    StaDp(cpu, 0xdb20, SPRITE_X);
     LdaLong(cpu, 0xdb22, WHEEL_Y);
     AndImm(cpu, 0xdb26, 0xff);
     Tay(cpu, 0xdb29);
     LdaImm(cpu, 0xdb2a, 1);
-    GUEST_CALL(JslGuest(cpu, 0xdb2d, 0x808b09));   /* KdcSpriteQueueEnqueue */
+    GUEST_CALL(JslGuest(cpu, 0xdb2d, AT(KdcSpriteQueueEnqueue)));
     /* The eight tools, each an eighth of the circle on. */
     LdyDp(cpu, 0xdb31, DP_TASK);
-    LdaAbsY(cpu, 0xdb33, TASK_WORD_A);
+    LdaAbsY(cpu, 0xdb33, WHEEL_ANGLE);
     AndImm(cpu, 0xdb36, WHEEL_CIRCLE_MASK);
-    StaDp(cpu, 0xdb39, 0xb6);
-    StaAbsY(cpu, 0xdb3b, TASK_WORD_A);
-    StzDp(cpu, 0xdb3e, 0xba);
+    StaDp(cpu, 0xdb39, ANGLE);
+    StaAbsY(cpu, 0xdb3b, WHEEL_ANGLE);
+    StzDp(cpu, 0xdb3e, TOOL_WORD);
     do {
-        LdxDp(cpu, 0xdb40, 0xba);
+        LdxDp(cpu, 0xdb40, TOOL_WORD);
         LdaLongX(cpu, 0xdb42, TOOL_SPRITES);
-        StaDp(cpu, 0xdb46, 0xc0);
+        StaDp(cpu, 0xdb46, SPRITE_LAYOUT);
         LdaLongX(cpu, 0xdb48, TOOL_ANGLES);
-        AddDp(cpu, 0xdb4c, 0xb6);
+        AddDp(cpu, 0xdb4c, ANGLE);
         AndImm(cpu, 0xdb4f, 0x7f);
         Tax(cpu, 0xdb52);
         LdaLongX(cpu, 0xdb53, WHEEL_X);
         AndImm(cpu, 0xdb57, 0xff);
         SubImm(cpu, 0xdb5a, 0x100);
         SubAbs(cpu, 0xdb5e, BG_SCROLL_X);
-        StaDp(cpu, 0xdb62, 0xc2);
+        StaDp(cpu, 0xdb62, SPRITE_X);
         LdaLongX(cpu, 0xdb64, WHEEL_Y);
         AndImm(cpu, 0xdb68, 0xff);
         Tay(cpu, 0xdb6b);
         LdaImm(cpu, 0xdb6c, 2);
-        GUEST_CALL(JslGuest(cpu, 0xdb6f, 0x808b09));   /* KdcSpriteQueueEnqueue */
-        LdaDp(cpu, 0xdb73, 0xba);
+        GUEST_CALL(JslGuest(cpu, 0xdb6f, AT(KdcSpriteQueueEnqueue)));
+        LdaDp(cpu, 0xdb73, TOOL_WORD);
         IncA(cpu, 0xdb75);
         IncA(cpu, 0xdb76);
-        StaDp(cpu, 0xdb77, 0xba);
+        StaDp(cpu, 0xdb77, TOOL_WORD);
         CmpImm(cpu, 0xdb79, 0x10);
     } while (Bne(cpu, 0xdb7c));
     /* Light the button for the whole picture, and the one to leave, if the cursor is on it. */
-    LdxImm(cpu, 0xdb7e, 0xf27e);
+    LdxImm(cpu, 0xdb7e, BUTTON_COLORS);
     LdaAbs(cpu, 0xdb81, EDITOR_REGION);
     CmpImm(cpu, 0xdb84, REGION_WHOLE);
-    if (!Bne(cpu, 0xdb87)) LdxImm(cpu, 0xdb89, 0xf278);
+    if (!Bne(cpu, 0xdb87)) LdxImm(cpu, 0xdb89, BUTTON_COLORS_LIT);
     LdaImm(cpu, 0xdb8c, 6);
     LdyImm(cpu, 0xdb8f, 0x34);
-    GUEST_CALL(JslGuest(cpu, 0xdb92, 0x8090c8));   /* KdcHlePaletteCopy */
-    LdxImm(cpu, 0xdb96, 0xf27e);
+    GUEST_CALL(JslGuest(cpu, 0xdb92, AT(KdcHlePaletteCopy)));
+    LdxImm(cpu, 0xdb96, BUTTON_COLORS);
     LdaAbs(cpu, 0xdb99, EDITOR_REGION);
     CmpImm(cpu, 0xdb9c, REGION_LEAVE);
-    if (!Bne(cpu, 0xdb9f)) LdxImm(cpu, 0xdba1, 0xf278);
+    if (!Bne(cpu, 0xdb9f)) LdxImm(cpu, 0xdba1, BUTTON_COLORS_LIT);
     LdaImm(cpu, 0xdba4, 6);
     LdyImm(cpu, 0xdba7, 0x37);
-    GUEST_CALL(JslGuest(cpu, 0xdbaa, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xdbaa, AT(KdcHlePaletteCopy)));
     /* The cursor: the stamp of the tool when it is on the picture; elsewhere the pen. */
     LdaAbs(cpu, 0xdbae, TOOL);
     LdaWordTable(cpu, 0xdbb1, TOOL_CURSORS);
@@ -349,7 +366,7 @@ static RecompReturn EditorSpritesDraw(CpuState *cpu) {
     CmpImm(cpu, 0xdbbb, REGION_PICTURE);
     if (!Bne(cpu, 0xdbbe)) {
         CpyImm(cpu, 0xdbc0, CURSOR_PEN);
-        if (Bne(cpu, 0xdbc3)) goto at_dbd6;
+        if (Bne(cpu, 0xdbc3)) goto draw_cursor;
     }
     /* The pen is an eraser while B is held. */
     LdyImm(cpu, 0xdbc5, CURSOR_PEN);
@@ -357,23 +374,23 @@ static RecompReturn EditorSpritesDraw(CpuState *cpu) {
     AndImm(cpu, 0xdbcb, BUTTONS_A_B);
     CmpImm(cpu, 0xdbce, BUTTON_B);
     if (!Bne(cpu, 0xdbd1)) LdyImm(cpu, 0xdbd3, CURSOR_ERASER);
-at_dbd6:
+draw_cursor:
     /* Draw it at the cursor. */
-    StyDp(cpu, 0xdbd6, 0xc0);
+    StyDp(cpu, 0xdbd6, SPRITE_LAYOUT);
     LdaImm(cpu, 0xdbd8, 0x39);
     AddAbs(cpu, 0xdbdb, CURSOR_X);
-    StaDp(cpu, 0xdbdf, 0xc2);
+    StaDp(cpu, 0xdbdf, SPRITE_X);
     LdaImm(cpu, 0xdbe1, 0x58);
     AddAbs(cpu, 0xdbe4, CURSOR_Y);
     Tay(cpu, 0xdbe8);
     LdaImm(cpu, 0xdbe9, 0);
-    JmpLong(cpu, 0xdbec, 0x80);
-    return KdcSpriteQueueEnqueue(cpu);
+    return JmlBody(cpu, 0xdbec, KdcSpriteQueueEnqueue);
 }
 
 /* $81:DCB2: While X is held, move the picture with the direction pad, at once and then again
  * after six frames. Return when X is not held. */
 static RecompReturn EditorMovePicture(CpuState *cpu) {
+    enum { STEP_X = 0xb6 };
     GUEST_RESUMABLE {
     Nop(cpu, 0xdcb2);
     for (;;) {
@@ -390,15 +407,15 @@ static RecompReturn EditorMovePicture(CpuState *cpu) {
                 IncAbs(cpu, 0xdccc, DIRECTION_TIME);
                 LdaAbs(cpu, 0xdccf, DIRECTION_TIME);
                 CmpImm(cpu, 0xdcd2, MOVE_AGAIN_AFTER);
-                if (Bcc(cpu, 0xdcd5)) goto at_dd30;
+                if (Bcc(cpu, 0xdcd5)) goto next_frame;
                 SetAbs(cpu, 0xdcd7, DIRECTION_TIME, MOVE_AGAIN_AFTER);
                 Bra(cpu, 0xdcdd);
-                goto at_dce4;
+                goto move;
             }
             StzAbs(cpu, 0xdcdf, DIRECTION_TIME);
             Bra(cpu, 0xdce2);
         } else {
-        at_dce4:
+        move:
             /* X = step to the side, Y = step up or down. */
             LdxImm(cpu, 0xdce4, 0);
             LdaAbs(cpu, 0xdce7, PAD_NOW);
@@ -416,20 +433,20 @@ static RecompReturn EditorMovePicture(CpuState *cpu) {
             AndImm(cpu, 0xdd0d, PAD_DOWN);
             if (!Beq(cpu, 0xdd10)) LdyImm(cpu, 0xdd12, 1);
             /* Move the picture and show it. */
-            StxDp(cpu, 0xdd15, 0xb6);
+            StxDp(cpu, 0xdd15, STEP_X);
             Tya(cpu, 0xdd17);
-            OraDp(cpu, 0xdd18, 0xb6);
+            OraDp(cpu, 0xdd18, STEP_X);
             if (!Beq(cpu, 0xdd1a)) {
                 GUEST_CALL(JsrBody(cpu, 0xdd1c, PictureMove));
                 GUEST_CALL(JsrBody(cpu, 0xdd1f, EditorSoundMove));
-                JSL_AWAY(0xdd22, 0x808f5b);
+                JSL_AWAY(0xdd22, AT(KdcFlowFrameStep));
                 GUEST_CALL(JsrBody(cpu, 0xdd26, EditedPictureEnlarge));
                 LdaImm(cpu, 0xdd29, UPLOAD_ENLARGED);
-                JSL_AWAY(0xdd2c, 0x81dc20);   /* EditorUpload */
+                JSL_AWAY(0xdd2c, AT(EditorUpload));
             }
         }
-    at_dd30:
-        JSL_AWAY(0xdd30, 0x808f5b);
+    next_frame:
+        JSL_AWAY(0xdd30, AT(KdcFlowFrameStep));
         JmpAbs(cpu, 0xdd34);
     }
     }
@@ -450,21 +467,21 @@ static RecompReturn EditorCursorMove(CpuState *cpu) {
             CmpImm(cpu, 0xdfef, 8);
             if (!Bcs(cpu, 0xdff2)) {
                 JmpAbs(cpu, 0xdff4);
-                goto at_e08a;
+                goto find_region;
             }
             CmpImm(cpu, 0xdff7, 0xa);
             if (!Bcs(cpu, 0xdffa)) {
                 JmpAbs(cpu, 0xdffc);
-                goto at_e08a;
+                goto find_region;
             }
             SetAbs(cpu, 0xdfff, DIRECTION_TIME, 8);
             Bra(cpu, 0xe005);
-            goto at_e00d;
+            goto move;
         }
         StzAbs(cpu, 0xe007, DIRECTION_TIME);
         JmpAbs(cpu, 0xe00a);
     } else {
-    at_e00d:
+    move:
         /* X counts the directions in which the cursor could move. */
         LdxImm(cpu, 0xe00d, 0);
         LdaAbs(cpu, 0xe010, PAD_NOW);
@@ -544,7 +561,7 @@ static RecompReturn EditorCursorMove(CpuState *cpu) {
             }
         }
     }
-at_e08a:
+find_region:
     /* Find the region with the cursor in it. */
     LdxImm(cpu, 0xe08a, 0);
     LdyImm(cpu, 0xe08d, 1);
@@ -589,22 +606,22 @@ static RecompReturn PictureEditor(CpuState *cpu) {
     /* The screen of the editor and the picture as it was saved. */
     GUEST_CALL(JsrBody(cpu, 0xe0e1, EditorScreenLayers));
     LdaImm(cpu, 0xe0e4, 8);
-    JSL_AWAY(0xe0e7, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xe0e7, AT(PaletteLoad));
     LdaImm(cpu, 0xe0eb, MAPS_EDITOR);
-    JSR_AWAY(0xe0ee, 0x81ee32);   /* ScreenMapsUpload */
+    JSR_AWAY(0xe0ee, AT(ScreenMapsUpload));
     LdaImm(cpu, 0xe0f1, UPLOAD_LOAD);
-    JSL_AWAY(0xe0f4, 0x81dc20);   /* EditorUpload */
+    JSL_AWAY(0xe0f4, AT(EditorUpload));
     GUEST_CALL(JsrBody(cpu, 0xe0f8, EditedPictureEnlarge));
     LdaImm(cpu, 0xe0fb, UPLOAD_ENLARGED);
-    JSL_AWAY(0xe0fe, 0x81dc20);   /* EditorUpload */
+    JSL_AWAY(0xe0fe, AT(EditorUpload));
     /* The cursor is hidden until the window is open. */
     SetAbs(cpu, 0xe102, CURSOR_X, CURSOR_HIDDEN);
     GUEST_CALL(CreateTask(cpu, 0xe108, TASK_EDITOR_WHEEL));
     StyAbs(cpu, 0xe10f, WHEEL_TASK);
-    JSR_AWAY(0xe112, 0x81ef9b);   /* ScreenSlideLeft */
+    JSR_AWAY(0xe112, AT(ScreenSlideLeft));
     GUEST_CALL(JsrBody(cpu, 0xe115, EditorSoundOpen));
     LdaImm(cpu, 0xe118, 0);
-    JSR_AWAY(0xe11b, 0x81d8e3);   /* EditorWindow */
+    JSR_AWAY(0xe11b, AT(EditorWindow));
     /* It starts in the middle of the picture, with the pen. */
     SetAbs(cpu, 0xe11e, CURSOR_X, 0x1e);
     SetAbs(cpu, 0xe124, CURSOR_Y, 0x20);
@@ -612,30 +629,30 @@ static RecompReturn PictureEditor(CpuState *cpu) {
     StzAbs(cpu, 0xe12d, TOOL);
     for (;;) {
         /* The wheel, and everything the stamps do. */
-        JSR_AWAY(0xe130, 0x81e300);   /* EditorWheel */
+        JSR_AWAY(0xe130, AT(EditorWheel));
         if (!Beq(cpu, 0xe133)) return Rts(cpu, 0xe135);
         /* The pen: moving the picture, A, B and the cursor. */
-        JSR_AWAY(0xe136, 0x81dcb2);   /* EditorMovePicture */
+        JSR_AWAY(0xe136, AT(EditorMovePicture));
         LdaAbs(cpu, 0xe139, PAD_NOW);
         AndImm(cpu, 0xe13c, BUTTON_A);
         if (!Beq(cpu, 0xe13f)) {
-            JSR_AWAY(0xe141, 0x81e161);   /* EditorPressA */
-            if (Bcc(cpu, 0xe144)) goto at_e157;
+            JSR_AWAY(0xe141, AT(EditorPressA));
+            if (Bcc(cpu, 0xe144)) goto stay;
             Sec(cpu, 0xe146);
             return Rts(cpu, 0xe147);
         }
         LdaAbs(cpu, 0xe148, PAD_NOW);
         AndImm(cpu, 0xe14b, BUTTON_B);
         if (!Beq(cpu, 0xe14e)) {
-            JSR_AWAY(0xe150, 0x81e1ed);   /* EditorPressB */
+            JSR_AWAY(0xe150, AT(EditorPressB));
             if (!Bcc(cpu, 0xe153)) {
                 Clc(cpu, 0xe155);
                 return Rts(cpu, 0xe156);
             }
         }
-    at_e157:
+    stay:
         GUEST_CALL(JsrBody(cpu, 0xe157, EditorCursorMove));
-        JSL_AWAY(0xe15a, 0x808f5b);
+        JSL_AWAY(0xe15a, AT(KdcFlowFrameStep));
         JmpAbs(cpu, 0xe15e);
     }
     }
@@ -649,7 +666,7 @@ static RecompReturn EditorPressA(CpuState *cpu) {
     while (Bcs(cpu, 0xe167)) {}
     AslA(cpu, 0xe169);
     Tax(cpu, 0xe16a);
-    return JmpTableAway(cpu, 0xe16b, 0xe16e);
+    return JmpTableAway(cpu, 0xe16b, EDITOR_A_ACTIONS);
 }
 
 /* $81:E176: A on the button to leave: save the picture, upload it and close the window.
@@ -664,9 +681,9 @@ static RecompReturn EditorKeep(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xe181, PictureSave));
     SetAbs(cpu, 0xe184, CURSOR_X, CURSOR_HIDDEN);
     LdaImm(cpu, 0xe18a, UPLOAD_PICTURE);
-    JSL_AWAY(0xe18d, 0x81dc20);   /* EditorUpload */
+    JSL_AWAY(0xe18d, AT(EditorUpload));
     LdaImm(cpu, 0xe191, 1);
-    JSR_AWAY(0xe194, 0x81d8e3);   /* EditorWindow */
+    JSR_AWAY(0xe194, AT(EditorWindow));
     Sec(cpu, 0xe197);
     return Rts(cpu, 0xe198);
     }
@@ -677,13 +694,12 @@ static RecompReturn EditorClear(CpuState *cpu) {
     LdaAbs(cpu, 0xe199, PAD_BUTTONS);
     AndImm(cpu, 0xe19c, BUTTON_A);
     if (Beq(cpu, 0xe19f)) return EditorPressADone(cpu);
-    /* The blank picture is at $3BBA, $1E0 bytes behind the edited one. */
     GUEST_CALL(JsrBody(cpu, 0xe1a1, EditorSoundClear));
-    LdxImm(cpu, 0xe1a4, 0x1e0);
+    LdxImm(cpu, 0xe1a4, BLANK_PICTURE - EDITED_PICTURE);
     LdyImm(cpu, 0xe1a7, 0);
     do {
-        LdaAbsX(cpu, 0xe1aa, POINT_SCREEN_X);
-        StaAbsY(cpu, 0xe1ad, POINT_SCREEN_X);
+        LdaAbsX(cpu, 0xe1aa, EDITED_PICTURE);
+        StaAbsY(cpu, 0xe1ad, EDITED_PICTURE);
         Inx(cpu, 0xe1b0);
         Inx(cpu, 0xe1b1);
         Iny(cpu, 0xe1b2);
@@ -698,7 +714,7 @@ static RecompReturn EditorShowChange(CpuState *cpu) {
     GUEST_RESUMABLE {
     GUEST_CALL(JsrBody(cpu, 0xe1b9, EditedPictureEnlarge));
     LdaImm(cpu, 0xe1bc, UPLOAD_ENLARGED);
-    JSL_AWAY(0xe1bf, 0x81dc20);   /* EditorUpload */
+    JSL_AWAY(0xe1bf, AT(EditorUpload));
     return EditorPressADone(cpu);
     }
 }
@@ -730,7 +746,7 @@ static RecompReturn EditorDraw(CpuState *cpu) {
     AndImm(cpu, 0xe1e0, BUTTON_A);
     if (Beq(cpu, 0xe1e3)) return EditorPressADone(cpu);
     GUEST_CALL(JsrBody(cpu, 0xe1e5, EditorSoundStamp));
-    JSR_AWAY(0xe1e8, 0x81d40f);   /* PictureStamp */
+    JSR_AWAY(0xe1e8, AT(PictureStamp));
     Clc(cpu, 0xe1eb);
     return Rts(cpu, 0xe1ec);
     }
@@ -744,7 +760,7 @@ static RecompReturn EditorPressB(CpuState *cpu) {
     while (Bcs(cpu, 0xe1f3)) {}
     AslA(cpu, 0xe1f5);
     Tax(cpu, 0xe1f6);
-    return JmpTableAway(cpu, 0xe1f7, 0xe1fa);
+    return JmpTableAway(cpu, 0xe1f7, EDITOR_B_ACTIONS);
 }
 
 /* $81:E202: B on the button to leave: close the editor without saving. With Y held, save the
@@ -761,12 +777,12 @@ static RecompReturn EditorLeave(CpuState *cpu) {
         IncAbs(cpu, 0xe212, KEPT_AND_BACK);
         GUEST_CALL(JsrBody(cpu, 0xe215, FileSoundAccept));
         GUEST_CALL(JsrBody(cpu, 0xe218, PictureSave));
-        JSL_AWAY(0xe21b, 0x808f5b);
+        JSL_AWAY(0xe21b, AT(KdcFlowFrameStep));
         LdaAbs(cpu, 0xe21f, SAVE_MEMBER);
         GUEST_CALL(JsrBody(cpu, 0xe222, MemberPictureExpand));
-        JSL_AWAY(0xe225, 0x808f5b);
-        GUEST_CALL(QueueUpload(cpu, 0xe229, 0xcf56));
-        JSL_AWAY(0xe230, 0x808f5b);
+        JSL_AWAY(0xe225, AT(KdcFlowFrameStep));
+        GUEST_CALL(QueueUpload(cpu, 0xe229, FILE_PICTURES_LIST));
+        JSL_AWAY(0xe230, AT(KdcFlowFrameStep));
         Bra(cpu, 0xe234);
     } else {
         /* Leave without saving. */
@@ -775,16 +791,16 @@ static RecompReturn EditorLeave(CpuState *cpu) {
     /* Hide the cursor and close the window. */
     SetAbs(cpu, 0xe239, CURSOR_X, CURSOR_HIDDEN);
     LdaImm(cpu, 0xe23f, UPLOAD_PICTURE);
-    JSL_AWAY(0xe242, 0x81dc20);   /* EditorUpload */
+    JSL_AWAY(0xe242, AT(EditorUpload));
     LdaImm(cpu, 0xe246, 1);
-    JSR_AWAY(0xe249, 0x81d8e3);   /* EditorWindow */
+    JSR_AWAY(0xe249, AT(EditorWindow));
     /* Back to the screen with the files: slide, remove the sprites, restore colors and
      * display. */
-    JSR_AWAY(0xe24c, 0x81efa3);   /* ScreenSlideRight */
+    JSR_AWAY(0xe24c, AT(ScreenSlideRight));
     LdyAbs(cpu, 0xe24f, WHEEL_TASK);
-    GUEST_CALL(JslGuest(cpu, 0xe252, 0x80e060));   /* KdcHleTaskFree */
+    GUEST_CALL(JslGuest(cpu, 0xe252, AT(KdcHleTaskFree)));
     LdaImm(cpu, 0xe256, 7);
-    JSL_AWAY(0xe259, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xe259, AT(PaletteLoad));
     GUEST_CALL(JsrBody(cpu, 0xe25d, FileMenuColors));
     GUEST_CALL(JsrBody(cpu, 0xe260, FileScreenLayers));
     Sec(cpu, 0xe263);
@@ -799,7 +815,7 @@ static RecompReturn EditorInvertPress(CpuState *cpu) {
     AndImm(cpu, 0xe268, BUTTON_B);
     if (Beq(cpu, 0xe26b)) return EditorPressBDone(cpu);
     GUEST_CALL(JsrBody(cpu, 0xe26d, FileSoundChoose));
-    JSR_AWAY(0xe270, 0x81e298);   /* PictureInvert */
+    JSR_AWAY(0xe270, AT(PictureInvert));
     return EditorPressBDone(cpu);
     }
 }
@@ -826,7 +842,7 @@ static RecompReturn EditorErase(CpuState *cpu) {
         GUEST_CALL(JsrBody(cpu, 0xe288, PictureDrawPixel));
         GUEST_CALL(JsrBody(cpu, 0xe28b, EditedPictureEnlarge));
         LdaImm(cpu, 0xe28e, UPLOAD_ENLARGED);
-        JSL_AWAY(0xe291, 0x81dc20);   /* EditorUpload */
+        JSL_AWAY(0xe291, AT(EditorUpload));
         return Rts(cpu, 0xe295);
     }
     Clc(cpu, 0xe296);
@@ -838,7 +854,7 @@ static RecompReturn EditorErase(CpuState *cpu) {
 static RecompReturn PictureInvert(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Reduce the picture to one bit per pixel. */
-    SetDp(cpu, 0xe298, PICTURE_TARGET, 0x6b90);
+    SetDp(cpu, 0xe298, PICTURE_TARGET, STAMP_BUFFER);
     SetDp(cpu, 0xe29d, PICTURE_TARGET_BANK, 0x7e);
     GUEST_CALL(JsrBody(cpu, 0xe2a2, PictureReduce));
     /* Invert the 20 inner rows without the border at the sides. */
@@ -848,29 +864,29 @@ static RecompReturn PictureInvert(CpuState *cpu) {
         EorImm(cpu, 0xe2ab, 0xffff);
         AndImm(cpu, 0xe2ae, 0xff3f);
         StaAbsX(cpu, 0xe2b1, STAMP_BUFFER);
-        LdaAbsX(cpu, 0xe2b4, 0x6b92);
+        LdaAbsX(cpu, 0xe2b4, STAMP_BUFFER + 2);
         EorImm(cpu, 0xe2b7, 0xffff);
         AndImm(cpu, 0xe2ba, 0xfcff);
-        StaAbsX(cpu, 0xe2bd, 0x6b92);
+        StaAbsX(cpu, 0xe2bd, STAMP_BUFFER + 2);
         for (unsigned i = 0; i < 4; ++i)
             Inx(cpu, (uint16_t)(0xe2c0 + i));
         CpxImm(cpu, 0xe2c4, 0x58);
     } while (Bcc(cpu, 0xe2c7));
     /* Expand it again and show it. */
-    SetDp(cpu, 0xe2c9, PICTURE_SOURCE, 0x6b90);
+    SetDp(cpu, 0xe2c9, PICTURE_SOURCE, STAMP_BUFFER);
     SetDp(cpu, 0xe2ce, PICTURE_TARGET, EDITED_PICTURE);
     SetDp(cpu, 0xe2d3, PICTURE_TARGET_BANK, 0x7e);
     StaDp(cpu, 0xe2d8, PICTURE_SOURCE_BANK);
     LdaImm(cpu, 0xe2da, COLOR_DRAWN);
     LdxImm(cpu, 0xe2dd, COLOR_EMPTY);
     LdyImm(cpu, 0xe2e0, COLOR_BORDER);
-    GUEST_CALL(JslBody(cpu, 0xe2e3, 0x81, PictureExpand));
-    JSL_AWAY(0xe2e7, 0x808f5b);
-    SetDp(cpu, 0xe2eb, 0x10, EDITED_PICTURE);
-    SetDp(cpu, 0xe2f0, 0x12, 0x7e);
+    GUEST_CALL(JslBody(cpu, 0xe2e3, PictureExpand));
+    JSL_AWAY(0xe2e7, AT(KdcFlowFrameStep));
+    SetDp(cpu, 0xe2eb, ENLARGE_SOURCE, EDITED_PICTURE);
+    SetDp(cpu, 0xe2f0, ENLARGE_SOURCE_BANK, 0x7e);
     GUEST_CALL(JsrBody(cpu, 0xe2f5, PictureEnlarge));
     LdaImm(cpu, 0xe2f8, UPLOAD_ENLARGED);
-    JSL_AWAY(0xe2fb, 0x81dc20);   /* EditorUpload */
+    JSL_AWAY(0xe2fb, AT(EditorUpload));
     return Rts(cpu, 0xe2ff);
     }
 }
@@ -892,10 +908,10 @@ static RecompReturn EditorWheel(CpuState *cpu) {
     for (;;) {
         /* At a full step the angle gives the tool. */
         LdyAbs(cpu, 0xe310, WHEEL_TASK);
-        LdaAbsY(cpu, 0xe313, TASK_WORD_A);
+        LdaAbsY(cpu, 0xe313, WHEEL_ANGLE);
         AndImm(cpu, 0xe316, WHEEL_BETWEEN);
         if (!Bne(cpu, 0xe319)) {
-            LdaAbsY(cpu, 0xe31b, TASK_WORD_A);
+            LdaAbsY(cpu, 0xe31b, WHEEL_ANGLE);
             for (unsigned i = 0; i < 4; ++i)
                 LsrA(cpu, (uint16_t)(0xe31e + i));
             StaAbs(cpu, 0xe322, TOOL);
@@ -907,10 +923,10 @@ static RecompReturn EditorWheel(CpuState *cpu) {
         AndImm(cpu, 0xe32b, BUTTONS_L_R);
         if (!Bne(cpu, 0xe32e)) {
             StzAbs(cpu, 0xe330, WHEEL_TIME);
-            LdaAbsY(cpu, 0xe333, TASK_WORD_A);
+            LdaAbsY(cpu, 0xe333, WHEEL_ANGLE);
             AndImm(cpu, 0xe336, WHEEL_BETWEEN);
             if (!Bne(cpu, 0xe339)) {
-                SetAbsY(cpu, 0xe33b, TASK_WORD_B, 0);
+                SetAbsY(cpu, 0xe33b, WHEEL_TURN, 0);
                 LdaAbs(cpu, 0xe341, TOOL);
                 if (!Bne(cpu, 0xe344)) {
                     LdaImm(cpu, 0xe346, 0);
@@ -929,14 +945,14 @@ static RecompReturn EditorWheel(CpuState *cpu) {
             CmpImm(cpu, 0xe35c, WHEEL_FAST_AFTER);
             if (!Bcc(cpu, 0xe35f)) {
                 SetAbs(cpu, 0xe361, WHEEL_TIME, WHEEL_FAST_AFTER);
-                LdaAbsY(cpu, 0xe367, TASK_WORD_A);
+                LdaAbsY(cpu, 0xe367, WHEEL_ANGLE);
                 AndImm(cpu, 0xe36a, 0x7e);
-                StaAbsY(cpu, 0xe36d, TASK_WORD_A);
+                StaAbsY(cpu, 0xe36d, WHEEL_ANGLE);
                 LdxImm(cpu, 0xe370, 0xfffe);
             }
             Txa(cpu, 0xe373);
-            StaAbsY(cpu, 0xe374, TASK_WORD_B);
-            LdaAbsY(cpu, 0xe377, TASK_WORD_A);
+            StaAbsY(cpu, 0xe374, WHEEL_TURN);
+            LdaAbsY(cpu, 0xe377, WHEEL_ANGLE);
             AndImm(cpu, 0xe37a, WHEEL_BETWEEN);
             if (!Beq(cpu, 0xe37d)) {
                 JmpAbs(cpu, 0xe37f);
@@ -955,14 +971,14 @@ static RecompReturn EditorWheel(CpuState *cpu) {
                 CmpImm(cpu, 0xe399, WHEEL_FAST_AFTER);
                 if (!Bcc(cpu, 0xe39c)) {
                     SetAbs(cpu, 0xe39e, WHEEL_TIME, WHEEL_FAST_AFTER);
-                    LdaAbsY(cpu, 0xe3a4, TASK_WORD_A);
+                    LdaAbsY(cpu, 0xe3a4, WHEEL_ANGLE);
                     AndImm(cpu, 0xe3a7, 0x7e);
-                    StaAbsY(cpu, 0xe3aa, TASK_WORD_A);
+                    StaAbsY(cpu, 0xe3aa, WHEEL_ANGLE);
                     LdxImm(cpu, 0xe3ad, 2);
                 }
                 Txa(cpu, 0xe3b0);
-                StaAbsY(cpu, 0xe3b1, TASK_WORD_B);
-                LdaAbsY(cpu, 0xe3b4, TASK_WORD_A);
+                StaAbsY(cpu, 0xe3b1, WHEEL_TURN);
+                LdaAbsY(cpu, 0xe3b4, WHEEL_ANGLE);
                 AndImm(cpu, 0xe3b7, WHEEL_BETWEEN);
                 if (!Beq(cpu, 0xe3ba)) {
                     JmpAbs(cpu, 0xe3bc);
@@ -975,8 +991,8 @@ static RecompReturn EditorWheel(CpuState *cpu) {
                 LdaAbs(cpu, 0xe3c5, PAD_NOW);
                 AndImm(cpu, 0xe3c8, BUTTON_A);
                 if (!Beq(cpu, 0xe3cb)) {
-                    JSR_AWAY(0xe3cd, 0x81e161);   /* EditorPressA */
-                    if (Bcc(cpu, 0xe3d0)) goto at_e3ec;
+                    JSR_AWAY(0xe3cd, AT(EditorPressA));
+                    if (Bcc(cpu, 0xe3d0)) goto move_cursor;
                     LdaImm(cpu, 0xe3d2, 1);
                     Sec(cpu, 0xe3d5);
                     return Rts(cpu, 0xe3d6);
@@ -984,19 +1000,19 @@ static RecompReturn EditorWheel(CpuState *cpu) {
                 LdaAbs(cpu, 0xe3d7, PAD_NOW);
                 AndImm(cpu, 0xe3da, BUTTON_B);
                 if (!Beq(cpu, 0xe3dd)) {
-                    JSR_AWAY(0xe3df, 0x81e1ed);   /* EditorPressB */
-                    if (Bcc(cpu, 0xe3e2)) goto at_e3ec;
+                    JSR_AWAY(0xe3df, AT(EditorPressB));
+                    if (Bcc(cpu, 0xe3e2)) goto move_cursor;
                     LdaImm(cpu, 0xe3e4, 1);
                     Clc(cpu, 0xe3e7);
                     return Rts(cpu, 0xe3e8);
                 }
-                JSR_AWAY(0xe3e9, 0x81dcb2);   /* EditorMovePicture */
+                JSR_AWAY(0xe3e9, AT(EditorMovePicture));
             }
         }
-    at_e3ec:
+    move_cursor:
         /* The cursor moves while the wheel turns, too. */
         GUEST_CALL(JsrBody(cpu, 0xe3ec, EditorCursorMove));
-        JSL_AWAY(0xe3ef, 0x808f5b);
+        JSL_AWAY(0xe3ef, AT(KdcFlowFrameStep));
         JmpAbs(cpu, 0xe3f3);
     }
     }

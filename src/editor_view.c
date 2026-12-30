@@ -24,30 +24,44 @@ static bool LoadStream(const uint8_t *rom, size_t offset, uint8_t *dst, size_t s
                             &written, NULL) && written == size;
 }
 
+/* Where it all is in ROM. */
+enum {
+    COURSE_TILES_STREAM = 0x909e9e, COURSE_TILES_STREAM_2 = 0x8bdab1, FONT_STREAM = 0x90fbbc,
+    SCENERY_MAP_STREAM = 0x928000,   /* the first of SCENERY_MAPS */
+    WATER_TILES = 0x91ed29,
+    COURSE_COLORS = 0x98c000, FIRST_SCENERY_RAMP = 0x98c290,
+    STATUS_BAR_ROW = 0x98ce40,       /* STATUS_BAR_COLORS start at color 4 of this row */
+    FIRST_COURSE_ROW_7 = 0x98dfac,   /* the course's own colors start at color 2 */
+    FIRST_WATER_COLORS = 0x98e030,
+};
+#define FILE_OFFSET(address) (((address) >> 16 & 0x7f) * 0x8000 + ((address) & 0x7fff))
+
 static bool LoadArt(const uint8_t *rom)
 {
     uint8_t bytes[sizeof(chars)] = {0};
-    if (!LoadStream(rom, 0x81e9e, bytes, 0x2000) ||
-        !LoadStream(rom, 0x5dab1, bytes + 0x2000, 0x4a00) ||
-        !LoadStream(rom, 0x87bbc, bytes + 0x8000, 0xd00) ||
-        !LoadStream(rom, 0x90000, map + 0xdadc, 0x800)) return false;
+    if (!LoadStream(rom, FILE_OFFSET(COURSE_TILES_STREAM), bytes, 0x2000) ||
+        !LoadStream(rom, FILE_OFFSET(COURSE_TILES_STREAM_2), bytes + 0x2000, 0x4a00) ||
+        !LoadStream(rom, FILE_OFFSET(FONT_STREAM), bytes + 0x8000, 0xd00) ||
+        !LoadStream(rom, FILE_OFFSET(SCENERY_MAP_STREAM), map + KDC_SCENERY_TILES, 0x800))
+        return false;
     for (unsigned i = 0; i < sizeof(chars)/sizeof(*chars); ++i)
         chars[i] = KdcReadWord(bytes, 2*i);
     for (unsigned i = 0; i < 128; ++i)
-        palette[i] = KdcReadWord(rom, 0xc4000 + 2*i);
+        palette[i] = KdcReadWord(rom, FILE_OFFSET(COURSE_COLORS) + 2*i);
     for (unsigned i = 0; i < 16; ++i) {
-        palette[i] = KdcReadWord(rom, 0xc4290 + 2*i);
-        palette[16+i] = KdcReadWord(rom, 0xc4e40 + 2*i);
-        palette[112+i] = KdcReadWord(rom, 0xc5fac + 2*i);
+        palette[i] = KdcReadWord(rom, FILE_OFFSET(FIRST_SCENERY_RAMP) + 2*i);
+        palette[16+i] = KdcReadWord(rom, FILE_OFFSET(STATUS_BAR_ROW) + 2*i);
+        palette[112+i] = KdcReadWord(rom, FILE_OFFSET(FIRST_COURSE_ROW_7) + 2*i);
     }
     /* Preview water in spare slots so an incomplete draft can display both
      * water and belts. The guest loads water over the belt art during play. */
     for (unsigned i = 0; i < KDC_WATER_CHARS*16; ++i)
-        chars[KDC_EDITOR_WATER_CHAR*16+i] = KdcReadWord(rom, 0x8ed29 + 2*i);
+        chars[KDC_EDITOR_WATER_CHAR*16+i] = KdcReadWord(rom, FILE_OFFSET(WATER_TILES) + 2*i);
     memcpy(terrain_palette, palette, sizeof(palette));
     uint16_t *water = terrain_palette + KDC_EDITOR_WATER_PALETTE*16;
     memcpy(water, palette+64, 16*sizeof(*water));
-    for (unsigned i = 0; i < 7; ++i) water[1+i] = KdcReadWord(rom, 0xc6030 + 2*i);
+    for (unsigned i = 0; i < 7; ++i)
+        water[1+i] = KdcReadWord(rom, FILE_OFFSET(FIRST_WATER_COLORS) + 2*i);
     return true;
 }
 

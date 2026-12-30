@@ -1,10 +1,12 @@
 #include "regional_scenes.h"
+#include "decomp_scene_memory.h"
 
 #include "beam_frame_driver.h"
 #include "common_rtl.h"
 #include "course_view.h"
 #include "cpu_state.h"
 #include "dev_start.h"
+#include "decomp_routines.h"
 #include "game_rtl.h"
 #include "host_main.h"
 #include "host_paths.h"
@@ -24,11 +26,16 @@ typedef struct {
     uint16_t idle_timer;
 } SceneSites;
 
+/* The routines and addresses that decomp_*.h name are those of the USA ROM. VOLUME and
+ * CURRENT_SONG are the same in both. */
+enum { JAPAN_SCREEN_TIMER = 0xea84 };
+
 /* Title caller, idle loop, input check, Start/A branch and attract dispatch.
  * The PCs and WRAM timers belong to the verified revisions in rom_region.h. */
 static const SceneSites sites[] = {
-    [KDC_ROM_USA]   = {0x80f141, 0x83b647, 0x83b651, 0x83b675, 0x80f15d, 0xea82},
-    [KDC_ROM_JAPAN] = {0x80ed51, 0x83b4a5, 0x83b4af, 0x83b4d3, 0x80ed6d, 0xea84},
+    [KDC_ROM_USA]   = {AT(KdcFlowRunTitle), AT(KdcFlowTitleFrame), AT(KdcFlowTitleInput),
+                       AT(KdcFlowTitleAccepted), AT(KdcFlowEnterDemo), SCREEN_TIMER},
+    [KDC_ROM_JAPAN] = {0x80ed51, 0x83b4a5, 0x83b4af, 0x83b4d3, 0x80ed6d, JAPAN_SCREEN_TIMER},
 };
 
 typedef struct {
@@ -435,8 +442,8 @@ static bool RestorePrimaryTitle(void)
 {
     if (!primary_title_state_valid) return false;
     const int live_frame = snes_frame_counter;
-    const uint8_t music_control = g_ram[0x1003];
-    const uint16_t music_id = (uint16_t)(g_ram[0x1004] | g_ram[0x1005] << 8);
+    const uint8_t music_control = g_ram[VOLUME];
+    const uint16_t music_id = (uint16_t)(g_ram[CURRENT_SONG] | g_ram[CURRENT_SONG + 1] << 8);
     LiveAudioState audio;
     bool ok;
     RtlApuLock();
@@ -446,9 +453,9 @@ static bool RestorePrimaryTitle(void)
     if (ok) {
         snes_frame_counter = live_frame;
         memcpy(g_sram, primary_sram, sizeof(primary_sram));
-        g_ram[0x1003] = music_control;
-        g_ram[0x1004] = (uint8_t)music_id;
-        g_ram[0x1005] = (uint8_t)(music_id >> 8);
+        g_ram[VOLUME] = music_control;
+        g_ram[CURRENT_SONG] = (uint8_t)music_id;
+        g_ram[CURRENT_SONG + 1] = (uint8_t)(music_id >> 8);
         RestoreLiveAudio(&audio);
     }
     RtlApuUnlock();

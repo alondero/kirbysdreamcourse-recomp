@@ -16,26 +16,35 @@
 #include "decomp_aim_preview.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_upload_queue.h"
+#include "decomp_scene_memory.h"
 #include "flow_points.h"
 
 /* Words shared by several blocks. */
 enum {
+    PAD_HELD = 0x004f,               /* two pads */
     JOY_PRESSED = 0x006b,            /* new buttons, player in control */
-    DEMO = 0x00c2,                   /* attract mode is playing */
-    TWO_PLAYER = 0x17ff,
-    PLAYER_WORD = 0x1803,
-    COURSE = 0x6a5a, COURSE_WORD = 0x6a5c, HOLE = 0x6a5e, HOLE_WORD = 0x6a60,
-    ALTERNATE_COLORS = 0x6a2e,
-    MAP_LONG = 0xabb6,               /* map number times three */
-    MENU_CURSOR = 0xea86, MENU_CURSOR_SAVED = 0xea88, MENU_CAN_CANCEL = 0xea8a,
-    TERRAIN_BUCKETS_ENABLED = 0xed07,
-    LESSON = 0xed5b,                 /* the rules demonstration */
-    DP_CURRENT_SLOT = 0xd2,
-    POWER_MAX = 0x6b3c,
+    CONTEXT_MENU = 0x16d9,           /* saved context: a soft reset returns there */
+    BUTTONS_START_A = 0x1080, BUTTONS_START_A_B = 0x9080,
 };
-#define PALETTE_COPY_COURSE 0x8090e7u
-#define STREAM_DECODE 0x809f18u
-#define UPLOAD_LIST 0x808696u
+
+/* ROM tables and lists. */
+enum {
+    HOLE_MUSIC = 0x80c99d,           /* by course: address of a byte for each hole */
+    RAMPS_DAY = 0x80d517, RAMPS_NIGHT = 0x80d527,       /* by scenery: a source in bank $98 */
+    LESSON_RAMP_DAY = 0xc6f0, LESSON_RAMP_NIGHT = 0xc718,                  /* in bank $98 */
+    SCENERY_TILES = 0x80d748, SCENERY_MAPS = 0x80d768,  /* by scenery: bank, address */
+    SCENERY_TILES_LIST_A = 0xd788, SCENERY_TILES_LIST_B = 0xd791, SCENERY_MAP_LIST = 0xd79a,
+    COURSE_PALETTES = 0x80d869, COURSE_PALETTES_NIGHT = 0x80d8ab,          /* by course */
+    LESSON_PALETTE = 0xda0d, LESSON_PALETTE_NIGHT = 0xdb4d,
+    MAP_PARAMETERS = 0x88a770, MAP_SHAPE_STREAMS = 0x88aa70, MAP_GRAPHICS_STREAMS = 0x88b670,
+    ROOT_MENU_ROUTINES = 0xb764, WEATHER_ROUTINES = 0xcd42,
+    MENU_LIST = 0xbb3b, HANDICAP_GRID_LIST = 0xdedf,
+    POWER_LIMITS = 0x80dd60, CURL_PERIODS = 0x80dd66,   /* by handicap level */
+    WATER_PALETTES = 0x8484af, WATER_PALETTES_NIGHT = 0x8484f1,  /* by course */
+};
+
+/* A block of another routine, where interpretation goes on. */
+#define CONTINUE_AT(Routine) GuestResumeOriginal(cpu, (uint16_t)AT(Routine))
 
 #define ANNOUNCE(pc) \
     GuestBoundary(cpu, (pc)); \
@@ -71,65 +80,65 @@ static RecompReturn CallNearOriginal(CpuState *cpu, uint16_t pc, uint16_t target
 /* $80:F0FF: the console is initialized; clear one save block if asked to. */
 static RecompReturn BootReady(CpuState *cpu) {
     REACH(0xf0ff);
-    LdaImm(cpu, 0xf0ff, 0x16d9);
-    return GuestResumeOriginal(cpu, 0xf102);
+    LdaImm(cpu, 0xf0ff, CONTEXT_MENU);
+    return CONTINUE_AT(MenuContextSave);
 }
 BLOCK(KdcFlowBootReady, 0xf0ff, BootReady)
 
 /* $80:F120: enter the title screen. */
 static RecompReturn EnterTitle(CpuState *cpu) {
     REACH(0xf120);
-    return CallOriginal(cpu, 0xf120, 0x83dfaa);
+    return CallOriginal(cpu, 0xf120, AT(HandicapClear));
 }
 BLOCK(KdcFlowEnterTitle, 0xf120, EnterTitle)
 
 /* $80:F141: run the title screen. */
 static RecompReturn RunTitle(CpuState *cpu) {
     REACH(0xf141);
-    return CallOriginal(cpu, 0xf141, 0x83b557);
+    return CallOriginal(cpu, 0xf141, AT(TitleScreen));
 }
 BLOCK(KdcFlowRunTitle, 0xf141, RunTitle)
 
 /* $80:F15D: the title timed out; alternate between the two demonstrations. */
 static RecompReturn EnterDemo(CpuState *cpu) {
     REACH(0xf15d);
-    LdaAbs(cpu, 0xf15d, 0x6a66);
+    LdaAbs(cpu, 0xf15d, OTHER_DEMO_NEXT);
     EorImm(cpu, 0xf160, 1);
-    StaAbs(cpu, 0xf163, 0x6a66);
+    StaAbs(cpu, 0xf163, OTHER_DEMO_NEXT);
     (void)Bne(cpu, 0xf166);          /* both ways lead to $F168 */
     JmpAbs(cpu, 0xf168);
-    return GuestResumeOriginal(cpu, 0xf18e);
+    return CONTINUE_AT(DemoRun);
 }
 BLOCK(KdcFlowEnterDemo, 0xf15d, EnterDemo)
 
 /* $80:F1DF: player health, lives and scores are initialized. */
 static RecompReturn NewGameReady(CpuState *cpu) {
     REACH(0xf1df);
-    return CallOriginal(cpu, 0xf1df, 0x81c494);
+    return CallOriginal(cpu, 0xf1df, AT(SaveChecksumsTest));
 }
 BLOCK(KdcFlowNewGameReady, 0xf1df, NewGameReady)
 
 /* $80:F256: load the selected hole. */
 static RecompReturn LoadHole(CpuState *cpu) {
     REACH(0xf256);
-    return CallOriginal(cpu, 0xf256, 0x80c12c);
+    return CallOriginal(cpu, 0xf256, AT(HoleOrderChoose));
 }
 BLOCK(KdcFlowLoadHole, 0xf256, LoadHole)
 
 /* $80:F266: the hole is loaded; create its objects. */
 static RecompReturn HoleLoaded(CpuState *cpu) {
     REACH(0xf266);
-    return CallOriginal(cpu, 0xf266, 0x80c342);
+    return CallOriginal(cpu, 0xf266, AT(HoleBallsPlace));
 }
 BLOCK(KdcFlowHoleLoaded, 0xf266, HoleLoaded)
 
 /* $80:F48C: the hole is finished; count its last shot. */
 static RecompReturn HoleFinished(CpuState *cpu) {
     REACH(0xf48c);
-    LdxAbs(cpu, 0xf48c, PLAYER_WORD);
-    IncAbsX(cpu, 0xf48f, 0xd76c);
+    LdxAbs(cpu, 0xf48c, TURN_PLAYER);
+    IncAbsX(cpu, 0xf48f, PLAYER_MISSES);
     LdaImm(cpu, 0xf492, 2);
-    return GuestResumeOriginal(cpu, 0xf495);
+    return CONTINUE_AT(HoleFinished);
 }
 BLOCK(KdcFlowHoleFinished, 0xf48c, HoleFinished)
 
@@ -141,7 +150,7 @@ static RecompReturn FrameStep(CpuState *cpu) {
     if (!GuestNative(cpu)) return GuestDecline(cpu, 0x8f5b);
     Php(cpu, 0x8f5b);
     Rep(cpu, 0x8f5c, 0x30);
-    return GuestResumeOriginal(cpu, 0x8f5e);
+    return CONTINUE_AT(MenuFrameStepBody);
 }
 BLOCK(KdcFlowFrameStep, 0x8f5b, FrameStep)
 
@@ -150,26 +159,27 @@ BLOCK(KdcFlowFrameStep, 0x8f5b, FrameStep)
 /* $80:C168: the map number is known; clear two counters before loading it. */
 static RecompReturn MapSelected(CpuState *cpu) {
     REACH(0xc168);
-    StzAbs(cpu, 0xc168, 0x6a8c);
-    StzAbs(cpu, 0xc16b, 0x6a8e);
-    return GuestResumeOriginal(cpu, 0xc16e);
+    StzAbs(cpu, 0xc168, SCENE_HOLD_A);
+    StzAbs(cpu, 0xc16b, PORTRAIT_EXCHANGE);
+    return CONTINUE_AT(HoleStateReset);
 }
 BLOCK(KdcFlowMapSelected, 0xc168, MapSelected)
 
 static RecompReturn PlayMusic(CpuState *cpu) {
-    JmpLong(cpu, 0xc999, 0x80);
-    return GuestResumeOriginal(cpu, 0xb4ac);
+    JmpLong(cpu, 0xc999, BANK_OF(KdcHleMusicPlay));
+    return CONTINUE_AT(KdcHleMusicPlay);
 }
+
+enum { MUSIC_POINTER = 0xbc };
 
 /* $80:C988: this hole's music from the per-course table. */
 static RecompReturn HoleMusic(CpuState *cpu) {
-    enum { DP_POINTER = 0xbc };
     REACH(0xc988);
     LdxAbs(cpu, 0xc988, COURSE_WORD);
-    LdaLongX(cpu, 0xc98b, 0x80c99d);
-    StaDp(cpu, 0xc98f, DP_POINTER);
+    LdaLongX(cpu, 0xc98b, HOLE_MUSIC);
+    StaDp(cpu, 0xc98f, MUSIC_POINTER);
     LdyAbs(cpu, 0xc991, HOLE);
-    LdaDpLongY(cpu, 0xc994, DP_POINTER);
+    LdaDpLongY(cpu, 0xc994, MUSIC_POINTER);
     AndImm(cpu, 0xc996, 0xff);
     return PlayMusic(cpu);
 }
@@ -183,17 +193,17 @@ static RecompReturn CourseMusic(CpuState *cpu) {
         Bra(cpu, 0xc96f);
         return PlayMusic(cpu);
     }
-    LdaAbs(cpu, 0xc971, DEMO);
+    LdaAbs(cpu, 0xc971, DEMO_MODE);
     if (!Beq(cpu, 0xc974)) {
         LdaImm(cpu, 0xc976, 0x7e);
         Bra(cpu, 0xc979);
         return PlayMusic(cpu);
     }
     LdaImm(cpu, 0xc97b, 0x7e);
-    LdxAbs(cpu, 0xc97e, TERRAIN_BUCKETS_ENABLED);
+    LdxAbs(cpu, 0xc97e, FINAL_BATTLE);
     if (Bne(cpu, 0xc981)) return PlayMusic(cpu);
     LdaImm(cpu, 0xc983, 0x80);
-    StaDp(cpu, 0xc986, 0xbe);
+    StaDp(cpu, 0xc986, MUSIC_POINTER + 2);
     return HoleMusic(cpu);
 }
 
@@ -202,14 +212,13 @@ static RecompReturn SceneryRamp(CpuState *cpu) {
     REACH(0xd4fd);
     AslA(cpu, 0xd4fd);
     Tax(cpu, 0xd4fe);
-    LdaLongX(cpu, 0xd4ff, 0x80d517);
-    LdyAbs(cpu, 0xd503, ALTERNATE_COLORS);
-    if (!Beq(cpu, 0xd506)) LdaLongX(cpu, 0xd508, 0x80d527);
+    LdaLongX(cpu, 0xd4ff, RAMPS_DAY);
+    LdyAbs(cpu, 0xd503, IS_NIGHT);
+    if (!Beq(cpu, 0xd506)) LdaLongX(cpu, 0xd508, RAMPS_NIGHT);
     Tax(cpu, 0xd50c);
     LdaImm(cpu, 0xd50d, 0x28);
     LdyImm(cpu, 0xd510, 0);
-    JmpLong(cpu, 0xd513, 0x80);
-    return KdcHlePaletteCopy(cpu);
+    return JmlBody(cpu, 0xd513, KdcHlePaletteCopy);
 }
 BLOCK(KdcFlowSceneryRamp, 0xd4fd, SceneryRamp)
 
@@ -217,13 +226,12 @@ BLOCK(KdcFlowSceneryRamp, 0xd4fd, SceneryRamp)
 static RecompReturn BackdropRamp(CpuState *cpu) {
     LdaAbs(cpu, 0xd4dd, LESSON);
     if (!Beq(cpu, 0xd4e0)) {
-        LdxImm(cpu, 0xd4e2, 0xc6f0);
-        LdaAbs(cpu, 0xd4e5, ALTERNATE_COLORS);
-        if (!Beq(cpu, 0xd4e8)) LdxImm(cpu, 0xd4ea, 0xc718);
+        LdxImm(cpu, 0xd4e2, LESSON_RAMP_DAY);
+        LdaAbs(cpu, 0xd4e5, IS_NIGHT);
+        if (!Beq(cpu, 0xd4e8)) LdxImm(cpu, 0xd4ea, LESSON_RAMP_NIGHT);
         LdaImm(cpu, 0xd4ed, 0x10);
         LdyImm(cpu, 0xd4f0, 0);
-        JmpLong(cpu, 0xd4f3, 0x80);
-        return KdcHlePaletteCopy(cpu);
+        return JmlBody(cpu, 0xd4f3, KdcHlePaletteCopy);
     }
     LdaAbs(cpu, 0xd4f7, COURSE);
     AndImm(cpu, 0xd4fa, 7);
@@ -247,38 +255,46 @@ static void SceneryPointer(CpuState *cpu, uint16_t pc, uint32_t table) {
 enum { MAP_TO_CALLER = 0 };
 static RecompReturn SceneryMap(CpuState *cpu, uint16_t pc, uint16_t destination) {
     REACH(pc);
-    SceneryPointer(cpu, pc, 0x80d768);
+    SceneryPointer(cpu, pc, SCENERY_MAPS);
     if (destination == MAP_TO_CALLER) return Rtl(cpu, (uint16_t)(pc + 0xe));
     LdyImm(cpu, (uint16_t)(pc + 0xe), destination);
-    JmpLong(cpu, (uint16_t)(pc + 0x11), 0x80);
-    return GuestResumeOriginal(cpu, 0xcaa9);
+    JmpLong(cpu, (uint16_t)(pc + 0x11), BANK_OF(GraphicsDecodeAndUpload));
+    return CONTINUE_AT(GraphicsDecodeAndUpload);
 }
 static RecompReturn SceneryTiles(CpuState *cpu, uint16_t pc, uint16_t destination) {
     REACH(pc);
-    SceneryPointer(cpu, pc, 0x80d748);
+    SceneryPointer(cpu, pc, SCENERY_TILES);
     LdyImm(cpu, (uint16_t)(pc + 0xe), destination);
-    return CallOriginal(cpu, (uint16_t)(pc + 0x11), 0x80caa9);
+    return CallOriginal(cpu, (uint16_t)(pc + 0x11), AT(GraphicsDecodeAndUpload));
 }
 static RecompReturn SceneryLoad(CpuState *cpu, uint16_t pc, uint16_t destination) {
     LdaAbs(cpu, pc, COURSE);
     AndImm(cpu, (uint16_t)(pc + 0x3), 7);
     return SceneryTiles(cpu, (uint16_t)(pc + 0x6), destination);
 }
-static RecompReturn SceneryA(CpuState *cpu) { return SceneryLoad(cpu, 0xd6e2, 0xd788); }
-static RecompReturn SceneryB(CpuState *cpu) { return SceneryLoad(cpu, 0xd712, 0xd791); }
-static RecompReturn SceneryTilesA(CpuState *cpu) { return SceneryTiles(cpu, 0xd6e8, 0xd788); }
-static RecompReturn SceneryTilesB(CpuState *cpu) { return SceneryTiles(cpu, 0xd718, 0xd791); }
+static RecompReturn SceneryA(CpuState *cpu) {
+    return SceneryLoad(cpu, 0xd6e2, SCENERY_TILES_LIST_A);
+}
+static RecompReturn SceneryB(CpuState *cpu) {
+    return SceneryLoad(cpu, 0xd712, SCENERY_TILES_LIST_B);
+}
+static RecompReturn SceneryTilesA(CpuState *cpu) {
+    return SceneryTiles(cpu, 0xd6e8, SCENERY_TILES_LIST_A);
+}
+static RecompReturn SceneryTilesB(CpuState *cpu) {
+    return SceneryTiles(cpu, 0xd718, SCENERY_TILES_LIST_B);
+}
 static RecompReturn SceneryMapA(CpuState *cpu) { return SceneryMap(cpu, 0xd703, MAP_TO_CALLER); }
-static RecompReturn SceneryMapB(CpuState *cpu) { return SceneryMap(cpu, 0xd733, 0xd79a); }
+static RecompReturn SceneryMapB(CpuState *cpu) { return SceneryMap(cpu, 0xd733, SCENERY_MAP_LIST); }
 BLOCK(KdcFlowSceneryTilesA, 0xd6e8, SceneryTilesA)
 BLOCK(KdcFlowSceneryTilesB, 0xd718, SceneryTilesB)
 BLOCK(KdcFlowSceneryMapA, 0xd703, SceneryMapA)
 BLOCK(KdcFlowSceneryMapB, 0xd733, SceneryMapB)
 
-/* The course's ordinary and alternate palettes: two copies of one routine. The
+/* The course's palettes by day and by night: two copies of one routine. The
  * interpreter runs the copy and the RTL after it. */
 static RecompReturn CopyCoursePalette(CpuState *cpu, uint16_t pc) {
-    return CallOriginal(cpu, pc, PALETTE_COPY_COURSE);
+    return CallOriginal(cpu, pc, AT(CopyCoursePalette));
 }
 static RecompReturn SelectCoursePalette(CpuState *cpu, uint16_t pc, uint32_t table) {
     REACH(pc);
@@ -296,10 +312,18 @@ static RecompReturn CoursePalette(CpuState *cpu, uint16_t pc, uint16_t lesson, u
     Bra(cpu, (uint16_t)(pc + 0x8));
     return CopyCoursePalette(cpu, (uint16_t)(pc + 0x13));
 }
-static RecompReturn PaletteMain(CpuState *cpu) { return CoursePalette(cpu, 0xd839, 0xda0d, 0x80d869); }
-static RecompReturn PaletteAlt(CpuState *cpu) { return CoursePalette(cpu, 0xd851, 0xdb4d, 0x80d8ab); }
-static RecompReturn PaletteMainSelect(CpuState *cpu) { return SelectCoursePalette(cpu, 0xd843, 0x80d869); }
-static RecompReturn PaletteAltSelect(CpuState *cpu) { return SelectCoursePalette(cpu, 0xd85b, 0x80d8ab); }
+static RecompReturn PaletteMain(CpuState *cpu) {
+    return CoursePalette(cpu, 0xd839, LESSON_PALETTE, COURSE_PALETTES);
+}
+static RecompReturn PaletteAlt(CpuState *cpu) {
+    return CoursePalette(cpu, 0xd851, LESSON_PALETTE_NIGHT, COURSE_PALETTES_NIGHT);
+}
+static RecompReturn PaletteMainSelect(CpuState *cpu) {
+    return SelectCoursePalette(cpu, 0xd843, COURSE_PALETTES);
+}
+static RecompReturn PaletteAltSelect(CpuState *cpu) {
+    return SelectCoursePalette(cpu, 0xd85b, COURSE_PALETTES_NIGHT);
+}
 BLOCK(KdcFlowPaletteMainSelect, 0xd843, PaletteMainSelect)
 BLOCK(KdcFlowPaletteAltSelect, 0xd85b, PaletteAltSelect)
 
@@ -322,9 +346,9 @@ BLOCK(KdcFlowAimFrame, 0xa680, AimFrame)
 /* $81:AA0E: the length of the predicted path has been chosen. */
 static RecompReturn PredictionLength(CpuState *cpu) {
     REACH(0xaa0e);
-    LdaAbs(cpu, 0xaa0e, 0x6ad8);
+    LdaAbs(cpu, 0xaa0e, SHOT_ROLLS);
     EorImm(cpu, 0xaa11, 1);
-    StaAbs(cpu, 0xaa14, 0xd9ec);
+    StaAbs(cpu, 0xaa14, AIRBORNE);
     return KdcAimPreviewFollow(cpu);
 }
 BLOCK(KdcFlowPredictionLength, 0xaa0e, PredictionLength)
@@ -353,7 +377,7 @@ BLOCK(KdcFlowPowerFrame, 0xc005, PowerFrame)
 /* $81:C04C: the shot is committed. */
 static RecompReturn ShotCommitted(CpuState *cpu) {
     REACH(0xc04c);
-    return CallOriginal(cpu, 0xc04c, 0x81c2e6);
+    return CallOriginal(cpu, 0xc04c, AT(TakeShotStrength));
 }
 BLOCK(KdcFlowShotCommitted, 0xc04c, ShotCommitted)
 
@@ -369,20 +393,20 @@ static RecompReturn DecodeFirstStream(CpuState *cpu, uint16_t pc, uint32_t table
     LdaLongX(cpu, (uint16_t)(pc + 0x5), table + 2);
     Tyx(cpu, (uint16_t)(pc + 0x9));
     LdyImm(cpu, (uint16_t)(pc + 0xa), destination);
-    return CallOriginal(cpu, (uint16_t)(pc + 0xd), STREAM_DECODE);
+    return CallOriginal(cpu, (uint16_t)(pc + 0xd), AT(KdcHleCourseStreamDecode));
 }
 
 /* $82:B14B: clear the hole's tilemap, then decode its tilemaps and tiles. */
 static RecompReturn LoadMapGraphics(CpuState *cpu) {
     REACH(0xb14b);
     Phb(cpu, 0xb14b);
-    StzAbs(cpu, 0xb14c, 0x8bb0);
-    LdxImm(cpu, 0xb14f, 0x8bb0);
-    LdyImm(cpu, 0xb152, 0x8bb1);
+    StzAbs(cpu, 0xb14c, ROW_OFFSET);
+    LdxImm(cpu, 0xb14f, ROW_OFFSET);
+    LdyImm(cpu, 0xb152, ROW_OFFSET + 1);
     LdaImm(cpu, 0xb155, 0x17fe);
     Mvn(cpu, 0xb158, 0x7e, 0x7e);
     LdxAbs(cpu, 0xb15b, MAP_LONG);
-    return DecodeFirstStream(cpu, 0xb15e, 0x88b670, 0x93b0);
+    return DecodeFirstStream(cpu, 0xb15e, MAP_GRAPHICS_STREAMS, ROW_FIRST);
 }
 BLOCK(KdcFlowLoadMapGraphics, 0xb14b, LoadMapGraphics)
 
@@ -390,36 +414,37 @@ BLOCK(KdcFlowLoadMapGraphics, 0xb14b, LoadMapGraphics)
  * Interpreted callers reach this; compiled ones use the batched replacement in
  * course_collision.c, which hands an interpreted call back to this PC. */
 static RecompReturn LoadMapCollision(CpuState *cpu) {
-    enum { DP_POINTER = 0xbc, PARAMETERS = 0x8b90, WIDTH = 0x8b98, HEIGHT = 0x8b9a };
+    enum { PARAMETER_POINTER = 0xbc, PARAMETERS = CELL_COUNT };
     REACH(0xb1ca);
-    LdxImm(cpu, 0xb1ca, 0x6b90);
-    LdyImm(cpu, 0xb1cd, 0x6b91);
-    StzAbs(cpu, 0xb1d0, 0x6b90);
+    LdxImm(cpu, 0xb1ca, CELL_SHAPES);
+    LdyImm(cpu, 0xb1cd, CELL_SHAPES + 1);
+    StzAbs(cpu, 0xb1d0, CELL_SHAPES);
     LdaImm(cpu, 0xb1d3, 0x2000);
     Mvn(cpu, 0xb1d6, 0x7e, 0x7e);
     LdxAbs(cpu, 0xb1d9, MAP_LONG);
-    LdaLongX(cpu, 0xb1dc, 0x88a770);
-    StaDp(cpu, 0xb1e0, DP_POINTER);
-    LdaLongX(cpu, 0xb1e2, 0x88a772);
-    StaDp(cpu, 0xb1e6, DP_POINTER + 2);
+    LdaLongX(cpu, 0xb1dc, MAP_PARAMETERS);
+    StaDp(cpu, 0xb1e0, PARAMETER_POINTER);
+    LdaLongX(cpu, 0xb1e2, MAP_PARAMETERS + 2);
+    StaDp(cpu, 0xb1e6, PARAMETER_POINTER + 2);
     LdyImm(cpu, 0xb1e8, 0);
     do {
-        LdaDpLongY(cpu, 0xb1eb, DP_POINTER);
+        LdaDpLongY(cpu, 0xb1eb, PARAMETER_POINTER);
         StaAbsY(cpu, 0xb1ed, PARAMETERS);
         Iny(cpu, 0xb1f0);
         Iny(cpu, 0xb1f1);
         CpyImm(cpu, 0xb1f2, 0x20);
     } while (Bne(cpu, 0xb1f5));
-    StzAbs(cpu, 0xb1f7, 0x8b9c);
+    StzAbs(cpu, 0xb1f7, COURSE_ORIGIN_X);
     /* Tiles to pixels. */
     for (unsigned i = 0; i < 2; ++i) {
-        uint16_t pc = (uint16_t)(0xb1fa + 9 * i), size = i ? HEIGHT : WIDTH;
+        uint16_t pc = (uint16_t)(0xb1fa + 9 * i);
+        uint16_t size = i ? COURSE_PIXEL_HEIGHT : COURSE_PIXEL_WIDTH;
         LdaAbs(cpu, pc, size);
         for (unsigned j = 0; j < 3; ++j) AslA(cpu, (uint16_t)(pc + 3 + j));
         StaAbs(cpu, (uint16_t)(pc + 6), size);
     }
     LdxAbs(cpu, 0xb20c, MAP_LONG);
-    return DecodeFirstStream(cpu, 0xb20f, 0x88aa70, 0x6b90);
+    return DecodeFirstStream(cpu, 0xb20f, MAP_SHAPE_STREAMS, CELL_SHAPES);
 }
 BLOCK(KdcFlowLoadMapCollision, 0xb1ca, LoadMapCollision)
 
@@ -428,13 +453,13 @@ BLOCK(KdcFlowLoadMapCollision, 0xb1ca, LoadMapCollision)
 /* $83:B651: Z is clear if Start or A was pressed on the title screen. */
 static RecompReturn TitleInput(CpuState *cpu) {
     REACH(0xb651);
-    if (Bne(cpu, 0xb651)) return GuestResumeOriginal(cpu, 0xb675);
-    DecAbs(cpu, 0xb653, 0xea82);     /* frames until the demonstration */
-    if (Bpl(cpu, 0xb656)) return GuestResumeOriginal(cpu, 0xb647);
-    IncAbs(cpu, 0xb658, DEMO);
+    if (Bne(cpu, 0xb651)) return CONTINUE_AT(KdcFlowTitleAccepted);
+    DecAbs(cpu, 0xb653, SCREEN_TIMER);     /* frames until the demonstration */
+    if (Bpl(cpu, 0xb656)) return CONTINUE_AT(KdcFlowTitleFrame);
+    IncAbs(cpu, 0xb658, DEMO_MODE);
     LdaImm(cpu, 0xb65b, 0xf000);
-    StaAbs(cpu, 0xb65e, 0x1016);
-    return GuestResumeOriginal(cpu, 0xb661);
+    StaAbs(cpu, 0xb65e, VOLUME_FADE_TARGET);
+    return CONTINUE_AT(TitleScreenLeaveForDemo);
 }
 BLOCK(KdcFlowTitleInput, 0xb651, TitleInput)
 
@@ -442,7 +467,7 @@ BLOCK(KdcFlowTitleInput, 0xb651, TitleInput)
 static RecompReturn TitlePoll(CpuState *cpu) {
     REACH(0xb64b);
     LdaAbs(cpu, 0xb64b, JOY_PRESSED);
-    AndImm(cpu, 0xb64e, 0x1080);
+    AndImm(cpu, 0xb64e, BUTTONS_START_A);
     return TitleInput(cpu);
 }
 BLOCK(KdcFlowTitlePoll, 0xb64b, TitlePoll)
@@ -450,18 +475,18 @@ BLOCK(KdcFlowTitlePoll, 0xb64b, TitlePoll)
 /* $83:B647: one title-screen frame. */
 static RecompReturn TitleFrame(CpuState *cpu) {
     REACH(0xb647);
-    return CallOriginal(cpu, 0xb647, 0x808f5b);
+    return CallOriginal(cpu, 0xb647, AT(KdcFlowFrameStep));
 }
 BLOCK(KdcFlowTitleFrame, 0xb647, TitleFrame)
 
 /* $83:B675: the title screen was accepted. */
 static RecompReturn TitleAccepted(CpuState *cpu) {
     REACH(0xb675);
-    return CallOriginal(cpu, 0xb675, 0x80ca5a);
+    return CallOriginal(cpu, 0xb675, AT(WindowsForTitle));
 }
 BLOCK(KdcFlowTitleAccepted, 0xb675, TitleAccepted)
 
-/* $83:B74E: A = the root menu's result, an index into the table at $B764. */
+/* $83:B74E: A = the root menu's result, an index into ROOT_MENU_ROUTINES. */
 static RecompReturn RootMenuResult(CpuState *cpu) {
     REACH(0xb74e);
     LdxAbs(cpu, 0xb74e, MENU_CURSOR);
@@ -472,7 +497,7 @@ static RecompReturn RootMenuResult(CpuState *cpu) {
     if (Bcs(cpu, 0xb75d)) return GuestResumeOriginal(cpu, 0xb75d); /* halts */
     AslA(cpu, 0xb75f);
     Tax(cpu, 0xb760);
-    return GuestResumeOriginal(cpu, JmpTableX(cpu, 0xb761, 0xb764));
+    return GuestResumeOriginal(cpu, JmpTableX(cpu, 0xb761, ROOT_MENU_ROUTINES));
 }
 BLOCK(KdcFlowRootMenuResult, 0xb74e, RootMenuResult)
 
@@ -482,7 +507,7 @@ static RecompReturn TwoPlayerChosen(CpuState *cpu) {
     LdaImm(cpu, 0xb83e, 1);
     StaAbs(cpu, 0xb841, TWO_PLAYER);
     JmpAbs(cpu, 0xb844);
-    return GuestResumeOriginal(cpu, 0xb770);
+    return CONTINUE_AT(TitleMenuLeaveForGame);
 }
 BLOCK(KdcFlowTwoPlayerChosen, 0xb83e, TwoPlayerChosen)
 
@@ -492,24 +517,24 @@ static RecompReturn TwoPlayerMenuResult(CpuState *cpu) {
     Tax(cpu, 0xb836);
     if (Bmi(cpu, 0xb837)) {
         JmpAbs(cpu, 0xb847);
-        return GuestResumeOriginal(cpu, 0xb720);
+        return CONTINUE_AT(RebuildMenuWithoutUnlocks);
     }
-    if (!Beq(cpu, 0xb839)) IncAbs(cpu, 0xb83b, 0xeab9); /* extra course */
+    if (!Beq(cpu, 0xb839)) IncAbs(cpu, 0xb83b, EXTRA_COURSES); /* extra course */
     return TwoPlayerChosen(cpu);
 }
 BLOCK(KdcFlowTwoPlayerMenuResult, 0xb836, TwoPlayerMenuResult)
 
 /* $83:BBD8: a menu's entries are laid out. End the list and upload it. */
 static RecompReturn MenuLaidOut(CpuState *cpu) {
-    enum { DP_ENTRY_COUNT = 0x4a, ENTRY_X = 0xea8e };
+    enum { ENTRY_COUNT = 0x4a };
     REACH(0xbbd8);
-    LdxDp(cpu, 0xbbd8, DP_ENTRY_COUNT);
+    LdxDp(cpu, 0xbbd8, ENTRY_COUNT);
     LdaImm(cpu, 0xbbda, 0xffff);
     Sep(cpu, 0xbbdd, 0x20);
     StaAbsX(cpu, 0xbbdf, ENTRY_X);
     Rep(cpu, 0xbbe2, 0x20);
-    LdaImm(cpu, 0xbbe4, 0xbb3b);
-    GUEST_CALL(JslGuest(cpu, 0xbbe7, UPLOAD_LIST));
+    LdaImm(cpu, 0xbbe4, MENU_LIST);
+    GUEST_CALL(JslGuest(cpu, 0xbbe7, AT(KdcHleUploadListQueue)));
     return Rts(cpu, 0xbbeb);
 }
 BLOCK(KdcFlowMenuLaidOut, 0xbbd8, MenuLaidOut)
@@ -518,18 +543,18 @@ BLOCK(KdcFlowMenuLaidOut, 0xbbd8, MenuLaidOut)
 static RecompReturn CourseSelect(CpuState *cpu) {
     REACH(0xd518);
     LdaImm(cpu, 0xd518, 2);
-    StaAbs(cpu, 0xd51b, 0xd7a4);
-    StzAbs(cpu, 0xd51e, 0xd852);
-    StzAbs(cpu, 0xd521, 0xd854);
+    StaAbs(cpu, 0xd51b, IN_COURSE_SELECT);
+    StzAbs(cpu, 0xd51e, PLAYER_ABILITY);
+    StzAbs(cpu, 0xd521, PLAYER_2_ABILITY);
     LdaAbs(cpu, 0xd524, TWO_PLAYER);
     if (!Bne(cpu, 0xd527)) {
-        JmpLong(cpu, 0xd529, 0x83);
-        return GuestResumeOriginal(cpu, 0x9920);
+        JmpLong(cpu, 0xd529, BANK_OF(CourseMapRun));
+        return CONTINUE_AT(CourseMapRun);
     }
     Bra(cpu, 0xd52d);
     LdaImm(cpu, 0xd52f, 1);
-    StaAbs(cpu, 0xd532, 0xd7a2);
-    return GuestResumeOriginal(cpu, 0xd535);
+    StaAbs(cpu, 0xd532, COURSE_NOT_CHOSEN);
+    return CONTINUE_AT(MatchCourseSelect);
 }
 BLOCK(KdcFlowCourseSelect, 0xd518, CourseSelect)
 
@@ -537,6 +562,10 @@ BLOCK(KdcFlowCourseSelect, 0xd518, CourseSelect)
 enum {
     GRID_ROW = 0x40, GRID_PALETTE = 0xb6, GRID_KEEP = 0xb8, GRID_SETTING = 0xbc,
     GRID_SETTING_BANK = 0xbe, GRID_OFFSET = 0xb0,
+
+    /* Tile bits. */
+    ALL_BUT_PALETTE = 0xf3ff,        /* its two low bits */
+    ALL_BUT_MARK = 0xf7ff, ROW_UNMARKED = 0x0800,
 };
 #define GRID_SETTINGS 0x83de42u
 #define GRID_PALETTES 0x83dea1u
@@ -569,6 +598,7 @@ static RecompReturn GridPaint(CpuState *cpu) {
 
 /* $83:DE48. Player X's setting in the row picks three palettes, for 3, 4 and 3 tiles. */
 static RecompReturn GridSetting(CpuState *cpu) {
+    enum { LEFT_PALETTE = 0x00, MIDDLE_PALETTE = 0x02, RIGHT_PALETTE = 0x06 };
     Txy(cpu, 0xde48);
     LdaImm(cpu, 0xde49, 0x007e);
     StaDp(cpu, 0xde4c, GRID_SETTING_BANK);
@@ -583,11 +613,11 @@ static RecompReturn GridSetting(CpuState *cpu) {
     AslA(cpu, 0xde5c);
     Tax(cpu, 0xde5d);
     LdaLongX(cpu, 0xde5e, GRID_PALETTES);
-    StaDp(cpu, 0xde62, 0x00);
+    StaDp(cpu, 0xde62, LEFT_PALETTE);
     LdaLongX(cpu, 0xde64, GRID_PALETTES + 2);
-    StaDp(cpu, 0xde68, 0x02);
+    StaDp(cpu, 0xde68, MIDDLE_PALETTE);
     LdaLongX(cpu, 0xde6a, GRID_PALETTES + 4);
-    StaDp(cpu, 0xde6e, 0x06);
+    StaDp(cpu, 0xde6e, RIGHT_PALETTE);
     LdaDp(cpu, 0xde70, GRID_ROW);
     AslA(cpu, 0xde72);
     Tax(cpu, 0xde73);
@@ -600,15 +630,15 @@ static RecompReturn GridSetting(CpuState *cpu) {
         AdcDp(cpu, 0xde81, GRID_OFFSET);
     }
     Tay(cpu, 0xde83);
-    LdaImm(cpu, 0xde84, 0xf3ff);
+    LdaImm(cpu, 0xde84, ALL_BUT_PALETTE);
     StaDp(cpu, 0xde87, GRID_KEEP);
-    LdxDp(cpu, 0xde89, 0x00);
+    LdxDp(cpu, 0xde89, LEFT_PALETTE);
     LdaImm(cpu, 0xde8b, 3);
     GUEST_CALL(JsrBody(cpu, 0xde8e, GridPaint));
-    LdxDp(cpu, 0xde91, 0x02);
+    LdxDp(cpu, 0xde91, MIDDLE_PALETTE);
     LdaImm(cpu, 0xde93, 4);
     GUEST_CALL(JsrBody(cpu, 0xde96, GridPaint));
-    LdxDp(cpu, 0xde99, 0x06);
+    LdxDp(cpu, 0xde99, RIGHT_PALETTE);
     LdaImm(cpu, 0xde9b, 3);
     JmpAbs(cpu, 0xde9e);
     return GridPaint(cpu);
@@ -616,22 +646,23 @@ static RecompReturn GridSetting(CpuState *cpu) {
 
 /* $83:DF0E. Mark row A for both players with the bits in X. */
 static RecompReturn GridMark(CpuState *cpu) {
-    StxDp(cpu, 0xdf0e, 0x00);
+    enum { MARK = 0x00, ROW_TILES = 0x02 };
+    StxDp(cpu, 0xdf0e, MARK);
     AslA(cpu, 0xdf10);
     Tax(cpu, 0xdf11);
     LdaLongX(cpu, 0xdf12, GRID_TILES);
-    StaDp(cpu, 0xdf16, 0x02);
+    StaDp(cpu, 0xdf16, ROW_TILES);
     Tay(cpu, 0xdf18);
-    LdaImm(cpu, 0xdf19, 0xf7ff);
+    LdaImm(cpu, 0xdf19, ALL_BUT_MARK);
     StaDp(cpu, 0xdf1c, GRID_KEEP);
-    LdxDp(cpu, 0xdf1e, 0x00);
+    LdxDp(cpu, 0xdf1e, MARK);
     LdaImm(cpu, 0xdf20, 10);
     GUEST_CALL(JsrBody(cpu, 0xdf23, GridPaint));
     LdaImm(cpu, 0xdf26, 0x0020);
     Clc(cpu, 0xdf29);
-    AdcDp(cpu, 0xdf2a, 0x02);
+    AdcDp(cpu, 0xdf2a, ROW_TILES);
     Tay(cpu, 0xdf2c);
-    LdxDp(cpu, 0xdf2d, 0x00);
+    LdxDp(cpu, 0xdf2d, MARK);
     LdaImm(cpu, 0xdf2f, 10);
     JmpAbs(cpu, 0xdf32);
     return GridPaint(cpu);
@@ -649,7 +680,7 @@ static RecompReturn GridRowSettings(CpuState *cpu) {
 
 /* $83:DD5C */
 static RecompReturn GridRowMark(CpuState *cpu) {
-    LdxImm(cpu, 0xdd5c, 0x0800);
+    LdxImm(cpu, 0xdd5c, ROW_UNMARKED);
     JmpAbs(cpu, 0xdd5f);
     return GridMark(cpu);
 }
@@ -662,8 +693,8 @@ static RecompReturn HandicapGrid(CpuState *cpu) {
         LdaImm(cpu, pc, (uint16_t)(i % 3));
         GUEST_CALL(JsrBody(cpu, (uint16_t)(pc + 3), i < 3 ? GridRowSettings : GridRowMark));
     }
-    LdaImm(cpu, 0xdd46, 0xdedf);
-    GUEST_CALL(JslGuest(cpu, 0xdd49, UPLOAD_LIST));
+    LdaImm(cpu, 0xdd46, HANDICAP_GRID_LIST);
+    GUEST_CALL(JslGuest(cpu, 0xdd49, AT(KdcHleUploadListQueue)));
     return Rts(cpu, 0xdd4d);
 }
 RecompReturn KdcFlowHandicapGrid(CpuState *cpu) {
@@ -687,24 +718,23 @@ RecompReturn KdcHleGridPaint(CpuState *cpu) {
 
 /* $83:DFC0: put the current player's handicap settings into play. */
 static RecompReturn HandicapApply(CpuState *cpu) {
-    enum { POWER_LEVEL = 0xecfb, GUIDE_LEVEL = 0xecff, SPIN_LEVEL = 0xed03 };
     REACH_ENTRY(0xdfc0, 3);
-    LdyAbs(cpu, 0xdfc0, PLAYER_WORD);
+    LdyAbs(cpu, 0xdfc0, TURN_PLAYER);
     LdaAbsY(cpu, 0xdfc3, POWER_LEVEL);
-    StaAbs(cpu, 0xdfc6, 0xecf9);
+    StaAbs(cpu, 0xdfc6, SHOT_POWER_LEVEL);
     AslA(cpu, 0xdfc9);
     Tax(cpu, 0xdfca);
-    LdaLongX(cpu, 0xdfcb, 0x80dd60);
+    LdaLongX(cpu, 0xdfcb, POWER_LIMITS);
     StaAbs(cpu, 0xdfcf, POWER_MAX);
     Tyx(cpu, 0xdfd2);
     LdaImm(cpu, 0xdfd3, 3);
     Sec(cpu, 0xdfd6);
     SbcAbsX(cpu, 0xdfd7, GUIDE_LEVEL);
-    StaAbs(cpu, 0xdfda, 0x6acc);
+    StaAbs(cpu, 0xdfda, MARKERS_ALLOWED);
     LdxAbsY(cpu, 0xdfdd, SPIN_LEVEL);
-    LdaLongX(cpu, 0xdfe0, 0x80dd66);
+    LdaLongX(cpu, 0xdfe0, CURL_PERIODS);
     AndImm(cpu, 0xdfe4, 0xff);
-    StaAbs(cpu, 0xdfe7, 0x6b5e);
+    StaAbs(cpu, 0xdfe7, CURL_PERIOD);
     return Rtl(cpu, 0xdfea);
 }
 RecompReturn KdcFlowHandicapApply(CpuState *cpu) {
@@ -722,17 +752,17 @@ static RecompReturn ScorecardColumn(CpuState *cpu) {
     Pla(cpu, 0xcf29);
     OraImm(cpu, 0xcf2a, 0x1000);
     Plx(cpu, 0xcf2d);
-    return GuestResumeOriginal(cpu, 0xcf2e);
+    return CONTINUE_AT(ScoreCardAddTotal);
 }
 BLOCK(KdcFlowScorecardColumn, 0xcf26, ScorecardColumn)
 
 /* $83:D495: wait for the winner's button. X = 2 * the winner. */
 static RecompReturn ScorecardWait(CpuState *cpu) {
     REACH(0xd495);
-    LdaAbsX(cpu, 0xd495, 0x004f);
-    AndImm(cpu, 0xd498, 0x9080);
+    LdaAbsX(cpu, 0xd495, PAD_HELD);
+    AndImm(cpu, 0xd498, BUTTONS_START_A_B);
     if (Beq(cpu, 0xd49b)) return GuestResumeOriginal(cpu, 0xd48c);
-    return GuestResumeOriginal(cpu, 0xd49d);
+    return CONTINUE_AT(ScoreCardLeave);
 }
 BLOCK(KdcFlowScorecardWait, 0xd495, ScorecardWait)
 
@@ -745,33 +775,34 @@ BLOCK(KdcFlowScoreStored, 0xd50a, ScoreStored)
 
 /* $83:D4F6: store the hole's score. 99 marks a hole with no score. */
 static RecompReturn ScoreStore(CpuState *cpu) {
-    enum { SCORES = 0xd80a, SCORES_PLAYER_2 = 0xd81a };
     LdxAbs(cpu, 0xd4f6, HOLE_WORD);
     LdaAbs(cpu, 0xd4f9, TWO_PLAYER);
     if (!Bne(cpu, 0xd4fc)) {
-        LdaAbs(cpu, 0xd4fe, 0xd82a);
+        LdaAbs(cpu, 0xd4fe, PLAYER_SHOT_NUMBER);
         CmpImm(cpu, 0xd501, 99);
         if (!Beq(cpu, 0xd504)) DecA(cpu, 0xd506);
         StaAbsX(cpu, 0xd507, SCORES);
         return ScoreStored(cpu);
     }
-    LdaAbs(cpu, 0xd50b, 0xd7e4);
+    LdaAbs(cpu, 0xd50b, HOLE_STARS);
     StaAbsX(cpu, 0xd50e, SCORES);
-    LdaAbs(cpu, 0xd511, 0xd7e6);
+    LdaAbs(cpu, 0xd511, HOLE_STARS_PLAYER_2);
     StaAbsX(cpu, 0xd514, SCORES_PLAYER_2);
     return Rtl(cpu, 0xd517);
 }
 
 /* ---- Course tasks, banks $84 and $86 ---------------------------------------- */
 
-/* $84:82B2: Y = the palette animation task; give it the course's scripts. */
+/* $84:82B2: Y = the task of the water's colors (WaterColors); give it the course's palettes by
+ * day and by night. */
 static RecompReturn PaletteScripts(CpuState *cpu) {
+    enum { DAY_PALETTE = TASK_WORD_C, NIGHT_PALETTE = TASK_WORD_D };
     REACH(0x82b2);
     LdxAbs(cpu, 0x82b2, COURSE_WORD);
-    LdaLongX(cpu, 0x82b5, 0x8484af);
-    StaAbsY(cpu, 0x82b9, 0x541c);
-    LdaLongX(cpu, 0x82bc, 0x8484f1);
-    StaAbsY(cpu, 0x82c0, 0x549c);
+    LdaLongX(cpu, 0x82b5, WATER_PALETTES);
+    StaAbsY(cpu, 0x82b9, DAY_PALETTE);
+    LdaLongX(cpu, 0x82bc, WATER_PALETTES_NIGHT);
+    StaAbsY(cpu, 0x82c0, NIGHT_PALETTE);
     return GuestResumeOriginal(cpu, 0x82c3);
 }
 BLOCK(KdcFlowPaletteScripts, 0x82b2, PaletteScripts)
@@ -783,14 +814,14 @@ static RecompReturn WeatherSelect(CpuState *cpu) {
     if (Bcs(cpu, 0xcd3b)) return GuestResumeOriginal(cpu, 0xcd3b); /* halts */
     AslA(cpu, 0xcd3d);
     Tax(cpu, 0xcd3e);
-    return GuestResumeOriginal(cpu, JmpTableX(cpu, 0xcd3f, 0xcd42));
+    return GuestResumeOriginal(cpu, JmpTableX(cpu, 0xcd3f, WEATHER_ROUTINES));
 }
 BLOCK(KdcFlowWeatherSelect, 0xcd38, WeatherSelect)
 
 /* $86:FC95: show the course introduction. */
 static RecompReturn CourseIntro(CpuState *cpu) {
     REACH(0xfc95);
-    return CallNearOriginal(cpu, 0xfc95, 0xfd00);
+    return CallNearOriginal(cpu, 0xfc95, (uint16_t)AT(CourseIntroLoad));
 }
 BLOCK(KdcFlowCourseIntro, 0xfc95, CourseIntro)
 

@@ -21,6 +21,7 @@
 #endif
 
 #include "replay.h"
+#include "decomp_scene_memory.h"
 
 #include "replay_format.h"
 #include "course_pack.h"
@@ -393,19 +394,20 @@ static void Observe(CpuState *cpu, uint32_t pc)
 {
     (void)cpu;
     switch (pc & 0x7fffff) {
-    case 0x00f1df: hook_course_start = true; break;
-    case 0x00f266: hook_hole_start = true; break;
-    case 0x00f48c: hook_hole_end = true; break;
-    case 0x03d50a: hook_score_commit = true; break;
-    case 0x03cf26: hook_scorecard_total = true; break;
-    case 0x00f120: hook_title_return = true; break;
+    case KDC_SITE(KdcFlowNewGameReady): hook_course_start = true; break;
+    case KDC_SITE(KdcFlowHoleLoaded): hook_hole_start = true; break;
+    case KDC_SITE(KdcFlowHoleFinished): hook_hole_end = true; break;
+    case KDC_SITE(KdcFlowScoreStored): hook_score_commit = true; break;
+    case KDC_SITE(KdcFlowScorecardColumn): hook_scorecard_total = true; break;
+    case KDC_SITE(KdcFlowEnterTitle): hook_title_return = true; break;
     }
 }
 
 void KdcReplayInitialize(void)
 {
     static const uint32_t sites[] = {
-        0x80f1df, 0x80f266, 0x80f48c, 0x83d50a, 0x83cf26, 0x80f120,
+        AT(KdcFlowNewGameReady), AT(KdcFlowHoleLoaded), AT(KdcFlowHoleFinished),
+        AT(KdcFlowScoreStored), AT(KdcFlowScorecardColumn), AT(KdcFlowEnterTitle),
     };
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i)
         if (!KdcFlowOn(sites[i], Observe)) {
@@ -425,8 +427,8 @@ static uint16_t W(unsigned address)
 static uint8_t DetectMode(bool *two_player, int *cpu_difficulty)
 {
     const KdcPracticeView *view = KdcPracticeCurrentView();
-    bool multi = W(0x17ff) == 1;
-    bool extra = W(0xeab9) != 0;
+    bool multi = W(TWO_PLAYER) == 1;
+    bool extra = W(EXTRA_COURSES) != 0;
     *two_player = multi;
     *cpu_difficulty = 0;
     if (kdc_editor_playing) return KDC_REPLAY_MODE_EDITOR;
@@ -486,11 +488,11 @@ static bool AppendGhostSample(void)
     KdcReplayHeader *h = &rec.data.header;
     if (!g_snes || !g_snes->ppu || !KdcIsCourse(g_snes->ppu)) return true;
     if (h->ghost_sample_count >= KDC_REPLAY_MAX_GHOST_SAMPLES) return true;
-    unsigned player = W(0x1801) & 1u;
-    bool in_flight = W(0x180b) == 2;
-    double u = (int16_t)W(0xd9f2) + W(0xd9f0) / 65536.0;
-    double v = (int16_t)W(0xd9f6) + W(0xd9f4) / 65536.0;
-    double z = (int16_t)W(0xd9fa) + W(0xd9f8) / 65536.0;
+    unsigned player = W(TURN) & 1u;
+    bool in_flight = W(LIVE_PLAYER) == 2;
+    double u = (int16_t)W(X_CELL) + W(X_FRACTION) / 65536.0;
+    double v = (int16_t)W(Y_CELL) + W(Y_FRACTION) / 65536.0;
+    double z = (int16_t)W(Z_LEVEL) + W(Z_FRACTION) / 65536.0;
     int16_t uq = (int16_t)(u * 256.0), vq = (int16_t)(v * 256.0), zq = (int16_t)(z * 256.0);
     bool flight_edge = (uint8_t)in_flight != rec.last_in_flight;
     bool moved = uq != rec.last_u || vq != rec.last_v || zq != rec.last_z;
@@ -512,13 +514,13 @@ static bool AppendGhostSample(void)
     KdcReplayGhostSample *sample = &rec.data.ghost_samples[h->ghost_sample_count++];
     sample->frame = rec.frame_count;
     sample->player = (uint8_t)player;
-    sample->shot = (uint8_t)(W(0xd82a + 2u * player) & 0xffu);
+    sample->shot = (uint8_t)(W(PLAYER_SHOT_NUMBER + 2u * player) & 0xffu);
     sample->in_flight = (uint8_t)in_flight;
     sample->pad = 0;
     sample->u_q8 = uq;
     sample->v_q8 = vq;
     sample->z_q8 = zq;
-    sample->hole_index = (uint16_t)(W(0x6a5e) & 7u);
+    sample->hole_index = (uint16_t)(W(HOLE) & 7u);
     rec.last_in_flight = (uint8_t)in_flight;
     rec.last_u = uq;
     rec.last_v = vq;
@@ -577,10 +579,10 @@ static bool StartRecording(void)
         const KdcCoursePack *pack = KdcCoursePackActivePack();
         h->course = (uint8_t)(KdcCoursePackActiveCourse() - pack->courses) + 1u;
     } else {
-        h->course = (uint8_t)((W(0x6a5a) & 7u) + 1u);
+        h->course = (uint8_t)((W(COURSE) & 7u) + 1u);
     }
-    h->hole = (uint8_t)((W(0x6a5e) & 7u) + 1u);
-    h->starting_ability = g_ram[0xd852];
+    h->hole = (uint8_t)((W(HOLE) & 7u) + 1u);
+    h->starting_ability = g_ram[PLAYER_ABILITY];
 
     if (g_sram && g_sram_size == (int)KDC_REPLAY_MAX_SRAM) {
         h->sram_len = KDC_REPLAY_MAX_SRAM;
@@ -634,11 +636,11 @@ static bool StartRecording(void)
 static void ReadStrokes(void)
 {
     KdcReplayHeader *h = &rec.data.header;
-    unsigned hole_index = W(0x6a5e) & 7u;
-    unsigned p1 = W(0xd80a + 2u * hole_index);
+    unsigned hole_index = W(HOLE) & 7u;
+    unsigned p1 = W(SCORES + 2u * hole_index);
     if (p1) h->strokes[0] = (uint16_t)p1;
     if (h->flags & KDC_REPLAY_FLAG_TWO_PLAYER) {
-        unsigned p2 = W(0xd81a + 2u * hole_index);
+        unsigned p2 = W(SCORES_PLAYER_2 + 2u * hole_index);
         if (p2) h->strokes[1] = (uint16_t)p2;
     }
 }
@@ -647,11 +649,11 @@ static void ReadStrokesFallback(void)
 {
     KdcReplayHeader *h = &rec.data.header;
     if (!h->strokes[0]) {
-        unsigned val = W(0xd82a);
+        unsigned val = W(PLAYER_SHOT_NUMBER);
         h->strokes[0] = (uint16_t)(val > 0 && val != 99u ? val - 1u : val);
     }
     if ((h->flags & KDC_REPLAY_FLAG_TWO_PLAYER) && !h->strokes[1]) {
-        unsigned val = W(0xd82c);
+        unsigned val = W(PLAYER_SHOT_NUMBER + PLAYER_2);
         h->strokes[1] = (uint16_t)(val > 0 && val != 99u ? val - 1u : val);
     }
 }
@@ -1265,9 +1267,9 @@ static void GhostTryLoad(void)
         const KdcCoursePack *pack = KdcCoursePackActivePack();
         course = (unsigned)(KdcCoursePackActiveCourse() - pack->courses) + 1u;
     } else {
-        course = (W(0x6a5a) & 7u) + 1u;
+        course = (W(COURSE) & 7u) + 1u;
     }
-    unsigned hole = (W(0x6a5e) & 7u) + 1u;
+    unsigned hole = (W(HOLE) & 7u) + 1u;
     uint8_t zero[32] = {0};
     uint8_t pack_hash_storage[32] = {0};
     const uint8_t *pack_hash = zero;

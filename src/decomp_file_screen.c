@@ -19,19 +19,25 @@
 
 enum {
     /* Memory and tables. */
-    PAD_NOW = 0x4f, PAD_2_NOW = 0x51, PAD_BUTTONS = 0x5f, PAD_BUTTONS_PLAYER_2 = 0x61,
-    TASK_WORD_B = 0x531c, TASK_WORD_A = 0x539c, TASK_WORD_C = 0x541c,
-    ONE_PLAYER_EXTRA_UNLOCKED = 0xeaab, FILE_MENU_ROW = 0xeab5, SAVE_MEMBER = 0xeab7,
-    EXTRA_COURSES = 0xeab9, MEDAL_TASKS = 0xec3d, LAST_LIST_MEDALS_TASK = 0xec45,
-    NEW_MEDAL = 0xec4b, WINDOW_MAP = 0xec6f, WINDOW_COLUMN = 0xec71, WINDOW_ROW = 0xec73,
-    WINDOW_RIGHT = 0xec75, WINDOW_BOTTOM = 0xec77, FILE_LINE = 0xec7b, ERASE_ANSWER = 0xec7f,
-    KEPT_AND_BACK = 0xec87, RECORDS_SHOWN = 0xec8b, RECORDS_TOP = 0xec8d, RECORDS_CURSOR = 0xec9d,
-    LIST_TO_ERASE = 0xecad, MEDAL_CHANGES_ON = 0xecaf, SAVED_COURSE = 0x700010,
-    SAVED_COURSE_FILE_5 = 0x700018, SAVED_FLAGS = 0x70001a, SAVED_AGE = 0x700024,
-    SAVED_PICTURE = 0x70002e, SAVED_CHECKSUM = 0x70020e, SAVED_CHECKSUM_FILE_5 = 0x700216,
-    SAVED_MEDAL = 0x70021a, FILE_COUNT = 0x701b38, NEXT_AGE = 0x701b3c,
-    PICTURE_OFFSETS = 0x81f1c9, ANSWER_COLORS = 0x81f4d7, LIST_LIGHT_TOPS = 0x81f639,
+    PAD_NOW = 0x4f, PAD_2_NOW = 0x51,
+    FILE_MENU_ROW = 0xeab5,
+    LAST_LIST_MEDALS_TASK = 0xec45,
+    ERASE_ANSWER = 0xec7f,
+    LIST_TO_ERASE = 0xecad, MEDAL_CHANGES_ON = 0xecaf,
+    SAVED_COURSE_FILE_5 = 0x700018,
+    SAVED_CHECKSUM = 0x70020e, SAVED_CHECKSUM_FILE_5 = 0x700216,
+    ANSWER_COLORS = 0x81f4d7, LIST_LIGHT_TOPS = 0x81f639,
     LIST_LIGHT_BOTTOMS = 0x81f643, MENU_ROW_COLORS = 0x81fb7c,
+    FILE_MENU_ACTIONS = 0xfc23,             /* by row */
+    FILE_PICTURES_LIST = 0xcf56,            /* upload list */
+    /* The maps of all windows, layer by layer, and the pieces for their text. */
+    WINDOW_MAPS_PACKED = 0x919a6f, WINDOW_BACK_MAPS_PACKED = 0x93aef7,
+    TEXT_TILES_PACKED = 0x93ce8d, TEXT_TILES = 0xdadc,
+
+    /* Words of FileScreenTask. */
+    ARROWS_ON = TASK_WORD_A, ARROWS_TIME = TASK_WORD_B,
+    /* Words of FileMedalsTask. */
+    MEDALS_FILE = TASK_WORD_A, MEDALS_PLACE = TASK_WORD_B, MEDALS_LIT = TASK_WORD_C,
 
     /* Values. */
     MAPS_MENU = 0, FLAG_MAP_SHOWN = 1, MAPS_LIST = 1, ROW_NEW_FILE = 1, FLAG_EXTRA_MAP_SHOWN = 2,
@@ -41,8 +47,10 @@ enum {
     BUTTONS_L_R = 0x30, BUTTON_X = 0x40, BUTTON_A = 0x80, SONG_FILES = 0x94,
     TASK_FILE_SCREEN = 0x98, TASK_FILE_MEDALS = 0x99, PAD_RIGHT = 0x100, FILE_5_MEDALS = 0x100,
     PAD_LEFT = 0x200, PAD_DOWN = 0x400, PAD_UP = 0x800, BUTTON_START = 0x1000,
-    MAP_FILE_LIST = 0x3800, BUTTON_Y = 0x4000, MAP_CHOSEN_FILE = 0x4000, MAP_ERASE_FILE = 0x4800,
-    BUTTON_B = 0x8000, NO_FILE = 0x9999, MENU_ROW_LIT = 0xf168, NO_TASK = 0xffff,
+    MAP_MENU = 0x3000, MAP_FILE_LIST = 0x3800, BUTTON_Y = 0x4000, MAP_CHOSEN_FILE = 0x4000,
+    MAP_ERASE_FILE = 0x4800,
+    BUTTON_B = 0x8000, MAP_MENU_BACK = 0x9800, NO_FILE = 0x9999, MENU_ROW_LIT = 0xf168,
+    MENU_ROWS_1_2_PLAIN = 0xf180, MENU_ROWS_3_4_PLAIN = 0xf18c, NO_TASK = 0xffff,
 };
 
 static RecompReturn MedalChangesAllowed(CpuState *cpu);
@@ -52,14 +60,15 @@ static RecompReturn FileScreenPlay(CpuState *cpu);
 /* $81:EA36: Task type $98: draw the decoration of the file screen, and wait for the buttons
  * that turn on the hidden change of medals. MEDAL_CHANGES_ON is 1 while it runs. */
 static RecompReturn FileScreenTask(CpuState *cpu) {
+    enum { COURSE_ROW = 0xb0, NEW_MEDAL_VALUE = 0xb0 };
     GUEST_RESUMABLE {
     /* Nothing is on; the decoration is drawn in every frame. */
     StzAbs(cpu, 0xea36, MEDAL_CHANGES_ON);
-    StzAbsX(cpu, 0xea39, TASK_WORD_B);
-    StzAbsX(cpu, 0xea3c, TASK_WORD_A);
-    SetTaskUpdate(cpu, 0xea3f, 0x81ebb1);   /* FileScreenDecorate */
+    StzAbsX(cpu, 0xea39, ARROWS_TIME);
+    StzAbsX(cpu, 0xea3c, ARROWS_ON);
+    SetTaskUpdate(cpu, 0xea3f, AT(FileScreenDecorate));
     for (;;) {
-    at_ea4b:
+    start_over:
         /* Wait until the list is open with file 5. Every step below starts here again when
          * that ends. */
         StzAbs(cpu, 0xea4b, MEDAL_CHANGES_ON);
@@ -70,7 +79,7 @@ static RecompReturn FileScreenTask(CpuState *cpu) {
                 /* X on the first pad. */
                 SLEEP(0xea5a, 0);
                 GUEST_CALL(JsrBody(cpu, 0xea61, MedalChangesAllowed));
-                if (Bcc(cpu, 0xea64)) goto at_ea4b;
+                if (Bcc(cpu, 0xea64)) goto start_over;
                 LdaAbs(cpu, 0xea66, PAD_BUTTONS);
                 AndImm(cpu, 0xea69, BUTTON_X);
             } while (Beq(cpu, 0xea6c));
@@ -78,7 +87,7 @@ static RecompReturn FileScreenTask(CpuState *cpu) {
                 /* X again. */
                 SLEEP(0xea6e, 0);
                 GUEST_CALL(JsrBody(cpu, 0xea75, MedalChangesAllowed));
-                if (Bcc(cpu, 0xea78)) goto at_ea4b;
+                if (Bcc(cpu, 0xea78)) goto start_over;
                 LdaAbs(cpu, 0xea7a, PAD_BUTTONS);
                 AndImm(cpu, 0xea7d, BUTTON_X);
             } while (Beq(cpu, 0xea80));
@@ -86,7 +95,7 @@ static RecompReturn FileScreenTask(CpuState *cpu) {
                 /* R on the second pad. */
                 SLEEP(0xea82, 0);
                 GUEST_CALL(JsrBody(cpu, 0xea89, MedalChangesAllowed));
-                if (Bcc(cpu, 0xea8c)) goto at_ea4b;
+                if (Bcc(cpu, 0xea8c)) goto start_over;
                 LdaAbs(cpu, 0xea8e, PAD_BUTTONS_PLAYER_2);
                 AndImm(cpu, 0xea91, BUTTON_R);
             } while (Beq(cpu, 0xea94));
@@ -94,7 +103,7 @@ static RecompReturn FileScreenTask(CpuState *cpu) {
                 /* A on the second pad. */
                 SLEEP(0xea96, 0);
                 GUEST_CALL(JsrBody(cpu, 0xea9d, MedalChangesAllowed));
-                if (Bcc(cpu, 0xeaa0)) goto at_ea4b;
+                if (Bcc(cpu, 0xeaa0)) goto start_over;
                 LdaAbs(cpu, 0xeaa2, PAD_BUTTONS_PLAYER_2);
                 AndImm(cpu, 0xeaa5, BUTTON_A);
             } while (Beq(cpu, 0xeaa8));
@@ -102,17 +111,17 @@ static RecompReturn FileScreenTask(CpuState *cpu) {
                 /* Y on the second pad. */
                 SLEEP(0xeaaa, 0);
                 GUEST_CALL(JsrBody(cpu, 0xeab1, MedalChangesAllowed));
-                if (Bcc(cpu, 0xeab4)) goto at_ea4b;
+                if (Bcc(cpu, 0xeab4)) goto start_over;
                 LdaAbs(cpu, 0xeab6, PAD_BUTTONS_PLAYER_2);
                 AndImm(cpu, 0xeab9, BUTTON_Y);
             } while (Beq(cpu, 0xeabc));
-            /* It is on. $B0 is 4 while L is held, for courses 5-8. */
+            /* It is on. COURSE_ROW is 4 while L is held, for courses 5-8. */
             IncAbs(cpu, 0xeabe, MEDAL_CHANGES_ON);
             for (;;) {
-                StzDp(cpu, 0xeac1, 0xb0);
+                StzDp(cpu, 0xeac1, COURSE_ROW);
                 LdaAbs(cpu, 0xeac3, PAD_2_NOW);
                 AndImm(cpu, 0xeac6, BUTTON_L);
-                if (!Beq(cpu, 0xeac9)) SetDp(cpu, 0xeacb, 0xb0, 4);
+                if (!Beq(cpu, 0xeac9)) SetDp(cpu, 0xeacb, COURSE_ROW, 4);
                 /* Y, B, A, X: medal of course 0-3. */
                 LdaAbs(cpu, 0xead0, PAD_BUTTONS_PLAYER_2);
                 Tay(cpu, 0xead3);
@@ -120,28 +129,28 @@ static RecompReturn FileScreenTask(CpuState *cpu) {
                 if (!Beq(cpu, 0xead7)) {
                     LdaImm(cpu, 0xead9, 0);
                     JmpAbs(cpu, 0xeadc);
-                    goto at_eb43;
+                    goto change_medal;
                 }
                 Tya(cpu, 0xeadf);
                 AndImm(cpu, 0xeae0, BUTTON_B);
                 if (!Beq(cpu, 0xeae3)) {
                     LdaImm(cpu, 0xeae5, 1);
                     JmpAbs(cpu, 0xeae8);
-                    goto at_eb43;
+                    goto change_medal;
                 }
                 Tya(cpu, 0xeaeb);
                 AndImm(cpu, 0xeaec, BUTTON_A);
                 if (!Beq(cpu, 0xeaef)) {
                     LdaImm(cpu, 0xeaf1, 2);
                     JmpAbs(cpu, 0xeaf4);
-                    goto at_eb43;
+                    goto change_medal;
                 }
                 Tya(cpu, 0xeaf7);
                 AndImm(cpu, 0xeaf8, BUTTON_X);
                 if (!Beq(cpu, 0xeafb)) {
                     LdaImm(cpu, 0xeafd, 3);
                     JmpAbs(cpu, 0xeb00);
-                    goto at_eb43;
+                    goto change_medal;
                 }
                 /* Up and down: the course that the file has reached. */
                 Tya(cpu, 0xeb03);
@@ -152,7 +161,7 @@ static RecompReturn FileScreenTask(CpuState *cpu) {
                 } else {
                     Tya(cpu, 0xeb0e);
                     AndImm(cpu, 0xeb0f, PAD_DOWN);
-                    if (Beq(cpu, 0xeb12)) goto at_eb2b;
+                    if (Beq(cpu, 0xeb12)) goto next_frame;
                     LdaImm(cpu, 0xeb14, 0xffff);
                 }
                 /* Keep it in the range of the set. */
@@ -161,7 +170,7 @@ static RecompReturn FileScreenTask(CpuState *cpu) {
                 LdxAbs(cpu, 0xeb1f, EXTRA_COURSES);
                 if (!Bne(cpu, 0xeb22)) AndImm(cpu, 0xeb24, 7);
                 StaLong(cpu, 0xeb27, SAVED_COURSE_FILE_5);
-            at_eb2b:
+            next_frame:
                 /* Next frame. Start ends it. */
                 SLEEP(0xeb2b, 0);
                 LdaAbs(cpu, 0xeb32, PAD_BUTTONS_PLAYER_2);
@@ -173,9 +182,9 @@ static RecompReturn FileScreenTask(CpuState *cpu) {
             JmpAbs(cpu, 0xeb40);
         }
     }
-at_eb43:
+change_medal:
     /* Offset of the medal in file 5. */
-    AddDp(cpu, 0xeb43, 0xb0);
+    AddDp(cpu, 0xeb43, COURSE_ROW);
     AslA(cpu, 0xeb46);
     AslA(cpu, 0xeb47);
     AddImm(cpu, 0xeb48, FILE_5_MEDALS);
@@ -186,17 +195,17 @@ at_eb43:
     LdaLongX(cpu, 0xeb56, SAVED_MEDAL);
     IncA(cpu, 0xeb5a);
     AndImm(cpu, 0xeb5b, MEDAL_BITS);
-    StaDp(cpu, 0xeb5e, 0xb0);
+    StaDp(cpu, 0xeb5e, NEW_MEDAL_VALUE);
     LdaLongX(cpu, 0xeb60, SAVED_MEDAL);
     AndImm(cpu, 0xeb64, 0xfffc);
-    OraDp(cpu, 0xeb67, 0xb0);
+    OraDp(cpu, 0xeb67, NEW_MEDAL_VALUE);
     StaLongX(cpu, 0xeb69, SAVED_MEDAL);
     /* Correct the checksum. */
     LdaImm(cpu, 0xeb6d, LAST_FILE);
-    GUEST_CALL(JslBody(cpu, 0xeb70, 0x81, SaveChecksum));
+    GUEST_CALL(JslBody(cpu, 0xeb70, SaveChecksum));
     StaLong(cpu, 0xeb74, SAVED_CHECKSUM_FILE_5);
     JmpAbs(cpu, 0xeb78);
-    goto at_eb2b;
+    goto next_frame;
     }
 }
 
@@ -246,38 +255,38 @@ static RecompReturn FileScreenLoad(CpuState *cpu) {
     /* Music and graphics. */
     GUEST_CALL(PlayMusic(cpu, 0xed48, SONG_FILES));
     LdaImm(cpu, 0xed4f, 3);
-    JSL_AWAY(0xed52, 0x80cc81);   /* ReloadScenery */
+    JSL_AWAY(0xed52, AT(ReloadScenery));
     LdaImm(cpu, 0xed56, 4);
-    JSL_AWAY(0xed59, 0x80cc81);   /* ReloadScenery */
+    JSL_AWAY(0xed59, AT(ReloadScenery));
     LdaImm(cpu, 0xed5d, 4);
-    JSL_AWAY(0xed60, 0x80cd89);   /* WindowGraphicsLoad */
+    JSL_AWAY(0xed60, AT(WindowGraphicsLoad));
     LdaImm(cpu, 0xed64, 5);
-    JSL_AWAY(0xed67, 0x80ce45);   /* GraphicsLoad */
+    JSL_AWAY(0xed67, AT(GraphicsLoad));
     /* The stamps of the editor and the pictures of the members. */
-    JSR_AWAY(0xed6b, 0x81cfd6);   /* StampPicturesUpload */
+    JSR_AWAY(0xed6b, AT(StampPicturesUpload));
     GUEST_CALL(JsrBody(cpu, 0xed6e, MemberPicturesUpload));
     /* Tile maps: both layers of the windows, then the pieces for their text. */
     LdaImm(cpu, 0xed71, 0);
-    JSL_AWAY(0xed74, 0x80d618);   /* StatusGraphicsLoad */
-    LdaImm(cpu, 0xed78, 0x91);
-    LdxImm(cpu, 0xed7b, 0x9a6f);
-    LdyImm(cpu, 0xed7e, 0x3000);
-    JSL_AWAY(0xed81, 0x80ca9f);   /* GraphicsDecodeTo */
-    LdaImm(cpu, 0xed85, 0x93);
-    LdxImm(cpu, 0xed88, 0xaef7);
-    LdyImm(cpu, 0xed8b, 0x9800);
-    JSL_AWAY(0xed8e, 0x80ca9f);   /* GraphicsDecodeTo */
-    LdaImm(cpu, 0xed92, 0x93);
-    LdxImm(cpu, 0xed95, 0xce8d);
-    LdyImm(cpu, 0xed98, 0xdadc);
-    JSL_AWAY(0xed9b, 0x809f18);   /* KdcHleCourseStreamDecode */
+    JSL_AWAY(0xed74, AT(StatusGraphicsLoad));
+    LdaImm(cpu, 0xed78, WINDOW_MAPS_PACKED >> 16);
+    LdxImm(cpu, 0xed7b, (uint16_t)WINDOW_MAPS_PACKED);
+    LdyImm(cpu, 0xed7e, MAP_MENU);
+    JSL_AWAY(0xed81, AT(GraphicsDecodeTo));
+    LdaImm(cpu, 0xed85, WINDOW_BACK_MAPS_PACKED >> 16);
+    LdxImm(cpu, 0xed88, (uint16_t)WINDOW_BACK_MAPS_PACKED);
+    LdyImm(cpu, 0xed8b, MAP_MENU_BACK);
+    JSL_AWAY(0xed8e, AT(GraphicsDecodeTo));
+    LdaImm(cpu, 0xed92, TEXT_TILES_PACKED >> 16);
+    LdxImm(cpu, 0xed95, (uint16_t)TEXT_TILES_PACKED);
+    LdyImm(cpu, 0xed98, TEXT_TILES);
+    JSL_AWAY(0xed9b, AT(KdcHleCourseStreamDecode));
     /* The first row, the screen's own task, empty maps, colors. */
     StzAbs(cpu, 0xed9f, FILE_MENU_ROW);
     GUEST_CALL(CreateTask(cpu, 0xeda2, TASK_FILE_SCREEN));
     LdaImm(cpu, 0xeda9, MAPS_CLEAR);
-    JSR_AWAY(0xedac, 0x81ee32);   /* ScreenMapsUpload */
+    JSR_AWAY(0xedac, AT(ScreenMapsUpload));
     LdaImm(cpu, 0xedaf, 7);
-    JSL_AWAY(0xedb2, 0x80d2fe);   /* PaletteLoad */
+    JSL_AWAY(0xedb2, AT(PaletteLoad));
     /* All cursors at the start. */
     StzAbs(cpu, 0xedb6, RECORDS_SHOWN);
     StzAbs(cpu, 0xedb9, SAVE_MEMBER);
@@ -293,7 +302,7 @@ static RecompReturn FileScreenLoad(CpuState *cpu) {
     /* No medals are shown. */
     SetAbs(cpu, 0xedcd, MEDAL_TASKS, NO_TASK);
     for (unsigned i = 0; i < 6; ++i)
-        StaAbs(cpu, (uint16_t)(0xedd3 + 3 * i), (uint16_t)(0xec3f + 2 * i));
+        StaAbs(cpu, (uint16_t)(0xedd3 + 3 * i), (uint16_t)(MEDAL_TASKS + 2 + 2 * i));
     return Rts(cpu, 0xede5);
     }
 }
@@ -312,13 +321,13 @@ static RecompReturn FilePlay(CpuState *cpu) {
     }
     /* Choose from the list. */
     StzAbs(cpu, 0xf2e4, LIST_TO_ERASE);
-    JSR_AWAY(0xf2e7, 0x81f547);   /* FileListChoose */
+    JSR_AWAY(0xf2e7, AT(FileListChoose));
     if (!Bcs(cpu, 0xf2ea)) {
         /* B: back to the menu. */
         GUEST_CALL(JsrBody(cpu, 0xf2ec, FileSoundBack));
         GUEST_CALL(JsrBody(cpu, 0xf2ef, FileMedalsRemoveAll));
         LdaImm(cpu, 0xf2f2, MAPS_MENU);
-        JSR_AWAY(0xf2f5, 0x81ee32);   /* ScreenMapsUpload */
+        JSR_AWAY(0xf2f5, AT(ScreenMapsUpload));
         JmpAbs(cpu, 0xf2f8);
         return FileMenuRun(cpu);
     }
@@ -327,14 +336,14 @@ static RecompReturn FilePlay(CpuState *cpu) {
     AndImm(cpu, 0xf2fe, BUTTONS_L_R);
     if (!Beq(cpu, 0xf301)) {
         GUEST_CALL(JsrBody(cpu, 0xf303, FileSoundChoose));
-        JSR_AWAY(0xf306, 0x81ef8b);   /* ScreenSlideUp */
+        JSR_AWAY(0xf306, AT(ScreenSlideUp));
         GUEST_CALL(JsrBody(cpu, 0xf309, FileMedalsRemoveAll));
-        JSR_AWAY(0xf30c, 0x81e0e1);   /* PictureEditor */
+        JSR_AWAY(0xf30c, AT(PictureEditor));
         if (!Bcs(cpu, 0xf30f)) {
             /* The player left the editor: the menu again. */
             LdaImm(cpu, 0xf311, MAPS_MENU);
-            JSR_AWAY(0xf314, 0x81ee32);   /* ScreenMapsUpload */
-            JSR_AWAY(0xf317, 0x81ef93);   /* ScreenSlideDown */
+            JSR_AWAY(0xf314, AT(ScreenMapsUpload));
+            JSR_AWAY(0xf317, AT(ScreenSlideDown));
             JmpAbs(cpu, 0xf31a);
             return FileMenuRun(cpu);
         }
@@ -344,10 +353,10 @@ static RecompReturn FilePlay(CpuState *cpu) {
     /* The chosen file gets its own window over the list, with lit medals. */
     GUEST_CALL(JsrBody(cpu, 0xf320, FileMedalsRemoveUpper));
     GUEST_CALL(CreateTask(cpu, 0xf323, TASK_FILE_MEDALS));
-    SetAbsY(cpu, 0xf32a, TASK_WORD_C, 1);
-    SetAbsY(cpu, 0xf330, TASK_WORD_B, MEDALS_PLACE_CHOSEN);
+    SetAbsY(cpu, 0xf32a, MEDALS_LIT, 1);
+    SetAbsY(cpu, 0xf330, MEDALS_PLACE, MEDALS_PLACE_CHOSEN);
     LdaAbs(cpu, 0xf336, SAVE_MEMBER);
-    StaAbsY(cpu, 0xf339, TASK_WORD_A);
+    StaAbsY(cpu, 0xf339, MEDALS_FILE);
     LdxImm(cpu, 0xf33c, 0xc);
     Tya(cpu, 0xf33f);
     StaAbsX(cpu, 0xf340, MEDAL_TASKS);
@@ -366,9 +375,9 @@ static RecompReturn FilePlay(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xf379, FileLineDraw));
     /* Show it for 45 frames, then play. */
     LdaImm(cpu, 0xf37c, MAPS_CHOSEN);
-    JSR_AWAY(0xf37f, 0x81ee32);   /* ScreenMapsUpload */
+    JSR_AWAY(0xf37f, AT(ScreenMapsUpload));
     LdaImm(cpu, 0xf382, 0x2d);
-    JSL_AWAY(0xf385, 0x808faa);   /* MenuWaitFrames */
+    JSL_AWAY(0xf385, AT(MenuWaitFrames));
     JmpAbs(cpu, 0xf389);
     return FileScreenPlay(cpu);
     }
@@ -386,26 +395,26 @@ static RecompReturn FileErase(CpuState *cpu) {
     }
     /* Choose from the list. */
     SetAbs(cpu, 0xf398, LIST_TO_ERASE, 1);
-    JSR_AWAY(0xf39e, 0x81f547);   /* FileListChoose */
+    JSR_AWAY(0xf39e, AT(FileListChoose));
     if (!Bcs(cpu, 0xf3a1)) {
         /* B: back to the menu. */
         GUEST_CALL(JsrBody(cpu, 0xf3a3, FileMedalsRemoveAll));
         GUEST_CALL(JsrBody(cpu, 0xf3a6, FileSoundBack));
         LdaImm(cpu, 0xf3a9, MAPS_MENU);
-        JSR_AWAY(0xf3ac, 0x81ee32);   /* ScreenMapsUpload */
+        JSR_AWAY(0xf3ac, AT(ScreenMapsUpload));
         JmpAbs(cpu, 0xf3af);
         return FileMenuRun(cpu);
     }
     /* Ask. The answer is not 0 for yes. */
     GUEST_CALL(JsrBody(cpu, 0xf3b2, FileMedalsRemoveUpper));
     GUEST_CALL(JsrBody(cpu, 0xf3b5, FileSoundChoose));
-    JSR_AWAY(0xf3b8, 0x81f420);   /* FileEraseAsk */
+    JSR_AWAY(0xf3b8, AT(FileEraseAsk));
     if (!Beq(cpu, 0xf3bb)) {
         /* Erase the file, count the rest and draw its empty picture. */
         GUEST_CALL(JsrBody(cpu, 0xf3bd, FileSoundAccept));
         LdaAbs(cpu, 0xf3c0, SAVE_MEMBER);
-        GUEST_CALL(JslBody(cpu, 0xf3c3, 0x81, SaveFileErase));
-        GUEST_CALL(JslBody(cpu, 0xf3c7, 0x81, SaveFilesCount));
+        GUEST_CALL(JslBody(cpu, 0xf3c3, SaveFileErase));
+        GUEST_CALL(JslBody(cpu, 0xf3c7, SaveFilesCount));
         LdaAbs(cpu, 0xf3cb, SAVE_MEMBER);
         GUEST_CALL(JsrBody(cpu, 0xf3ce, MemberPictureExpand));
         /* Close up the lists of records, and start all pages of records at the top. */
@@ -425,10 +434,10 @@ static RecompReturn FileErase(CpuState *cpu) {
         LdaLong(cpu, 0xf3eb, FILE_COUNT);
         if (!Bne(cpu, 0xf3ef)) SetAbs(cpu, 0xf3f1, FILE_MENU_ROW, ROW_NEW_FILE);
         LdaImm(cpu, 0xf3f7, MAPS_MENU);
-        JSR_AWAY(0xf3fa, 0x81ee32);   /* ScreenMapsUpload */
+        JSR_AWAY(0xf3fa, AT(ScreenMapsUpload));
         GUEST_CALL(JsrBody(cpu, 0xf3fd, FileMenuColors));
-        GUEST_CALL(QueueUpload(cpu, 0xf400, 0xcf56));
-        JSL_AWAY(0xf407, 0x808f5b);
+        GUEST_CALL(QueueUpload(cpu, 0xf400, FILE_PICTURES_LIST));
+        JSL_AWAY(0xf407, AT(KdcFlowFrameStep));
         JmpAbs(cpu, 0xf40b);
         return FileMenuRun(cpu);
     }
@@ -436,7 +445,7 @@ static RecompReturn FileErase(CpuState *cpu) {
     GUEST_CALL(JsrBody(cpu, 0xf40e, FileMedalsRemoveAll));
     GUEST_CALL(JsrBody(cpu, 0xf411, FileSoundBack));
     LdaImm(cpu, 0xf414, MAPS_MENU);
-    JSR_AWAY(0xf417, 0x81ee32);   /* ScreenMapsUpload */
+    JSR_AWAY(0xf417, AT(ScreenMapsUpload));
     GUEST_CALL(JsrBody(cpu, 0xf41a, FileMenuColors));
     JmpAbs(cpu, 0xf41d);
     return FileMenuRun(cpu);
@@ -462,18 +471,18 @@ static RecompReturn FileEraseAsk(CpuState *cpu) {
     /* The cursor starts at no. */
     StzAbs(cpu, 0xf456, ERASE_ANSWER);
     LdaImm(cpu, 0xf459, MAPS_ERASE);
-    JSR_AWAY(0xf45c, 0x81ee32);   /* ScreenMapsUpload */
+    JSR_AWAY(0xf45c, AT(ScreenMapsUpload));
     /* The lit medals of the file. */
     GUEST_CALL(CreateTask(cpu, 0xf45f, TASK_FILE_MEDALS));
-    SetAbsY(cpu, 0xf466, TASK_WORD_C, 1);
-    SetAbsY(cpu, 0xf46c, TASK_WORD_B, MEDALS_PLACE_ERASE);
+    SetAbsY(cpu, 0xf466, MEDALS_LIT, 1);
+    SetAbsY(cpu, 0xf46c, MEDALS_PLACE, MEDALS_PLACE_ERASE);
     LdaAbs(cpu, 0xf472, SAVE_MEMBER);
-    StaAbsY(cpu, 0xf475, TASK_WORD_A);
+    StaAbsY(cpu, 0xf475, MEDALS_FILE);
     LdxImm(cpu, 0xf478, 0xa);
     Tya(cpu, 0xf47b);
     StaAbsX(cpu, 0xf47c, MEDAL_TASKS);
     Bra(cpu, 0xf47f);
-    goto at_f4bf;
+    goto light_answer;
     for (;;) {
         /* A: that is the answer. */
         LdaAbs(cpu, 0xf481, PAD_BUTTONS);
@@ -507,15 +516,15 @@ static RecompReturn FileEraseAsk(CpuState *cpu) {
             GUEST_CALL(JsrBody(cpu, 0xf4b9, FileSoundCursor));
             StzAbs(cpu, 0xf4bc, ERASE_ANSWER);
         }
-    at_f4bf:
+    light_answer:
         /* Light the answer under the cursor. */
         LdxAbs(cpu, 0xf4bf, ERASE_ANSWER);
         LdaLongX(cpu, 0xf4c2, ANSWER_COLORS);
         Tax(cpu, 0xf4c6);
         LdyImm(cpu, 0xf4c7, 0x41);
         LdaImm(cpu, 0xf4ca, 0xc);
-        GUEST_CALL(JslGuest(cpu, 0xf4cd, 0x8090c8));   /* KdcHlePaletteCopy */
-        JSL_AWAY(0xf4d1, 0x808f5b);
+        GUEST_CALL(JslGuest(cpu, 0xf4cd, AT(KdcHlePaletteCopy)));
+        JSL_AWAY(0xf4d1, AT(KdcFlowFrameStep));
         Bra(cpu, 0xf4d5);
     }
     }
@@ -529,9 +538,9 @@ static RecompReturn FileListChoose(CpuState *cpu) {
     /* Draw the list. */
     GUEST_CALL(JsrBody(cpu, 0xf547, FileListDraw));
     LdaImm(cpu, 0xf54a, MAPS_LIST_BACK);
-    JSR_AWAY(0xf54d, 0x81ee32);   /* ScreenMapsUpload */
+    JSR_AWAY(0xf54d, AT(ScreenMapsUpload));
     JmpAbs(cpu, 0xf550);
-    goto at_f5c0;
+    goto light_file;
     for (;;) {
         /* A: test the file. */
         LdaAbs(cpu, 0xf553, PAD_BUTTONS);
@@ -549,16 +558,16 @@ static RecompReturn FileListChoose(CpuState *cpu) {
                     LdyAbs(cpu, 0xf56f, EXTRA_COURSES);
                     if (!Beq(cpu, 0xf572)) {
                         CmpImm(cpu, 0xf574, EXTRA_FIRST_COURSE);
-                        if (Bcc(cpu, 0xf577)) goto at_f584;
-                        GUEST_CALL(JslBody(cpu, 0xf579, 0x81, UnlocksOfFileInUse));
+                        if (Bcc(cpu, 0xf577)) goto refuse;
+                        GUEST_CALL(JslBody(cpu, 0xf579, UnlocksOfFileInUse));
                         LdaAbs(cpu, 0xf57d, ONE_PLAYER_EXTRA_UNLOCKED);
-                        if (Beq(cpu, 0xf580)) goto at_f584;
+                        if (Beq(cpu, 0xf580)) goto refuse;
                     }
                 }
                 Sec(cpu, 0xf582);
                 return Rts(cpu, 0xf583);
             }
-        at_f584:
+        refuse:
             /* Not possible. */
             GUEST_CALL(JsrBody(cpu, 0xf584, FileSoundRefuse));
         }
@@ -594,16 +603,16 @@ static RecompReturn FileListChoose(CpuState *cpu) {
                 }
             } else {
                 Bra(cpu, 0xf5be);
-                goto at_f627;
+                goto next_frame;
             }
         }
         for (;;) {
-        at_f5c0:
+        light_file:
             /* Light the medals of the file under the cursor only. */
             LdxImm(cpu, 0xf5c0, 8);
             do {
                 LdyAbsX(cpu, 0xf5c3, MEDAL_TASKS);
-                SetAbsY(cpu, 0xf5c6, TASK_WORD_C, 0);
+                SetAbsY(cpu, 0xf5c6, MEDALS_LIT, 0);
                 Dex(cpu, 0xf5cc);
                 Dex(cpu, 0xf5cd);
             } while (Bpl(cpu, 0xf5ce));
@@ -611,7 +620,7 @@ static RecompReturn FileListChoose(CpuState *cpu) {
             AslA(cpu, 0xf5d3);
             Tax(cpu, 0xf5d4);
             LdyAbsX(cpu, 0xf5d5, MEDAL_TASKS);
-            SetAbsY(cpu, 0xf5d8, TASK_WORD_C, 1);
+            SetAbsY(cpu, 0xf5d8, MEDALS_LIT, 1);
             /* The same for its line. */
             SetAbs(cpu, 0xf5de, WINDOW_MAP, MAP_FILE_LIST);
             SetAbs(cpu, 0xf5e4, WINDOW_COLUMN, 2);
@@ -629,10 +638,10 @@ static RecompReturn FileListChoose(CpuState *cpu) {
             SetAbs(cpu, 0xf618, WINDOW_RIGHT, 0x1d);
             GUEST_CALL(JsrBody(cpu, 0xf61e, WindowTextLight));
             LdaImm(cpu, 0xf621, MAPS_LIST);
-            JSR_AWAY(0xf624, 0x81ee32);   /* ScreenMapsUpload */
-        at_f627:
+            JSR_AWAY(0xf624, AT(ScreenMapsUpload));
+        next_frame:
             /* While medals are being changed, draw the list again in every frame. */
-            JSL_AWAY(0xf627, 0x808f5b);
+            JSL_AWAY(0xf627, AT(KdcFlowFrameStep));
             LdaAbs(cpu, 0xf62b, MEDAL_CHANGES_ON);
             if (Beq(cpu, 0xf62e)) break;
             GUEST_CALL(JsrBody(cpu, 0xf630, FileListDraw));
@@ -682,11 +691,11 @@ static RecompReturn FileNew(CpuState *cpu) {
     } while (Bne(cpu, 0xfa81));
     /* Let the player draw it. */
     StzAbs(cpu, 0xfa83, KEPT_AND_BACK);
-    JSR_AWAY(0xfa86, 0x81ef8b);   /* ScreenSlideUp */
-    JSR_AWAY(0xfa89, 0x81e0e1);   /* PictureEditor */
+    JSR_AWAY(0xfa86, AT(ScreenSlideUp));
+    JSR_AWAY(0xfa89, AT(PictureEditor));
     if (!Bcs(cpu, 0xfa8c)) {
         LdaAbs(cpu, 0xfa8e, KEPT_AND_BACK);
-        if (Beq(cpu, 0xfa91)) goto at_faca;
+        if (Beq(cpu, 0xfa91)) goto back_to_menu;
     }
     /* Start the file at course 0 with the next age and a checksum. */
     LdaAbs(cpu, 0xfa93, SAVE_MEMBER);
@@ -700,7 +709,7 @@ static RecompReturn FileNew(CpuState *cpu) {
     StaLong(cpu, 0xfaa8, NEXT_AGE);
     Phx(cpu, 0xfaac);
     LdaAbs(cpu, 0xfaad, SAVE_MEMBER);
-    GUEST_CALL(JslBody(cpu, 0xfab0, 0x81, SaveChecksum));
+    GUEST_CALL(JslBody(cpu, 0xfab0, SaveChecksum));
     Plx(cpu, 0xfab4);
     StaLongX(cpu, 0xfab5, SAVED_CHECKSUM);
     /* One more file. Play it, unless the player only wanted to keep it. */
@@ -712,9 +721,9 @@ static RecompReturn FileNew(CpuState *cpu) {
         JmpAbs(cpu, 0xfac7);
         return FileScreenPlay(cpu);
     }
-at_faca:
+back_to_menu:
     /* Back to the menu. */
-    JSR_AWAY(0xfaca, 0x81ef93);   /* ScreenSlideDown */
+    JSR_AWAY(0xfaca, AT(ScreenSlideDown));
     JmpAbs(cpu, 0xfacd);
     return FileMenuRun(cpu);
     }
@@ -725,7 +734,7 @@ at_faca:
 static RecompReturn FileMenuChoose(CpuState *cpu) {
     GUEST_RESUMABLE {
     Bra(cpu, 0xfad0);
-    goto at_fb2d;
+    goto next_frame;
     for (;;) {
         /* With the extra courses, up and down change between rows 0 and 3. */
         LdaAbs(cpu, 0xfad2, PAD_BUTTONS);
@@ -741,7 +750,7 @@ static RecompReturn FileMenuChoose(CpuState *cpu) {
             } else {
                 Tya(cpu, 0xfaeb);
                 AndImm(cpu, 0xfaec, PAD_DOWN);
-                if (Beq(cpu, 0xfaef)) goto at_fb11;
+                if (Beq(cpu, 0xfaef)) goto test_a;
                 LdaAbs(cpu, 0xfaf1, FILE_MENU_ROW);
                 EorImm(cpu, 0xfaf4, 3);
                 StaAbs(cpu, 0xfaf7, FILE_MENU_ROW);
@@ -749,7 +758,7 @@ static RecompReturn FileMenuChoose(CpuState *cpu) {
             }
         } else {
             /* Otherwise all four rows. */
-            AndImm(cpu, 0xfafc, 0x800);
+            AndImm(cpu, 0xfafc, PAD_UP);
             if (!Beq(cpu, 0xfaff)) {
                 DecAbs(cpu, 0xfb01, FILE_MENU_ROW);
                 Bra(cpu, 0xfb04);
@@ -760,7 +769,7 @@ static RecompReturn FileMenuChoose(CpuState *cpu) {
                     IncAbs(cpu, 0xfb0c, FILE_MENU_ROW);
                     Bra(cpu, 0xfb0f);
                 } else {
-                at_fb11:
+                test_a:
                     /* A: this row. */
                     Tya(cpu, 0xfb11);
                     AndImm(cpu, 0xfb12, BUTTON_A);
@@ -769,7 +778,7 @@ static RecompReturn FileMenuChoose(CpuState *cpu) {
                         return Rts(cpu, 0xfb1a);
                     }
                     JmpAbs(cpu, 0xfb1b);
-                    goto at_fb2d;
+                    goto next_frame;
                 }
             }
         }
@@ -779,8 +788,8 @@ static RecompReturn FileMenuChoose(CpuState *cpu) {
         AndImm(cpu, 0xfb24, 3);
         StaAbs(cpu, 0xfb27, FILE_MENU_ROW);
         GUEST_CALL(JsrBody(cpu, 0xfb2a, FileMenuColors));
-    at_fb2d:
-        JSL_AWAY(0xfb2d, 0x808f5b);
+    next_frame:
+        JSL_AWAY(0xfb2d, AT(KdcFlowFrameStep));
         JmpAbs(cpu, 0xfb31);
     }
     }
@@ -790,7 +799,7 @@ static RecompReturn FileMenuChoose(CpuState *cpu) {
 static RecompReturn FileMenuShow(CpuState *cpu) {
     GUEST_RESUMABLE {
     LdaImm(cpu, 0xfb34, MAPS_MENU);
-    JSR_AWAY(0xfb37, 0x81ee32);   /* ScreenMapsUpload */
+    JSR_AWAY(0xfb37, AT(ScreenMapsUpload));
     return FileMenuColors(cpu);
     }
 }
@@ -799,8 +808,8 @@ static RecompReturn FileMenuShow(CpuState *cpu) {
  * any file, the cursor goes to the row for a new one. */
 RecompReturn FileMenuColors(CpuState *cpu) {
     /* All rows plain. */
-    GUEST_CALL(CopyPalette(cpu, 0xfb3a, 0xc, 0xf180, 0x51));
-    GUEST_CALL(CopyPalette(cpu, 0xfb47, 0xc, 0xf18c, 0x61));
+    GUEST_CALL(CopyPalette(cpu, 0xfb3a, 0xc, MENU_ROWS_1_2_PLAIN, 0x51));
+    GUEST_CALL(CopyPalette(cpu, 0xfb47, 0xc, MENU_ROWS_3_4_PLAIN, 0x61));
     /* Without a file only the row for a new one makes sense. */
     LdaLong(cpu, 0xfb54, FILE_COUNT);
     if (!Bne(cpu, 0xfb58)) SetAbs(cpu, 0xfb5a, FILE_MENU_ROW, ROW_NEW_FILE);
@@ -814,7 +823,7 @@ RecompReturn FileMenuColors(CpuState *cpu) {
     AdcImm(cpu, 0xfb70, MENU_ROW_LIT);
     Tax(cpu, 0xfb73);
     LdaImm(cpu, 0xfb74, 6);
-    GUEST_CALL(JslGuest(cpu, 0xfb77, 0x8090c8));   /* KdcHlePaletteCopy */
+    GUEST_CALL(JslGuest(cpu, 0xfb77, AT(KdcHlePaletteCopy)));
     return Rts(cpu, 0xfb7b);
 }
 
@@ -825,14 +834,14 @@ static RecompReturn FileScreen(CpuState *cpu) {
     LdaAbs(cpu, 0xfbf5, TWO_PLAYER);
     if (!Beq(cpu, 0xfbf8)) return Rtl(cpu, 0xfbfa);
     /* Build the screen. */
-    GUEST_CALL(JslBody(cpu, 0xfbfb, 0x80, SceneReset));
+    GUEST_CALL(JslBody(cpu, 0xfbfb, SceneReset));
     LdaImm(cpu, 0xfbff, 2);
-    GUEST_CALL(JslBody(cpu, 0xfc02, 0x80, DisplayLayoutLoad));
+    GUEST_CALL(JslBody(cpu, 0xfc02, DisplayLayoutLoad));
     /* Load, show and run the menu. */
-    JSR_AWAY(0xfc06, 0x81ed48);   /* FileScreenLoad */
+    JSR_AWAY(0xfc06, AT(FileScreenLoad));
     GUEST_CALL(JsrBody(cpu, 0xfc09, FileScreenLayers));
-    JSR_AWAY(0xfc0c, 0x81fb34);   /* FileMenuShow */
-    JSL_AWAY(0xfc0f, 0x808fc2);   /* ScreenFadeIn */
+    JSR_AWAY(0xfc0c, AT(FileMenuShow));
+    JSL_AWAY(0xfc0f, AT(ScreenFadeIn));
     return FileMenuRun(cpu);
     }
 }
@@ -842,13 +851,13 @@ static RecompReturn FileScreen(CpuState *cpu) {
 static RecompReturn FileMenuRun(CpuState *cpu) {
     GUEST_RESUMABLE {
     /* Continue at the routine of the row. */
-    JSR_AWAY(0xfc13, 0x81fad0);   /* FileMenuChoose */
+    JSR_AWAY(0xfc13, AT(FileMenuChoose));
     LdaAbs(cpu, 0xfc16, FILE_MENU_ROW);
     CmpImm(cpu, 0xfc19, 4);
     while (Bcs(cpu, 0xfc1c)) {}
     AslA(cpu, 0xfc1e);
     Tax(cpu, 0xfc1f);
-    return JmpTableAway(cpu, 0xfc20, 0xfc23);
+    return JmpTableAway(cpu, 0xfc20, FILE_MENU_ACTIONS);
     }
 }
 
@@ -856,14 +865,14 @@ static RecompReturn FileMenuRun(CpuState *cpu) {
  * meanwhile, and load course and medals of the chosen file. */
 static RecompReturn FileScreenPlay(CpuState *cpu) {
     GUEST_RESUMABLE {
-    JSL_AWAY(0xfc2b, 0x808fd8);   /* ScreenFadeOut */
+    JSL_AWAY(0xfc2b, AT(ScreenFadeOut));
     /* A reset must not interrupt the sorting. */
     StzAbs(cpu, 0xfc2f, RESET_ALLOWED);
-    GUEST_CALL(JslBody(cpu, 0xfc32, 0x81, RecordsSortSet));
+    GUEST_CALL(JslBody(cpu, 0xfc32, RecordsSortSet));
     IncAbs(cpu, 0xfc36, RESET_ALLOWED);
-    GUEST_CALL(JslBody(cpu, 0xfc39, 0x81, SaveCourseLoad));
-    GUEST_CALL(JslBody(cpu, 0xfc3d, 0x81, SavedMedalsLoad));
-    StzAbs(cpu, 0xfc41, NEW_MEDAL);
+    GUEST_CALL(JslBody(cpu, 0xfc39, SaveCourseLoad));
+    GUEST_CALL(JslBody(cpu, 0xfc3d, SavedMedalsLoad));
+    StzAbs(cpu, 0xfc41, COURSE_NEWS);
     return Rtl(cpu, 0xfc44);
     }
 }

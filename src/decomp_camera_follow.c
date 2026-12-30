@@ -16,16 +16,6 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
-    PLAYER_INDEX = 0x1809, CAMERA_TRAIL_X = 0x38c2, CAMERA_TRAIL_Y = 0x38c4,
-    CAMERA_OFFSET_X = 0x38c6, CAMERA_OFFSET_Y = 0x38c8, CAMERA_FOLLOW_PHASE = 0x39d6,
-    PLAYER_STOPPED = 0xd842, PLAYER_FELL_OUT = 0xd876, PLAYER_VELOCITY_X = 0xd87a,
-    PLAYER_VELOCITY_Y = 0xd87e, PLAYER_VELOCITY_Z = 0xd882, STOPPED = 0xd9be, VELOCITY_X = 0xd9d4,
-    VELOCITY_Y = 0xd9d6, VELOCITY_Z = 0xd9d8, BALL_PICTURE_X_FRACTION = 0xda56,
-    BALL_PICTURE_X = 0xda58, BALL_PICTURE_Y_FRACTION = 0xda5a, BALL_PICTURE_Y = 0xda5c,
-    OLD_PICTURE_X_FRACTION = 0xda5e, OLD_PICTURE_X = 0xda60, OLD_PICTURE_Y_FRACTION = 0xda62,
-    OLD_PICTURE_Y = 0xda64,
-
     /* Direct page. */
     GOAL_X = 0x08, GOAL_Y = 0x0a, NEXT_X = 0x0c, NEXT_Y = 0x0e, FOLLOWED_BALL = 0x10,
 
@@ -45,7 +35,7 @@ static RecompReturn CameraTrailUpdate(CpuState *cpu);
 RecompReturn CameraFollowBall(CpuState *cpu) {
     /* The live ball belongs to the player on turn: follow it while it moves. */
     LdaAbs(cpu, 0xb943, TURN);
-    CmpAbs(cpu, 0xb946, PLAYER_INDEX);
+    CmpAbs(cpu, 0xb946, LIVE_PLAYER_INDEX);
     if (!Bne(cpu, 0xb949)) {
         LdaAbs(cpu, 0xb94b, STOPPED);
         if (!Bne(cpu, 0xb94e)) {
@@ -55,14 +45,14 @@ RecompReturn CameraFollowBall(CpuState *cpu) {
             if (!Beq(cpu, 0xb959)) {
                 LdxImm(cpu, 0xb95b, 0);
                 Bra(cpu, 0xb95e);
-                goto at_b992;
+                goto follow;
             }
         }
         return Rtl(cpu, 0xb960);
     }
     /* It is the other ball: follow it only when the ball of the player on turn has stopped
      * or fallen. */
-    LdxAbs(cpu, 0xb961, PLAYER_WORD);
+    LdxAbs(cpu, 0xb961, TURN_PLAYER);
     LdaAbsX(cpu, 0xb964, PLAYER_FELL_OUT);
     AndImm(cpu, 0xb967, 1);
     if (!Bne(cpu, 0xb96a)) {
@@ -86,13 +76,13 @@ RecompReturn CameraFollowBall(CpuState *cpu) {
     } else {
         return Rtl(cpu, 0xb991);
     }
-at_b992:
+follow:
     /* What to do depends on how far the camera has got with this ball. */
     StxDp(cpu, 0xb992, FOLLOWED_BALL);
     LdaAbsX(cpu, 0xb994, CAMERA_FOLLOW_PHASE);
     if (!Beq(cpu, 0xb997)) {
         DecA(cpu, 0xb999);
-        if (Beq(cpu, 0xb99a)) goto at_b9ca;
+        if (Beq(cpu, 0xb99a)) goto approach;
         GUEST_CALL(JsrBody(cpu, 0xb99c, CameraFollowLocked));
         Bra(cpu, 0xb99f);
     } else {
@@ -109,7 +99,7 @@ at_b992:
         EorImm(cpu, 0xb9c3, 2);
         Tax(cpu, 0xb9c6);
         StzAbsX(cpu, 0xb9c7, CAMERA_FOLLOW_PHASE);
-    at_b9ca:
+    approach:
         GUEST_CALL(JsrBody(cpu, 0xb9ca, CameraFollowApproach));
     }
     return Rtl(cpu, 0xb9cd);
@@ -118,10 +108,11 @@ at_b992:
 /* $80:B9CE: Phase 1. Bring the camera closer by one step. Within 1 pixel of the goal on both
  * axes, put it there and go to phase 2. */
 static RecompReturn CameraFollowApproach(CpuState *cpu) {
+    enum { STEP_ACROSS = 0xb0 };             /* nothing reads it */
     /* One step nearer. */
     GUEST_CALL(JsrBody(cpu, 0xb9ce, CameraTrailUpdate));
     GUEST_CALL(JsrBody(cpu, 0xb9d1, CameraFollowStep));
-    StxDp(cpu, 0xb9d4, 0xb0);
+    StxDp(cpu, 0xb9d4, STEP_ACROSS);
     Txa(cpu, 0xb9d6);
     AddAbs(cpu, 0xb9d7, CAMERA_X);
     StaDp(cpu, 0xb9db, NEXT_X);
@@ -244,28 +235,30 @@ static RecompReturn CameraFollowStep(CpuState *cpu) {
  * CAMERA_OFFSET_X and CAMERA_OFFSET_Y toward it, by a 32nd of the distance plus 1 each
  * frame. */
 static RecompReturn CameraTrailUpdate(CpuState *cpu) {
+    /* Multiples of the distance; TRAIL_FRACTION is the fraction of the running result. */
+    enum { TRAIL_FRACTION = 0x00, EIGHTFOLD_FRACTION = 0x02, EIGHTFOLD = 0x04, SIXTEENFOLD = 0x06 };
     /* Distance of the picture since the last frame, across, times 8 and times 16. */
     LdaAbs(cpu, 0xbab4, BALL_PICTURE_X_FRACTION);
     SubAbs(cpu, 0xbab7, OLD_PICTURE_X_FRACTION);
-    StaDp(cpu, 0xbabb, 0x00);
+    StaDp(cpu, 0xbabb, TRAIL_FRACTION);
     LdaAbs(cpu, 0xbabd, BALL_PICTURE_X);
     SbcAbs(cpu, 0xbac0, OLD_PICTURE_X);
     for (unsigned i = 0; i < 3; ++i) {
-        RolDp(cpu, (uint16_t)(0xbac3 + 3 * i), 0x00);
+        RolDp(cpu, (uint16_t)(0xbac3 + 3 * i), TRAIL_FRACTION);
         RolA(cpu, (uint16_t)(0xbac5 + 3 * i));
     }
-    LdxDp(cpu, 0xbacc, 0x00);
-    StxDp(cpu, 0xbace, 0x02);
-    StaDp(cpu, 0xbad0, 0x04);
-    RolDp(cpu, 0xbad2, 0x00);
+    LdxDp(cpu, 0xbacc, TRAIL_FRACTION);
+    StxDp(cpu, 0xbace, EIGHTFOLD_FRACTION);
+    StaDp(cpu, 0xbad0, EIGHTFOLD);
+    RolDp(cpu, 0xbad2, TRAIL_FRACTION);
     RolA(cpu, 0xbad4);
-    StaDp(cpu, 0xbad5, 0x06);
+    StaDp(cpu, 0xbad5, SIXTEENFOLD);
     /* The sum is 24 times the distance. */
-    LdaDp(cpu, 0xbad7, 0x00);
-    AddDp(cpu, 0xbad9, 0x02);
-    StaDp(cpu, 0xbadc, 0x00);
-    LdaDp(cpu, 0xbade, 0x06);
-    AdcDp(cpu, 0xbae0, 0x04);
+    LdaDp(cpu, 0xbad7, TRAIL_FRACTION);
+    AddDp(cpu, 0xbad9, EIGHTFOLD_FRACTION);
+    StaDp(cpu, 0xbadc, TRAIL_FRACTION);
+    LdaDp(cpu, 0xbade, SIXTEENFOLD);
+    AdcDp(cpu, 0xbae0, EIGHTFOLD);
     Php(cpu, 0xbae2);
     if (!Bpl(cpu, 0xbae3)) {
         EorImm(cpu, 0xbae5, 0xffff);
@@ -283,24 +276,24 @@ static RecompReturn CameraTrailUpdate(CpuState *cpu) {
     /* The same down. */
     LdaAbs(cpu, 0xbafb, BALL_PICTURE_Y_FRACTION);
     SubAbs(cpu, 0xbafe, OLD_PICTURE_Y_FRACTION);
-    StaDp(cpu, 0xbb02, 0x00);
+    StaDp(cpu, 0xbb02, TRAIL_FRACTION);
     LdaAbs(cpu, 0xbb04, BALL_PICTURE_Y);
     SbcAbs(cpu, 0xbb07, OLD_PICTURE_Y);
     for (unsigned i = 0; i < 3; ++i) {
-        RolDp(cpu, (uint16_t)(0xbb0a + 3 * i), 0x00);
+        RolDp(cpu, (uint16_t)(0xbb0a + 3 * i), TRAIL_FRACTION);
         RolA(cpu, (uint16_t)(0xbb0c + 3 * i));
     }
-    LdxDp(cpu, 0xbb13, 0x00);
-    StxDp(cpu, 0xbb15, 0x02);
-    StaDp(cpu, 0xbb17, 0x04);
-    RolDp(cpu, 0xbb19, 0x00);
+    LdxDp(cpu, 0xbb13, TRAIL_FRACTION);
+    StxDp(cpu, 0xbb15, EIGHTFOLD_FRACTION);
+    StaDp(cpu, 0xbb17, EIGHTFOLD);
+    RolDp(cpu, 0xbb19, TRAIL_FRACTION);
     RolA(cpu, 0xbb1b);
-    StaDp(cpu, 0xbb1c, 0x06);
-    LdaDp(cpu, 0xbb1e, 0x00);
-    AddDp(cpu, 0xbb20, 0x02);
-    StaDp(cpu, 0xbb23, 0x00);
-    LdaDp(cpu, 0xbb25, 0x06);
-    AdcDp(cpu, 0xbb27, 0x04);
+    StaDp(cpu, 0xbb1c, SIXTEENFOLD);
+    LdaDp(cpu, 0xbb1e, TRAIL_FRACTION);
+    AddDp(cpu, 0xbb20, EIGHTFOLD_FRACTION);
+    StaDp(cpu, 0xbb23, TRAIL_FRACTION);
+    LdaDp(cpu, 0xbb25, SIXTEENFOLD);
+    AdcDp(cpu, 0xbb27, EIGHTFOLD);
     Php(cpu, 0xbb29);
     if (!Bpl(cpu, 0xbb2a)) {
         EorImm(cpu, 0xbb2c, 0xffff);
