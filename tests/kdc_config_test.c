@@ -117,6 +117,7 @@ static int Launcher(const char *rom, const char *hash)
             CHECK(mods->feature_enable(mods->ctx, package, feature.id, feature.enabled));
             CHECK(!strcmp(PresetShown(mods), presets[p]));
             for (int o = 0; !own && mods->feature_option_get(mods->ctx, package, feature.id, o, &option); ++o) {
+                if (!strcmp(option.id, "key")) continue; /* a key is the player's own */
                 CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", presets[p]));
                 CHECK(!ChangeOption(mods, feature.id, &option));
                 if (strcmp(PresetShown(mods), "custom")) {

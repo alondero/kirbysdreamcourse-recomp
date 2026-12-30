@@ -24,6 +24,7 @@ typedef enum {
 enum { KDC_SHAKE_OFF, KDC_SHAKE_SUBTLE, KDC_SHAKE_STANDARD };
 enum { KDC_MOUSE_POINT, KDC_MOUSE_SLINGSHOT, KDC_MOUSE_OFF };
 enum { KDC_WHEEL_LOFT, KDC_WHEEL_ZOOM };
+enum { KDC_RETRY_KEY_BACKSPACE, KDC_RETRY_KEY_R, KDC_RETRY_KEY_F12, KDC_RETRY_KEY_NONE };
 
 typedef struct {
     int preset;                 /* KdcPreset: the label, not a source of values */
@@ -44,6 +45,7 @@ typedef struct {
     /* Play. */
     int faster_transitions;
     int quick_retry;
+    int retry_key;              /* KDC_RETRY_KEY_* */
     int auto_record;
     int practice_ghost;
     int extra_courses;

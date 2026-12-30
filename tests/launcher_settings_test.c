@@ -35,6 +35,14 @@ void __wrap_recompui_sha256_compute(const uint8_t *data, size_t size, uint8_t ou
 
 bool KdcHdEnabled(void) { return KdcHdTexturesEnabled(); }
 
+static bool FindFeature(const RecompLauncherCModProvider *provider, const char *id,
+                        RecompLauncherCModFeature *feature)
+{
+    for (int i = 0; provider->feature_get(provider->ctx, i, feature); ++i)
+        if (!strcmp(feature->id, id)) return true;
+    return false;
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 5 || argc == 6 || argc == 7);
@@ -109,7 +117,7 @@ int main(int argc, char **argv)
     CHECK(!KdcHudEdges());
     CHECK(provider->feature_count(provider->ctx) >= 10);
     CHECK(!KdcExtraCoursesEnabled());
-    CHECK(provider->feature_get(provider->ctx, 5, &feature));
+    CHECK(FindFeature(provider, courses_id, &feature));
     CHECK(!strcmp(feature.id, courses_id) && !feature.enabled && !feature.option_count);
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
     CHECK(provider->feature_resource_count(provider->ctx, package_id, courses_id) == 1);
@@ -130,13 +138,13 @@ int main(int argc, char **argv)
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "extra-courses", 1));
     CHECK(!KdcExtraCoursesEnabled());
     CHECK(!KdcFasterTransitionsEnabled());
-    CHECK(provider->feature_get(provider->ctx, 4, &feature));
+    CHECK(FindFeature(provider, "faster-transitions", &feature));
     CHECK(!strcmp(feature.id, "faster-transitions") && !feature.enabled && !feature.option_count);
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "faster-transitions", 1));
     CHECK(!KdcFasterTransitionsEnabled());
     CHECK(!KdcHighRefreshEnabled());
-    CHECK(provider->feature_get(provider->ctx, 2, &feature));
+    CHECK(FindFeature(provider, "high-refresh", &feature));
     CHECK(!feature.enabled && !strcmp(feature.id, "high-refresh") && feature.option_count == 1);
     CHECK(provider->feature_option_get(provider->ctx, "kdc.presentation", "high-refresh", 0, &option));
     CHECK(option.choice_count == 8 && !strcmp(option.value, "display"));
@@ -151,18 +159,18 @@ int main(int argc, char **argv)
     CHECK(!provider->feature_choice_get(provider->ctx, "kdc.presentation", "widescreen", "aspect", 4, &choice));
     CHECK(provider->feature_set_option(provider->ctx, "kdc.presentation", "widescreen", "aspect", "21:9"));
     CHECK(KdcWidescreenAspect() == 0);
-    CHECK(provider->feature_get(provider->ctx, 0, &feature));
+    CHECK(FindFeature(provider, "widescreen", &feature));
     CHECK(!feature.enabled);
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
     CHECK(provider->package_get(provider->ctx, 0, &package));
     CHECK(!strcmp(feature.package_id, package.id));
-    CHECK(provider->feature_get(provider->ctx, 1, &feature));
+    CHECK(FindFeature(provider, "orbit", &feature));
     CHECK(!strcmp(feature.id, "orbit") && feature.enabled && !feature.option_count);
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
     CHECK(KdcOrbitEnabled());
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "orbit", 0));
     CHECK(KdcOrbitEnabled()); /* staged, not applied */
-    CHECK(provider->feature_get(provider->ctx, 3, &feature));
+    CHECK(FindFeature(provider, "hd_textures", &feature));
     CHECK(!strcmp(feature.id, "hd_textures") && !feature.enabled && !feature.option_count);
     CHECK(!strcmp(feature.package_id, package.id));
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
@@ -173,7 +181,7 @@ int main(int argc, char **argv)
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "hd_textures", 1));
     CHECK(!KdcHdTexturesEnabled()); /* staged, not applied */
     CHECK(!KdcHdPackAvailable());
-    CHECK(provider->feature_get(provider->ctx, 6, &feature));
+    CHECK(FindFeature(provider, pack_id, &feature));
     CHECK(!strcmp(feature.id, pack_id) && feature.enabled);
     CHECK(provider->feature_resource_count(provider->ctx, package_id, pack_id) == 1);
     CHECK(provider->feature_resource_get(provider->ctx, package_id, pack_id, 0, &resource));
@@ -182,7 +190,7 @@ int main(int argc, char **argv)
     CHECK(provider->feature_resource_get(provider->ctx, package_id, pack_id, 0, &resource));
     CHECK(resource.verified && !strcmp(resource.path, pack_path));
     CHECK(!KdcHdPackAvailable());
-    CHECK(provider->feature_get(provider->ctx, 7, &feature));
+    CHECK(FindFeature(provider, "replays", &feature));
     CHECK(!strcmp(feature.id, "replays") && !feature.enabled && feature.option_count == 2);
     CHECK(!strcmp(feature.group, "Gameplay"));
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
@@ -195,7 +203,7 @@ int main(int argc, char **argv)
     CHECK(!KdcReplaysAutoRecordEnabled()); /* staged, not applied */
     CHECK(provider->feature_enable(provider->ctx, package_id, "replays", 1));
     CHECK(!KdcReplaysAutoRecordEnabled());
-    CHECK(provider->feature_get(provider->ctx, 8, &feature));
+    CHECK(FindFeature(provider, regions_id, &feature));
     CHECK(!strcmp(feature.id, regions_id) && !feature.enabled && feature.option_count == 2);
     CHECK(provider->feature_option_get(provider->ctx, package_id, regions_id, 0, &option));
     CHECK(!strcmp(option.id, "title") && !strcmp(option.value, "default"));
@@ -214,15 +222,15 @@ int main(int argc, char **argv)
     provider = KdcLauncherSettings(&widescreen, hash);
     CHECK(provider->feature_resource_get(provider->ctx, package_id, pack_id, 0, &resource));
     CHECK(!resource.verified && !resource.path[0] && strstr(resource.status, "No default pack"));
-    CHECK(provider->feature_get(provider->ctx, 5, &feature));
+    CHECK(FindFeature(provider, courses_id, &feature));
     CHECK(!feature.enabled); /* dismissed extra-courses edit */
-    CHECK(provider->feature_get(provider->ctx, 4, &feature));
+    CHECK(FindFeature(provider, "faster-transitions", &feature));
     CHECK(!feature.enabled); /* dismissed transition edit */
-    CHECK(provider->feature_get(provider->ctx, 1, &feature));
+    CHECK(FindFeature(provider, "orbit", &feature));
     CHECK(feature.enabled); /* dismiss discarded the camera change */
-    CHECK(provider->feature_get(provider->ctx, 3, &feature));
+    CHECK(FindFeature(provider, "hd_textures", &feature));
     CHECK(!feature.enabled); /* ... and the HD textures change */
-    CHECK(provider->feature_get(provider->ctx, 0, &feature));
+    CHECK(FindFeature(provider, "widescreen", &feature));
     CHECK(!feature.enabled);
     CHECK(provider->feature_option_get(provider->ctx, "kdc.presentation", "widescreen", 0, &option));
     CHECK(!strcmp(option.value, "auto"));
@@ -295,7 +303,7 @@ int main(int argc, char **argv)
     CHECK(KdcHdPackAvailable());
     CHECK(remove("vanishing.pack") == 0);
     provider = KdcLauncherSettings(&widescreen, hash);
-    CHECK(provider->feature_get(provider->ctx, 6, &feature) && feature.has_error);
+    CHECK(FindFeature(provider, pack_id, &feature) && feature.has_error);
     CHECK(provider->commit(provider->ctx, rom));
     CHECK(!KdcHdPackAvailable());
     CHECK(provider->feature_resource_set_path(provider->ctx, package_id, pack_id, "pack", pack_path));
@@ -307,14 +315,14 @@ int main(int argc, char **argv)
     CHECK(provider->feature_resource_get(provider->ctx, package_id, pack_id, 0, &resource));
     CHECK(!resource.verified && strstr(resource.status, "Unsupported"));
     CHECK(provider->feature_resource_set_path(provider->ctx, package_id, pack_id, "pack", "malformed.pack"));
-    CHECK(provider->feature_get(provider->ctx, 6, &feature) && feature.has_error);
+    CHECK(FindFeature(provider, pack_id, &feature) && feature.has_error);
     CHECK(KdcHdPackAvailable()); /* Staging a bad file leaves active tiles alone. */
     CHECK(provider->commit(provider->ctx, rom));
     CHECK(!KdcHdPackAvailable() && KdcHdTexturesEnabled());
     CHECK(provider->feature_resource_set_path(provider->ctx, package_id, pack_id, "pack", pack_path));
     CHECK(provider->commit(provider->ctx, rom));
     CHECK(KdcHdPackAvailable());
-    CHECK(provider->feature_get(provider->ctx, 0, &feature));
+    CHECK(FindFeature(provider, "widescreen", &feature));
     CHECK(feature.enabled);
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "widescreen", 0));
     CHECK(provider->commit(provider->ctx, rom));
@@ -326,7 +334,7 @@ int main(int argc, char **argv)
     CHECK(provider->feature_set_option(provider->ctx, "kdc.presentation", "high-refresh", "fps", "144"));
     CHECK(provider->commit(provider->ctx, rom));
     CHECK(KdcHighRefreshEnabled() && KdcPresentationFps() == 144);
-    CHECK(provider->feature_get(provider->ctx, 3, &feature));
+    CHECK(FindFeature(provider, "hd_textures", &feature));
     CHECK(feature.enabled);
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "hd_textures", 0));
     CHECK(provider->commit(provider->ctx, rom));

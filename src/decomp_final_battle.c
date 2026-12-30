@@ -19,6 +19,7 @@
 #include "decomp_player_state.h"
 #include "decomp_scene_memory.h"
 #include "decomp_scene_ops.h"
+#include "flow_points.h"
 
 enum {
     /* Memory and tables. */
@@ -493,6 +494,7 @@ victory:
 
 /* $87:E8C4: One life less, not below zero. */
 static RecompReturn BattleLifeLost(CpuState *cpu) {
+    KDC_FLOW_POINT(cpu, 0xe8c4);
     LdaAbs(cpu, 0xe8c4, LIVES);
     DecA(cpu, 0xe8c7);
     if (!Bmi(cpu, 0xe8c8)) StaAbs(cpu, 0xe8ca, LIVES);

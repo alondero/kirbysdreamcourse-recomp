@@ -28,6 +28,8 @@ bool KdcReplayLoadingSnapshot(void);
 
 /* Desktop keyboard shortcuts, sampled once per presentation frame. */
 void KdcReplayHostSample(void);
+/* A quick retry put the hole's start back: record the new attempt instead. */
+void KdcReplayHoleRestarted(void);
 
 /* Frame boundary hooks. KdcReplayFrameBegin returns false to freeze the
  * guest this frame (paused playback, finished/mismatched playback, modal

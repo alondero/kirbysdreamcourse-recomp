@@ -16,6 +16,7 @@
 #include "decomp_ball_state.h"
 #include "decomp_scene_memory.h"
 #include "decomp_shot_state.h"
+#include "flow_points.h"
 
 /* Bodies that this unit calls directly, for JslBody and JmlBody. */
 enum {
@@ -251,6 +252,7 @@ static RecompReturn FoeCollect(CpuState *cpu);
 static RecompReturn FoeTouchCollected(CpuState *cpu);
 static RecompReturn FoeHeightTest(CpuState *cpu);
 static RecompReturn FoeNotTouched(CpuState *cpu);
+static RecompReturn FoeOfferAbility(CpuState *cpu);
 static RecompReturn FoeTakeAbility(CpuState *cpu);
 static RecompReturn AbilityRoulette(CpuState *cpu);
 static RecompReturn FoeToStar(CpuState *cpu);
@@ -1812,22 +1814,7 @@ static RecompReturn FoeCollect(CpuState *cpu) {
         StaAbsX(cpu, 0x8a49, FOE_HIT);
         JmpAbs(cpu, 0x8a4c);
     } else {
-        LdaAbsX(cpu, 0x8a4f, FOE_ABILITY);
-        if (!Bne(cpu, 0x8a52)) {
-            LdyAbs(cpu, 0x8a54, LIVE_PLAYER);
-            LdaImm(cpu, 0x8a57, 0x001e);
-            StaAbsY(cpu, 0x8a5a, PLAYER_ABILITY_TIMER);
-            Bra(cpu, 0x8a5d);
-        } else {
-            CmpImm(cpu, 0x8a5f, FOE_TRANSFORMER);
-            if (Bne(cpu, 0x8a62)) return FoeTakeAbility(cpu);
-            GUEST_CALL(JsrBody(cpu, 0x8a64, AbilityRoulette));
-            return FoeTakeAbility(cpu);
-        }
-        LdaImm(cpu, 0x8a8f, 0x004f);
-        GUEST_CALL(JslGuest(cpu, 0x8a92, AT(KdcHleSoundEffectPlay)));
-        LdxDp(cpu, 0x8a96, FOE_TASK);
-        return FoeToStar(cpu);
+        return FoeOfferAbility(cpu);
     }
     LdaAbs(cpu, 0x8b0f, LIVE_PLAYER_INDEX);
     if (!Bne(cpu, 0x8b12)) {
@@ -1848,6 +1835,28 @@ static RecompReturn FoeCollect(CpuState *cpu) {
         }
     }
     return GuestResumeOriginal(cpu, 0x8b38);  /* star count */
+}
+
+/* $82:8A4F. X = the foe's task, whose first hit this is: does it have an ability to take? An
+ * optional rule can go on without it (src/casual_rules.c). */
+static RecompReturn FoeOfferAbility(CpuState *cpu) {
+    KDC_FLOW_POINT(cpu, 0x8a4f);
+    LdaAbsX(cpu, 0x8a4f, FOE_ABILITY);
+    if (!Bne(cpu, 0x8a52)) {
+        LdyAbs(cpu, 0x8a54, LIVE_PLAYER);
+        LdaImm(cpu, 0x8a57, 0x001e);
+        StaAbsY(cpu, 0x8a5a, PLAYER_ABILITY_TIMER);
+        Bra(cpu, 0x8a5d);
+    } else {
+        CmpImm(cpu, 0x8a5f, FOE_TRANSFORMER);
+        if (Bne(cpu, 0x8a62)) return FoeTakeAbility(cpu);
+        GUEST_CALL(JsrBody(cpu, 0x8a64, AbilityRoulette));
+        return FoeTakeAbility(cpu);
+    }
+    LdaImm(cpu, 0x8a8f, 0x004f);
+    GUEST_CALL(JslGuest(cpu, 0x8a92, AT(KdcHleSoundEffectPlay)));
+    LdxDp(cpu, 0x8a96, FOE_TASK);
+    return FoeToStar(cpu);
 }
 
 /* A = the foe's ability, or what the roulette stopped at. The ball gets it. */
@@ -6975,6 +6984,7 @@ static RecompReturn OverWater(CpuState *cpu) {
     X(0x82ad36, 3, CupRoll) \
     X(0x82ad8e, 3, CupFly) \
     X(0x82897a, 3, FoeTouchCollected) \
+    X(0x828a4f, 2, FoeOfferAbility) \
     X(0x828a67, 2, FoeTakeAbility) \
     X(0x828a87, 2, FoeAbilityTaken) \
     X(0x828abc, 2, FoeStarsCounted) \

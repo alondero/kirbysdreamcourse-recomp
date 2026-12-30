@@ -14,6 +14,7 @@
 
 #include "decomp_ball_state.h"
 #include "decomp_scene_memory.h"
+#include "flow_points.h"
 
 /* Bodies that this unit calls directly, for JslBody and JmlBody. */
 enum {
@@ -204,6 +205,7 @@ static RecompReturn MenuOpenText(CpuState *cpu) {
 
 /* $83:AFD8 */
 static RecompReturn MenuOpened(CpuState *cpu) {
+    KDC_FLOW_POINT(cpu, 0xafd8);
     StzAbs(cpu, 0xafd8, MENU_CHOICE);
     return Rtl(cpu, 0xafdb);
 }

@@ -4,7 +4,7 @@
 #include "recovered_entries.h"
 #include "snes/interp_bridge.h"
 
-enum { MAX_HANDLERS = 64 };
+enum { MAX_HANDLERS = 128 };
 static struct {
     uint32_t pc;
     KdcFlowHandler handler;

@@ -2047,6 +2047,7 @@ enum {
     AT_FoeRollPast = 0x828963,
     AT_FoeTouch = 0x828967,
     AT_FoeTouchCollected = 0x82897a,
+    AT_FoeOfferAbility = 0x828a4f,
     AT_FoeTakeAbility = 0x828a67,
     AT_FoeAbilityTaken = 0x828a87,
     AT_FoeStarsCounted = 0x828abc,

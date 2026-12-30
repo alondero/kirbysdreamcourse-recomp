@@ -31,6 +31,8 @@
 #include "launcher_settings.h"
 #include "kdc_config.h"
 #include "transitions.h"
+#include "hole_retry.h"
+#include "audio_tempo.h"
 #include "dev_start.h"
 #include "course_pack.h"
 #include "course_view.h"
@@ -337,6 +339,7 @@ static void BeforePresentationFrame(void)
     if (!snesrecomp_host_frame_is_live()) return;
     KdcEditorPointerSample();
     KdcReplayHostSample();
+    KdcHoleRetryHostSample();
 #ifdef __ANDROID__
     /* Direct editor touches need the SDL surface unobstructed; ordinary play
      * keeps the virtual controller. */
@@ -508,6 +511,7 @@ static const SnesDesktopHostGame kGameHost = {
     .end_sim_frame       = CapturePresentation,
     .presentation_hz     = PresentationHz,
     .frame_speed         = FrameSpeed,
+    .fast_audio          = KdcAudioTempo,
     .on_reset            = KdcOrbitReset,
     .draw_frame          = DrawFrame,
     .hd_scale            = HdScale,

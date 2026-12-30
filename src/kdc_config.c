@@ -34,6 +34,8 @@ static const Name kShake[] = {{"off", KDC_SHAKE_OFF}, {"subtle", KDC_SHAKE_SUBTL
 static const Name kMouse[] = {{"point", KDC_MOUSE_POINT}, {"slingshot", KDC_MOUSE_SLINGSHOT},
                               {"off", KDC_MOUSE_OFF}, {NULL, 0}};
 static const Name kWheel[] = {{"loft", KDC_WHEEL_LOFT}, {"zoom", KDC_WHEEL_ZOOM}, {NULL, 0}};
+static const Name kRetryKey[] = {{"backspace", KDC_RETRY_KEY_BACKSPACE}, {"r", KDC_RETRY_KEY_R},
+                                 {"f12", KDC_RETRY_KEY_F12}, {"none", KDC_RETRY_KEY_NONE}, {NULL, 0}};
 static const Name kRumble[] = {{"0", 0}, {"25", 25}, {"50", 50}, {"75", 75}, {"100", 100}, {NULL, 0}};
 static const Name kRegions[] = {{"default", 0}, {"usa", 1}, {"japan", 2}, {NULL, 0}};
 
@@ -72,6 +74,7 @@ static const Option kOptions[] = {
     {"controls", "rumble", FIELD(rumble), kRumble, 0, DECIDED(0, 100)},
     {"play", "faster_transitions", FIELD(faster_transitions), kSwitch, 0, DECIDED(0, 1)},
     {"play", "quick_retry", FIELD(quick_retry), kSwitch, 0, DECIDED(0, 1)},
+    {"play", "retry_key", FIELD(retry_key), kRetryKey, KDC_RETRY_KEY_BACKSPACE, KEPT},
     {"play", "record_replays", FIELD(auto_record), kSwitch, 0, DECIDED(0, 1)},
     {"play", "practice_ghost", FIELD(practice_ghost), kSwitch, 0, DECIDED(0, 0)},
     {"play", "extra_courses", FIELD(extra_courses), kSwitch, 0, KEPT},

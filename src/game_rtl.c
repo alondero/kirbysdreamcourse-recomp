@@ -63,6 +63,8 @@
 #include "flow_points.h"
 #include "recovered_entries.h"
 #include "regional_scenes.h"
+#include "casual_rules.h"
+#include "hole_retry.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,11 +108,13 @@ static void InitializeUsaHooks(void)
         KdcCoursePackSetRom(g_snes->cart->rom, g_snes->cart->romImageSize);
     KdcCoursePacksSetEnabled(KdcExtraCoursesEnabled());
     KdcCoursePackInitialize();
+    KdcRulesInitialize();          /* before a developer start leaves the boot */
     KdcDevInitialize();
     KdcPracticeInitialize();
     KdcCpuInitialize();
     KdcTransitionsInitialize();
     KdcReplayInitialize();
+    KdcHoleRetryInitialize();
 }
 
 static void ConfigureRegionHooks(void)
@@ -256,6 +260,19 @@ void GameDrawPpuFrame(void)
     KdcReportSprites(snes_frame_counter);
 }
 
+/* Another state took the place of the running game. */
+static void UsaStateLoaded(void)
+{
+    KdcResetSprites(g_snes ? g_snes->ppu : NULL);
+    /* A quick retry goes back within the same session. */
+    if (KdcHoleRetryLoading()) return;
+    KdcDevStateLoaded();
+    KdcPracticeStateLoaded();
+    KdcTransitionsReset();
+    KdcHoleRetryForget();
+    if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
+}
+
 void GameSessionReset(void)
 {
     /* Rematch / soft-return: clear anything that must not survive a new
@@ -270,6 +287,7 @@ void GameSessionReset(void)
     KdcPracticeReset();
     KdcTransitionsReset();
     KdcReplaySessionReset();
+    KdcHoleRetryForget();
 }
 
 static bool GameFrameBegin(uint32_t *inputs)
@@ -278,6 +296,7 @@ static bool GameFrameBegin(uint32_t *inputs)
     if (!KdcUseUsEnhancements()) return true;
     bool handled_practice = false;
     if (!KdcReplayFrameBegin(inputs, &handled_practice)) return false;
+    if (!handled_practice) KdcHoleRetryFrameBegin(inputs);
     if (!handled_practice && !KdcPracticeFrame(inputs)) return false;
     KdcReplayRecordInput(*inputs);
     return true;
@@ -286,11 +305,12 @@ static bool GameFrameBegin(uint32_t *inputs)
 static void GameFrameEnd(void)
 {
     KdcReplayFrameEnd();
+    KdcHoleRetryFrameEnd();
 }
 
 static bool GameSnapshotsAllowed(void)
 {
-    if (KdcReplaySnapshotActive()) return true;
+    if (KdcReplaySnapshotActive() || KdcHoleRetrySnapshotActive()) return true;
     return !KdcRegionalBorrowed() &&
            (!KdcUseUsEnhancements() || KdcPracticeSnapshotsAllowed());
 }
@@ -576,11 +596,7 @@ static void GameStateLoaded(uint32_t version)
     (void)version;
     if (!RtlIsRollbackLoad()) KdcRegionalStateLoaded();
     if (KdcActiveRegion() == KDC_ROM_USA && !PlannerRollback()) {
-        KdcDevStateLoaded();
-        KdcPracticeStateLoaded();
-        KdcTransitionsReset();
-        KdcResetSprites(g_snes ? g_snes->ppu : NULL);
-        if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
+        UsaStateLoaded();
     }
     RtlApplyExecutionState();
 #ifdef KDC_EXPERIMENTAL_RASTER_STATE
@@ -635,11 +651,7 @@ static void GameStateLoaded(uint32_t version)
     (void)version;
     if (!RtlIsRollbackLoad()) KdcRegionalStateLoaded();
     if (KdcActiveRegion() == KDC_ROM_USA && !PlannerRollback()) {
-        KdcDevStateLoaded();
-        KdcPracticeStateLoaded();
-        KdcTransitionsReset();
-        KdcResetSprites(g_snes ? g_snes->ppu : NULL);
-        if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
+        UsaStateLoaded();
     }
 }
 #endif

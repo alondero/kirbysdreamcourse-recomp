@@ -19,6 +19,7 @@
 #include "decomp_course_scenes.h"
 #include "decomp_scene_memory.h"
 #include "decomp_scene_ops.h"
+#include "flow_points.h"
 
 enum {
     /* Memory and tables. */
@@ -495,6 +496,7 @@ static RecompReturn CourseChooseAndStart(CpuState *cpu) {
         CmpImm(cpu, 0xf211, FINAL_BATTLE_PLACE);
         if (Bne(cpu, 0xf214)) break;
         JSL_AWAY(0xf216, AT(BattleRun));
+        KDC_FLOW_POINT(cpu, 0xf21a);
         JSL_AWAY(0xf21a, AT(GameOver));
         LdaAbs(cpu, 0xf21e, GAME_OVER_CHOICE);
         if (!Beq(cpu, 0xf221)) {
@@ -1219,6 +1221,7 @@ static RecompReturn FallEnergyLost(CpuState *cpu) {
     LdaImm(cpu, 0xf834, 0x1e);
     JSL_AWAY(0xf837, AT(WaitFrames));
     /* All energy is gone. */
+    KDC_FLOW_POINT(cpu, 0xf83b);
     StzAbs(cpu, 0xf83b, PLAYER_ENERGY);
     GUEST_CALL(PlayMusic(cpu, 0xf83e, SONG_FELL));
     GUEST_CALL(PlaySound(cpu, 0xf845, SOUND_ENERGY_GONE));
@@ -1271,6 +1274,7 @@ static RecompReturn LifeSpend(CpuState *cpu) {
  * go on in EnergyFill. */
 static RecompReturn LifeSpendAtReturn(CpuState *cpu) {
     GUEST_RESUMABLE {
+    KDC_FLOW_POINT(cpu, 0xf8c5);
     GUEST_CALL(JslGuest(cpu, 0xf8c5, AT(KdcHleAimStatusShow)));
     LdaImm(cpu, 0xf8c9, 0x1e);
     JSL_AWAY(0xf8cc, AT(WaitFrames));

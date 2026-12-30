@@ -108,7 +108,9 @@ static int Count(void *ctx)
  * and saved state key features by id, so the order here is presentation only. */
 static const char kPresetGroup[] = "Choose a preset";
 static const char kDisplayGroup[] = "Display and camera";
+static const char kControlsGroup[] = "Controls and feel";
 static const char kGameplayGroup[] = "Gameplay";
+static const char kAssistGroup[] = "Gameplay assists";
 static const char kYourFilesGroup[] = "Requires your files";
 
 #define FIELD(name) offsetof(KdcSettings, name)
@@ -136,9 +138,34 @@ static const struct Feature {
     {"hd_textures", kDisplayGroup, FIELD(hd_textures), "HD textures",
      "Redraws course terrain, scenery and sprites at 4x with smoothed "
      "edges. Checkerboard edges are reconstructed geometrically."},
+    {"trajectory-ribbon", kDisplayGroup, FIELD(trajectory_ribbon), "3D trajectory ribbon",
+     "Draw the shot guide as a smooth ribbon in the course, with height lines and "
+     "landing rings, instead of the original dots. It shows what the dots show."},
+    {"screen-shake", kDisplayGroup, FIELD(screen_shake), "Screen shake",
+     "Nudge the camera on hard hits, slams and falls. Turn it off if motion "
+     "on screen bothers you."},
+    {"modern-aim", kControlsGroup, FIELD(modern_aim), "Modern aiming",
+     "Point the left stick where the ball should go, seen from the current camera. "
+     "Hold L2 or Shift for fine steps. With the mouse: point to aim, left button to "
+     "confirm and to stop the meters, right-drag to turn the camera. "
+     "The original buttons keep working."},
+    {"rumble", kControlsGroup, FIELD(rumble), "Controller rumble",
+     "Feel shots, bounces, slams, splashes and the cup."},
     {"faster-transitions", kGameplayGroup, FIELD(faster_transitions), "Faster hole transitions",
-     "Run between-hole results at up to 3x speed. Confirm scorecards yourself. "
-     "Gameplay retains its original speed."},
+     "Run the results between holes at up to 3x speed, with the music at its own pitch. "
+     "Confirm scorecards yourself. Gameplay retains its original speed."},
+    {"quick-retry", kGameplayGroup, FIELD(quick_retry), "Quick retry",
+     "One player: start a hole again at once, with RETRY HOLE in the menu that Start "
+     "opens or with a key. Replays of a retried hole say so."},
+    {"casual-mode", kAssistGroup, FIELD(casual), "Casual mode",
+     "One player: no Game Over. Shots and falls count as always, but the last energy "
+     "stays. Progress is kept apart from your ordinary save. Applies from the title screen."},
+    {"hold-ability", kAssistGroup, FIELD(hold_ability), "Hold to keep ability",
+     "Hold L or R while the ball hits an enemy to keep the ability you have. "
+     "The enemy still becomes a star."},
+    {"true-physics", kAssistGroup, FIELD(true_physics), "True physics preview",
+     "Play the shot ahead and draw the whole way, with bounces, hits, falls and the cup. "
+     "Uses the ribbon. Not available in netplay. Replays say that it was on."},
     {"extra-courses", kGameplayGroup, FIELD(extra_courses), "Extra 2P courses", NULL},
 #ifndef __ANDROID__
     {"hd-interface-pack", kYourFilesGroup, FIELD(hd_pack), "HD interface pack", NULL},
@@ -167,6 +194,18 @@ static const Choice kHud[] = {{"centered", "Centered (original)", 0}, {"edges", 
 static const Choice kRates[] = {{"display", "Display", 0}, {"60", "60", 60}, {"90", "90", 90},
                                 {"120", "120", 120}, {"144", "144", 144}, {"165", "165", 165},
                                 {"240", "240", 240}, {"360", "360", 360}};
+static const Choice kShake[] = {{"standard", "Standard", KDC_SHAKE_STANDARD},
+                                {"subtle", "Subtle", KDC_SHAKE_SUBTLE}};
+static const Choice kRumble[] = {{"100", "100%", 100}, {"75", "75%", 75}, {"50", "50%", 50},
+                                 {"25", "25%", 25}};
+static const Choice kMouse[] = {{"point", "Point", KDC_MOUSE_POINT},
+                                {"slingshot", "Slingshot", KDC_MOUSE_SLINGSHOT},
+                                {"off", "Off", KDC_MOUSE_OFF}};
+static const Choice kWheel[] = {{"loft", "Changes loft", KDC_WHEEL_LOFT},
+                                {"zoom", "Zooms", KDC_WHEEL_ZOOM}};
+static const Choice kRetryKey[] = {{"backspace", "Backspace", KDC_RETRY_KEY_BACKSPACE},
+                                   {"r", "R", KDC_RETRY_KEY_R}, {"f12", "F12", KDC_RETRY_KEY_F12},
+                                   {"none", "None", KDC_RETRY_KEY_NONE}};
 static const Choice kRegions[] = {{"default", "Selected game ROM", KDC_ROM_UNKNOWN},
                                   {"usa", "USA", KDC_ROM_USA}, {"japan", "Japan", KDC_ROM_JAPAN}};
 static const Choice kPresets[] = {{"classic", "Classic 1994", KDC_PRESET_CLASSIC},
@@ -190,6 +229,13 @@ static const struct Setting {
      "Shot controls stay in their original position. Unsupported scenes stay centered."},
     {"high-refresh", "fps", FIELD(fps), CHOICES(kRates), "Presentation rate",
      "Game speed stays unchanged. Display follows your monitor's refresh rate."},
+    {"screen-shake", "strength", FIELD(screen_shake), CHOICES(kShake), "Strength", ""},
+    {"rumble", "strength", FIELD(rumble), CHOICES(kRumble), "Strength", ""},
+    {"modern-aim", "mouse", FIELD(mouse_aim), CHOICES(kMouse), "Mouse",
+     "Slingshot: hold the left button, pull back and let go to choose the direction."},
+    {"modern-aim", "wheel", FIELD(mouse_wheel), CHOICES(kWheel), "Mouse wheel", ""},
+    {"quick-retry", "key", FIELD(retry_key), CHOICES(kRetryKey), "Key",
+     "A key that Settings > Hotkeys uses for something else does that instead."},
     {"replays", "auto-record", FIELD(auto_record), CHOICES(kOnOff), "Auto-record holes",
      "Automatically record every hole you start in ordinary, "
      "two-player, CPU, practice and custom pack play."},
@@ -456,7 +502,13 @@ static int EnableFeature(void *ctx, const char *package, const char *feature, in
     const struct Feature *found = FindFeature(package, feature);
     if (!found) return 0;
     if (found->enabled != COMPOSITE) {
-        *Field(&state->pending, found->enabled) = enabled != 0;
+        int *value = Field(&state->pending, found->enabled);
+        if (!enabled) *value = 0;
+        else if (!*value) {
+            /* A strength is its own switch: on is its default. */
+            const struct Setting *strength = FindSetting(package, feature, 0, NULL);
+            *value = strength && strength->field == found->enabled ? strength->choices[0].number : 1;
+        }
     } else if (!strcmp(found->id, "widescreen")) {
         state->pending_widescreen = enabled != 0;
     } else if (!strcmp(found->id, "preset")) {
@@ -488,6 +540,8 @@ static int GetOption(void *ctx, const char *package, const char *feature,
     for (int i = 0; i < setting->count; ++i)
         if (setting->choices[i].number == value)
             snprintf(out->value, sizeof(out->value), "%s", setting->choices[i].value);
+    if (!out->value[0])         /* switched off: what turning it on gives */
+        snprintf(out->value, sizeof(out->value), "%s", setting->choices[0].value);
     snprintf(out->default_value, sizeof(out->default_value), "%s", setting->choices[0].value);
     out->type = RECOMP_MOD_OPTION_CHOICE;
     out->choice_count = setting->count;
