@@ -1,6 +1,7 @@
-/* Memory names shared by the units that run a course and its shots: decomp_course_entry.c,
- * decomp_course_objects.c, decomp_shot.c, decomp_abilities.c and decomp_reactions.c.
- * They add to decomp_ball_state.h. A word "per player" has player 2's copy two bytes on. */
+/* Names of abilities, poses and tasks shared by the units that run a course and its shots:
+ * decomp_course_entry.c, decomp_course_objects.c, decomp_shot.c, decomp_abilities.c and
+ * decomp_reactions.c.
+ * The memory they share is in decomp_scene_memory.h. */
 #ifndef DECOMP_SHOT_STATE_H
 #define DECOMP_SHOT_STATE_H
 
@@ -42,12 +43,5 @@ enum {
     TASK_ICE_LANDING = 0x41, TASK_ICE_TRAIL = 0x42, TASK_CLASH_SPLASH = 0x44,
     TASK_SHOT_TRAIL = 0x7c, TASK_BRAKE_PUFF = 0x78, TASK_LAST_BREATH = 0xbe,
 };
-
-/* Services of the frame, screen and task code. */
-
-/* Arithmetic. */
-
-/* Gravity of an ordinary ball, and by ABILITY; 16-bit fractions, negative. */
-
 
 #endif

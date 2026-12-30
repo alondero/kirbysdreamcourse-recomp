@@ -41,8 +41,10 @@ enum {
     REQUEST_SIZE = MAP_UPLOADS + 1, REQUEST_SOURCE = MAP_UPLOADS + 3,
     REQUEST_SOURCE_BANK = MAP_UPLOADS + 5, COURSE_MAP_REQUEST_TARGET = MAP_UPLOADS + 6,
     REQUEST_LIST_END = MAP_UPLOADS + 8,
-    /* The front layer of the map in bank $7F, and both tilemaps in video memory. */
-    FRONT_LAYER = 0x5000, BACK_LAYER_VRAM = 0x5000, FRONT_LAYER_VRAM = 0x5800,
+    /* In bank $7F: the front layer of the map, and the decoded pictures of the scenery. */
+    FRONT_LAYER = 0x5000, SCENERY_PICTURES = 0xa000,
+    /* Both tilemaps in video memory. */
+    BACK_LAYER_VRAM = 0x5000, FRONT_LAYER_VRAM = 0x5800,
 
     /* Upload lists. */
     SKY_AND_PANEL_TILES_UPLOAD = 0x97e4, SKY_TILEMAP_UPLOAD = 0x97ed, PANEL_UPLOAD = 0x9b31,
@@ -853,7 +855,7 @@ static RecompReturn CourseMapSceneryDecode(CpuState *cpu) {
     Tay(cpu, 0xa236);
     LdaLongX(cpu, 0xa237, COURSE_MAP_SCENERY_BANKS);
     Tyx(cpu, 0xa23b);
-    LdyImm(cpu, 0xa23c, 0xa000);
+    LdyImm(cpu, 0xa23c, SCENERY_PICTURES);
     JSL_AWAY(0xa23f, AT(GraphicsDecodeTo));
     return Rts(cpu, 0xa243);
     }

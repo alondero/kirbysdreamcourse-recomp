@@ -41,7 +41,7 @@ It never ends.
 
 `SKY_STAR_PLACES` has the addresses of eight lists. An entry is two bytes, X and Y in cells of 8 pixels; `$FFFF` ends a
 list. For each entry the setter shows three pictures of eight frames, then the star is written to the tilemap as two
-rows of two tiles (upload list `STAR_UPLOADS`; the place is Y * 32 + X in the half `SKY_HALF`). The lists make
+rows of two tiles (upload list `SKY_STAR_UPLOADS`; the place is Y * 32 + X in the half `SKY_HALF`). The lists make
 pictures of 9 to 23 stars.
 
 After a page the finished picture (`SKY_PAGES`, a tilemap of `$800` bytes for each) replaces the stars, the other half of

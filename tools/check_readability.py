@@ -61,7 +61,6 @@ VALUE_ARGUMENT = {'LdaImm': 2, 'LdxImm': 2, 'LdyImm': 2, 'SetAbs': 3, 'SetAbsX':
 PLACING = {'RESUMES', 'WITH_STATUS', 'GuestEnter', 'GuestContinue', 'GuestRunOriginal', 'GuestDecline',
            'GuestResumeOriginal', 'KdcFlowReach'}
 ADDRESS_NAME = re.compile(r'(?:_|Fn_?|Sub_?|Func_?|Loc_?|at_?)(?:[0-9a-f]{4}|[0-9A-F]{4}|8[0-9a-f]{5}|8[0-9A-F]{5})$')
-WORDS = {'fade', 'face', 'dead', 'beef', 'cafe'}
 
 
 def tokens(source):
@@ -133,9 +132,9 @@ def scan(source):
         if kind != 'name':
             continue
         named = ADDRESS_NAME.search(text)
-        if named and text not in seen_names and text.rsplit('_', 1)[-1].lower() not in WORDS and \
-                re.search(r'\d', named.group()) or (named and re.match(r'at_[0-9a-f]{4}$', text)
-                                                    and text not in seen_names):
+        # Four letters can be a word, but not behind at_, the lifter's label.
+        by_address = named and (text.startswith('at_') or re.search(r'\d', named.group()))
+        if by_address and text not in seen_names:
             seen_names.add(text)
             yield 'function', position, text
         if index + 1 == len(code) or code[index + 1][1] != '(' or defined(position):
@@ -160,11 +159,13 @@ def scan(source):
                 continue
             placed.update(t[2] for t in found[at])
             yield rule, position, f'{text}(' + ''.join(t[1] for t in found[at]) + ')'
-        # A value in the ROM half of a bank that is neither round nor a small negative number.
+        # A value in the ROM half of a bank that is not a small negative number. A round one in A
+        # is mostly a fraction or a mask; an index register holds one only as an address.
         value_at = VALUE_ARGUMENT.get(text)
         if value_at is not None and value_at < len(found) and len(found[value_at]) == 1:
             number = value(found[value_at][0][1]) if found[value_at][0][0] == 'number' else None
-            if number is not None and 0x8000 <= number < 0xff00 and number & 0xfff:
+            if number is not None and 0x8000 <= number < 0xff00 and \
+                    (number & 0xfff or text in ('LdxImm', 'LdyImm') and number > 0x8000):
                 yield 'address', position, f'{text}({found[value_at][0][1]})'
     # Any other number that can only be a 24-bit address.
     for kind, text, position in code:

@@ -87,6 +87,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
     case KDC_SITE(KdcHleCourseCollisionLoad):
         /* Gameplay map loader ($82:B1CA-$82:B270). */
         if (!hole->external) return;
+        /* Up to and with the first byte of CELL_COUNT, which the header below replaces. */
         memset(ram + CELL_SHAPES, 0, CELL_COUNT + 1 - CELL_SHAPES);
         if (hole->stream_offset[0] + 32u <= pack->storage_size) {
             memcpy(ram + CELL_COUNT, pack->storage + hole->stream_offset[0], 32u);

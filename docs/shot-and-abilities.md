@@ -8,7 +8,8 @@ Three units run a shot from the launch until both balls lie still:
 | `src/decomp_abilities.c` | `$82:C875-$82:DB74` | the ten abilities and the bounce buttons |
 | `src/decomp_reactions.c` | `$82:DB79-$82:E1ED` | what an ability does to the other ball |
 
-`src/decomp_shot_state.h` names the memory they share. The physics of a step is in
+`src/decomp_scene_memory.h` names the memory they share, `src/decomp_shot_state.h` the abilities, poses and
+tasks. The physics of a step is in
 [game-core.md](game-core.md), the floors in [special-floors.md](special-floors.md).
 
 ## One frame

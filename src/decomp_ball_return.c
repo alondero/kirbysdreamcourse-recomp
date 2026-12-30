@@ -10,9 +10,6 @@
 #include "decomp_scene_ops.h"
 
 enum {
-    /* Memory and tables. */
-
-    /* Values. */
     TASK_RETURN_CARRIER = 0xaa, TASK_RETURN_KIRBY = 0xac,
 };
 

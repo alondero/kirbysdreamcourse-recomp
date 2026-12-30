@@ -44,7 +44,7 @@ static inline uint16_t GuestTakeResume(void) {
 static inline RecompReturn JumpAway(CpuState *cpu, uint32_t target) {
     return GuestResumeOriginal(cpu, (uint16_t)target);
 }
-/* JMP long */
+/* JMP long. `target` is used twice: pass a constant, as AT(Routine). */
 #define JmlTo(cpu, pc, target) \
     (JmpLong(cpu, pc, (uint8_t)((uint32_t)(target) >> 16)), JumpAway(cpu, target))
 #define JSL_AWAY(pc, target) \

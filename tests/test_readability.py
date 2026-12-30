@@ -23,6 +23,19 @@ class ReadabilityTest(unittest.TestCase):
             self.assertTrue(path.read_text(encoding='utf-8') == text,
                             f'{path.name} has old names: run python tools/name_inventory.py')
 
+    def test_two_names_for_one_address_are_an_error(self):
+        table = 'const KdcRoutine kdc_%s_routines[] = {\n    { 0x80e44a, 3, 0, %s, NULL },\n};\n'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'src').mkdir()
+            (root / 'src/recovered_entries.c').write_text('', encoding='utf-8')
+            (root / 'src/decomp_a.c').write_text(table % ('a', 'TaskSleep'), encoding='utf-8')
+            (root / 'src/decomp_b.c').write_text(table % ('b', 'TaskSleep'), encoding='utf-8')
+            self.assertEqual({'decomp_a.c': {'TaskSleep': 0x80e44a}}, build_routine_addresses.routines(root))
+            (root / 'src/decomp_b.c').write_text(table % ('b', 'TaskWait'), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, r'\$80E44A is TaskWait here and TaskSleep elsewhere'):
+                build_routine_addresses.routines(root)
+
     def findings(self, body):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'decomp_x.c'
@@ -37,6 +50,7 @@ class ReadabilityTest(unittest.TestCase):
             'GUEST_CALL(QueueUpload(cpu, 0x8000, 0xbf37));': ('address', 'QueueUpload(0xbf37)'),
             'GUEST_CALL(CopyPalette(cpu, 0x8000, 14, 0xcc26, 0x82));': ('address', 'CopyPalette(0xcc26)'),
             'LdxImm(cpu, 0x8000, 0xc1f2);': ('address', 'LdxImm(0xc1f2)'),
+            'LdyImm(cpu, 0x8000, 0xa000);': ('address', 'LdyImm(0xa000)'),
             'return JumpAway(cpu, 0x82e4c8);': ('address', 'JumpAway(0x82e4c8)'),
             'uint32_t at = 0x81a4c6u;': ('address', '0x81a4c6u'),
         }.items():

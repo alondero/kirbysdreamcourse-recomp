@@ -8,37 +8,14 @@
 #include "decomp_scene_memory.h"
 
 enum {
-    /* The ball's record. A step first copies $D9EC-$DA0B to $DA0C-$DA2B. */
+    /* The ball's record is in decomp_scene_memory.h. A step first copies $D9EC-$DA0B to
+     * $DA0C-$DA2B. */
     GRAVITY = 0xda38,
-
-    /* Latches per player: standing on a floor that acts once per visit. */
 
     PAD_HELD = 0x0067,
     PRODUCT = 0x389e, PRODUCT_HIGH = 0x38a0,
 
     FIRST_WALL_SURFACE = 9, WALL_SOUND = 4,
-
-    /* Players, by word offset, and the turn. */
-
-    /* The ball's record, continued. */
-
-    /* Water, frozen or drained. */
-
-    /* Foes, stars and the ability roulette. */
-
-    /* The other floors. */
-
-    /* The cup and its scene. */
-
-    /* Aiming. */
-
-    /* Screen, camera and scene. */
-
-    /* Course objects: a registry of 32 words per field, and the cells they are in. */
-
-    /* Task records, by task slot. */
-
-    /* Sprites of the two balls. */
 };
 
 /* A = -A; EOR and INC. */

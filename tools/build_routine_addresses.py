@@ -23,13 +23,24 @@ NOTE = '''/* Written by tools/build_routine_addresses.py; do not edit.
 '''
 
 
+# Two functions for one address on purpose, {address: (its name, the other)}: the other is what the
+# interpreter enters through src/recovered_entries.c, around the first.
+SECOND_NAMES = {
+    0x81899f: ('KdcHleBallGravity', 'KdcHleBallGravityJump'),
+    0x82b1ca: ('KdcHleCourseCollisionLoad', 'KdcFlowLoadMapCollision'),
+}
+
+
 def routines(root=ROOT):
     """{file name: {C function: address}}, one name for each address."""
     found, taken = {}, {}
 
     def add(path, name, address):
-        if address in taken:
+        first = taken.get(address)
+        if first == name or first and SECOND_NAMES.get(address) == (first, name):
             return
+        if first:
+            raise ValueError(f'{path.name}: ${address:06X} is {name} here and {first} elsewhere')
         if any(name in names for names in found.values()):
             raise ValueError(f'{path.name}: {name} has two addresses')
         taken[address] = name

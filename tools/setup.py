@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -132,10 +133,26 @@ def promote_reset_symbols(symbols: str) -> str:
 
 def address_symbols(symbols: str) -> str:
     """The table with functions named by address: the generator defines a function for each name,
-    and the C in src/ has those names already."""
-    return re.sub(r'^name = "(?!I_)\w+"\naddr = "([0-9a-f]{4})"\nbank = 0x([0-9a-f]{2})$',
-                  lambda row: f'name = "KdcFn_{row[2].upper()}{row[1].upper()}"\naddr = "{row[1]}"\nbank = 0x{row[2]}',
-                  symbols, flags=re.MULTILINE)
+    and the C in src/ has those names already. A row that cannot be renamed is an error here,
+    because its name would only fail much later, in the linker."""
+    head, *blocks = re.split(r"^(?=\[\[func\]\])", symbols, flags=re.MULTILINE)
+    renamed, expected = [head], []
+    for block in blocks:
+        row = tomllib.loads(block)["func"][0]
+        name = row["name"]
+        if not name.startswith("I_"):
+            name = f"KdcFn_{row['bank']:02X}{int(row['addr'], 16):04X}"
+            block, count = re.subn(r'^(\s*name\s*=\s*)(["\'])\w+\2', rf'\g<1>"{name}"', block,
+                                   flags=re.MULTILINE)
+            if count != 1:
+                raise ValueError(f"Cannot name the symbol {row['name']} after its address")
+        expected.append(name)
+        renamed.append(block)
+    result = "".join(renamed)
+    if [row["name"] for row in tomllib.loads(result).get("func", [])] != expected \
+            or len(expected) != len(tomllib.loads(symbols).get("func", [])):
+        raise ValueError("Cannot name every symbol after its address")
+    return result
 
 
 def _real_cmake_binary(path: Path) -> Path:
