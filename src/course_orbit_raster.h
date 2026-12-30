@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "course_trajectory.h"
+
 /* A projected terrain triangle. Barycentric weights, depth and texture
  * coordinates are all a*x + b*y + c at the centre of output pixel (x,y). */
 enum {
@@ -104,6 +106,9 @@ typedef struct KdcOrbitGpuScene {
     unsigned decal_count, body_count, screen_count;
     const uint32_t *piece_cells;
     unsigned piece_cell_count;
+    /* The aiming guide, over the course and under the HUD. */
+    const KdcTrajectorySegment *trajectory;
+    unsigned trajectory_count;
     /* HUD passes. */
     bool hd_hud;
     const KdcOrbitGpuRect *window_rects;

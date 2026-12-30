@@ -511,6 +511,68 @@ static const char kOrbitRectFragment[] = KDC_GLSL(
     }
 );
 
+/* The capsules of course_trajectory.c, KdcTrajectoryBounds and KdcTrajectoryRows. */
+static const char kOrbitTrajectoryVertex[] = KDC_GLSL(
+    uniform usampler2D segmentData;
+    uniform ivec2 outputSize;
+    flat out vec4 a;
+    flat out vec4 b;
+    flat out vec3 aClip;
+    flat out vec3 bClip;
+    flat out uvec2 colors;
+    flat out vec2 style;
+
+    uint readWord(uint index) {
+        return texelFetch(segmentData, ivec2(index & 1023u, index >> 10), 0).r;
+    }
+    float readFloat(uint index) { return uintBitsToFloat(readWord(index)); }
+    void main() {
+        uint base = uint(gl_InstanceID) * 18u;
+        a = vec4(readFloat(base), readFloat(base + 1u), readFloat(base + 2u), readFloat(base + 3u));
+        b = vec4(readFloat(base + 4u), readFloat(base + 5u), readFloat(base + 6u), readFloat(base + 7u));
+        aClip = vec3(readFloat(base + 8u), readFloat(base + 9u), readFloat(base + 10u));
+        bClip = vec3(readFloat(base + 11u), readFloat(base + 12u), readFloat(base + 13u));
+        colors = uvec2(readWord(base + 14u), readWord(base + 15u));
+        style = vec2(readFloat(base + 16u), readFloat(base + 17u));
+        float reach = max(a.w, b.w) * (style.y > 0.0 ? 2.2 : 1.0) + 2.0;
+        vec2 low = floor(min(a.xy, b.xy) - reach);
+        vec2 high = ceil(max(a.xy, b.xy) + reach);
+        vec2 corner = vec2((gl_VertexID & 1) != 0 ? high.x : low.x,
+                           (gl_VertexID & 2) != 0 ? high.y : low.y);
+        gl_Position = vec4(corner / vec2(outputSize) * 2.0 - 1.0, 0.0, 1.0);
+    }
+);
+static const char kOrbitTrajectoryFragment[] = KDC_GLSL(
+    flat in vec4 a;
+    flat in vec4 b;
+    flat in vec3 aClip;
+    flat in vec3 bClip;
+    flat in uvec2 colors;
+    flat in vec2 style;
+    out vec4 color;
+
+    vec4 unpackColor(uint c) {
+        return vec4((uvec4(c) >> uvec4(16, 8, 0, 24)) & 255u);
+    }
+    void main() {
+        vec2 p = floor(gl_FragCoord.xy);
+        if (dot(aClip.xy, p) + aClip.z < 0.0 || dot(bClip.xy, p) + bClip.z <= 0.0) discard;
+        vec2 d = b.xy - a.xy;
+        float square = dot(d, d);
+        float t = square > 0.0 ? clamp(dot(p - a.xy, d) / square, 0.0, 1.0) : 0.0;
+        float away = length(p - (a.xy + d * t));
+        float halfWidth = mix(a.w, b.w, t);
+        float body = clamp(halfWidth + 0.5 - away, 0.0, 1.0) * min(1.0, 2.0 * halfWidth);
+        float soft = clamp(1.0 - away / (halfWidth * 2.2), 0.0, 1.0);
+        float cover = max(body, 0.45 * style.y * soft * soft);
+        if (cover <= 0.0) discard;
+        float core = 0.75 * style.x * clamp(halfWidth * 0.4 + 0.5 - away, 0.0, 1.0);
+        vec4 c = mix(unpackColor(colors.x), unpackColor(colors.y), t);
+        gl_FragDepth = mapDepth(mix(a.z, b.z, t));
+        color = vec4(mix(c.rgb, vec3(255.0), core) / 255.0, cover * c.a / 255.0);
+    }
+);
+
 static const char kOrbitHudVertex[] = KDC_GLSL(
     uniform ivec2 outputSize;
     uniform ivec2 yRange;

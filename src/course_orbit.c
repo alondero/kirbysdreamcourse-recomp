@@ -7,6 +7,7 @@
 #include "course_sprites.h"
 #include "course_hud.h"
 #include "course_terrain.h"
+#include "course_trajectory.h"
 #include "decomp_scene_memory.h"
 #include "hd_textures.h"
 #include "hd_pack.h"
@@ -24,6 +25,10 @@
 extern Snes *g_snes;
 extern uint8_t g_ram[0x20000];
 
+enum {
+    GUIDE_MOTION = 0x20000,          /* motion_id of the guide's points and markers */
+    RIBBON_CYCLE = 72,               /* frames between two highlights of the ribbon */
+};
 enum { TASK_BALL_STANCE = 0x1a };    /* type of the task that draws the ball before a shot */
 
 static KdcCourseCamera camera = {.zoom = 1};
@@ -46,6 +51,7 @@ static bool entry_presented;
 typedef struct Presentation {
     KdcCourseCamera camera;
     KdcOrbitSprite sprites[kKdcOrbitSpriteCapacity];
+    KdcTrajectory trajectory;        /* no points: no ribbon */
     unsigned count, frame, map, player;
     int width, height;
     bool valid;
@@ -54,6 +60,9 @@ typedef struct Presentation {
 static Presentation previous, current;
 static int previous_piece[kKdcOrbitSpriteCapacity], previous_anchor[kKdcOrbitSpriteCapacity];
 static bool continuous;
+static bool ribbon;
+static unsigned ribbon_tick;
+static KdcOrbitPrediction *prediction;
 
 void KdcOrbitConfigure(bool enabled, bool controls)
 {
@@ -63,6 +72,16 @@ void KdcOrbitConfigure(bool enabled, bool controls)
         orbit_controls = controls;
     }
 }
+
+void KdcOrbitConfigureRibbon(bool enabled, KdcOrbitPrediction *predict)
+{
+    if (enabled != ribbon) KdcOrbitReset();
+    ribbon = enabled;
+    prediction = predict;
+}
+
+/* Something presents the course even with the camera at rest. */
+static bool AlwaysComposes(void) { return high_refresh || ribbon; }
 
 /* One frame is prepared on the host thread, then drawn as independent
  * horizontal bands on the worker pool. Everything a band reads is fixed
@@ -119,6 +138,8 @@ typedef struct Render {
     const Piece *decals, *bodies, *screen;
     unsigned decal_count, body_count, screen_count;
     uint32_t obj_colors[128];
+    const KdcTrajectorySegment *trajectory;
+    unsigned trajectory_count;
 } Render;
 
 static float *depth_buffer;
@@ -247,6 +268,7 @@ static double BallHeight(unsigned player)
 void KdcOrbitInput(int horizontal, int vertical, bool reset)
 {
     prepared_geometry_valid = false;
+    ribbon_tick = (ribbon_tick + 1) % RIBBON_CYCLE;
     if (!g_snes || !g_snes->ppu || !KdcHasCourseTerrain(g_snes->ppu, g_ram)) {
         KdcOrbitReset();
         return;
@@ -260,7 +282,7 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
     bool was_active = camera.active;
     KdcCameraStep(&camera, horizontal, vertical, reset, seconds);
     if (reset) current.valid = previous.valid = continuous = false;
-    if (high_refresh) camera.active = true;
+    if (AlwaysComposes()) camera.active = true;
     if (reset || (!was_active && camera.active)) focus_ready = false;
     unsigned player = KdcReadWord(g_ram, TURN_PLAYER);
     if (!camera.active || (player != 0 && player != 2)) return;
@@ -2113,6 +2135,26 @@ static void ReportPresentation(void)
             current.count, world, identified, matched);
 }
 
+/* The game draws its guide only while the player aims; whatever it submits then, in view or
+ * not, is in the sprite list. The ribbon takes the place of those sprites. */
+static void TakeTrajectory(KdcTrajectory *out)
+{
+    out->count = 0;
+    if (!ribbon) return;
+    unsigned kept = 0;
+    bool aiming = false;
+    for (unsigned i = 0; i < sprite_count; ++i)
+        aiming |= sprite_buffer[i].motion_id >> 13 == GUIDE_MOTION >> 13;
+    if (!(prediction && prediction(out)) && (!aiming || !KdcTrajectoryFromGuide(g_ram, out))) {
+        out->count = 0;
+        return;
+    }
+    for (unsigned i = 0; i < sprite_count; ++i)
+        if (sprite_buffer[i].motion_id >> 13 != GUIDE_MOTION >> 13)
+            sprite_buffer[kept++] = sprite_buffer[i];
+    sprite_count = kept;
+}
+
 void KdcOrbitCapture(unsigned frame, int width, int height)
 {
     if (!high_refresh) return;
@@ -2142,6 +2184,7 @@ void KdcOrbitCapture(unsigned frame, int width, int height)
     current.width = width; current.height = height;
     sprite_count = 0;
     KdcVisitOrbitSprites(render.ppu, g_ram, CollectSprite, NULL);
+    TakeTrajectory(&current.trajectory);
     current.count = sprite_count;
     memcpy(current.sprites, sprite_buffer, sprite_count * sizeof(*sprite_buffer));
     current.valid = true;
@@ -2161,6 +2204,9 @@ void KdcOrbitCapture(unsigned frame, int width, int height)
     ReportPresentation();
 }
 
+static KdcTrajectory trajectory;
+static KdcTrajectorySegment trajectory_segments[KDC_TRAJECTORY_SEGMENTS];
+
 static double Blend(double a, double b, double alpha) { return a + (b - a) * alpha; }
 
 static void Interpolate(Render *render, double alpha)
@@ -2168,6 +2214,7 @@ static void Interpolate(Render *render, double alpha)
     render->camera = current.camera;
     sprite_count = current.count;
     memcpy(sprite_buffer, current.sprites, sprite_count * sizeof(*sprite_buffer));
+    KdcTrajectoryBlend(&previous.trajectory, &current.trajectory, continuous ? alpha : 1, &trajectory);
     if (!continuous || !isfinite(alpha) || alpha >= 1) return;
     alpha = fmax(0, alpha);
     const KdcCourseCamera *a = &previous.camera, *b = &current.camera;
@@ -2234,6 +2281,8 @@ static void DrawBand(void *context, unsigned index)
     for (unsigned i = 0; i < render->body_count; ++i) BodyRows(render, &render->bodies[i], true, y0, y1);
     for (unsigned i = 0; i < render->body_count; ++i)
         if (render->bodies[i].silhouette) SilhouetteRows(render, &render->bodies[i], y0, y1);
+    KdcTrajectoryRows(render->trajectory, render->trajectory_count, render->pixels, render->pitch,
+                      render->depth, render->width, render->height, y0, y1);
     if (render->hd_hud) {
         HudWindowRows(render, row0, row1);
         for (unsigned i = 0; i < render->screen_count; ++i) BodyRows(render, &render->screen[i], false, y0, y1);
@@ -2327,6 +2376,7 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     } else {
         sprite_count = 0;
         KdcVisitOrbitSprites(render->ppu, g_ram, CollectSprite, NULL);
+        TakeTrajectory(&trajectory);
     }
     /* Select artwork after interpolation, so the view uses the camera of
      * this presentation while the animation metadata remains frame-latched. */
@@ -2381,6 +2431,12 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
             KdcSceneryUpdate(render->ppu, g_ram, render->hd && scale > 1);
     render->hd_hud = render->hd && KdcHdPackAvailable() && (scale > 1 || native_raster_skipped);
     if (!ProjectFaces(render, build_bands)) return false;
+    render->trajectory = trajectory_segments;
+    if (trajectory.count)
+        render->trajectory_count = KdcTrajectoryBuild(&trajectory, &render->camera,
+            &render->geometry, render->width, render->height, render->scale,
+            (ribbon_tick + (high_refresh && alpha >= 0 && alpha < 1 ? alpha : 1)) / RIBBON_CYCLE,
+            trajectory_segments, KDC_TRAJECTORY_SEGMENTS);
     PreparePieces(render);
     PrepareHudArt(render);
     return true;
@@ -2873,6 +2929,7 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
         .decal_count = render.decal_count, .body_count = render.body_count,
         .screen_count = render.screen_count,
         .piece_cells = gpu_cells, .piece_cell_count = cell_cursor,
+        .trajectory = render.trajectory, .trajectory_count = render.trajectory_count,
         .hd_hud = render.hd_hud,
     };
     if (!BuildGpuHud(&render, atlas, &scene)) return 0;

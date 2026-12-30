@@ -65,6 +65,7 @@
 #include "regional_scenes.h"
 #include "casual_rules.h"
 #include "hole_retry.h"
+#include "shot_preview.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -112,6 +113,7 @@ static void InitializeUsaHooks(void)
     KdcDevInitialize();
     KdcPracticeInitialize();
     KdcCpuInitialize();
+    KdcShotPreviewInitialize();
     KdcTransitionsInitialize();
     KdcReplayInitialize();
     KdcHoleRetryInitialize();
@@ -270,6 +272,7 @@ static void UsaStateLoaded(void)
     KdcPracticeStateLoaded();
     KdcTransitionsReset();
     KdcHoleRetryForget();
+    KdcShotPreviewReset();
     if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
 }
 
@@ -288,6 +291,7 @@ void GameSessionReset(void)
     KdcTransitionsReset();
     KdcReplaySessionReset();
     KdcHoleRetryForget();
+    KdcShotPreviewReset();
 }
 
 static bool GameFrameBegin(uint32_t *inputs)
@@ -306,6 +310,7 @@ static void GameFrameEnd(void)
 {
     KdcReplayFrameEnd();
     KdcHoleRetryFrameEnd();
+    KdcShotPreviewFrameEnd(g_ram);
 }
 
 static bool GameSnapshotsAllowed(void)

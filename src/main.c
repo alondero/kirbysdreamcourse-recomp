@@ -32,6 +32,7 @@
 #include "kdc_config.h"
 #include "transitions.h"
 #include "hole_retry.h"
+#include "shot_preview.h"
 #include "audio_tempo.h"
 #include "dev_start.h"
 #include "course_pack.h"
@@ -351,8 +352,10 @@ static void BeforePresentationFrame(void)
     }
 #endif
     KdcOrbitConfigure(KdcHighRefreshEnabled(), KdcOrbitEnabled());
+    const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
+    KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
     if (KdcOrbitEnabled()) KdcOrbitBeforeFrame();
-    else if (KdcHighRefreshEnabled()) KdcOrbitInput(0, 0, false);
+    else if (KdcHighRefreshEnabled() || ribbon) KdcOrbitInput(0, 0, false);
     else KdcOrbitReset();
 }
 
