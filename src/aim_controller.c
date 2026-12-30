@@ -147,7 +147,9 @@ unsigned KdcAimControl(KdcAimController *aim, const KdcAimOptions *options,
 {
     KdcAimSample now = *sample;
     if (options->mouse == KDC_MOUSE_OFF) { now.mouse_buttons = 0; now.wheel = 0; now.mouse = false; }
-    const unsigned pressed = now.mouse_buttons & ~aim->mouse_buttons;
+    /* A button that is already down when a turn begins, or after a retry, is no click. */
+    const bool begins = aim->phase == KDC_AIM_NONE && context->phase != KDC_AIM_NONE;
+    const unsigned pressed = begins ? 0 : now.mouse_buttons & ~aim->mouse_buttons;
     const unsigned released = aim->mouse_buttons & ~now.mouse_buttons;
     if (!aim->mouse_known && now.mouse) {
         aim->rest_x = aim->last_x = now.mouse_x;

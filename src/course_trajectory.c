@@ -224,8 +224,8 @@ unsigned KdcTrajectoryBuild(const KdcTrajectory *t, const KdcCourseCamera *camer
     /* The path's shadow on the course, wherever the ball is off the ground. */
     unsigned held = 0;
     for (unsigned i = 0; i <= t->count; ++i) {
-        const KdcTrajectoryPoint *p = &t->points[i];
-        if (i < t->count && p->z - p->ground > 0.12) {
+        const KdcTrajectoryPoint *p = i < t->count ? &t->points[i] : NULL;
+        if (p && p->z - p->ground > 0.12) {
             const Vertex v = Place(&s, p->x, p->y, p->ground, shadow);
             if (!held || hypot(v.x - line[held - 1].x, v.y - line[held - 1].y) >= 2 * scale)
                 line[held++] = v;

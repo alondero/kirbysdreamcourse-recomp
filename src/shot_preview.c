@@ -282,6 +282,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
         predicted_as = "hit";
         Begin(cpu, pc, KDC_SEAT_FLIGHT, &hit);
         Play(2 * LONGEST);
+        busy = false;                /* never carry an unfinished one into the next aim */
         predicted_as = "aimed";
         Follow(r);
         return;

@@ -260,6 +260,17 @@ static void MouseModes(void)
         for (unsigned i = 0; i < 8; ++i) back |= Frame(&game, &sample, 0);
         CHECK(back == (drag ? 0 : KDC_PAD_B) && dragged == (drag ? 30 : 0));
     }
+    /* A button held since before the turn, or over a retry, is no click; the next press is. */
+    game = Start(0, 0);
+    sample = (KdcAimSample){.mouse = true, .mouse_x = 200, .mouse_y = 112, .mouse_buttons = KDC_AIM_MOUSE_LEFT};
+    for (unsigned i = 0; i < 90; ++i) Frame(&game, &sample, 0);
+    CHECK(!game.shots);
+    sample.mouse_buttons = 0;
+    for (unsigned i = 0; i < 20; ++i) Frame(&game, &sample, 0);
+    CHECK(!game.shots);
+    sample.mouse_buttons = KDC_AIM_MOUSE_LEFT;
+    for (unsigned i = 0; i < 90; ++i) Frame(&game, &sample, 0);
+    CHECK(game.shots == 1);
     /* Anywhere else the pad is the pad. */
     phase = KDC_AIM_NONE;
     sample = (KdcAimSample){.mouse = true, .mouse_buttons = KDC_AIM_MOUSE_LEFT, .stick_x = 1, .stick_buttons = KDC_PAD_RIGHT};

@@ -88,6 +88,8 @@ class ModernFeelTest(unittest.TestCase):
             if settings is not None:
                 scenario['preferences'] = {'kdc-settings.ini': 'version = 1\n' + settings}
             scenario.update(changes or {})
+            if 'host_script' in scenario:
+                scenario.pop('events', None)
             path = Path(self.temporary.name) / f'{self.id()}-{number}.json'
             path.write_text(json.dumps(scenario))
             done = subprocess.run([sys.executable, str(ROOT / 'tools/run_game_scenario.py'), str(path),
@@ -174,6 +176,19 @@ class ModernFeelTest(unittest.TestCase):
                                       ('hole-shot', flat + 'screen_shake = standard\n', (), {'screenshot': at}))
             self.passed(still, shaken)
             self.assertEqual(still.pixels() != shaken.pixels(), moved, at)
+
+    def test_shake_ends_with_the_shot_that_a_loaded_state_leaves(self):
+        """The tee is still when a state is loaded right after the bumper; a quick retry goes the same way."""
+        flat = 'smooth_presentation = on\n'
+        at = {'screenshot': 847, 'capture_from': 0, 'capture_to': 0, 'checks': []}
+        script = Path(self.temporary.name) / 'reload.script'
+        script.write_text('wait 590\nsavestate 0\nwait 10\npress a 2\nwait 58\npress a 2\nwait 28\n'
+                          'press a 2\nwait 61\npress a 2\nwait 86\nloadstate 0\nwait 40\n')
+        at['host_script'] = str(script)
+        still, shaken = self.play(('hole-shot', flat, (), at), ('hole-shot', flat + 'screen_shake = standard\n', (), at))
+        self.passed(still, shaken)
+        self.assertIn('savestate load', shaken.log)
+        self.assertEqual(still.pixels(), shaken.pixels())
 
     def test_hole_in_one_and_the_simulated_shot(self):
         """The preview plays the whole shot off-screen before the launch, and nothing is felt."""

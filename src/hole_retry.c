@@ -151,7 +151,9 @@ static void MenuFrame(CpuState *cpu)
     }
     Write(ram, PAD_PRESSED, pressed);
     if (!menu_upload) return;
-    /* Call the game's upload of the window and come back to this frame of aiming. */
+    /* Call the game's upload of the window and come back to this frame of aiming, which reaches
+     * KdcFlowAimFrame a second time. A redirect ends the first pass, so the handlers registered
+     * after this one only see the second: KdcHoleRetryInitialize goes before all of them. */
     menu_upload = false;
     const uint32_t back = AT(KdcFlowAimFrame) - 1;
     cpu->S = (uint16_t)(cpu->S - 3);

@@ -33,6 +33,7 @@
  */
 
 #include "aim_modern_input.h"
+#include "audio_tempo.h"
 #include "game_rtl.h"
 #include "decomp_scene_memory.h"
 
@@ -115,13 +116,13 @@ static void InitializeUsaHooks(void)
     KdcRulesInitialize();          /* before a developer start leaves the boot */
     KdcDevInitialize();
     KdcPracticeInitialize();
+    KdcHoleRetryInitialize();      /* before all that watch the aim: see MenuFrame there */
     KdcCpuInitialize();
     KdcShotPreviewInitialize();
     KdcGameHapticsInitialize();
     KdcAimInputInitialize();
     KdcTransitionsInitialize();
     KdcReplayInitialize();
-    KdcHoleRetryInitialize();
 }
 
 static void ConfigureRegionHooks(void)
@@ -271,13 +272,21 @@ void GameDrawPpuFrame(void)
 static void UsaStateLoaded(void)
 {
     KdcResetSprites(g_snes ? g_snes->ppu : NULL);
-    /* A quick retry goes back within the same session. */
+    /* What the host still does for the frames that were left behind. A netplay rollback plays
+     * the same moment again, and must not cut off its rumble or its aim. */
+    if (!RtlIsRollbackLoad()) {
+        KdcHapticsReset();
+        KdcAimInputReset();
+        KdcShotPreviewReset();
+        KdcAudioTempoReset();
+    }
+    /* A quick retry goes back within the same session, whose hole transitions stay fast:
+     * KdcTransitionsReset would end that. None runs on a hole that can be retried. */
     if (KdcHoleRetryLoading()) return;
     KdcDevStateLoaded();
     KdcPracticeStateLoaded();
     KdcTransitionsReset();
     KdcHoleRetryForget();
-    KdcShotPreviewReset();
     if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
 }
 
@@ -299,6 +308,7 @@ void GameSessionReset(void)
     KdcShotPreviewReset();
     KdcHapticsReset();
     KdcAimInputReset();
+    KdcAudioTempoReset();
 }
 
 static bool GameFrameBegin(uint32_t *inputs)
