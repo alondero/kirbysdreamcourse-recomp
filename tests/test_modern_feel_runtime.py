@@ -311,6 +311,34 @@ class ModernFeelTest(unittest.TestCase):
         self.assertEqual(plain.pixels(), off.pixels())
         self.assertEqual(plain.state, on.state)
 
+    # Settings
+
+    def test_settings_live_in_the_active_data_folder(self):
+        """--data and --portable read and migrate their own folder, not the one beside the program."""
+        rom = os.environ.get('KDC_USA_ROM', ROOT / "Kirby's Dream Course (USA).sfc")
+        environment = {name: value for name, value in os.environ.items()
+                       if not name.startswith(('KDC_', 'SNESRECOMP_'))}
+        environment |= {'SDL_AUDIODRIVER': 'dummy', 'SDL_VIDEODRIVER': 'dummy', 'SNESRECOMP_RUN_FRAMES': '5'}
+        beside = 'version = 1\nrumble = 25\n'
+        for flags, folder in ((['--data', 'chosen'], 'chosen'), (['--portable'], 'program/recompdata')):
+            with self.subTest(folder), tempfile.TemporaryDirectory() as root:
+                root = Path(root)
+                (root / 'program').mkdir()
+                program = root / 'program' / self.executable.name
+                shutil.copy2(self.executable, program)
+                (root / 'program/kdc-settings.ini').write_text(beside)
+                data = root / folder
+                data.mkdir()
+                (data / 'kdc-hd.cfg').write_text('1\n')        # of an older version
+                flags = [str(root / flag) if flag == 'chosen' else flag for flag in flags]
+                done = subprocess.run([str(program), '--no-launcher', '--rom', str(rom), *flags], cwd=root,
+                                      env=environment, capture_output=True, text=True, errors='replace', timeout=60)
+                self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+                self.assertEqual((root / 'program/kdc-settings.ini').read_text(), beside)
+                settings = (data / 'kdc-settings.ini').read_text()
+                self.assertIn('hd_textures = on\n', settings)
+                self.assertNotIn('rumble = 25', settings)
+
     # The original game
 
     def test_original_play_is_the_same_with_the_interpreter(self):
