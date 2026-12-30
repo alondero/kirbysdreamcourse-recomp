@@ -44,7 +44,7 @@ typedef struct Result {
 } Result;
 typedef struct Outcome {
     bool over, cup, fell, water;
-    unsigned foes;
+    unsigned foes, ability;
     double x, y, z;
 } Outcome;
 
@@ -100,6 +100,7 @@ static Outcome Read(const uint8_t *r, unsigned player, bool *has_moved)
         (!Word(r, TWO_PLAYER) || Word(r, PLAYER_STOPPED + (player ^ 2)));
     o.over = o.cup || o.fell || stopped;
     o.foes = Foes(r);
+    o.ability = Word(r, PLAYER_ABILITY + player);
     o.x = KdcCpuFixed(r, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
     o.y = KdcCpuFixed(r, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
     o.z = Height(r, PLAYER_Z_FRACTION + player, PLAYER_Z_LEVEL + player);
@@ -133,11 +134,11 @@ static void Dump(const char *kind, const Key *key, const Outcome *o, unsigned fr
     if (!dump) return;
     fprintf(dump, "{\"kind\": \"%s\", \"frame\": %d, \"angle\": %u, \"loft\": %u, \"spin\": [%u, %u], "
             "\"power\": %u, \"end\": \"%s\", \"cell\": [%d, %d], \"at\": [%.5f, %.5f, %.5f], "
-            "\"foes\": %u, \"flight\": %u",
+            "\"foes\": %u, \"ability\": %u, \"flight\": %u",
             kind, snes_frame_counter, key->shot.angle, key->shot.loft, key->shot.spin_x,
             key->shot.spin_y, key->shot.power,
             o->cup ? "cup" : o->fell ? "fall" : o->water ? "water" : o->over ? "rest" : "open",
-            (int)floor(o->x), (int)floor(o->y), o->x, o->y, o->z, o->foes, frames);
+            (int)floor(o->x), (int)floor(o->y), o->x, o->y, o->z, o->foes, o->ability, frames);
     if (path) {
         fputs(", \"path\": [", dump);
         for (unsigned i = 0; i < path->count; ++i)

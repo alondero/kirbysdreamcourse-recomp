@@ -2267,6 +2267,19 @@ static void ReportDraw(double alpha)
 }
 
 
+static double Milliseconds(void);
+/* For KDC_ORBIT_PROFILE: to build the ribbon, and to blend each band of it. */
+static double ribbon_ms, ribbon_band_ms[kMaxBands];
+static bool Profiling(void)
+{
+    static int enabled = -1;
+    if (enabled < 0) {
+        const char *value = getenv("KDC_ORBIT_PROFILE");
+        enabled = value && *value && *value != '0';
+    }
+    return enabled;
+}
+
 static void DrawBand(void *context, unsigned index)
 {
     const Render *render = context;
@@ -2281,8 +2294,12 @@ static void DrawBand(void *context, unsigned index)
     for (unsigned i = 0; i < render->body_count; ++i) BodyRows(render, &render->bodies[i], true, y0, y1);
     for (unsigned i = 0; i < render->body_count; ++i)
         if (render->bodies[i].silhouette) SilhouetteRows(render, &render->bodies[i], y0, y1);
-    KdcTrajectoryRows(render->trajectory, render->trajectory_count, render->pixels, render->pitch,
-                      render->depth, render->width, render->height, y0, y1);
+    if (render->trajectory_count) {
+        const double started = Profiling() ? Milliseconds() : 0;
+        KdcTrajectoryRows(render->trajectory, render->trajectory_count, render->pixels, render->pitch,
+                          render->depth, render->width, render->height, y0, y1);
+        if (Profiling()) ribbon_band_ms[index] = Milliseconds() - started;
+    }
     if (render->hd_hud) {
         HudWindowRows(render, row0, row1);
         for (unsigned i = 0; i < render->screen_count; ++i) BodyRows(render, &render->screen[i], false, y0, y1);
@@ -2308,18 +2325,22 @@ static double Milliseconds(void)
 /* KDC_ORBIT_PROFILE=1 reports preparation, drawing and terrain work on the
  * first present, on slow presents, and as a summary every 300 presents. */
 enum { kSlowPresent = 8 };
+static int Ascending(const void *a, const void *b)
+{
+    const double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
 static void ReportProfile(double prepared, double drawn)
 {
-    static int enabled = -1;
-    static double prepare_total, draw_total;
+    static double prepare_total, draw_total, ribbons[300];
     static unsigned frames;
     static bool reported_entry;
     static KdcTerrainStats before, previous;
-    if (enabled < 0) {
-        const char *value = getenv("KDC_ORBIT_PROFILE");
-        enabled = value && *value && *value != '0';
-    }
-    if (!enabled) return;
+    if (!Profiling()) return;
+    for (unsigned i = 0; i < kMaxBands; ++i) ribbon_ms += ribbon_band_ms[i] / KdcParallelThreads();
+    memset(ribbon_band_ms, 0, sizeof(ribbon_band_ms));
+    ribbons[frames] = ribbon_ms;
     KdcTerrainStats now;
     KdcTerrainGetStats(&now);
     if (!reported_entry || prepared + drawn > kSlowPresent)
@@ -2347,6 +2368,8 @@ static void ReportProfile(double prepared, double drawn)
             (unsigned long long)(now.scaled_tiles - before.scaled_tiles),
             (unsigned long long)(now.scenery_enlargements - before.scenery_enlargements),
             (unsigned long long)(now.scenery_cache_hits - before.scenery_cache_hits));
+    qsort(ribbons, 300, sizeof(ribbons[0]), Ascending);
+    fprintf(stderr, "[orbit] ribbon median_ms=%.3f max_ms=%.3f\n", ribbons[150], ribbons[299]);
     before = now;
     prepare_total = draw_total = 0;
     frames = 0;
@@ -2432,11 +2455,13 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     render->hd_hud = render->hd && KdcHdPackAvailable() && (scale > 1 || native_raster_skipped);
     if (!ProjectFaces(render, build_bands)) return false;
     render->trajectory = trajectory_segments;
+    const double before_ribbon = Milliseconds();
     if (trajectory.count)
         render->trajectory_count = KdcTrajectoryBuild(&trajectory, &render->camera,
             &render->geometry, render->width, render->height, render->scale,
             (ribbon_tick + (high_refresh && alpha >= 0 && alpha < 1 ? alpha : 1)) / RIBBON_CYCLE,
             trajectory_segments, KDC_TRAJECTORY_SEGMENTS);
+    ribbon_ms = Milliseconds() - before_ribbon;
     PreparePieces(render);
     PrepareHudArt(render);
     return true;

@@ -15,6 +15,7 @@ enum {
     RING_SIDES = 28,
 };
 #define ELEVATION_STEP 23170.0       /* one terrain step in a 16.16 height */
+#define GLOW_WIDTH 1.0f              /* of the soft edge, in half widths; the shader's too */
 #define PI 3.14159265358979323846
 
 static double Fixed(const uint8_t *ram, unsigned fraction, unsigned whole)
@@ -145,7 +146,7 @@ static void Strip(Pieces *s, const Vertex *v, unsigned count, bool closed, doubl
                   double core, double glow)
 {
     /* On the ground, a pixel lower on the screen is two units nearer. */
-    const double bias = 2 * half * (1 + 1.2 * glow) / s->camera->zoom + 2;
+    const double bias = 2 * half * (1 + GLOW_WIDTH * glow) / s->camera->zoom + 2;
     const unsigned pieces = closed ? count : count - 1;
     if (count < 2) return;
     for (unsigned i = 0; i < pieces; ++i) {
@@ -268,8 +269,8 @@ unsigned KdcTrajectoryBuild(const KdcTrajectory *t, const KdcCourseCamera *camer
         const double left = total - along[i];
         const double wave = 0.5 + 0.5 * cos(2 * PI * (along[i] / 2.5 - phase));
         uint32_t color = Mix(cyan, 0xf0ffffff, 0.55 * wave * wave * wave * wave);
-        if (t->end == KDC_END_CUP) color = Mix(gold, color, left / 2.5 - 0.2);
-        else if (t->end == KDC_END_FALL || t->end == KDC_END_WATER) color = Mix(red, color, left / 2);
+        if (t->end == KDC_END_CUP) color = Mix(gold, color, left / 2 - 0.4);
+        else if (t->end == KDC_END_FALL || t->end == KDC_END_WATER) color = Mix(red, color, left / 2 - 0.4);
         else if (t->cup && fabs(p->z - t->cup_z) < 0.5) {
             /* The guide does not know about the cup: just light up where it crosses one. */
             const double d = hypot(p->x - t->cup_x, p->y - t->cup_y);
@@ -280,7 +281,7 @@ unsigned KdcTrajectoryBuild(const KdcTrajectory *t, const KdcCourseCamera *camer
         if (t->end == KDC_END_FALL) strength *= fmin(1, 0.15 + left / 0.8);
         const Vertex v = Place(&s, p->x, p->y, p->z, Fade(color, strength));
         const bool must = p->bounce || i + 1 == t->count;
-        if (held && hypot(v.x - line[held - 1].x, v.y - line[held - 1].y) < (must ? 0.05 : 1.5) * scale)
+        if (held && hypot(v.x - line[held - 1].x, v.y - line[held - 1].y) < (must ? 0.05 : 3) * scale)
             continue;
         line[held++] = v;
     }
@@ -289,8 +290,6 @@ unsigned KdcTrajectoryBuild(const KdcTrajectory *t, const KdcCourseCamera *camer
 }
 
 /* ---- Pixels: kOrbitTrajectoryFragment does the same ---------------------------------- */
-
-#define GLOW_WIDTH 1.2f              /* of the soft edge, in half widths */
 
 bool KdcTrajectoryBounds(const KdcTrajectorySegment *s, int width, int height,
                          int *x0, int *y0, int *x1, int *y1)
@@ -306,6 +305,18 @@ bool KdcTrajectoryBounds(const KdcTrajectorySegment *s, int width, int height,
     return *x0 < *x1 && *y0 < *y1;
 }
 
+/* Keep the part of [from, to) where slope*x + base >= 0, give or take a pixel. */
+static void Cut(float slope, float base, int *from, int *to)
+{
+    if (fabsf(slope) < 1e-4f) {
+        if (base < -1) *to = *from;
+        return;
+    }
+    const float edge = -base / slope;
+    if (slope > 0) { if (edge - 1 > *from) *from = edge < *to ? (int)(edge - 1) : *to; }
+    else if (edge + 2 < *to) *to = edge + 2 > *from ? (int)(edge + 2) : *from;
+}
+
 static float Unit(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 
 void KdcTrajectoryRows(const KdcTrajectorySegment *segments, unsigned count, uint8_t *pixels,
@@ -317,36 +328,59 @@ void KdcTrajectoryRows(const KdcTrajectorySegment *segments, unsigned count, uin
         if (!KdcTrajectoryBounds(s, width, height, &left, &top, &right, &bottom)) continue;
         if (top < y0) top = y0;
         if (bottom > y1) bottom = y1;
-        const float dx = s->bx - s->ax, dy = s->by - s->ay, square = dx * dx + dy * dy;
+        if (top >= bottom) continue;
+        const float dx = s->bx - s->ax, dy = s->by - s->ay;
+        const float length = sqrtf(dx * dx + dy * dy);
+        const float ux = length > 0 ? dx / length : 1, uy = length > 0 ? dy / length : 0;
+        const float turns = length > 0 ? 1 / length : 0;
+        const float reach = fmaxf(s->a_half, s->b_half) * (1 + GLOW_WIDTH * (s->glow > 0)) + 1;
+        const float soften = 1 / (1 + GLOW_WIDTH), glow = 0.45f * s->glow, white = 0.6f * s->core;
+        const float half0 = s->a_half, half1 = s->b_half - s->a_half;
+        const float depth0 = s->a_depth, depth1 = s->b_depth - s->a_depth;
+        float c0[4], c1[4];
+        for (unsigned k = 0; k < 4; ++k) {
+            c0[k] = (float)(s->a_color >> (8 * k) & 255);
+            c1[k] = (float)(s->b_color >> (8 * k) & 255) - c0[k];
+        }
         for (int y = top; y < bottom; ++y) {
             uint32_t *row = (uint32_t *)(pixels + (size_t)y * pitch);
             const float *nearest = depth + (size_t)y * (size_t)width;
-            for (int x = left; x < right; ++x) {
-                const float px = (float)x, py = (float)y;
-                if (s->a_clip[0] * px + s->a_clip[1] * py + s->a_clip[2] < 0 ||
-                    s->b_clip[0] * px + s->b_clip[1] * py + s->b_clip[2] <= 0) continue;
-                const float t = square > 0 ? Unit(((px - s->ax) * dx + (py - s->ay) * dy) / square) : 0;
-                if (s->a_depth + (s->b_depth - s->a_depth) * t < nearest[x]) continue;
-                const float ex = px - (s->ax + dx * t), ey = py - (s->ay + dy * t);
-                const float d = sqrtf(ex * ex + ey * ey);
-                const float half = s->a_half + (s->b_half - s->a_half) * t;
-                const float body = Unit(half + 0.5f - d) * fminf(1, 2 * half);
-                const float soft = Unit(1 - d / (half * (1 + GLOW_WIDTH)));
-                const float cover = fmaxf(body, 0.45f * s->glow * soft * soft);
-                if (cover <= 0) continue;
-                const float core = 0.75f * s->core * Unit(half * 0.4f + 0.5f - d);
-                float c[4];
-                for (unsigned k = 0; k < 4; ++k) {
-                    const float a = (float)(s->a_color >> (8 * k) & 255);
-                    const float b = (float)(s->b_color >> (8 * k) & 255);
-                    c[k] = a + (b - a) * t;
+            const float oy = (float)y - s->ay;
+            /* Only the pixels near the line, between its two cuts. Along and across the line
+             * are both linear in x. */
+            const float along0 = oy * uy - s->ax * ux, across0 = -s->ax * uy - oy * ux;
+            const float a_cut = s->a_clip[1] * (float)y + s->a_clip[2];
+            const float b_cut = s->b_clip[1] * (float)y + s->b_clip[2];
+            int from = left, to = right;
+            Cut(uy, across0 + reach, &from, &to);
+            Cut(-uy, reach - across0, &from, &to);
+            Cut(s->a_clip[0], a_cut, &from, &to);
+            Cut(s->b_clip[0], b_cut, &from, &to);
+            for (int x = from; x < to; ++x) {
+                const float px = (float)x;
+                const float along = along0 + px * ux, across = across0 + px * uy;
+                float t = along * turns, d = fabsf(across);
+                if (t < 0) { t = 0; d = sqrtf(across * across + along * along); }
+                else if (t > 1) { t = 1; d = sqrtf(across * across + (along - length) * (along - length)); }
+                const float half = half0 + half1 * t;
+                const float inside = half + 0.5f - d;
+                float cover = inside >= 1 ? 1 : inside > 0 ? inside : 0;
+                if (half < 0.5f) cover *= 2 * half;
+                if (cover < glow) {
+                    const float soft = 1 - d * soften / half;
+                    if (soft > 0 && glow * soft * soft > cover) cover = glow * soft * soft;
                 }
-                const float alpha = cover * c[3] / 255;
+                if (cover <= 0 || depth0 + depth1 * t < nearest[x] ||
+                    s->a_clip[0] * px + a_cut < 0 || s->b_clip[0] * px + b_cut <= 0) continue;
+                const float core = white * Unit(half * 0.4f + 0.5f - d);
+                const float alpha = cover * (c0[3] + c1[3] * t) * (1 / 255.0f);
+                const uint32_t under = row[x];
                 uint32_t out = 0xff000000u;
                 for (unsigned k = 0; k < 3; ++k) {
-                    const float under = (float)(row[x] >> (8 * k) & 255);
-                    const float over = c[k] + (255 - c[k]) * core;
-                    out |= (uint32_t)(under + (over - under) * alpha + 0.5f) << (8 * k);
+                    const float below = (float)(int)(under >> (8 * k) & 255);
+                    const float tint = c0[k] + c1[k] * t;
+                    const float over = tint + (255 - tint) * core;
+                    out |= (uint32_t)(int)(below + (over - below) * alpha + 0.5f) << (8 * k);
                 }
                 row[x] = out;
             }

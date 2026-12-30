@@ -2,6 +2,8 @@
 #include "course_orbit.h"
 #include "course_hud.h"
 #include "course_terrain.h"
+#include "course_trajectory.h"
+#include "decomp_scene_memory.h"
 #include "course_sprites.h"
 #include "snes/ppu.h"
 #include "snes/snes.h"
@@ -11,6 +13,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef KDC_TEST_GPU_ORBIT
@@ -18,6 +21,7 @@
 #include "course_orbit_raster.h"
 
 static unsigned compared_fields;
+static int channel_tolerance;        /* of blended pixels, which the GPU may round its own way */
 static uint8_t gpu_output[kPpuBufWidth * 4 * 4 * 240 * 4];
 
 static int DrawHdDifferential(uint8_t *dst, size_t pitch, const uint8_t *field,
@@ -34,7 +38,7 @@ static int DrawHdDifferential(uint8_t *dst, size_t pitch, const uint8_t *field,
     assert(KdcOrbitGlReadback(tex, gpu_output, pitch, w * (int)scale, h * (int)scale));
     if (memcmp(dst, gpu_output, bytes)) {
         for (size_t i = 0; i < bytes; ++i) {
-            if (dst[i] == gpu_output[i]) continue;
+            if (abs(dst[i] - gpu_output[i]) <= channel_tolerance) continue;
             fprintf(stderr, "Orbit GPU mismatch at %zu,%zu (scale %u): %02x != %02x\n",
                     i % pitch / 4, i / pitch, scale, gpu_output[i], dst[i]);
             assert(0);
@@ -1102,6 +1106,92 @@ static void HdEdgeHud(void)
     ppu = before;
 }
 
+static void Real(unsigned fraction, unsigned whole, double v)
+{
+    const int32_t raw = (int32_t)lround(v * 65536);
+    Word(fraction, (uint16_t)raw);
+    Word(whole, (uint16_t)(raw >> 16));
+}
+
+/* The aiming guide as a ribbon: on its projected curve, hidden by the course, and gone
+ * without a trace when it is off. */
+static void Ribbon(void)
+{
+    enum { kScale = 4, kWide = width * kScale, kHigh = height * kScale, kCount = 13 };
+    static uint32_t plain[kWide * kHigh], off[kWide * kHigh], drawn[kWide * kHigh];
+    static uint8_t ram[sizeof(g_ram)], restore[sizeof(g_ram)];
+    memcpy(restore, g_ram, sizeof(g_ram));
+    for (unsigned i = 0; i < kCount; ++i) {              /* a hop over flat ground at 0 */
+        const double t = i / 6.0 - 1, z = 2.5 * (1 - t * t);
+        Real(POINT_X_FRACTION + 2 * i, 0xbb46 + 2 * i, 1 + i * 0.2);
+        Real(POINT_Y_FRACTION + 2 * i, 0xc346 + 2 * i, 2);
+        Real(POINT_Z_FRACTION + 2 * i, 0xcb46 + 2 * i, z * 23170 / 65536);
+        Real(POINT_FLOOR_FRACTION + 2 * i, POINT_FLOOR + 2 * i, 0);
+    }
+    Word(POINT_COUNT, kCount);
+    Word(MARKER_COUNT, 0);
+    Word(OBJECT_KIND, 0xffff);
+    use_custom = true;
+    custom_count = 2;
+    custom[0] = Body(1, 2, 0, -200);                     /* one of the guide's dots */
+    custom[0].motion_id = 0x20000;
+    custom[1] = Body(3, 2, 0, -30);
+    KdcOrbitConfigure(true, true);
+    for (unsigned hd = 0; hd < 2; ++hd) {
+        const unsigned scale = hd ? kScale : 1, w = width * scale, h = height * scale;
+        hd_enabled = hd;
+        for (unsigned pass = 0; pass < 3; ++pass) {      /* off, on, off again */
+            KdcOrbitConfigureRibbon(pass == 1, NULL);
+            NativeAngle();
+            if (hd) PrewarmTerrain();
+            KdcOrbitCapture(pass, width, height);
+            uint32_t *to = pass == 0 ? plain : pass == 1 ? drawn : off;
+            memcpy(ram, g_ram, sizeof(ram));
+#ifdef KDC_TEST_GPU_ORBIT
+            channel_tolerance = pass == 1 ? 2 : 0;
+#endif
+            assert(KdcOrbitDrawHd((uint8_t *)to, w * 4, (uint8_t *)native_field, width, height, 1, scale));
+            assert(!memcmp(ram, g_ram, sizeof(ram)));
+#ifdef KDC_TEST_GPU_ORBIT
+            channel_tolerance = 0;
+#endif
+            if (pass != 1) continue;
+            unsigned on = 0;
+            for (unsigned i = 2; i < kCount - 1; ++i) {
+                double x, y;
+                const double t = i / 6.0 - 1;
+                assert(KdcOrbitProjectPoint(1 + i * 0.2, 2, 2.5 * (1 - t * t), width, height, 1, &x, &y));
+                const uint32_t c = to[(int)lround(y * scale) * (int)w + (int)lround(x * scale)];
+                on += (c & 255) > 150 && (c >> 8 & 255) > 150;   /* cyan to white, on green and blue */
+            }
+            assert(on >= kCount - 4);
+        }
+        assert(!memcmp(plain, off, w * h * 4));
+        unsigned changed = 0;
+        for (unsigned i = 0; i < w * h; ++i) changed += plain[i] != drawn[i];
+        assert(changed > 100 * scale && changed < w * h / 12);   /* only around the guide */
+    }
+    hd_enabled = false;
+    /* Beneath the course it is hidden. */
+    for (unsigned i = 0; i < kCount; ++i) {
+        Real(POINT_X_FRACTION + 2 * i, 0xbb46 + 2 * i, 1 + i * 0.1);
+        Real(POINT_Z_FRACTION + 2 * i, 0xcb46 + 2 * i, -0.8 * 23170 / 65536);
+        Real(POINT_FLOOR_FRACTION + 2 * i, POINT_FLOOR + 2 * i, -0.8 * 23170 / 65536);
+    }
+    custom_count = 1;
+    KdcOrbitConfigure(false, true);
+    KdcOrbitConfigureRibbon(true, NULL);
+    NativeAngle();
+    assert(KdcOrbitDraw((uint8_t *)drawn, width * 4, (uint8_t *)native_field, width, height, 1));
+    custom_count = 0;
+    assert(KdcOrbitDraw((uint8_t *)plain, width * 4, (uint8_t *)native_field, width, height, 1));
+    assert(!memcmp(plain, drawn, width * height * 4));
+    KdcOrbitConfigureRibbon(false, NULL);
+    use_custom = false;
+    memcpy(g_ram, restore, sizeof(g_ram));
+    KdcOrbitReset();
+}
+
 int main(void)
 {
 #ifdef KDC_TEST_GPU_ORBIT
@@ -1263,6 +1353,8 @@ int main(void)
     CheckPadding(wide_pixels, 342);
     NativeVersusStars();
     HdEdgeHud();
+    Ribbon();
+    NativeAngle();
 
     Fill(pixels, sizeof(pixels) / sizeof(*pixels));
     memcpy(first, pixels, sizeof(first));

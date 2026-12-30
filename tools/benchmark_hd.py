@@ -167,6 +167,20 @@ def cost_timings(path, first, last):
             for key in rows[0] if key.endswith('_ms')}
 
 
+def check_ribbon(case, log):
+    """The ribbon's budget, and one off-screen shot for an aim that rests."""
+    medians = [float(value) for value in re.findall(r'ribbon median_ms=([\d.]+)', log)]
+    if not medians or not max(medians) > 0:
+        raise AssertionError(f'{case}: no ribbon was drawn')
+    aims = [json.loads(line) for line in (case / 'trajectory.jsonl').read_text().splitlines()]
+    keys = [(aim['angle'], aim['loft'], *aim['spin'], aim['power']) for aim in aims]
+    print(f'  ribbon median {max(medians):.3f} ms, {len(aims)} shot(s) played off-screen')
+    if max(medians) >= 0.5:
+        raise AssertionError(f'{case}: the ribbon takes {max(medians):.3f} ms')
+    if not aims or len(keys) != len(set(keys)):
+        raise AssertionError(f'{case}: a resting aim was played {len(keys)} times')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--executable', type=Path, required=True)
@@ -189,6 +203,9 @@ def main():
     parser.add_argument('--window-size', default='1536x896', help='Fixed output window size')
     parser.add_argument('--orbit-profile', action='store_true',
                         help='Diagnostic replay with KDC_ORBIT_PROFILE=1; keep separate from timings')
+    parser.add_argument('--ribbon', action='store_true',
+                        help='With the trajectory ribbon and the shot preview: fail above 0.5 ms or '
+                             'if a resting aim is played more than once')
     parser.add_argument('--diagnostic-costs', action='store_true',
                         help='Use the isolated tools/diagnostics/hd-costs patches; buffered cost/GPU traces')
     parser.add_argument('--max-raster-ms', type=float, help='Fail if any HD raster mean exceeds this budget')
@@ -214,7 +231,7 @@ def main():
     if args.verify_presents and (not args.baseline or args.no_captures):
         parser.error('--verify-presents requires --baseline and separate captures')
     scenario = SCENARIOS[args.scenario]
-    frames = args.frames if args.frames is not None else scenario['frames']
+    frames = args.frames if args.frames is not None else scenario['frames'] + 600 * args.ribbon
     capture_frames = scenario['screenshot'] + 5
     if args.verify_presents:
         capture_frames = max(capture_frames, frames)
@@ -277,7 +294,12 @@ def main():
             env['KDC_ORBIT_GPU'] = str(int(args.gpu_orbit and name == 'candidate'))
             if args.threads is not None:
                 env['KDC_THREADS'] = str(args.threads)
-            if args.orbit_profile:
+            if args.ribbon:
+                env['KDC_TRAJECTORY_DUMP'] = str(case / 'trajectory.jsonl')
+                (case / 'kdc-settings.ini').write_text(
+                    f'version = 1\nhd_textures = {"on" if hd else "off"}\n'
+                    'trajectory_ribbon = on\ntrue_physics_preview = on\n')
+            if args.orbit_profile or args.ribbon:
                 env['KDC_ORBIT_PROFILE'] = '1'
             command = [str(host), '--no-launcher', '--rom', str(rom), '--dev-hole', args.hole]
             if scenario['script']:
@@ -313,6 +335,8 @@ def main():
             log = (case / 'run.log').read_text()
             if args.gpu_hd and name == 'candidate' and hd and 'GPU HD composition active' not in log:
                 raise AssertionError(f'{case}: GPU HD compositor did not present a frame')
+            if args.ribbon:
+                check_ribbon(case, log)
             if args.gpu_orbit and name == 'candidate' and hd and 'GPU orbit composition active' not in log:
                 raise AssertionError(f'{case}: GPU orbit compositor did not render a frame')
             if args.diagnostic_costs:
