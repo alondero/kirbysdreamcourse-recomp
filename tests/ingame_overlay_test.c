@@ -5,6 +5,7 @@
 #include "ingame_overlay.h"
 #include "kdc_config.h"
 #include "launcher_settings.h"
+#include "netplay_courses.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,25 @@ bool KdcGameAudioInspect(const char *path, char *status, size_t size)
 {
     snprintf(status, size, "No pack.");
     return *path != 0;
+}
+
+bool KdcGameModelsInspect(const char *path, char *status, size_t size)
+{
+    return KdcGameAudioInspect(path, status, size);
+}
+
+/* The menu does not open during a match, and offers no course for one. */
+void KdcNetplayCoursesRefresh(void) {}
+int KdcNetplayCourseCount(void) { return 0; }
+bool KdcNetplayCourseGet(int index, char value[KDC_NETPLAY_COURSE_TEXT], char *label, size_t label_size)
+{
+    (void)index; (void)value; (void)label; (void)label_size;
+    return false;
+}
+bool KdcNetplayCourseOffer(const char *value, KdcCourseOffer *offer, uint8_t **file, char *message, size_t message_size)
+{
+    (void)value; (void)offer; (void)file; (void)message; (void)message_size;
+    return false;
 }
 
 static int retried, photos, replayed, states, rewound, launched, titled, quitted, changes, saves;
