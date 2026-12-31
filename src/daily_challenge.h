@@ -39,7 +39,7 @@ bool KdcDailyFinish(KdcDailyLog *log, int32_t day, int strokes, int medal);
 /* Finished days in a row up to `today`, which may still be open. */
 int KdcDailyStreak(const KdcDailyLog *log, int32_t today);
 int KdcDailyBestStreak(const KdcDailyLog *log);
-/* Our own: gold two below the par of `enemies` + 2, silver one below, bronze at par. */
+/* Our own: gold with no more shots than enemies, silver with one more, bronze with two more. */
 int KdcDailyMedal(int enemies, int strokes);
 
 /* Lines of "2026-12-31 strokes medal tries". Lines that make no sense are left out. */

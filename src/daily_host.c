@@ -240,7 +240,7 @@ static void Draw(const KdcUi *ui)
         KdcUiText(ui, (KdcUiBox){x, b.y + 160 * u, left, 40 * u}, 18 * u, KDC_UI_LEFT, KDC_UI_INK_SOFT, "No ability to start with");
 
     if (last.any && playing == today) {
-        snprintf(text, sizeof(text), "%d %s%s%s%s", last.strokes, last.strokes == 1 ? "stroke" : "strokes",
+        snprintf(text, sizeof(text), "%d %s%s%s%s", last.strokes, last.strokes == 1 ? "shot" : "shots",
                  last.medal ? ", " : "", kMedals[last.medal], last.best ? ". Your best!" : "");
         KdcUiText(ui, (KdcUiBox){x, b.y + 220 * u, left, 34 * u}, 22 * u, KDC_UI_LEFT, KDC_UI_PINK, text);
     }

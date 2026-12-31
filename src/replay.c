@@ -1246,11 +1246,11 @@ static void RecordingFrameEnd(void)
     }
     if (hook_hole_end) {
         rec.completed = true;
-        int combo;
-        const unsigned feats = KdcCareerFeats(&combo);
+        int foes;
+        const unsigned feats = KdcCareerFeats(&foes);
         if (feats)
             rec.data.header.flags |= feats << KDC_REPLAY_FEAT_SHIFT |
-                                     (uint32_t)(combo < 15 ? combo : 15) << KDC_REPLAY_COMBO_SHIFT;
+                                     (uint32_t)(foes < 15 ? foes : 15) << KDC_REPLAY_SWEEP_SHIFT;
         ReadStrokesFallback();
         uint8_t mode = rec.data.header.mode;
         if (mode == KDC_REPLAY_MODE_PRACTICE_1P || mode == KDC_REPLAY_MODE_PRACTICE_2P ||

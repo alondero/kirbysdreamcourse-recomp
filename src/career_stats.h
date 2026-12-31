@@ -21,7 +21,7 @@ typedef struct {
 } KdcStatsRecord;
 
 typedef struct {
-    int holes, shots, holes_in_one, eagles, albatrosses, foes, best_combo;
+    int holes, shots, holes_in_one, quick_holes, foes, best_sweep;
     double longest_shot;           /* cells that the ball travelled */
     int ability[KDC_STATS_ABILITIES];  /* how often each was used */
     int cpu_wins, cpu_losses, cpu_ties, versus, net_wins, net_losses, net_ties;
@@ -45,12 +45,16 @@ bool KdcStatsPut(KdcStats *stats, const char *key, int strokes, int medal);
 int KdcStatsFavourite(const KdcStats *stats);  /* an ability, or 0 */
 
 /* ---- One hole, frame by frame ---- */
-/* Bits for what was remarkable. */
-enum { KDC_FEAT_HOLE_IN_ONE = 1, KDC_FEAT_ALBATROSS = 2, KDC_FEAT_EAGLE = 4, KDC_FEAT_COMBO = 8, KDC_FEAT_COMEBACK = 16 };
+/* Bits for what was remarkable, in the words of this game, which knows shots and enemies but no
+ * par. Quick: with no more shots than the hole had enemies. A sweep: three or more of them with
+ * one shot. Replays keep these bits; the first ones had two for a quick hole. */
+enum {
+    KDC_FEAT_HOLE_IN_ONE = 1, KDC_FEAT_QUICK_BEFORE = 2, KDC_FEAT_QUICK = 4, KDC_FEAT_SWEEP = 8, KDC_FEAT_COMEBACK = 16
+};
 typedef struct {
     bool started;
     int seat;                      /* whose deeds count */
-    int foes_first, foes_now, combo, best_combo, defeated, shot, behind;
+    int foes_first, foes_now, sweep, best_sweep, defeated, shot, behind;
     double way, longest;
     int ability[KDC_STATS_ABILITIES];
     bool spent;
@@ -58,13 +62,10 @@ typedef struct {
 } KdcStatsHole;
 void KdcStatsHoleBegin(KdcStatsHole *hole, int seat);
 void KdcStatsHoleFrame(KdcStatsHole *hole, const KdcHudSnapshot *now);
-/* The original has no par. Ours is a shot for each enemy, of which the last becomes the cup,
- * and two more. */
-int KdcStatsPar(const KdcStatsHole *hole);
 /* The hole is over after so many strokes, `won` by our seat. Returns the feats. */
 unsigned KdcStatsHoleEnd(KdcStats *stats, const KdcStatsHole *hole, int strokes, bool won);
-/* Up to 40 letters: "HOLE-IN-ONE", "4x COMBO". */
-void KdcStatsFeatText(unsigned feats, int combo, char *out, size_t size);
+/* Up to 40 letters: "HOLE IN ONE!", "4 ENEMIES IN ONE SHOT!". */
+void KdcStatsFeatText(unsigned feats, int foes, char *out, size_t size);
 /* The medal for a course's total, by the game's own limits. */
 int KdcStatsMedal(const uint8_t limits[4], int total);
 
@@ -76,7 +77,7 @@ void KdcCareerRolledBack(void);        /* a network match continues from an earl
 void KdcCareerSessionReset(void);
 void KdcCareerHoleRestarted(void);
 /* What the hole that has just ended had, for its replay. */
-unsigned KdcCareerFeats(int *combo);
+unsigned KdcCareerFeats(int *foes);
 const KdcStats *KdcCareer(void);
 extern const KdcScreen kKdcCareerScreen;
 void KdcCareerOpen(void);

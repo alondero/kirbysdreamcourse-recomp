@@ -46,10 +46,10 @@ int main(int argc, char **argv)
 
     /* A name twice; a proof without its hash; what is not an object. */
     #define ENTRY(id, more) "{\"id\":\"" id "\",\"title\":\"T\",\"file\":\"f\",\"sha256\":\"" HASH "\"" more "}"
-    assert(Parse(ENTRY("a", "") "," ENTRY("a", "") "," ENTRY("b", ",\"proof\":\"p\"") ",3,null,[]," ENTRY("c", ",\"par\":-4"))
+    assert(Parse(ENTRY("a", "") "," ENTRY("a", "") "," ENTRY("b", ",\"proof\":\"p\"") ",3,null,[]," ENTRY("c", ",\"shots\":-4"))
            && catalog.count == 1 && catalog.refused == 6);
-    assert(Parse(ENTRY("a", ",\"proof\":\"p\",\"proof_sha256\":\"" HASH "\",\"preview\":\"KDC1-nonsense\",\"par\":5,\"author\":\"\\u0007x\""))
-           && catalog.count == 1 && catalog.course[0].par == 5 && !catalog.course[0].wide && !strcmp(catalog.course[0].author, "?x"));
+    assert(Parse(ENTRY("a", ",\"proof\":\"p\",\"proof_sha256\":\"" HASH "\",\"preview\":\"KDC1-nonsense\",\"shots\":5,\"author\":\"\\u0007x\""))
+           && catalog.count == 1 && catalog.course[0].shots == 5 && !catalog.course[0].wide && !strcmp(catalog.course[0].author, "?x"));
     if (argc > 1) {
         char entry[4096];
         snprintf(entry, sizeof(entry), ENTRY("a", ",\"preview\":\"%s\""), argv[1]);
@@ -66,7 +66,7 @@ int main(int argc, char **argv)
     static const char *const not_lists[] = {"", "{}", "[]", "null", "{\"version\":2,\"courses\":[]}", "{\"version\":1,\"courses\":{}}", "{\"version\":1,\"courses\":["};
     for (unsigned i = 0; i < sizeof(not_lists) / sizeof(*not_lists); ++i) assert(!KdcHubParse(not_lists[i], strlen(not_lists[i]), &catalog));
     /* Cut and damaged ones do nothing worse than fail. */
-    const char *whole = "{\"version\":1,\"courses\":[" ENTRY("a", ",\"par\":5") "," ENTRY("b", "") "]}";
+    const char *whole = "{\"version\":1,\"courses\":[" ENTRY("a", ",\"shots\":5") "," ENTRY("b", "") "]}";
     char copy[1024];
     const size_t length = strlen(whole);
     srand(7);

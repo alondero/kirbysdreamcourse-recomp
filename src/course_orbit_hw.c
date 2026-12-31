@@ -1031,12 +1031,29 @@ static void DrawVeils(const KdcOrbitGpuScene *scene)
     glBindVertexArray(empty_vao);
 }
 
+/* A driver finishes a program at its first draw. For the particles and the ribbon that would be
+ * in the middle of a shot, so each draws nothing once, as soon as there is a course. */
+static void WarmPrograms(void)
+{
+    static GLuint warmed;
+    if (warmed == particle_pass.id) return;
+    warmed = particle_pass.id;
+    const GLuint program[] = {decal_pass.id, body_pass.id, screen_pass.id, prop_pass.id, particle_pass.id, ribbon_pass.id};
+    for (unsigned i = 0; i < sizeof(program) / sizeof(program[0]); ++i) {
+        glUseProgram(program[i]);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1);
+    }
+}
+
 static void DrawBlended(const KdcOrbitGpuScene *scene)
 {
     glDepthMask(GL_FALSE);
     glEnable(GL_BLEND);
     if (scene->props && scene->props->count) DrawVeils(scene);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    WarmPrograms();
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     if (scene->particle_count) {
         glUseProgram(particle_pass.id);
         SetDepth(&particle_pass, scene);

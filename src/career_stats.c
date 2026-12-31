@@ -19,8 +19,8 @@ static const char *const kAbilities[KDC_STATS_ABILITIES] = {
 /* The plain numbers, by their names in the file. */
 static const struct { const char *name; size_t at; } kCounts[] = {
 #define COUNT(name, field) {name, offsetof(KdcStats, field)}
-    COUNT("holes", holes), COUNT("shots", shots), COUNT("holes_in_one", holes_in_one), COUNT("eagles", eagles),
-    COUNT("albatrosses", albatrosses), COUNT("foes", foes), COUNT("best_combo", best_combo),
+    COUNT("holes", holes), COUNT("shots", shots), COUNT("holes_in_one", holes_in_one), COUNT("quick_holes", quick_holes),
+    COUNT("foes", foes), COUNT("most_foes_in_a_shot", best_sweep),
     COUNT("cpu_wins", cpu_wins), COUNT("cpu_losses", cpu_losses), COUNT("cpu_ties", cpu_ties),
     COUNT("versus_matches", versus), COUNT("net_wins", net_wins), COUNT("net_losses", net_losses),
     COUNT("net_ties", net_ties),
@@ -213,7 +213,7 @@ void KdcStatsHoleFrame(KdcStatsHole *hole, const KdcHudSnapshot *now)
     const bool turn = !now->versus || now->turn == hole->seat;
     if (now->shot != hole->shot || now->turn != was->turn) {
         hole->shot = now->shot;
-        hole->combo = 0;
+        hole->sweep = 0;
         hole->way = 0;
         hole->spent = false;
     }
@@ -221,8 +221,8 @@ void KdcStatsHoleFrame(KdcStatsHole *hole, const KdcHudSnapshot *now)
     const int gone = hole->foes_now - foes - (now->open_cup && !was->open_cup && foes == 0);
     if (gone > 0 && turn) {
         hole->defeated += gone;
-        hole->combo += gone;
-        if (hole->combo > hole->best_combo) hole->best_combo = hole->combo;
+        hole->sweep += gone;
+        if (hole->sweep > hole->best_sweep) hole->best_sweep = hole->sweep;
     }
     hole->foes_now = foes;
     if (foes > hole->foes_first) hole->foes_first = foes;
@@ -240,8 +240,6 @@ void KdcStatsHoleFrame(KdcStatsHole *hole, const KdcHudSnapshot *now)
     hole->last = *now;
 }
 
-int KdcStatsPar(const KdcStatsHole *hole) { return hole->foes_first + 2; }
-
 unsigned KdcStatsHoleEnd(KdcStats *stats, const KdcStatsHole *hole, int strokes, bool won)
 {
     unsigned feats = 0;
@@ -249,27 +247,24 @@ unsigned KdcStatsHoleEnd(KdcStats *stats, const KdcStatsHole *hole, int strokes,
     ++stats->holes;
     stats->shots += strokes;
     stats->foes += hole->defeated;
-    if (hole->best_combo > stats->best_combo) stats->best_combo = hole->best_combo;
+    if (hole->best_sweep > stats->best_sweep) stats->best_sweep = hole->best_sweep;
     if (hole->longest > stats->longest_shot) stats->longest_shot = hole->longest;
     for (int i = 1; i < KDC_STATS_ABILITIES; ++i) stats->ability[i] += hole->ability[i];
-    if (hole->best_combo >= 3) feats |= KDC_FEAT_COMBO;
+    if (hole->best_sweep >= 3) feats |= KDC_FEAT_SWEEP;
     if (won) {
-        const int under = KdcStatsPar(hole) - strokes;
         if (strokes == 1) { ++stats->holes_in_one; feats |= KDC_FEAT_HOLE_IN_ONE; }
-        if (under >= 3) { ++stats->albatrosses; feats |= KDC_FEAT_ALBATROSS; }
-        else if (under == 2) { ++stats->eagles; feats |= KDC_FEAT_EAGLE; }
+        else if (strokes <= hole->foes_first) { ++stats->quick_holes; feats |= KDC_FEAT_QUICK; }
         if (hole->behind) feats |= KDC_FEAT_COMEBACK;
     }
     return feats;
 }
 
-void KdcStatsFeatText(unsigned feats, int combo, char *out, size_t size)
+void KdcStatsFeatText(unsigned feats, int foes, char *out, size_t size)
 {
-    char many[16];
-    snprintf(many, sizeof(many), "%dx COMBO", combo);
-    snprintf(out, size, "%s", feats & KDC_FEAT_HOLE_IN_ONE ? "HOLE-IN-ONE" : feats & KDC_FEAT_COMBO ? many :
-             feats & KDC_FEAT_ALBATROSS ? "ALBATROSS" : feats & KDC_FEAT_EAGLE ? "EAGLE" :
-             feats & KDC_FEAT_COMEBACK ? "COMEBACK" : "");
+    if (feats & KDC_FEAT_HOLE_IN_ONE) snprintf(out, size, "HOLE IN ONE!");
+    else if (feats & KDC_FEAT_SWEEP) snprintf(out, size, "%d ENEMIES IN ONE SHOT!", foes);
+    else snprintf(out, size, "%s", feats & (KDC_FEAT_QUICK | KDC_FEAT_QUICK_BEFORE) ? "QUICK CLEAR!" :
+                  feats & KDC_FEAT_COMEBACK ? "COMEBACK!" : "");
 }
 
 int KdcStatsMedal(const uint8_t limits[4], int total)

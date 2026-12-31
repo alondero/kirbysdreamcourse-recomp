@@ -31,7 +31,7 @@ static KdcStats stats;
 static KdcStatsHole hole;
 static bool loaded, saved_once_warned;
 static unsigned feats;
-static int feats_combo;
+static int feats_foes;
 /* A course in one go gives a course's record; so does a match its result. */
 typedef struct { bool going, match, cpu, net; int holes, total, course; char set[24], rules[24]; } Run;
 static Run run;
@@ -55,7 +55,7 @@ static struct {
     KdcStatsHole hole;
     Run run;
     unsigned feats;
-    int feats_combo;
+    int feats_foes;
     Result waiting;
 } moments[MOMENTS];
 
@@ -68,7 +68,7 @@ const KdcStats *KdcCareer(void)
     return &stats;
 }
 
-unsigned KdcCareerFeats(int *combo) { *combo = feats_combo; return feats; }
+unsigned KdcCareerFeats(int *foes) { *foes = feats_foes; return feats; }
 
 static void Save(void)
 {
@@ -109,7 +109,7 @@ static void HoleLoaded(void)
     char set[24], rules[24];
     int course;
     feats = 0;
-    feats_combo = 0;
+    feats_foes = 0;
     KdcStatsHoleBegin(&hole, Seat());
     Where(set, rules, &course);
     const int number = (int)(KdcReadWord(g_ram, HOLE) & 7);
@@ -172,7 +172,7 @@ static void HoleFinished(void)
     static KdcStats alone;             /* only for what was remarkable */
     feats = KdcStatsHoleEnd(&alone, &hole, strokes, won);
     Take(&(Result){.kind = RESULT_HOLE, .hole = hole, .strokes = strokes, .won = won});
-    feats_combo = hole.best_combo;
+    feats_foes = hole.best_sweep;
     hole.started = false;
     ++run.holes;
     run.total += strokes;
@@ -184,7 +184,7 @@ static void HoleFinished(void)
         const KdcStatsRecord *before = KdcStatsFind(&stats, key);
         const int was = before ? before->best : 0;
         const bool better = KdcStatsPut(&stats, key, strokes, 0);
-        KdcStatsFeatText(feats, feats_combo, text, sizeof(text));
+        KdcStatsFeatText(feats, feats_foes, text, sizeof(text));
         if (KdcSettingsCurrent()->hud_style == KDC_HUD_MODERN && (*text || (better && was)))
             KdcToast(KDC_TOAST_MEDAL, "%s%sHole %u in %d%s", text, *text ? "   " : "", (KdcReadWord(g_ram, HOLE) & 7) + 1,
                      strokes, better && was ? ", your best" : "");
@@ -252,7 +252,7 @@ void KdcCareerFrame(const uint8_t *ram)
     moments[i].hole = hole;
     moments[i].run = run;
     moments[i].feats = feats;
-    moments[i].feats_combo = feats_combo;
+    moments[i].feats_foes = feats_foes;
     moments[i].waiting = waiting;
 }
 
@@ -264,7 +264,7 @@ void KdcCareerRolledBack(void)
     hole = moments[i].hole;
     run = moments[i].run;
     feats = moments[i].feats;
-    feats_combo = moments[i].feats_combo;
+    feats_foes = moments[i].feats_foes;
     waiting = moments[i].waiting;
 }
 

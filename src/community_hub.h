@@ -16,7 +16,7 @@ enum {
 typedef struct {
     char id[24];                       /* small letters, digits and dashes: the name of the files */
     char title[40], author[32], level[16];
-    int par;                           /* 0: not given */
+    int shots;                         /* that its maker needed; 0: not given */
     char file[160], proof[160];        /* relative to the catalog */
     uint8_t sha256[32], proof_sha256[32];
     /* The first hole, seen from above: 0 is no land, else 1 + height, and the marks. */

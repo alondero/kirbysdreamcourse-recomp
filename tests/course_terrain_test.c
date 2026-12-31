@@ -57,6 +57,14 @@ static uint64_t Scaled(void)
     return stats.scaled_tiles;
 }
 
+/* A phase of an animation that is new takes a few updates. */
+static const KdcScenery *Settled(const Ppu *ppu, const uint8_t *memory)
+{
+    const KdcScenery *scenery = NULL;
+    for (unsigned i = 0; i < 6; ++i) scenery = KdcSceneryUpdate(ppu, memory, true);
+    return scenery;
+}
+
 static void CheckFreshScenery(const KdcScenery *scenery)
 {
     static uint8_t expected[1024 * 1024];
@@ -128,10 +136,15 @@ int main(void)
     CHECK(stats.scenery_builds == builds, "unused BG3 characters redrew the scenery %llu times",
           (unsigned long long)(stats.scenery_builds - builds));
     /* A used character still redraws it, matching a complete rebuild. */
+    static uint8_t was[1024 * 1024];
+    memcpy(was, scenery->hd, sizeof(was));
     ppu.vram[0x4000 + 16] = 0xffff;
     scenery = KdcSceneryUpdate(&ppu, ram, true);
     KdcTerrainGetStats(&stats);
     CHECK(stats.scenery_builds == builds + 1, "a used character did not redraw the scenery");
+    /* That takes a few updates, and until then the picture before stays whole. */
+    CHECK(!memcmp(was, scenery->hd, sizeof(was)), "a half enlarged picture was shown");
+    scenery = Settled(&ppu, ram);
     static uint8_t incremental[1024 * 1024];
     memcpy(incremental, scenery->hd, sizeof(incremental));
     KdcTerrainReset();
@@ -152,7 +165,7 @@ int main(void)
     KdcTerrainReset();
     for (unsigned frame = 0; frame < 20; ++frame) {
         ppu.vram[0x4000 + 16] = frame & 1 ? 0x00ff : 0xffff;
-        scenery = KdcSceneryUpdate(&ppu, ram, true);
+        scenery = frame < 2 ? Settled(&ppu, ram) : KdcSceneryUpdate(&ppu, ram, true);
         CHECK(!memcmp(phases[frame & 1], scenery->hd, sizeof(phases[0])),
               "animation frame %u differs from fresh enlargement", frame);
         if (frame == 1) {
@@ -180,11 +193,11 @@ int main(void)
      * unrelated old frame, so unchanged regions must come from the last one. */
     for (unsigned phase = 0; phase < 7; ++phase) {
         Word(0xdadc + 2 * (phase * 137), 1 | ((phase & 1) ? 0xc000 : 0));
-        scenery = KdcSceneryUpdate(&ppu, ram, true);
+        scenery = Settled(&ppu, ram);
         CheckFreshScenery(scenery);
     }
     ppu.cgram[1] = 0x7fff;
-    for (unsigned i = 0; i < 31; ++i) scenery = KdcSceneryUpdate(&ppu, ram, true);
+    for (unsigned i = 0; i < 40; ++i) scenery = KdcSceneryUpdate(&ppu, ram, true);
     CheckFreshScenery(scenery);
     scenery = KdcSceneryUpdate(&ppu, ram, false);
     CHECK(!scenery->hd, "HD off retained a cached image");

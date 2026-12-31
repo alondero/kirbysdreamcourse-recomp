@@ -29,7 +29,7 @@ static void Counting(void)
     KdcHudSnapshot hud = Hole(3);
     KdcStatsHoleBegin(&hole, 0);
     KdcStatsHoleFrame(&hole, &hud);
-    CHECK(KdcStatsPar(&hole) == 5);
+    CHECK(hole.foes_first == 3);
     hud.player[0].ability = 3;
     hud.player[0].rolling = true;
     for (int i = 0; i < 60; ++i) { hud.player[0].x += 0.1f; KdcStatsHoleFrame(&hole, &hud); }
@@ -39,7 +39,7 @@ static void Counting(void)
     hud.foe[0] = hud.foe[1];
     hud.foes = 1;
     KdcStatsHoleFrame(&hole, &hud);
-    CHECK(hole.defeated == 2 && hole.best_combo == 2 && hole.ability[3] == 1);
+    CHECK(hole.defeated == 2 && hole.best_sweep == 2 && hole.ability[3] == 1);
     hud.foes = 0;
     hud.open_cup = true;
     KdcStatsHoleFrame(&hole, &hud);
@@ -54,21 +54,21 @@ static void Counting(void)
     CHECK(hole.way < 1);
 
     memset(&stats, 0, sizeof(stats));
-    unsigned feats = KdcStatsHoleEnd(&stats, &hole, 3, true);
-    CHECK(feats == KDC_FEAT_EAGLE && stats.eagles == 1 && stats.holes == 1 && stats.shots == 3 && stats.foes == 2);
-    CHECK(KdcStatsHoleEnd(&stats, &hole, 2, true) == KDC_FEAT_ALBATROSS);
-    CHECK(KdcStatsHoleEnd(&stats, &hole, 1, true) == (KDC_FEAT_HOLE_IN_ONE | KDC_FEAT_ALBATROSS));
+    unsigned feats = KdcStatsHoleEnd(&stats, &hole, 4, true);
+    CHECK(feats == 0 && stats.quick_holes == 0 && stats.holes == 1 && stats.shots == 4 && stats.foes == 2);
+    CHECK(KdcStatsHoleEnd(&stats, &hole, 3, true) == KDC_FEAT_QUICK && stats.quick_holes == 1);
+    CHECK(KdcStatsHoleEnd(&stats, &hole, 1, true) == KDC_FEAT_HOLE_IN_ONE);
     CHECK(KdcStatsHoleEnd(&stats, &hole, 1, false) == 0 && stats.holes_in_one == 1);
     CHECK(KdcStatsFavourite(&stats) == 3);
-    hole.best_combo = 4;
+    hole.best_sweep = 4;
     hole.behind = 1;
     feats = KdcStatsHoleEnd(&stats, &hole, 6, true);
-    CHECK(feats == (KDC_FEAT_COMBO | KDC_FEAT_COMEBACK) && stats.best_combo == 4);
+    CHECK(feats == (KDC_FEAT_SWEEP | KDC_FEAT_COMEBACK) && stats.best_sweep == 4);
     char feat[40];
     KdcStatsFeatText(feats, 4, feat, sizeof(feat));
-    CHECK(!strcmp(feat, "4x COMBO"));
+    CHECK(!strcmp(feat, "4 ENEMIES IN ONE SHOT!"));
     KdcStatsFeatText(KDC_FEAT_COMEBACK, 1, feat, sizeof(feat));
-    CHECK(!strcmp(feat, "COMEBACK"));
+    CHECK(!strcmp(feat, "COMEBACK!"));
     KdcStatsFeatText(0, 1, feat, sizeof(feat));
     CHECK(!*feat);
 

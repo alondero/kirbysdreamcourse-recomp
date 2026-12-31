@@ -67,10 +67,9 @@ static void Deeds(const KdcUi *ui, KdcUiBox b)
     NUMBER("Holes finished", "%d", s->holes);
     NUMBER("Shots", "%d", s->shots);
     NUMBER("Enemies defeated", "%d", s->foes);
-    NUMBER("Holes-in-one", "%d", s->holes_in_one);
-    NUMBER("Albatrosses", "%d", s->albatrosses);
-    NUMBER("Eagles", "%d", s->eagles);
-    NUMBER("Best combo", s->best_combo ? "%dx" : "None yet", s->best_combo);
+    NUMBER("Holes in one", "%d", s->holes_in_one);
+    NUMBER("Quick clears", "%d", s->quick_holes);
+    NUMBER("Most enemies in one shot", s->best_sweep ? "%d" : "None yet", s->best_sweep);
     NUMBER("Longest shot", "%.1f cells", s->longest_shot);
     NUMBER("Favorite ability", "%s", KdcStatsFavourite(s) ? KdcAbilityName((unsigned)KdcStatsFavourite(s)) : "None yet");
     NUMBER("Against the CPU", "%d won, %d lost", s->cpu_wins, s->cpu_losses);
@@ -141,7 +140,7 @@ static void Draw(const KdcUi *ui)
     const KdcUiBox deeds = {b.x + 28 * u, top, half, LINES * 34 * u};
     const KdcUiBox bests = {b.x + w - 28 * u - half, top, half, LINES * 34 * u};
     KdcUiText(ui, (KdcUiBox){deeds.x + 12 * u, deeds.y - 32 * u, half, 26 * u}, 16 * u, KDC_UI_LEFT, KDC_UI_PINK, "So far");
-    KdcUiText(ui, (KdcUiBox){bests.x + 12 * u, bests.y - 32 * u, half, 26 * u}, 16 * u, KDC_UI_LEFT, KDC_UI_PINK, "Your best, in strokes");
+    KdcUiText(ui, (KdcUiBox){bests.x + 12 * u, bests.y - 32 * u, half, 26 * u}, 16 * u, KDC_UI_LEFT, KDC_UI_PINK, "Your best, in shots");
     Deeds(ui, deeds);
     Bests(ui, bests);
     left_box = right_box = (KdcUiBox){0, 0, 0, 0};

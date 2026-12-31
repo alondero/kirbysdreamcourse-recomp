@@ -288,10 +288,10 @@ static void DrawBrowser(Canvas *c)
         char error[96] = {0};
         KdcReplayEntryInfo((size_t)selected, &h, NULL, 0, &valid, &compatible,
                            &proof, &best, error, sizeof(error));
-        char feat[24] = "";
+        char feat[40] = "";
         if (valid)
             KdcStatsFeatText((h.flags & KDC_REPLAY_FEAT_MASK) >> KDC_REPLAY_FEAT_SHIFT,
-                             (int)((h.flags & KDC_REPLAY_COMBO_MASK) >> KDC_REPLAY_COMBO_SHIFT), feat, sizeof(feat));
+                             (int)((h.flags & KDC_REPLAY_SWEEP_MASK) >> KDC_REPLAY_SWEEP_SHIFT), feat, sizeof(feat));
         if (feat[0] && compatible) Text(c, 14, 164, feat, COL_GOLD, 1);
         if (valid && !compatible && error[0]) {
             char line[32];

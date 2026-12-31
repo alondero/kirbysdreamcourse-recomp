@@ -158,6 +158,11 @@ static struct {
     float seen[32];    /* the luma of the previous update */
     uint8_t steady;    /* updates the luma has held still (kSettle) */
     SceneryFrame frames[kSceneryFrames];
+    SceneryFrame *shown;   /* whose enlargement is in view */
+    SceneryFrame *coming;  /* being enlarged a few tiles at a time, meanwhile not valid */
+    int x0, y0, x1, y1;    /* what differs in it */
+    unsigned coming_next;
+    bool behind;           /* the enlargement in view is not of the present picture */
     size_t cache_bytes;
     uint64_t use_clock;
 } scenery;
@@ -172,6 +177,8 @@ static void FreeSceneryFrames(void)
         scenery.frames[i].valid = false;
         scenery.frames[i].last_use = 0;
     }
+    scenery.shown = scenery.coming = NULL;
+    scenery.behind = false;
     scenery.cache_bytes = 0;
     scenery.use_clock = 0;
     scenery.hd = NULL;
@@ -930,15 +937,71 @@ void KdcSceneryPrewarm(const Ppu *ppu, const uint8_t *ram)
     preview->next += count;
 }
 
+/* What the enlargement in view and `frame`, which is to follow it, do not share. */
+static bool ComingArea(const SceneryFrame *shown, const SceneryFrame *frame)
+{
+    int x0 = 256, y0 = 256, x1 = 0, y1 = 0;
+    if (memcmp(shown->luma, frame->luma, sizeof(frame->luma))) {
+        x0 = y0 = 0;
+        x1 = y1 = 256;
+    }
+    else for (int y = 0; y < 256; ++y) {
+        const uint8_t *a = shown->native + y * 256, *b = frame->native + y * 256;
+        if (!memcmp(a, b, 256)) continue;
+        int left = 0, right = 256;
+        while (a[left] == b[left]) ++left;
+        while (a[right - 1] == b[right - 1]) --right;
+        if (left < x0) x0 = left;
+        if (right > x1) x1 = right;
+        if (y < y0) y0 = y;
+        y1 = y + 1;
+    }
+    if (x0 >= x1) return false;
+    /* Everything a change can reach (hd_image.h). */
+    scenery.x0 = x0 > kKdcHdImageReach ? x0 - kKdcHdImageReach : 0;
+    scenery.y0 = y0 > kKdcHdImageReach ? y0 - kKdcHdImageReach : 0;
+    scenery.x1 = x1 + kKdcHdImageReach < 256 ? x1 + kKdcHdImageReach : 256;
+    scenery.y1 = y1 + kKdcHdImageReach < 256 ? y1 + kKdcHdImageReach : 256;
+    return true;
+}
+
+/* Some tiles of the picture that is coming. True when it is complete. */
+static bool SceneryStep(void)
+{
+    SceneryFrame *frame = scenery.coming;
+    SceneryJob job = {
+        .image = {.src = frame->native, .width = 256, .height = 256, .src_stride = 256,
+                  .dst = frame->hd, .dst_stride = 1024, .luma = frame->luma},
+        .x0 = scenery.x0, .y0 = scenery.y0, .x1 = scenery.x1, .y1 = scenery.y1, .first = scenery.coming_next,
+    };
+    const unsigned jobs = (unsigned)((job.y1 - job.y0 + kSceneryTileHeight - 1) / kSceneryTileHeight) *
+        SceneryColumns(&job);
+    unsigned count = jobs - scenery.coming_next;
+    if (count > kSceneryWarmBatch) count = kSceneryWarmBatch;
+    KdcParallelFor(count, EnlargeScenery, &job);
+    scenery.coming_next += count;
+    return scenery.coming_next == jobs;
+}
+
 void KdcSceneryClearPrewarm(void)
 {
     free(scenery_preview);
     scenery_preview = NULL;
 }
 
-/* map holds 32x32 little-endian words. */
+static const KdcScenery *ShowScenery(SceneryFrame *frame)
+{
+    scenery.shown = frame;
+    scenery.view.hd = scenery.hd = frame->hd;
+    scenery.view.texture_revision = frame->revision;
+    scenery.hd_valid = true;
+    return &scenery.view;
+}
+
+/* map holds 32x32 little-endian words. With `gentle`, a phase of an animation that was never
+ * seen keeps the one before in view until it has been enlarged over a few updates. */
 static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *palette,
-                                      const uint8_t *map, bool hd)
+                                      const uint8_t *map, bool hd, bool gentle)
 {
     static uint64_t scenery_revision;
     float luma[32] = {0};
@@ -963,11 +1026,13 @@ static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *pale
      * map does not use. */
     const bool full = !scenery.valid;
     int c0 = 32, r0 = 32, c1 = -1, r1 = -1; /* changed cells, inclusive */
+    unsigned moved_cells = 0;
     for (unsigned cell = 0; cell < 1024; ++cell) {
         const unsigned word = KdcReadWord(map, 2 * cell);
         const unsigned at = (word & 1023) * 8;
         if (!full && word == KdcReadWord(scenery.map, 2 * cell) &&
             !memcmp(vram + 0x4000 + at, scenery.chars + at, 8 * sizeof(*vram))) continue;
+        moved_cells += word != KdcReadWord(scenery.map, 2 * cell);
         const int column = (int)(cell % 32), row = (int)(cell / 32);
         if (column < c0) c0 = column;
         if (column > c1) c1 = column;
@@ -976,14 +1041,16 @@ static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *pale
         DecodeSceneryCell(scenery.native + (row * 256 + column) * 8, vram + 0x4000 + at, word);
     }
     const bool changed = c1 >= 0;
+    /* A quarter of the cells is no animation but another sky. */
+    gentle = gentle && !full && scenery.hd_valid && scenery.shown && moved_cells < 256;
     if (changed || full) {
         memcpy(scenery.map, map, sizeof(scenery.map));
         memcpy(scenery.chars, vram + 0x4000, sizeof(scenery.chars));
     }
     scenery.valid = true;
-    const bool enlarge_all = hd && (!scenery.hd_valid || luma_changed);
-    if (!changed && !enlarge_all) return &scenery.view;
-    ++state.stats.scenery_builds;
+    const bool enlarge_all = hd && (!scenery.hd_valid || luma_changed || (scenery.behind && !gentle));
+    if (!changed && !enlarge_all && !scenery.behind) return &scenery.view;
+    if (changed || enlarge_all) ++state.stats.scenery_builds;
     if (luma_changed || !scenery.hd_valid) memcpy(scenery.luma, luma, sizeof(luma));
     if (!hd) {
         scenery.view.texture_revision = ++scenery_revision;
@@ -1006,17 +1073,31 @@ static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *pale
             !memcmp(frame->luma, scenery.luma, sizeof(frame->luma)) &&
             !memcmp(frame->native, scenery.native, kSceneryNativeBytes)) {
             frame->last_use = scenery.use_clock;
-            scenery.view.hd = scenery.hd = frame->hd;
-            scenery.view.texture_revision = frame->revision;
-            scenery.hd_valid = true;
+            scenery.behind = false;
             ++state.stats.scenery_cache_hits;
-            return &scenery.view;
+            return ShowScenery(frame);
         }
+        if (gentle && frame == scenery.shown) continue;
         const bool allocated = frame->native != NULL && frame->hd != NULL;
         if (!allocated && !can_grow) continue;
         if (!victim || (!frame->valid && victim->valid) ||
             (frame->valid && victim->valid && frame->last_use < victim->last_use))
             victim = frame;
+    }
+    if (!gentle) scenery.coming = NULL;
+    else if (scenery.coming) {
+        SceneryFrame *frame = scenery.coming;
+        scenery.behind = true;
+        if (!SceneryStep()) return &scenery.view;
+        ++state.stats.scenery_enlargements;
+        frame->hash = HashBytes(UINT64_C(0xcbf29ce484222325), frame->luma, sizeof(frame->luma));
+        frame->hash = HashBytes(frame->hash, frame->native, kSceneryNativeBytes);
+        frame->last_use = scenery.use_clock;
+        frame->revision = ++scenery_revision;
+        frame->valid = true;
+        scenery.coming = NULL;
+        /* The present picture may be another one by now: the next update sees to it. */
+        return ShowScenery(frame);
     }
     SceneryFrame *frame = victim;
     if (!frame) {
@@ -1037,6 +1118,17 @@ static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *pale
         if (!frame->hd) scenery.cache_bytes += kSceneryHdBytes;
         frame->native = native_buf;
         frame->hd = hd_buf;
+    }
+    if (gentle) {
+        frame->valid = false;
+        memcpy(frame->native, scenery.native, kSceneryNativeBytes);
+        memcpy(frame->luma, scenery.luma, sizeof(frame->luma));
+        scenery.behind = ComingArea(scenery.shown, frame);
+        if (!scenery.behind) return &scenery.view;
+        memcpy(frame->hd, scenery.shown->hd, kSceneryHdBytes);
+        scenery.coming = frame;
+        scenery.coming_next = 0;
+        return &scenery.view;
     }
     /* Partial updates are relative to the image shown last, which may be a
      * different cache entry. Seed the replacement before changing its area. */
@@ -1078,26 +1170,24 @@ static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *pale
     frame->last_use = scenery.use_clock;
     frame->revision = ++scenery_revision;
     frame->valid = true;
-    scenery.hd_valid = true;
-    scenery.view.hd = scenery.hd;
-    scenery.view.texture_revision = frame->revision;
-    return &scenery.view;
+    scenery.behind = false;
+    return ShowScenery(frame);
 }
 
 const KdcScenery *KdcSceneryFromTiles(const uint16_t *vram, const uint16_t *palette, const uint8_t *ram, bool hd)
 {
-    return SceneryImage(vram, palette, ram + KDC_SCENERY_TILES, hd);
+    return SceneryImage(vram, palette, ram + KDC_SCENERY_TILES, hd, false);
 }
 
 const KdcScenery *KdcSceneryUpdate(const struct Ppu *ppu, const uint8_t *ram, bool hd)
 {
     if (!ppu || !ram) return NULL;
-    return KdcSceneryFromTiles(PpuRenderVram(ppu), ppu->cgram, ram, hd);
+    return SceneryImage(PpuRenderVram(ppu), ppu->cgram, ram + KDC_SCENERY_TILES, hd, true);
 }
 
 const KdcScenery *KdcWallpaperUpdate(const struct Ppu *ppu, bool hd)
 {
     if (!ppu) return NULL;
     const uint16_t *vram = PpuRenderVram(ppu);
-    return SceneryImage(vram, ppu->cgram, (const uint8_t *)(vram + 0x3c00), hd);
+    return SceneryImage(vram, ppu->cgram, (const uint8_t *)(vram + 0x3c00), hd, false);
 }

@@ -390,7 +390,7 @@ static void Draw(const KdcUi *ui)
             snprintf(text, sizeof(text), "%s%s", c->author[0] ? "by " : "", c->author);
             KdcUiText(ui, (KdcUiBox){rx, b.y + 346 * u, rw, 26 * u}, 17 * u, KDC_UI_LEFT, KDC_UI_INK_SOFT, text);
             text[0] = 0;
-            if (c->par) snprintf(text, sizeof(text), "Par %d%s", c->par, c->proof[0] ? ", with a proof replay" : "");
+            if (c->shots) snprintf(text, sizeof(text), "Can be done in %d shots%s", c->shots, c->proof[0] ? ", with a proof replay" : "");
             else if (c->proof[0]) snprintf(text, sizeof(text), "With a proof replay");
             KdcUiText(ui, (KdcUiBox){rx, b.y + 372 * u, rw, 26 * u}, 16 * u, KDC_UI_LEFT, KDC_UI_INK_SOFT, text);
             snprintf(k.text, sizeof(k.text), job ? "Downloading..." : Installed(c->id) ? "Download again" : "Download");

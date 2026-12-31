@@ -15,8 +15,7 @@ that file: [drop it](sharing.md) on the window of somebody with the same ROM.
 
 ## Medals and days in a row
 
-The game has no par. This port counts the enemies plus 2, as in the
-[career](career-stats.md#feats): on par is bronze, one below silver, two or more below gold.
+Gold is for no more shots than the hole has enemies, silver for one shot more and bronze for two.
 Medals need the original rules. Casual rules and character differences still count for the days in a row.
 
 A day counts when its hole was finished. Today does not break the row until it is over.
