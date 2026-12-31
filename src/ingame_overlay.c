@@ -267,7 +267,9 @@ static void Tab(int to)
 
 static void Slide(int index, float x)
 {
-    const KdcUiBox b = value_boxes[index - row_box_first];
+    const int at = index - row_box_first;    /* a smaller window can scroll it away */
+    if (at < 0 || at >= row_box_count) return;
+    const KdcUiBox b = value_boxes[at];
     const Row *r = At(tab, index);
     if (!r || b.w <= 0) return;
     const float t = fminf(1, fmaxf(0, (x - b.x) / b.w));

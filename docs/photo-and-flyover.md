@@ -41,7 +41,8 @@ list shows what is not available as gray. Photos go to `screenshots/kirby-<date>
 data folder. When photo mode closes, the camera is where it was.
 
 `F9` was the key of save state 9. That state is in the state picker of the in-game menu, and
-`Load` in `config.ini` can give it another key.
+`Load` in `config.ini` can give it another key. A `config.ini` that still has `F9` there keeps it:
+photo mode then opens from the menu only.
 
 `KDC_PHOTO_SHOT_FRAME=<frame>` takes a photo at that frame without anybody at the controls.
 

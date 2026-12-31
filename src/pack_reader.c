@@ -158,7 +158,7 @@ static KdcJson *Value(Reader *r, int depth)
         if (r->at >= r->end || *r->at < '0' || *r->at > '9') return NULL;
         while (r->at < r->end && *r->at >= '0' && *r->at <= '9')
             power = power < 400 ? power * 10 + (*r->at++ - '0') : (++r->at, power);
-        number *= pow(10, small ? -power : power);
+        if (number) number *= pow(10, small ? -power : power);
     }
     if (!isfinite(number)) return NULL;
     value->kind = J_NUMBER;

@@ -72,6 +72,8 @@ int KdcStatsMedal(const uint8_t limits[4], int total);
 void KdcCareerInitialize(void);
 void KdcCareerFrame(const uint8_t *ram);
 void KdcCareerStateLoaded(void);
+void KdcCareerRolledBack(void);        /* a network match continues from an earlier frame */
+void KdcCareerSessionReset(void);
 void KdcCareerHoleRestarted(void);
 /* What the hole that has just ended had, for its replay. */
 unsigned KdcCareerFeats(int *combo);

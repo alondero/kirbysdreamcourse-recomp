@@ -327,7 +327,8 @@ bool KdcWindowEvent(const void *sdl_event)
             !KeyIsBound(event->key.scancode, event->key.key, event->key.mod))
             return KdcWindowOpenMenu();
         if (event->key.scancode == SDL_SCANCODE_F9 && !(event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_SHIFT | SDL_KMOD_GUI)) &&
-            !event->key.repeat && !KdcPhotoWhyNot()) {
+            !event->key.repeat && !KdcPhotoWhyNot() &&
+            !KeyIsBound(event->key.scancode, event->key.key, event->key.mod)) {
             KdcPhotoOpen();
             return true;
         }
@@ -388,7 +389,7 @@ bool KdcWindowEvent(const void *sdl_event)
         return true;
     case SDL_EVENT_DROP_FILE:              /* the editor has its own way with them */
         if (KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD && !open) return false;
-        KdcShareFile(event->drop.data);
+        if (event->drop.data) KdcShareFile(event->drop.data);
         return true;
     case SDL_EVENT_FINGER_DOWN: ++fingers; return false;
     case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED: if (fingers) --fingers; return false;

@@ -81,7 +81,13 @@ unsigned KdcPhotoLens(unsigned picture, unsigned depth, int width, int height)
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
     glDrawBuffer(GL_COLOR_ATTACHMENT0);
-    glViewport(0, 0, width, height);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        fputs("Photo mode: no blur on this graphics card\n", stderr);
+        failed = true;
+        glActiveTexture((GLenum)unit);
+        KdcGlRestore(&before);
+        return picture;
+    }
     for (unsigned i = 0; i < 5; ++i) glDisable(kKdcGlCaps[i]);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, depth);
@@ -94,7 +100,14 @@ unsigned KdcPhotoLens(unsigned picture, unsigned depth, int width, int height)
     glUniform1f(focus, (float)(middle + view->focus / 100.0 * (scale > 0 ? 1.2 / scale : 0)));
     glUniform1f(strength, (float)(height * 0.028 * view->blur / 100));
     glBindVertexArray(vao);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    /* In bands, so that no single draw keeps a slow graphics card for long. */
+    enum { BANDS = 8 };
+    for (int i = 0; i < BANDS; ++i) {
+        const int from = height * i / BANDS, to = height * (i + 1) / BANDS;
+        glViewport(0, from, width, to - from);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glFlush();
+    }
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture((GLenum)unit);

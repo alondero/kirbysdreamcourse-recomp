@@ -439,6 +439,7 @@ static void Rail(Shapes *s, const double a[3], const double b[3])
     if (length < 1) return;
     for (unsigned k = 0; k < 3; ++k) along[k] /= length;
     const double flat = hypot(along[0], along[1]);
+    if (flat < 1e-6) return;                 /* upright: no floor to lie on */
     side[0] = -along[1] / flat; side[1] = along[0] / flat; side[2] = 0;
     top[0] = along[1] * side[2] - along[2] * side[1];
     top[1] = along[2] * side[0] - along[0] * side[2];

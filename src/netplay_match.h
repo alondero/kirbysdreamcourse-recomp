@@ -18,6 +18,7 @@ void KdcNetplayMatchInitialize(void);
 
 /* After every frame of a network match, also one played again after a rollback. */
 void KdcNetplayMatchFrame(void);
+uint32_t KdcNetplayMatchFrames(void);  /* since it began; goes back with a rollback */
 
 /* The part of a rollback snapshot and of the digest that the game's memory does not hold:
  * whether the agreed course is in use, a hash of the agreement and the number of frames. */

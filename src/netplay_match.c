@@ -309,6 +309,8 @@ void KdcNetplayMatchInitialize(void)
         }
 }
 
+uint32_t KdcNetplayMatchFrames(void) { return frame; }
+int KdcNetplaySeat(void) { return setup.slot; }
 void KdcNetplayMatchFrame(void) { KdcNetplayScriptFrame(++frame); }
 
 void KdcNetplayMatchWrite(uint32_t out[KDC_NETPLAY_MATCH_WORDS])

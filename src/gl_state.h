@@ -8,6 +8,7 @@
 
 typedef struct KdcGlState {
     GLint draw, read, vao, viewport[4], depth_func, blend[4];
+    GLint stencil_mask;
     GLboolean depth_mask, enabled[5];
 } KdcGlState;
 
@@ -25,6 +26,7 @@ static inline KdcGlState KdcGlSave(void)
     glGetIntegerv(GL_BLEND_DST_RGB, &s.blend[1]);
     glGetIntegerv(GL_BLEND_SRC_ALPHA, &s.blend[2]);
     glGetIntegerv(GL_BLEND_DST_ALPHA, &s.blend[3]);
+    glGetIntegerv(GL_STENCIL_WRITEMASK, &s.stencil_mask);
     glGetBooleanv(GL_DEPTH_WRITEMASK, &s.depth_mask);
     for (unsigned i = 0; i < 5; ++i) s.enabled[i] = glIsEnabled(kKdcGlCaps[i]);
     return s;
@@ -40,6 +42,7 @@ static inline void KdcGlRestore(const KdcGlState *s)
     glViewport(s->viewport[0], s->viewport[1], s->viewport[2], s->viewport[3]);
     glDepthFunc((GLenum)s->depth_func);
     glBlendFuncSeparate((GLenum)s->blend[0], (GLenum)s->blend[1], (GLenum)s->blend[2], (GLenum)s->blend[3]);
+    glStencilMask((GLuint)s->stencil_mask);
     glDepthMask(s->depth_mask);
     for (unsigned i = 0; i < 5; ++i)
         if (s->enabled[i]) glEnable(kKdcGlCaps[i]); else glDisable(kKdcGlCaps[i]);

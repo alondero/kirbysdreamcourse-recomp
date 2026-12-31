@@ -130,6 +130,8 @@ static bool Link(Program *program, const char *const *vertex, unsigned vertex_co
             char log[1024] = {0};
             glGetProgramInfoLog(program->id, sizeof(log), NULL, log);
             fprintf(stderr, "Course program: %s\n", log);
+            glDeleteProgram(program->id);
+            program->id = 0;
         }
     }
     if (vs) glDeleteShader(vs);
@@ -1055,13 +1057,14 @@ static void DrawBlended(const KdcOrbitGpuScene *scene)
 static void DrawHudMap(const KdcOrbitGpuScene *scene, const uint32_t *map, const uint8_t *shown,
                        int y0, int y1, int mode, bool blend)
 {
-    if (!map || y0 >= y1) return;
+    enum { ROWS = 240 };
+    if (!map || y0 < 0 || y0 >= y1 || y1 - y0 > ROWS) return;
     const int width = scene->width / scene->scale, rows = y1 - y0;
     Image *image = &hud_map[hud_next % 4], *shown_image = &hud_mask[hud_next % 4];
     ++hud_next;
-    Prepare(image, UNIT_HUD, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, width, 240, NULL, 0);
+    Prepare(image, UNIT_HUD, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, width, ROWS, NULL, 0);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, rows, GL_RED_INTEGER, GL_UNSIGNED_INT, map);
-    Prepare(shown_image, UNIT_HUD_MASK, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, width, 240, NULL, 0);
+    Prepare(shown_image, UNIT_HUD_MASK, GL_R8UI, GL_RED_INTEGER, GL_UNSIGNED_BYTE, width, ROWS, NULL, 0);
     if (shown) {
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, rows, GL_RED_INTEGER, GL_UNSIGNED_BYTE, shown);

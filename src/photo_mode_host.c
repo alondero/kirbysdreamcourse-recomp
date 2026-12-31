@@ -178,8 +178,9 @@ static bool Save(const uint32_t *pixels, int width, int height, int reduce)
         }
     }
     const time_t clock = time(NULL);
-    char stamp[32];
-    strftime(stamp, sizeof(stamp), "%Y-%m-%d-%H%M%S", localtime(&clock));
+    char stamp[32] = "photo";
+    const struct tm *local = localtime(&clock);
+    if (local) strftime(stamp, sizeof(stamp), "%Y-%m-%d-%H%M%S", local);
     snprintf(job->path, sizeof(job->path), "screenshots/kirby-%s.png", stamp);
     for (int i = 2; SDL_GetPathInfo(job->path, NULL) && i < 1000; ++i)
         snprintf(job->path, sizeof(job->path), "screenshots/kirby-%s-%d.png", stamp, i);

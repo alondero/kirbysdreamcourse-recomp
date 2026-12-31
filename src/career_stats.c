@@ -1,5 +1,6 @@
 /* The career statistics, without the game. docs/career-stats.md. */
 #include "career_stats.h"
+#include "replace_file.h"
 
 #include "decomp_shot_state.h"
 #include "pack_reader.h"
@@ -138,11 +139,8 @@ bool KdcStatsSave(const char *path, const KdcStats *stats)
     if (file && fclose(file)) good = false;
     free(text);
     /* Never a half-written file in the place of a good one. */
-#ifdef _WIN32
-    if (good) remove(path);
-#endif
-    if (good) good = !rename(fresh, path);
-    else if (file) remove(fresh);
+    if (good) good = KdcReplaceFile(fresh, path);
+    if (file && !good) remove(fresh);
     return good;
 }
 

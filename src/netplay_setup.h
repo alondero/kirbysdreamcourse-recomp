@@ -13,7 +13,7 @@
  * order, and every byte of them may be hostile. */
 
 enum {
-    KDC_SETUP_VERSION = 2,
+    KDC_SETUP_VERSION = 3,
     KDC_SETUP_PACKET_MAX = 1100,
     KDC_SETUP_CHUNK = 1024,
     /* The largest .kdccourse there is: eight holes on the whole canvas. That is 128 KiB of
@@ -72,7 +72,7 @@ typedef struct {
 
 typedef struct {
     bool heard, ready;
-    uint32_t sequence;
+    uint32_t sequence, ready_sequence;
     uint8_t character;
     uint8_t agreement[32];
 } KdcSetupPeer;

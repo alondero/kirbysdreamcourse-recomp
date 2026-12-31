@@ -167,7 +167,7 @@ void KdcDailyLogParse(const char *text, KdcDailyLog *log)
     while (*text) {
         int strokes, medal, tries;
         const int32_t day = KdcDailyParse(text);
-        if (day != INT32_MIN && sscanf(text + 10, "%4d %4d %4d", &strokes, &medal, &tries) == 3 &&
+        if (day != INT32_MIN && text[10] == ' ' && sscanf(text + 10, "%4d %4d %4d", &strokes, &medal, &tries) == 3 &&
             strokes >= 0 && strokes < 100 && medal >= 0 && medal <= 3 && tries >= 0) {
             KdcDailyResult *r = Entry(log, day);
             if (r) *r = (KdcDailyResult){day, strokes, strokes ? medal : 0, tries};

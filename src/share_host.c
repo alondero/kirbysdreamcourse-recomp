@@ -13,6 +13,7 @@
 #include "snes/snes.h"
 #include "window_screens.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,9 +52,12 @@ int KdcShareParseArgs(int *argc, char **argv)
         if (*argc != 4) { fputs("Usage: --share-decode CODE HOLE.kdchole\n", stderr); return -1; }
         const KdcShareResult result = KdcShareDecode(argv[2], strlen(argv[2]), hole, &size);
         if (result != KDC_SHARE_OK) { fprintf(stderr, "%s.\n", KdcShareProblem(result)); return -1; }
-        FILE *there = fopen(argv[3], "rb");
-        if (there) { fclose(there); fprintf(stderr, "%s exists already.\n", argv[3]); return -1; }
-        if (KdcEditorWriteFile(argv[3], hole, size)) return 1;
+        FILE *file = fopen(argv[3], "wbx");         /* never over another file */
+        if (!file && errno == EEXIST) { fprintf(stderr, "%s exists already.\n", argv[3]); return -1; }
+        bool ok = file && fwrite(hole, 1, size, file) == size;
+        if (file && fclose(file)) ok = false;
+        if (ok) return 1;
+        if (file) (void)remove(argv[3]);
         fprintf(stderr, "Could not write %s.\n", argv[3]);
         return -1;
     }

@@ -148,7 +148,7 @@ static const char kHwCourseFragment[] = KDC_GLSL(
                             (surfaceKind.y != 0 ? 16.0 - slant : slant));
         return vec2(64.0 * side + 16.0 + mod(a.x - 16.0, 32.0),
                     foot >= 0.0 ? 32.0 + min(foot, 15.0) : 8.0 + mod(a.y - 8.0, 16.0)) *
-               float(textureSize(wallArt, 0).x / 128);
+               (float(textureSize(wallArt, 0).x) / 128.0);
     }
     vec3 wallTexel(ivec2 at) {
         if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, textureSize(wallArt, 0)))) return plain;
@@ -396,7 +396,7 @@ static const char kHwPropVertex[] = KDC_GLSL(
         facing = turn * normal;
         world = at.xyz * vec3(45.254834, 45.254834, 18.475209);
         bright = paint.rgb;
-        slot = paint.a > 0.9 ? 8 : int(paint.a * 255.0 + 0.5);
+        slot = paint.a > 0.9 ? 8 : min(int(paint.a * 255.0 + 0.5), 7);
     }
 );
 
@@ -420,10 +420,11 @@ static const char kHwPropFragment[] = KDC_GLSL(
         return lit + (1.0 - lit) * lit * max(light - 1.0, vec3(0.0)) * 1.4;
     }
     void main() {
-        vec3 base = slot == 8 ? bright : colors[slot] * bright;
+        vec3 own_color = colors[min(slot, 7)];
+        vec3 base = slot == 8 ? bright : own_color * bright;
         if (kind == 1) {                         /* a glow, or with glow = 0 a shade */
             float strength = bright.r * opacity;
-            color = vec4(colors[slot] * strength, strength * (1.0 - glow));
+            color = vec4(own_color * strength, strength * (1.0 - glow));
             return;
         }
         vec3 n = normalize(round_ != 0 ? turn * own : facing);
@@ -464,9 +465,9 @@ static const char kHwPropFragment[] = KDC_GLSL(
         }
         vec3 lit = lift(body, light);
         vec3 glint = normalize(lamp + view);
-        float spot = pow(max(0.0, dot(n, glint)), 46.0) * 0.55 + pow(max(0.0, dot(n, glint)), 9.0) * 0.16;
+        float spot = pow(max(1e-6, dot(n, glint)), 46.0) * 0.55 + pow(max(1e-6, dot(n, glint)), 9.0) * 0.16;
         lit += (1.0 - lit) * spot * gloss * mix(0.25, 1.0, reaches);
-        float edge = pow(1.0 - toward, 3.2);
+        float edge = pow(max(1.0 - toward, 1e-6), 3.2);
         lit += (1.0 - lit) * edge * mix(0.22, 0.62, smoothstep(-0.4, 0.8, n.z)) * mix(vec3(1.0), above, 0.35) *
                (0.45 + 0.55 * gloss);
         lit = mix(lit, colors[5] + edge * 0.18, ink);

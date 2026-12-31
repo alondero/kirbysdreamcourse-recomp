@@ -8,6 +8,7 @@
 #include "hole_editor.h"
 #include "modern_hud.h"
 #include "practice.h"
+#include "replace_file.h"
 #include "replay.h"
 #include "snes/ppu.h"
 #include "snes/snes.h"
@@ -88,8 +89,7 @@ static void Kept(const char *path, unsigned strokes, bool own_rules)
     if (path && (last.best || !HasReplay(playing))) {
         char best[64];
         ReplayPath(playing, "", best, sizeof(best));
-        (void)remove(best);
-        if (rename(path, best)) fputs("Daily challenge: the recording could not be kept\n", stderr);
+        if (!KdcReplaceFile(path, best)) fputs("Daily challenge: the recording could not be kept\n", stderr);
     } else if (path) (void)remove(path);
     Save();
     fprintf(stderr, "Daily challenge: %u strokes, medal %d\n", strokes, medal);

@@ -64,15 +64,15 @@ static void Changed(void) { ++changes; }
 static void Save(void) { ++saves; CHECK(KdcSettingsSave(KdcSettingsSaved())); }
 
 static uint32_t now = 1000;
-static int width = 1280, height = 720;
+static int width = 1280, height = 720, room;   /* room: the safe part, 0 for all of it */
 static KdcUiPicture picture;
 
 static void Draw(void)
 {
     KdcUi ui;
     float blur, dim;
-    const KdcUiBox all = {0, 0, (float)width, (float)height};
-    KdcUiBegin(&ui, width, height, all, all, 1, now);
+    const KdcUiBox all = {0, 0, (float)width, (float)height}, safe = {0, 0, (float)width, (float)(room ? room : height)};
+    KdcUiBegin(&ui, width, height, safe, all, 1, now);
     KdcScreensDraw(&ui, &blur, &dim);
     CHECK(blur >= 0 && blur <= 1 && dim >= 0 && dim <= 1);
     (void)KdcUiEnd(&picture);
@@ -247,6 +247,32 @@ int main(void)
     CHECK(volume == 0);
     Point(start + bar, y, false, false);
     CHECK(volume == 0);
+    Press(KDC_UI_BACK);
+
+    /* The room for the menu shrinks while a slider is held, and the wheel scrolls it out of
+     * sight. It lets go of the value. */
+    Go(2, "Master volume");
+    Point(start + bar * 0.5f, y, true, true);
+    CHECK(volume == 50);
+    room = 360;
+    Draw();
+    for (int i = 0; i < 5; ++i) {
+        KdcUiInput in;
+        memset(&in, 0, sizeof(in));
+        in.milliseconds = now += 100;
+        in.pointer = in.down = true;
+        in.wheel = -1;
+        KdcScreensTick(&in);
+        Draw();
+        Point(start + bar, y, false, true);
+    }
+    CHECK(volume == 50 || volume == 100);  /* the first step can still see it */
+    volume = 50;
+    Point(start + bar, y, false, true);
+    CHECK(volume == 50);
+    room = 0;
+    Point(0, 0, false, false);
+    volume = 0;
     Press(KDC_UI_BACK);
 
     /* A frame in which nothing changes paints nothing. */

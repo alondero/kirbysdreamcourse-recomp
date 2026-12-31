@@ -1,6 +1,6 @@
 --- a/lib/recomp-net/include/recomp_net/session.h
 +++ b/lib/recomp-net/include/recomp_net/session.h
-@@ -523,6 +523,17 @@
+@@ -523,6 +523,19 @@
   * only let a stale set win a race against the current one.
   */
  int rnet_session_send_modset(RNetSession *s, const char *text);
@@ -10,7 +10,9 @@
 + * numbers, repeats and checks them. Every other peer gets each one.
 + */
 +#define RNET_GAME_DATA_MAX 1100u
++/* Waiting datagrams. A full queue loses its oldest, and one seat never fills it alone. */
 +#define RNET_GAME_QUEUE 32
++#define RNET_GAME_QUEUE_SEAT 24
 +/* 0 when sent, -1 when the session is not running or the size is wrong. */
 +int rnet_session_send_game(RNetSession *s, const void *data, size_t size);
 +/* The size of the oldest one, copied to `out`, or 0. `from` gets its seat. */
@@ -20,7 +22,15 @@
   * field. The session never links with it; a host can say why it stalled. */
 --- a/lib/recomp-net/src/protocol/rnet_protocol.c
 +++ b/lib/recomp-net/src/protocol/rnet_protocol.c
-@@ -612,6 +612,25 @@
+@@ -1,4 +1,7 @@
+ #include "rnet_protocol.h"
++#include "recomp_net/session.h"
++
++typedef char rnet_game_data_fits[RNET_GAME_DATA_MAX <= RNET_STATE_CHUNK_MAX ? 1 : -1];
+ 
+ #include <string.h>
+ 
+@@ -612,6 +615,25 @@
      return finish_packet(out, c, cap);
  }
  
@@ -28,7 +38,7 @@
 +                           rnet_u8 local_slot, const void *data, size_t size)
 +{
 +    rnet_u8 *c = out;
-+    if ((data == NULL) || (size == 0u) || (size > RNET_STATE_CHUNK_MAX) || (cap < 18u + size))
++    if ((data == NULL) || (size == 0u) || (size > RNET_GAME_DATA_MAX) || (cap < 18u + size))
 +    {
 +        return -1;
 +    }
@@ -46,7 +56,7 @@
  int rnet_proto_encode_rb_resolved(rnet_u8 *out, size_t cap, rnet_u32 magic, rnet_u32 session_id,
                                    rnet_u8 local_slot, rnet_u32 resolved_through)
  {
-@@ -975,6 +994,22 @@
+@@ -975,6 +997,22 @@
          out->modset_len = n;
          break;
      }
@@ -58,7 +68,7 @@
 +        out->local_slot = *c++;
 +        (void)*c++;
 +        out->game_size = read_u16(&c);
-+        if ((out->game_size == 0u) || (out->game_size > sizeof(out->state_chunk)) ||
++        if ((out->game_size == 0u) || (out->game_size > RNET_GAME_DATA_MAX) ||
 +            ((size_t)(end - c) != (size_t)out->game_size))
 +        {
 +            return -1;
@@ -103,12 +113,11 @@
      rnet_u32 sio_xfer_seq;
 --- a/lib/recomp-net/src/session/rnet_session.c
 +++ b/lib/recomp-net/src/session/rnet_session.c
-@@ -307,6 +307,15 @@
+@@ -307,6 +307,14 @@
      char modset_ack_reason[RNET_MAX_SLOTS][RNET_MODSET_REASON_MAX];
      rnet_u8 modset_ack_status[RNET_MAX_SLOTS];
      rnet_u32 modset_ack_pending; /* bit i = seat i's answer is waiting */
-+    /* Datagrams of the game (RNET_PKT_GAME), oldest first. A full queue drops
-+     * the newest: the game repeats what matters. */
++    /* Datagrams of the game (RNET_PKT_GAME), oldest first. */
 +    struct {
 +        rnet_u8 from;
 +        rnet_u16 size;
@@ -119,14 +128,36 @@
      /* RESOLVED is a watermark, so the queue holds at most one entry per
       * sender (the highest): with more than two seats the receiver must know
       * WHICH peer has resolved how far, not just that somebody has. */
-@@ -1222,6 +1231,16 @@
+@@ -1222,6 +1230,38 @@
              rb_ctrl_note_drop(s, "RB_POST");
          }
          break;
 +    case RNET_PKT_GAME:
-+        if ((pkt->local_slot != s->wire_slot) && (pkt->game_size <= RNET_GAME_DATA_MAX) &&
-+            (s->game_count < RNET_GAME_QUEUE))
++        if ((pkt->local_slot < RNET_MAX_SLOTS) && (pkt->local_slot != s->wire_slot) &&
++            (pkt->game_size <= RNET_GAME_DATA_MAX))
 +        {
++            int of_seat = 0, oldest = -1, i;
++            for (i = 0; i < s->game_count; i++)
++            {
++                if (s->game_q[(s->game_head + i) % RNET_GAME_QUEUE].from == pkt->local_slot)
++                {
++                    if (oldest < 0) oldest = i;
++                    of_seat++;
++                }
++            }
++            if (of_seat < RNET_GAME_QUEUE_SEAT)
++            {
++                oldest = s->game_count == RNET_GAME_QUEUE ? 0 : -1;
++            }
++            if (oldest >= 0)
++            {
++                for (i = oldest; i + 1 < s->game_count; i++)
++                {
++                    s->game_q[(s->game_head + i) % RNET_GAME_QUEUE] =
++                        s->game_q[(s->game_head + i + 1) % RNET_GAME_QUEUE];
++                }
++                s->game_count--;
++            }
 +            int at = (s->game_head + s->game_count++) % RNET_GAME_QUEUE;
 +            s->game_q[at].from = pkt->local_slot;
 +            s->game_q[at].size = pkt->game_size;
@@ -136,7 +167,7 @@
      case RNET_PKT_MODSET:
          if (pkt->local_slot != s->wire_slot)
          {
-@@ -5073,6 +5092,42 @@
+@@ -5073,6 +5113,42 @@
      return s->peer_wire_version_mismatch == 0xFFu ? -1 : (int)s->peer_wire_version_mismatch;
  }
  
@@ -376,7 +407,7 @@
  } SnesNetplayConfig;
  
  void snes_netplay_config_defaults(SnesNetplayConfig *cfg);
-@@ -110,6 +115,30 @@
+@@ -110,6 +115,31 @@
  void snes_netplay_set_sync_byte_hooks(SnesNetplayCaptureSyncBytes capture,
                                        SnesNetplayApplySyncBytes apply);
  
@@ -385,7 +416,8 @@
 + * or a character. `poll` runs with every admission attempt of a running
 + * session, also after it agreed, so that a peer that missed the last answer
 + * can still get one. No tick is admitted until it returns 1. -1 refuses the
-+ * match with the sentence `refusal` returns; `peer_gone` says that no answer
++ * match with the sentence `refusal` returns; once agreed, a match is not refused
++ * any more, and later results are ignored; `peer_gone` says that no answer
 + * will come any more. `start` runs once for each session; `room_host` is 1 for
 + * the player who opened the room, whichever seat that player took.
 + */

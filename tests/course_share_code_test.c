@@ -113,6 +113,9 @@ int main(int argc, char **argv)
     /* Damage. */
     length = ReadFile(argv[1], hole);
     letters = Round(hole, length);
+    /* A mention of another format before the code does not hide it. */
+    const int mention = snprintf(other, sizeof(other), "not KDC2-ABC but %s", code);
+    CHECK(KdcShareDecode(other, (size_t)mention, back, &size) == KDC_SHARE_OK && size == length && !memcmp(back, hole, length));
     CHECK(KdcShareDecode("", 0, back, &size) == KDC_SHARE_NO_CODE);
     CHECK(KdcShareDecode("KDC1", 4, back, &size) == KDC_SHARE_NO_CODE);
     CHECK(KdcShareDecode("KDC1-", 5, back, &size) == KDC_SHARE_CUT_SHORT);

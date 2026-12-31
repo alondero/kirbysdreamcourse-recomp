@@ -65,6 +65,9 @@ int main(int argc, char **argv)
     CHECK(!KdcDailyLogFormat(&log, text, 30));
     KdcDailyLogParse("nonsense\n2026-01-02 3 1 4\n2026-02-30 3 1 1\n2026-01-03 -3 1 1\n2026-01-04 3 9 1\n2026-01-01 0 3 2", &again);
     CHECK(again.count == 2 && !strcmp("ok", again.result[0].day == first ? "ok" : "") && !again.result[0].medal);
+    KdcDailyLogParse("2026-01-011 2 3\n2026-01-01", &again);
+    CHECK(again.count == 0);
+    KdcDailyLogParse("", &again);
     for (int i = 0; i < 1100; ++i) KdcDailyFinish(&again, first + i, 3, 1);
     CHECK(again.count == KDC_DAILY_HISTORY && KdcDailyStreak(&again, first + 1099) == 1000 && !KdcDailyTry(&again, first));
 

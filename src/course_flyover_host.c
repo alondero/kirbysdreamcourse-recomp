@@ -48,6 +48,14 @@ void KdcFlyoverCancel(void)
     state = RESTS;
 }
 
+void KdcFlyoverReset(void)
+{
+    KdcFlyoverCancel();
+    last_hole = ~0u;
+    held_at_start = swallowed = 0;
+    mouse_waits = false;
+}
+
 bool KdcFlyoverRunning(void) { return state != RESTS; }
 
 static bool Offered(const uint8_t *ram)

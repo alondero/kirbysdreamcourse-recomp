@@ -65,7 +65,8 @@ static bool Fetch(const char *url, size_t most, uint8_t **bytes, size_t *size, b
         if (SDL_GetIOStatus(stream) != SDL_IO_STATUS_NOT_READY) break;
         SDL_Delay(5);
     }
-    if (have > most) SDL_KillProcess(process, true);     /* a server that does not say its size */
+    /* A server that does not say its size, or nobody left to read what it sends. */
+    if (have > most || !stream || !all) SDL_KillProcess(process, true);
     int code = -1;
     const bool ended = SDL_WaitProcess(process, true, &code);
     SDL_DestroyProcess(process);
@@ -150,6 +151,7 @@ static bool Install(const KdcHubCourse *c, const Job *j)
     if (!ok) { snprintf(problem, sizeof(problem), "The course couldn't be saved. Check the free space"); return false; }
     if (!KdcCoursePackLoadIpsFile(path, error, sizeof(error))) {
         (void)remove(path);
+        if (Path(c->id, ".kdccourse", path, sizeof(path))) (void)remove(path);
         snprintf(problem, sizeof(problem), "%.150s", error);
         return false;
     }
@@ -157,7 +159,10 @@ static bool Install(const KdcHubCourse *c, const Job *j)
         KdcReplayData replay;
         ok = Path(c->id, ".kdcreplay", path, sizeof(path)) && KdcEditorWriteFile(path, j->bytes[1], j->size[1]);
         if (ok && KdcReplayLoadFile(path, &replay, error, sizeof(error)) == KDC_REPLAY_OK) KdcReplayDataFree(&replay);
-        else (void)remove(path);
+        else {
+            (void)remove(path);
+            fprintf(stderr, "Community courses: the proof of %s could not be used\n", c->id);
+        }
     }
     char configured[KDC_PACK_PATH_MAX];
     KdcCoursePackReadConfig(NULL, configured, sizeof(configured));

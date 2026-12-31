@@ -341,6 +341,8 @@ void GameSessionReset(void)
     KdcPracticeReset();
     KdcTransitionsReset();
     KdcReplaySessionReset();
+    KdcFlyoverReset();
+    KdcCareerSessionReset();
     KdcHoleRetryForget();
     KdcShotPreviewReset();
     KdcHapticsReset();
@@ -689,7 +691,10 @@ static void GameStateLoaded(uint32_t version)
         UsaStateLoaded();
     }
     RtlApplyExecutionState();
-    if (saved_beam_valid && KdcNetplayGated()) KdcNetplayMatchRestore(saved_match);
+    if (saved_beam_valid && KdcNetplayGated()) {
+        KdcNetplayMatchRestore(saved_match);
+        KdcCareerRolledBack();
+    }
 #ifdef KDC_EXPERIMENTAL_RASTER_STATE
     if (saved_beam_valid)
         ppu_rasterSnapshotRestore(&saved_raster);

@@ -189,7 +189,7 @@ void KdcSetupBegin(KdcNetplaySetup *s, int slot, bool host, const KdcSetupIdenti
     if (s->host == slot && slot >= 0) {
         s->offer = *offer;
         Clean(s->offer.name, (const uint8_t *)offer->name, sizeof(s->offer.name));
-        s->file = file;
+        s->file = offer->size <= KDC_SETUP_COURSE_MAX ? file : NULL;
         s->offered = s->course_ready = true;
         s->chunks = (offer->size + KDC_SETUP_CHUNK - 1) / KDC_SETUP_CHUNK;
     }
@@ -220,10 +220,17 @@ static bool ValidOffer(const KdcCourseOffer *o)
     }
 }
 
+/* Field by field: a copy may differ in the bytes between them. */
+static bool SameOffer(const KdcCourseOffer *a, const KdcCourseOffer *b)
+{
+    return a->kind == b->kind && a->extra == b->extra && a->course == b->course && a->size == b->size &&
+           !memcmp(a->sha256, b->sha256, sizeof(a->sha256)) && !memcmp(a->name, b->name, sizeof(a->name));
+}
+
 static void TakeOffer(KdcNetplaySetup *s, const KdcCourseOffer *offer)
 {
     if (s->offered) {
-        if (memcmp(&s->offer, offer, sizeof(*offer))) Refuse(s, KDC_REFUSE_PROTOCOL, false);
+        if (!SameOffer(&s->offer, offer)) Refuse(s, KDC_REFUSE_PROTOCOL, false);
         return;
     }
     if (!ValidOffer(offer)) {
@@ -367,14 +374,19 @@ void KdcSetupReceive(KdcNetplaySetup *s, int from, const uint8_t *data, size_t s
         break;
     case MSG_REQUEST: Request(s, data, size); break;
     case MSG_CHUNK: Chunk(s, data, size); break;
-    case MSG_READY:
-        if (size != 33) return;
+    case MSG_READY: {
+        if (size != 37) return;
+        /* A late copy must not bring back an agreement that a new choice replaced. */
+        const uint32_t sequence = Get(data + 33, 4);
+        if (s->peer[from].ready && (int32_t)(sequence - s->peer[from].ready_sequence) <= 0) return;
+        s->peer[from].ready_sequence = sequence;
         if (!s->settled) {
             s->peer[from].ready = true;
             memcpy(s->peer[from].agreement, data + 1, 32);
         }
         if (!(data[0] & READY_HEARD)) s->answer = true;
         break;
+    }
     default: break;            /* perhaps of a later version */
     }
 }
@@ -392,8 +404,9 @@ static void Ask(KdcNetplaySetup *s)
 
 static void SendReady(KdcNetplaySetup *s, const uint8_t agreement[32], bool heard)
 {
-    uint8_t body[33] = {heard ? READY_HEARD : 0};
+    uint8_t body[37] = {heard ? READY_HEARD : 0};
     memcpy(body + 1, agreement, 32);
+    (void)Put(body + 33, ++s->sequence, 4);
     Send(s, MSG_READY, body, sizeof(body));
     s->answer = false;
 }

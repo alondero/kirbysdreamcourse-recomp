@@ -32,6 +32,7 @@ void KdcFlyoverInitialize(void);
  * released. True while the mouse and the sticks must not aim either. */
 bool KdcFlyoverInputs(uint32_t *inputs);
 void KdcFlyoverCancel(void);
+void KdcFlyoverReset(void);            /* a new session: also what it knew and held back */
 /* Whether the status bar and the like are to stay away. */
 bool KdcFlyoverRunning(void);
 /* What lies over the picture: a fade from black, and which hole this is. */

@@ -1,6 +1,7 @@
 """Two real games play network matches against each other on this machine, through a proxy that
 delays, reorders and drops their packets."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -218,6 +219,10 @@ class NetplayLoopbackTest(NativeTest):
         host, guest = peers
         self.assertEqual((guest.directory / received).read_bytes(), made)
         self.assertFalse((host.directory / RECEIVED).exists())
+        # One hole each, though its end was played more than once; the winner is player 2's.
+        careers = [json.loads((peer.directory / 'stats.json').read_text()) for peer in peers]
+        self.assertEqual([career['holes'] for career in careers], [1, 1])
+        self.assertEqual([career['shots'] for career in careers], [1, 1])
         # Nothing among the guest's own courses, neither before nor after.
         self.assertEqual([name for name in guest.files() if name.endswith(('.kdccourse', '.ips'))],
                          [received.as_posix()])

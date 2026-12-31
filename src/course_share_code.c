@@ -225,14 +225,15 @@ KdcShareResult KdcShareDecode(const char *text, size_t length, uint8_t hole[KDC_
     static KdcHoleEditor probe;
     *size = 0;
     size_t at = 0;
+    bool newer = false;
     for (;; ++at) {
         int i = 0;
         while (i < MARK && at + (size_t)i < length && Upper(text[at + i]) == kMark[i]) ++i;
         if (i == MARK) break;
-        /* KDC2- and so on */
+        /* KDC2- and so on, unless one of ours follows */
         if (i == 3 && at + 4 < length && text[at + 3] >= '2' && text[at + 3] <= '9' && text[at + 4] == '-')
-            return KDC_SHARE_NEWER;
-        if (at >= length) return KDC_SHARE_NO_CODE;
+            newer = true;
+        if (at >= length) return newer ? KDC_SHARE_NEWER : KDC_SHARE_NO_CODE;
     }
     at += MARK;
     size_t bytes = 0;

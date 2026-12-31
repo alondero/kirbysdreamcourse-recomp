@@ -272,7 +272,7 @@ static void Words(Row r, char *text, size_t size)
 static void Draw(const KdcUi *ui)
 {
     const float u = ui->unit;
-    seen_height = ui->picture.h > 0 ? ui->picture.h : (float)ui->height;
+    seen_height = ui->picture.h > 0 ? ui->picture.h : ui->height > 0 ? (float)ui->height : 1;
     if (flashed) {
         const float t = (float)(uint32_t)(ui->milliseconds - flash_at) / 260;
         if (t >= 1) flashed = false;

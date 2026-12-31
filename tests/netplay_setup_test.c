@@ -190,6 +190,29 @@ static void Agreements(void)
     shuffle = false;
 }
 
+/* A READY from before the other player chose again arrives late, and over and over. */
+static void LateReady(void)
+{
+    const KdcCourseOffer stock = {.kind = KDC_COURSE_STOCK};
+    Start(&stock, NULL);
+    KdcNetplaySetup *s = &players[0].setup;
+    CHECK(!KdcSetupPoll(s, now, false));
+    uint8_t ready[5 + 37] = {'K', 'D', 'S', KDC_SETUP_VERSION, 4};
+    ready[6] = 0xaa;
+    ready[5 + 33] = 1;
+    KdcSetupReceive(s, 1, ready, sizeof(ready));
+    CHECK(s->peer[1].ready && s->peer[1].agreement[0] == 0xaa);
+    uint8_t newer[sizeof(ready)];
+    memcpy(newer, ready, sizeof(ready));
+    newer[6] = 0xbb;
+    newer[5 + 33] = 2;
+    KdcSetupReceive(s, 1, newer, sizeof(newer));
+    for (int i = 0; i < 3; ++i) KdcSetupReceive(s, 1, ready, sizeof(ready));
+    CHECK(s->peer[1].agreement[0] == 0xbb);
+    KdcSetupReceive(s, 1, newer, sizeof(newer) - 4);     /* without its number */
+    CHECK(s->peer[1].agreement[0] == 0xbb && !s->refusal);
+}
+
 static void Characters(void)
 {
     const KdcCourseOffer stock = {.kind = KDC_COURSE_STOCK};
@@ -504,6 +527,7 @@ int main(int argc, char **argv)
 {
     if (argc > 1) seed = (uint32_t)strtoul(argv[1], NULL, 10);
     Agreements();
+    LateReady();
     Characters();
     HostInTheSecondSeat();
     Names();

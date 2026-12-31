@@ -11,6 +11,7 @@
 #include "hole_editor.h"
 #include "kdc_config.h"
 #include "netplay.h"
+#include "netplay_match.h"
 #include "practice.h"
 #include "regional_scenes.h"
 #include "replay.h"
@@ -32,7 +33,31 @@ static bool loaded, saved_once_warned;
 static unsigned feats;
 static int feats_combo;
 /* A course in one go gives a course's record; so does a match its result. */
-static struct { bool going, match, cpu, net; int holes, total, course; char set[24], rules[24]; } run;
+typedef struct { bool going, match, cpu, net; int holes, total, course; char set[24], rules[24]; } Run;
+static Run run;
+
+/* A network match plays frames ahead of the other player's buttons, and again when they turn
+ * out different. So all of this goes back with it, and a result counts only once it is too old
+ * for that. */
+enum { MOMENTS = 64, SETTLED = 60 };   /* frames; a rollback reaches back 40 at most */
+typedef struct {
+    enum { RESULT_NONE, RESULT_HOLE, RESULT_MATCH } kind;
+    uint32_t at;
+    KdcStatsHole hole;
+    int strokes, result;
+    bool won, cpu, net;
+} Result;
+static Result waiting;
+static uint32_t counted;               /* the frame of the last result that counts, plus 1 */
+static struct {
+    bool valid;
+    uint32_t frame;
+    KdcStatsHole hole;
+    Run run;
+    unsigned feats;
+    int feats_combo;
+    Result waiting;
+} moments[MOMENTS];
 
 static const char *Path(void) { return "stats.json"; }
 
@@ -52,9 +77,12 @@ static void Save(void)
     KdcToast(KDC_TOAST_WARNING, "The statistics could not be saved.");
 }
 
+static int Seat(void) { return KdcNetplayGated() && KdcNetplaySeat() == 1; }
+
 /* Whether what happens now is the player's own doing. */
 static bool Counts(const uint8_t *ram)
 {
+    if (KdcNetplayGated() && KdcNetplaySeat() < 0) return false;     /* watching */
     return KdcUseUsEnhancements() && !KdcCpuPlanning() && !KdcReplayIsPlaying() && !KdcReadWord(ram, DEMO_MODE) &&
            !KdcReadWord(ram, LESSON) && !kdc_editor_playing && !KdcPracticeVisible() && KdcReadWord(ram, TWO_PLAYER) < 2;
 }
@@ -82,7 +110,7 @@ static void HoleLoaded(void)
     int course;
     feats = 0;
     feats_combo = 0;
-    KdcStatsHoleBegin(&hole, 0);
+    KdcStatsHoleBegin(&hole, Seat());
     Where(set, rules, &course);
     const int number = (int)(KdcReadWord(g_ram, HOLE) & 7);
     const bool follows = run.going && run.holes == number && run.course == course && run.match == Match() &&
@@ -98,23 +126,52 @@ static void HoleLoaded(void)
     snprintf(run.rules, sizeof(run.rules), "%s", rules);
 }
 
+static void Count(const Result *r)
+{
+    (void)KdcCareer();
+    if (r->kind == RESULT_HOLE) (void)KdcStatsHoleEnd(&stats, &r->hole, r->strokes, r->won);
+    else {
+        ++stats.versus;
+        if (r->cpu) ++*(r->result == 0 ? &stats.cpu_wins : r->result == 1 ? &stats.cpu_losses : &stats.cpu_ties);
+        if (r->net) ++*(r->result == 0 ? &stats.net_wins : r->result == 1 ? &stats.net_losses : &stats.net_ties);
+    }
+}
+
+/* Counts what waited, once: a rollback may bring it back after that. */
+static void CountWaiting(void)
+{
+    if (waiting.kind && waiting.at + 1 > counted) {
+        counted = waiting.at + 1;
+        Count(&waiting);
+        Save();
+    }
+    waiting.kind = RESULT_NONE;
+}
+
+static void Take(const Result *r)
+{
+    if (!KdcNetplayGated()) { Count(r); return; }
+    CountWaiting();                    /* results are many seconds apart */
+    waiting = *r;
+    waiting.at = KdcNetplayMatchFrames();
+}
+
 static void MatchOver(void)
 {
-    const int own = KdcReadWord(g_ram, TOTAL_SCORE), other = KdcReadWord(g_ram, TOTAL_SCORE_PLAYER_2);
-    const int result = own > other ? 0 : own < other ? 1 : 2;
-    ++stats.versus;
-    if (run.cpu) ++*(result == 0 ? &stats.cpu_wins : result == 1 ? &stats.cpu_losses : &stats.cpu_ties);
-    if (run.net) ++*(result == 0 ? &stats.net_wins : result == 1 ? &stats.net_losses : &stats.net_ties);
+    const int own = KdcReadWord(g_ram, TOTAL_SCORE + 2 * Seat()), other = KdcReadWord(g_ram, TOTAL_SCORE + 2 * !Seat());
+    Take(&(Result){.kind = RESULT_MATCH, .result = own > other ? 0 : own < other ? 1 : 2, .cpu = run.cpu, .net = run.net});
 }
 
 static void HoleFinished(void)
 {
     if (!hole.started) return;
     (void)KdcCareer();
-    const unsigned counter = KdcReadWord(g_ram, PLAYER_SHOT_NUMBER);
+    const unsigned counter = KdcReadWord(g_ram, PLAYER_SHOT_NUMBER + 2 * Seat());
     const int strokes = counter > 1 && counter < 99 ? (int)counter - 1 : (int)counter;
-    const bool won = KdcReadWord(g_ram, HOLE_WINNER) == 0;
-    feats = KdcStatsHoleEnd(&stats, &hole, strokes, won);
+    const bool won = KdcReadWord(g_ram, HOLE_WINNER) == Seat();
+    static KdcStats alone;             /* only for what was remarkable */
+    feats = KdcStatsHoleEnd(&alone, &hole, strokes, won);
+    Take(&(Result){.kind = RESULT_HOLE, .hole = hole, .strokes = strokes, .won = won});
     feats_combo = hole.best_combo;
     hole.started = false;
     ++run.holes;
@@ -140,7 +197,7 @@ static void HoleFinished(void)
             run.going = false;
         }
     }
-    Save();
+    if (!KdcNetplayGated()) Save();
 }
 
 static void Observe(struct CpuState *cpu, uint32_t pc)
@@ -154,7 +211,7 @@ static void Observe(struct CpuState *cpu, uint32_t pc)
     case KDC_SITE(KdcFlowCourseSelect):
         if (run.match && run.going && run.holes == 8) {
             MatchOver();
-            Save();
+            if (!KdcNetplayGated()) Save();
         }
         run.going = false;
         hole.started = false;
@@ -174,13 +231,49 @@ void KdcCareerInitialize(void)
         }
 }
 
-void KdcCareerFrame(const uint8_t *ram)
+static void Follow(const uint8_t *ram)
 {
     if (!hole.started || !g_snes || !Counts(ram)) return;
     static KdcHudSnapshot now;
     const Ppu *ppu = g_snes->ppu;
     KdcHudCapture(ram, KdcIsCourse(ppu) && !PPU_forcedBlank(ppu), KDC_NATIVE_STATUS, 15, &now);
     KdcStatsHoleFrame(&hole, &now);
+}
+
+void KdcCareerFrame(const uint8_t *ram)
+{
+    Follow(ram);
+    if (!KdcNetplayGated()) return;
+    const uint32_t now = KdcNetplayMatchFrames();
+    if (waiting.kind && now >= waiting.at + SETTLED) CountWaiting();
+    const unsigned i = now % MOMENTS;
+    moments[i].valid = true;
+    moments[i].frame = now;
+    moments[i].hole = hole;
+    moments[i].run = run;
+    moments[i].feats = feats;
+    moments[i].feats_combo = feats_combo;
+    moments[i].waiting = waiting;
+}
+
+void KdcCareerRolledBack(void)
+{
+    const uint32_t frame = KdcNetplayMatchFrames();
+    const unsigned i = frame % MOMENTS;
+    if (!moments[i].valid || moments[i].frame != frame) return;
+    hole = moments[i].hole;
+    run = moments[i].run;
+    feats = moments[i].feats;
+    feats_combo = moments[i].feats_combo;
+    waiting = moments[i].waiting;
+}
+
+void KdcCareerSessionReset(void)
+{
+    CountWaiting();
+    counted = 0;
+    memset(moments, 0, sizeof(moments));
+    KdcCareerStateLoaded();
 }
 
 /* Another moment of the game: what led here is not known, so it does not count. */

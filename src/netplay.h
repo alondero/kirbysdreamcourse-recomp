@@ -20,6 +20,9 @@ int KdcNetplayReady(char *reason, size_t reason_cap);
  * gameplay loop returns to the launcher or process shutdown. */
 void KdcNetplayShutdown(void);
 
+/* The seat of this side in a match: 0, 1, or -1 for a spectator. */
+int KdcNetplaySeat(void);
+
 /* The characters of the match, for the rules (casual_rules.c). Kirby until agreed. */
 unsigned KdcNetplayCharacter(unsigned player);
 
