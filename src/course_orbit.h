@@ -42,8 +42,9 @@ struct KdcCourseEffects;
 void KdcOrbitConfigureEffects(const struct KdcCourseEffects *effects);
 /* Once after every live simulated frame, before KdcOrbitCapture. */
 void KdcOrbitStepEffects(void);
-/* The viewing depth of the ball in the last composed frame, for a display shader's focus. */
-double KdcOrbitFocusDepth(void);
+/* For a display shader: the viewing depth of the player's ball in the last composed frame, and
+ * the factor that makes half a picture's height of level ground, in the original view, 1. */
+void KdcOrbitFocus(double *depth, double *scale);
 
 /* Shake the presented course: `shake` tells by how many native pixels, `ahead` frames after
  * the last one (zero or less). The interface stays still. NULL for none. */

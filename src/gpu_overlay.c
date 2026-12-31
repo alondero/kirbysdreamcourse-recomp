@@ -40,6 +40,20 @@ static bool Init(void)
     return true;
 }
 
+unsigned KdcGpuFlatDepth(void)
+{
+    static unsigned texture;
+    if (!texture) {
+        const float interface = 3.0e38f;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 1, 1, 0, GL_RED, GL_FLOAT, &interface);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
+    return texture;
+}
+
 int KdcGpuOverlay(unsigned texture, unsigned depth, int frame_width, int frame_height,
                   const uint32_t *pixels, int x, int y, int w, int h, uint64_t revision)
 {

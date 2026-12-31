@@ -201,6 +201,8 @@ def main():
     parser.add_argument('--backend', choices=['auto', 'software', 'direct3d11', 'opengl'],
                         default='auto', help='Pin [Graphics] Renderer; unavailable drivers fail')
     parser.add_argument('--window-size', default='1536x896', help='Fixed output window size')
+    parser.add_argument('--shader', help='A preset of assets/shaders, e.g. toy-tilt-shift')
+    parser.add_argument('--preset', choices=('classic', 'modern'), help='Play with a settings preset')
     parser.add_argument('--orbit-profile', action='store_true',
                         help='Diagnostic replay with KDC_ORBIT_PROFILE=1; keep separate from timings')
     parser.add_argument('--ribbon', action='store_true',
@@ -226,6 +228,8 @@ def main():
         parser.error('Accelerated backends require --display')
     if (args.gpu_hd or args.gpu_orbit) and args.backend != 'opengl':
         parser.error('--gpu-hd and --gpu-orbit require --backend opengl')
+    if args.shader and args.backend != 'opengl':
+        parser.error('--shader requires --backend opengl')
     if args.gpu_orbit and args.scenario != 'orbit':
         parser.error('--gpu-orbit requires --scenario orbit')
     if args.verify_presents and (not args.baseline or args.no_captures):
@@ -282,6 +286,7 @@ def main():
                 '[Graphics]\nNewRenderer=1\nNoSpriteLimits=0\n'
                 f'Widescreen={int(not args.native_width)}\nWindowSize={args.window_size}\n'
                 f'Renderer={args.backend}\nVSync=0\n'
+                f'{f"Shader=assets/shaders/{args.shader}.glslp" if args.shader else ""}\n'
                 '[Sound]\nEnableAudio=0\n[Controller]\nSourceP1=0\nSourceP2=0\n'
                 '[GamepadMap]\nEnableGamepad1=false\nEnableGamepad2=false\n')
             env = {k: v for k, v in os.environ.items()
@@ -301,7 +306,11 @@ def main():
                     'trajectory_ribbon = on\ntrue_physics_preview = on\n')
             if args.orbit_profile or args.ribbon:
                 env['KDC_ORBIT_PROFILE'] = '1'
+            if args.shader:
+                shutil.copytree(executable.parent / 'assets/shaders', case / 'assets/shaders')
             command = [str(host), '--no-launcher', '--rom', str(rom), '--dev-hole', args.hole]
+            if args.preset:
+                command += ['--preset', args.preset]
             if scenario['script']:
                 (case / 'shot.script').write_text(scenario['script'])
                 command += ['--script', str(case / 'shot.script')]
@@ -335,6 +344,8 @@ def main():
             log = (case / 'run.log').read_text()
             if args.gpu_hd and name == 'candidate' and hd and 'GPU HD composition active' not in log:
                 raise AssertionError(f'{case}: GPU HD compositor did not present a frame')
+            if args.gpu_orbit and name == 'candidate' and 'using CPU rasterization' in log:
+                raise AssertionError(f'{case}: the GPU orbit compositor fell back to the CPU')
             if args.ribbon:
                 check_ribbon(case, log)
             if args.gpu_orbit and name == 'candidate' and hd and 'GPU orbit composition active' not in log:

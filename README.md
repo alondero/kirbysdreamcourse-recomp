@@ -307,11 +307,11 @@ The launcher includes:
 1:1 square frame). It does not show more of the course; **Mods → Widescreen**
 does, and keeps the chosen pixel shape.
 
-On Windows and Linux, **Shader** offers the bundled **CRT Soft**, **LCD Grid**,
-**Sharp** and **Warm Composite** presentation presets plus player-supplied
+On Windows and Linux, **Shader** offers the bundled **Diorama Crisp**, **Toy Tilt
+Shift**, **CRT Soft**, **LCD Grid**, **Sharp** and **Warm Composite** presets plus player-supplied
 `.glsl` / `.glslp` files. They require the OpenGL presenter and are
 presentation-only. See [display shaders](docs/display-shaders.md) for custom
-presets, fallback behavior and the current software-HD performance caveat.
+presets and what a preset may read.
 
 Changes persist in `config.ini` and `keybinds.ini` beside the executable (or
 inside a `--data` folder when one is selected), and the launcher remembers

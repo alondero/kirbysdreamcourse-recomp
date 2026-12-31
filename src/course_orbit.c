@@ -81,7 +81,7 @@ static bool can_center, centered;
 static double centering;
 static KdcCourseEffects effects;
 static unsigned effect_frame;
-static double focus_depth;
+static double focus_depth, focus_scale;
 static uint32_t trail_colors[2] = {0xffff8cc8, 0xffffd84a};
 
 void KdcOrbitConfigure(bool enabled, bool controls)
@@ -125,7 +125,11 @@ void KdcOrbitConfigureEffects(const KdcCourseEffects *wanted)
     if (AlwaysComposes() != composed_before) KdcOrbitReset();
 }
 
-double KdcOrbitFocusDepth(void) { return focus_depth; }
+void KdcOrbitFocus(double *depth, double *scale)
+{
+    *depth = focus_depth;
+    *scale = focus_scale;
+}
 
 void KdcOrbitConfigureCentering(bool possible, bool now)
 {
@@ -3348,6 +3352,7 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
     AddEffects(&render, alpha, &scene, bodies);
     focus_depth = KdcCameraProject(&render.camera, render.camera.target_x, render.camera.target_y,
                                    render.camera.target_z, render.width, render.height).depth;
+    focus_scale = render.camera.zoom / render.height;
     const double prepared = Milliseconds();
     const unsigned tex = gpu_orbit_compose(&scene);
     if (!tex) return 0;

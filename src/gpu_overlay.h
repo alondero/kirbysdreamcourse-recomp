@@ -10,6 +10,8 @@
  * what the picture covers then counts as interface. Returns whether it was drawn. */
 int KdcGpuOverlay(unsigned texture, unsigned depth, int frame_width, int frame_height,
                   const uint32_t *pixels, int x, int y, int w, int h, uint64_t revision);
+/* A 1x1 depth texture that says "all of it is interface". */
+unsigned KdcGpuFlatDepth(void);
 /* The frame's pixels, for a still. */
 int KdcGpuRead(unsigned texture, int width, int height, uint32_t *pixels);
 

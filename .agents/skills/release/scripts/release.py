@@ -22,8 +22,14 @@ PRIVATE_SUFFIXES = {".sfc", ".smc", ".fig", ".bin", ".sav", ".srm", ".state",
                     ".exe", ".dll", ".pdb", ".wav", ".pcm", ".log"}
 NOTICES = {"LICENSE", "LICENSE.snesrecomp", "LICENSE.SDL3.txt", "THIRD_PARTY_ATTRIBUTION.md"}
 SHADER_PRESET_NAMES = ("crt-soft", "lcd-grid", "sharp", "warm-composite")
+# This game's own presets and the passes they share.
+OWN_SHADER_PRESETS = ("diorama-crisp", "toy-tilt-shift")
+OWN_SHADER_PASSES = ("diorama-bright", "diorama-blur-h", "diorama-blur-v", "diorama-crisp",
+                     "tilt-focus", "tilt-gather", "tilt-smooth", "toy-tilt-shift")
 SHADER_PRESET_FILES = {
     "assets/shaders/README.md",
+    *(f"assets/shaders/{name}.glslp" for name in OWN_SHADER_PRESETS),
+    *(f"assets/shaders/_passes/{name}-pass.glsl" for name in OWN_SHADER_PASSES),
     *(f"assets/shaders/{name}.glslp" for name in SHADER_PRESET_NAMES),
     *(f"assets/shaders/_passes/{name}-pass.glsl" for name in SHADER_PRESET_NAMES),
 }

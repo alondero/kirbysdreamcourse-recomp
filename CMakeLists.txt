@@ -345,6 +345,14 @@ if(NOT ANDROID)
     snesrecomp_target_shader_presets(KirbyDreamCourseRecomp)
 endif()
 if(NOT ANDROID)
+    # This game's own presets go into the same catalog: docs/display-shaders.md.
+    file(GLOB_RECURSE KDC_SHADER_PRESETS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/*")
+    set_property(TARGET KirbyDreamCourseRecomp APPEND PROPERTY LINK_DEPENDS ${KDC_SHADER_PRESETS})
+    add_custom_command(TARGET KirbyDreamCourseRecomp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders"
+            "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/assets/shaders" VERBATIM)
+endif()
+if(NOT ANDROID)
     target_sources(KirbyDreamCourseRecomp PRIVATE src/hd_gpu.c src/course_orbit_gpu.c src/gpu_overlay.c)
     add_executable(kdc_hd_gpu_fixture EXCLUDE_FROM_ALL tests/hd_tiles_test.c src/hd_gpu.c
         "${SNESRECOMP_ROOT}/runner/src/snes/ws_shadow.c"
@@ -362,7 +370,10 @@ if(NOT ANDROID)
     add_executable(kdc_diorama_gpu_fixture EXCLUDE_FROM_ALL tests/diorama_gpu_test.c
         src/course_camera.c src/course_orbit_gpu.c src/course_lighting.c src/course_skybox.c
         src/course_particles.c src/course_trails.c src/course_trajectory.c src/course_geometry.c)
-    foreach(fixture IN ITEMS kdc_hd_gpu_fixture kdc_orbit_gpu_fixture kdc_diorama_gpu_fixture)
+    add_executable(kdc_shader_gpu_fixture EXCLUDE_FROM_ALL tests/shader_presets_gpu_test.c
+        "${SNESRECOMP_ROOT}/runner/src/util.c")
+    snesrecomp_target_glsl_shader(kdc_shader_gpu_fixture)
+    foreach(fixture IN ITEMS kdc_hd_gpu_fixture kdc_orbit_gpu_fixture kdc_diorama_gpu_fixture kdc_shader_gpu_fixture)
         target_sources(${fixture} PRIVATE "${SNESRECOMP_ROOT}/third_party/gl_core/gl_core_3_1.c")
         target_include_directories(${fixture} PRIVATE src
             "${SNESRECOMP_ROOT}/runner/src" "${SNESRECOMP_ROOT}/third_party/gl_core")

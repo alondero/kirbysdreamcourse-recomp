@@ -30,7 +30,7 @@ extern int snes_frame_counter;
 #define SKY_BLUE 0xff6fb8ff
 #define VIOLET 0xffb58cff
 
-static bool enabled;
+static bool enabled, wants_depth;
 static bool waiting, leaving;      /* for the ball to leave after the stroke */
 static float launch;
 static uint8_t launch_seat;
@@ -174,11 +174,12 @@ void KdcGameEffectsInitialize(void) { KdcHapticsSetObserver(Happened); }
 bool KdcGameEffectsAny(void)
 {
     const KdcSettings *s = KdcSettingsCurrent();
-    return s->lighting || s->contact_shadows || s->sky || s->particles || s->trail;
+    return s->lighting || s->contact_shadows || s->sky || s->particles || s->trail || wants_depth;
 }
 
-void KdcGameEffectsConfigure(void)
+void KdcGameEffectsConfigure(bool depth)
 {
+    wants_depth = depth;
     const KdcSettings *settings = KdcSettingsCurrent();
     enabled = settings->particles != 0;
     if (!enabled) waiting = false;
@@ -188,6 +189,7 @@ void KdcGameEffectsConfigure(void)
         .sky = settings->sky,
         .particles = enabled,
         .trail = settings->trail,
+        .depth = depth,
     });
 }
 

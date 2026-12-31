@@ -5,8 +5,8 @@
 
 /* Which particles the game's events make: docs/diorama.md. */
 void KdcGameEffectsInitialize(void);
-/* Before a live frame: takes the settings. */
-void KdcGameEffectsConfigure(void);
+/* Before a live frame: takes the settings. `depth`: a display shader reads the course's depth. */
+void KdcGameEffectsConfigure(bool depth);
 /* Something of docs/diorama.md is on, so the course is always composed here. */
 bool KdcGameEffectsAny(void);
 /* After a live frame, before the view is captured. */

@@ -77,7 +77,7 @@ class NativeTest(unittest.TestCase):
                                 text=True, errors='replace', cwd=ROOT, timeout=300, **options)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         output = result.stdout + result.stderr      # xvfb-run makes one of the two
-        self.assertNotRegex(output, r'(?i)shader:|program:|shader compile|link failed|warning')
+        self.assertNotRegex(output, r'(?i)shader:|program:|while (compiling|linking)|expecting|unknown key|warning')
         return output
 
     def usa_rom(self):

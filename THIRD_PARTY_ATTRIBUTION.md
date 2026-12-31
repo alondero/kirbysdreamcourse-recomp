@@ -37,6 +37,9 @@ and are public domain / CC0-1.0; each pass retains that notice. The
 staged `assets/shaders/README.md` is the license/attribution notice for the
 catalog. These presentation shaders contain no Kirby game assets.
 
+**Diorama Crisp** and **Toy Tilt Shift**, in this repository's `assets/shaders/`, were
+written for this project and are public domain / CC0-1.0 as well.
+
 ## Online multiplayer networking
 
 Kirby links [recomp-net](https://github.com/RetroPortingToolKit/recomp-net) at

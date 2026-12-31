@@ -51,6 +51,7 @@
 #ifndef __ANDROID__
 #include "hd_gpu.h"
 #include "gpu_overlay.h"
+#include "desktop/opengl.h"
 #include "snes/ppu_hd_gpu.h"
 #include "course_orbit_raster.h"
 #endif
@@ -339,6 +340,10 @@ static void OnRomLoaded(const uint8_t *rom, size_t size)
     }
 }
 
+#ifndef __ANDROID__
+static int OrbitGpuEnabled(void);
+#endif
+
 static void BeforePresentationFrame(void)
 {
     if (!KdcUseUsEnhancements()) return;
@@ -361,7 +366,12 @@ static void BeforePresentationFrame(void)
     const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
     KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
     KdcGameHapticsConfigure();
-    KdcGameEffectsConfigure();
+    bool depth = false;
+#ifndef __ANDROID__
+    depth = g_config.output_method == kOutputMethod_OpenGL && KdcHdScale() > 1 && OrbitGpuEnabled() &&
+            snesrecomp_opengl_shader_uses_depth();
+#endif
+    KdcGameEffectsConfigure(depth);
     KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
     const bool orbit = KdcOrbitEnabled();
     KdcOrbitConfigureCamera(orbit ? KdcOrbitFieldOfView(KdcSettingsCurrent()->camera_perspective) : 0,
@@ -373,10 +383,6 @@ static void BeforePresentationFrame(void)
     else KdcOrbitReset();
 }
 
-#ifndef __ANDROID__
-static int OrbitGpuEnabled(void);
-#endif
-
 static void CapturePresentation(const uint8_t *field, unsigned frame)
 {
     (void)field;
@@ -386,7 +392,7 @@ static void CapturePresentation(const uint8_t *field, unsigned frame)
         bool cpu_depth = true;
 #ifndef __ANDROID__
         cpu_depth = g_config.output_method != kOutputMethod_OpenGL ||
-            (g_config.shader && *g_config.shader) || !OrbitGpuEnabled();
+            !OrbitGpuEnabled();
 #endif
         KdcOrbitPrewarm(width, height, cpu_depth);
         KdcGameEffectsFrameEnd();
@@ -519,12 +525,21 @@ static unsigned DrawGpuHdFrame(const uint8_t *field, int width, int height,
                                double alpha, unsigned scale)
 {
     if (!OrbitGpuEnabled() || snes_frame_counter < orbit_gpu_from || KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD) return 0;
-    return GpuOverlays(KdcOrbitDrawHdGpu(field, width, height, alpha, scale), 0, width, height, alpha, scale);
+    unsigned texture = KdcOrbitDrawHdGpu(field, width, height, alpha, scale), depth = 0;
+    if (texture && snesrecomp_opengl_shader_uses_depth()) {
+        double focus, across;
+        KdcOrbitFocus(&focus, &across);
+        depth = KdcOrbitGlDepth();
+        snesrecomp_opengl_set_scene_depth(depth, (float)focus, (float)across);
+    }
+    return GpuOverlays(texture, depth, width, height, alpha, scale);
 }
 
 static unsigned DrawGpuHd(const struct PpuHdGpuFrame *frame, const uint8_t *native, const uint32_t *cpu)
 {
     const unsigned width = frame->width, height = frame->height, scale = frame->scale;
+    /* A flat picture, menus above all: nothing in it is out of focus. */
+    if (snesrecomp_opengl_shader_uses_depth()) snesrecomp_opengl_set_scene_depth(KdcGpuFlatDepth(), 0, 1);
     return GpuOverlays(KdcHdGpuDraw(frame, native, cpu), 0, (int)width, (int)height, 1, scale);
 }
 #endif

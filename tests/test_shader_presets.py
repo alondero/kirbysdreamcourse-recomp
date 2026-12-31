@@ -30,8 +30,9 @@ class ShaderDocumentationTests(unittest.TestCase):
         note = (ROOT / "docs" / "display-shaders.md").read_text(encoding="utf-8")
         for text in ("CRT Soft", "LCD Grid", "Sharp", "Warm Composite",
                      "assets/shaders", "_passes", ".glsl", ".glslp",
+                     "Diorama Crisp", "Toy Tilt Shift", "DepthTexture", "FocusDepth",
                      "OpenGL", "SDL", "software", "Android",
-                     "GPU-composed", "software HD"):
+                     "software HD"):
             self.assertIn(text, note)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("docs/display-shaders.md", readme)
@@ -55,6 +56,9 @@ class ShaderReleaseTests(unittest.TestCase):
         for preset in PRESETS:
             expected.add(f"assets/shaders/{preset}.glslp")
             expected.add(f"assets/shaders/_passes/{preset}-pass.glsl")
+        own = ROOT / "assets" / "shaders"
+        expected |= {f"assets/shaders/{path.relative_to(own).as_posix()}"
+                     for path in own.rglob("*") if path.is_file()}
         self.assertEqual(release.SHADER_PRESET_FILES, expected)
         script = helper.read_text(encoding="utf-8")
         self.assertIn("Missing Windows shader presets", script)
