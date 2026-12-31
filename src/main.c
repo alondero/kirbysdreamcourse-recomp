@@ -473,6 +473,40 @@ static int DrawHdFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
 }
 
 #ifndef __ANDROID__
+/* The course renderers of the GPU, the preferred one first: the GPU's own rasterizer, and exact
+ * double precision for graphics cards that have it. KDC_ORBIT_RENDERER=hw or fp64 allows only one. */
+static const struct OrbitRenderer {
+    const char *name;
+    void (*prewarm)(int width, int height);
+    KdcOrbitGpuBeginFn *begin;
+    KdcOrbitGpuComposeFn *compose;
+    unsigned (*depth)(void);
+} kOrbitRenderers[] = {
+    {"hw", KdcOrbitHwPrewarm, KdcOrbitHwBegin, KdcOrbitHwCompose, KdcOrbitHwDepth},
+    {"fp64", KdcOrbitGlPrewarm, KdcOrbitGlBegin, KdcOrbitGlCompose, KdcOrbitGlDepth},
+}, *orbit_renderer;
+
+static const KdcOrbitGpuAtlas *OrbitGpuBegin(void)
+{
+    if (orbit_renderer) return orbit_renderer->begin();
+    const char *only = getenv("KDC_ORBIT_RENDERER");
+    for (unsigned i = 0; i < sizeof(kOrbitRenderers) / sizeof(kOrbitRenderers[0]); ++i) {
+        if (only && *only && strcmp(only, kOrbitRenderers[i].name)) continue;
+        const KdcOrbitGpuAtlas *atlas = kOrbitRenderers[i].begin();
+        if (atlas) {
+            orbit_renderer = &kOrbitRenderers[i];
+            return atlas;
+        }
+    }
+    return NULL;
+}
+
+static unsigned OrbitGpuCompose(const KdcOrbitGpuScene *scene)
+{
+    KdcOrbitHwSetSamples(KdcSettingsCurrent()->smooth_edges);
+    return orbit_renderer->compose(scene);
+}
+
 /* KDC_ORBIT_GPU: 0 never; a number above 1 from that frame on, for tests on a slow GPU. */
 static int orbit_gpu_from;
 static int OrbitGpuEnabled(void)
@@ -482,7 +516,7 @@ static int OrbitGpuEnabled(void)
         const char *orbit = getenv("KDC_ORBIT_GPU");
         orbit_gpu = !orbit || strcmp(orbit, "0") != 0;
         orbit_gpu_from = orbit && orbit_gpu ? atoi(orbit) : 0;
-        if (orbit_gpu) KdcOrbitSetGpuCompositor(KdcOrbitGlBegin, KdcOrbitGlCompose);
+        if (orbit_gpu) KdcOrbitSetGpuCompositor(OrbitGpuBegin, OrbitGpuCompose);
     }
     return orbit_gpu;
 }
@@ -537,7 +571,9 @@ static struct PpuHdGpuFrame *BeginGpuHd(unsigned width, unsigned height, unsigne
     if (normal_gpu < 0) {
         const char *normal = getenv("KDC_HD_GPU");
         normal_gpu = !normal || strcmp(normal, "0") != 0;
-        if (OrbitGpuEnabled()) KdcOrbitGlPrewarm((int)(width * scale), (int)(height * scale));
+        KdcOrbitHwSetSamples(KdcSettingsCurrent()->smooth_edges);
+        if (OrbitGpuEnabled() && OrbitGpuBegin())
+            orbit_renderer->prewarm((int)(width * scale), (int)(height * scale));
     }
     if (!normal_gpu || KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD) return NULL;
     return KdcHdGpuBegin(width, height, scale);
@@ -551,7 +587,7 @@ static unsigned DrawGpuHdFrame(const uint8_t *field, int width, int height,
     if (texture && snesrecomp_opengl_shader_uses_depth()) {
         double focus, across;
         KdcOrbitFocus(&focus, &across);
-        depth = KdcOrbitGlDepth();
+        depth = orbit_renderer->depth();
         snesrecomp_opengl_set_scene_depth(depth, (float)focus, (float)across);
     }
     return GpuOverlays(texture, depth, width, height, alpha, scale);

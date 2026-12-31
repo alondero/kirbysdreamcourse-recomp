@@ -42,6 +42,7 @@ static const struct { const char *id, *group; } expected[] = {
     {"sky", "Course look"},
     {"particles", "Course look"},
     {"ball-trail", "Course look"},
+    {"smooth-edges", "Course look"},
     {"player-colors", "Players"},
     {"characters", "Players"},
     {"modern-aim", "Controls and feel"},

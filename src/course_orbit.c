@@ -653,6 +653,8 @@ static struct Mesh {
     double (*walls)[2];
     unsigned *color_cell; /* Whose centre gives a cell its plain colour. */
     unsigned wall_count;
+    KdcOrbitVertex *vertices;    /* the same triangles for the GPU */
+    uint64_t revision;
     Face *faces;
     uint32_t *band_faces;
     unsigned band_capacity;
@@ -691,6 +693,12 @@ static double DepthTolerance(const MeshVertex *a, const MeshVertex *b, const Mes
     return fmin(20, fmax(kOwnerDepthTolerance, 0.75 * slope));
 }
 
+static unsigned FaceTexture(int kind)
+{
+    return kind == kMeshTop ? kKdcOrbitTextureTop :
+        kind == kMeshWallArt ? kKdcOrbitTextureWall : kKdcOrbitTextureWallBack;
+}
+
 static bool MeshPush(MeshVertex a, MeshVertex b, MeshVertex c, unsigned cell, int kind, unsigned side)
 {
     /* Equal-height neighbours give walls of no height. */
@@ -713,11 +721,28 @@ static bool MeshPush(MeshVertex a, MeshVertex b, MeshVertex c, unsigned cell, in
         Face *faces = realloc(mesh.faces, 2 * capacity * sizeof(*faces)); /* clipped in two */
         if (!faces) return false;
         mesh.faces = faces;
+        KdcOrbitVertex *grown = realloc(mesh.vertices, 3 * capacity * sizeof(*grown));
+        if (!grown) return false;
+        mesh.vertices = grown;
         mesh.capacity = capacity;
     }
-    mesh.triangles[mesh.count++] = (MeshTriangle){
+    const MeshTriangle *made = &mesh.triangles[mesh.count];
+    mesh.triangles[mesh.count] = (MeshTriangle){
         {a, b, c}, cell, kind, side, DepthTolerance(&a, &b, &c),
         {(float)(normal[0] / size), (float)(normal[1] / size), (float)(normal[2] / size)}};
+    for (unsigned i = 0; i < 3; ++i) {
+        const MeshVertex *v = &made->vertex[i];
+        KdcOrbitVertex *out = &mesh.vertices[3 * mesh.count + i];
+        *out = (KdcOrbitVertex){
+            .x = (float)v->x, .y = (float)v->y, .z = (float)v->z, .u = (float)v->u, .v = (float)v->v,
+            .source_depth = (float)v->source_depth, .wall_bottom = (float)v->wall_bottom,
+            .tolerance = (float)made->depth_tolerance,
+            .cell = (uint16_t)(kind == kMeshTop ? cell : KDC_ORBIT_WALL_COLOR),
+            .texture_mode = (uint8_t)FaceTexture(kind), .wall_side = (uint8_t)side,
+        };
+        for (unsigned k = 0; k < 3; ++k) out->normal[k] = (int8_t)lround(made->normal[k] * 127);
+    }
+    ++mesh.count;
     return true;
 }
 
@@ -837,6 +862,7 @@ static bool MeshUpdate(const KdcCourseGeometry *geometry)
     memcpy(mesh.shape, g_ram + CELL_SHAPES, cells);
     memcpy(mesh.elevation, g_ram + CELL_ELEVATIONS, cells);
     mesh.valid = true;
+    ++mesh.revision;
     return true;
 }
 
@@ -996,6 +1022,60 @@ static unsigned ClipNear(const Corner in[3], double k, Corner out[4])
     return count;
 }
 
+/* The plain colours: where a surface has no artwork of its own. */
+static uint32_t WallColor(const KdcTerrain *terrain)
+{
+    unsigned r = 0, g = 0, b = 0, samples = 0;
+    for (unsigned i = 0; i < mesh.wall_count; ++i) {
+        const uint32_t color = SourceColor(terrain, mesh.walls[i][0], mesh.walls[i][1], true);
+        if (!color) continue;
+        r += (color >> 16) & 255; g += (color >> 8) & 255; b += color & 255; ++samples;
+    }
+    return samples ? 0xff000000u | (r / samples << 16) | (g / samples << 8) | (b / samples) : 0xff5a5348;
+}
+
+static uint32_t TopColor(const KdcTerrain *terrain, unsigned cell)
+{
+    const double *center = mesh.centers[mesh.color_cell[cell]];
+    const uint32_t color = SourceColor(terrain, center[0], center[1], false);
+    return color ? color : 0xff739a52;
+}
+
+static unsigned TopMaterial(const Render *render, unsigned cell)
+{
+    return render->grid ? (unsigned)render->grid->cells[cell][5] : KDC_MATERIAL_GRASS;
+}
+
+/* The mesh for a renderer that projects it itself. */
+static bool ProjectMesh(Render *render, KdcOrbitMesh *out)
+{
+    static uint32_t colors[KDC_ORBIT_COLORS];
+    if (!MeshUpdate(&render->geometry) || !OwnerUpdate(render->terrain)) return false;
+    const unsigned cells = mesh.width * mesh.height;
+    for (unsigned cell = 0; cell < cells && cell < KDC_ORBIT_WALL_COLOR; ++cell)
+        if (mesh.centers[cell][2] != -FLT_MAX)
+            colors[cell] = (TopColor(render->terrain, cell) & 0xffffff) | TopMaterial(render, cell) << 24;
+    colors[KDC_ORBIT_WALL_COLOR] = (WallColor(render->terrain) & 0xffffff) | (unsigned)KDC_MATERIAL_CLIFF << 24;
+    KdcCourseCamera parallel = render->camera;
+    parallel.fov = 0;
+    double pivot_x, pivot_y;
+    KdcCameraPivot(&render->camera, render->width, render->height, &pivot_x, &pivot_y);
+    const KdcCameraPoint o = KdcCameraProject(&parallel, 0, 0, 0, render->width, render->height);
+    *out = (KdcOrbitMesh){
+        .vertices = mesh.vertices, .vertex_count = 3 * mesh.count, .revision = mesh.revision,
+        .wall_origin = {(float)mesh.origin_x, (float)mesh.origin_y},
+        .wall_art = render->terrain && render->terrain->wall_native, .colors = colors,
+        .origin = {(float)(o.x - pivot_x), (float)(o.y - pivot_y), (float)o.depth},
+    };
+    for (unsigned k = 0; k < 3; ++k) {
+        const KdcCameraPoint p = KdcCameraProject(&parallel, k == 0, k == 1, k == 2, render->width, render->height);
+        out->axes[k][0] = (float)(p.x - o.x);
+        out->axes[k][1] = (float)(p.y - o.y);
+        out->axes[k][2] = (float)(p.depth - o.depth);
+    }
+    return true;
+}
+
 /* Project the mesh for this camera. Before the division by depth the projection is affine, so
  * three multiplications replace trigonometry per vertex. */
 static bool ProjectFaces(Render *render, bool build_bands)
@@ -1016,14 +1096,7 @@ static bool ProjectFaces(Render *render, bool build_bands)
     const Texture *texture = &render->texture;
     if (!OwnerUpdate(render->terrain)) return false;
 
-    unsigned r = 0, g = 0, b = 0, samples = 0;
-    for (unsigned i = 0; i < mesh.wall_count; ++i) {
-        const uint32_t color = SourceColor(render->terrain, mesh.walls[i][0], mesh.walls[i][1], true);
-        if (!color) continue;
-        r += (color >> 16) & 255; g += (color >> 8) & 255; b += color & 255; ++samples;
-    }
-    const uint32_t wall_color = samples ? 0xff000000u | (r / samples << 16) |
-        (g / samples << 8) | (b / samples) : 0xff5a5348;
+    const uint32_t wall_color = WallColor(render->terrain);
 
     unsigned count = 0, last_cell = ~0u;
     uint32_t top_color = 0;
@@ -1093,7 +1166,7 @@ static bool ProjectFaces(Render *render, bool build_bands)
         face->wall_side = triangle->side;
         memcpy(face->normal, triangle->normal, sizeof(face->normal));
         face->material = triangle->kind != kMeshTop ? KDC_MATERIAL_CLIFF :
-            render->grid ? (unsigned)render->grid->cells[triangle->cell][5] : KDC_MATERIAL_GRASS;
+            TopMaterial(render, triangle->cell);
         face->wall_origin[0] = mesh.origin_x;
         face->wall_origin[1] = mesh.origin_y;
         double sharp_u = 1.0 / hypot(face->u[0], face->u[1]);
@@ -1107,16 +1180,13 @@ static bool ProjectFaces(Render *render, bool build_bands)
         if (triangle->kind == kMeshTop) {
             if (triangle->cell != last_cell) {
                 last_cell = triangle->cell;
-                const double *center = mesh.centers[mesh.color_cell[last_cell]];
-                top_color = SourceColor(render->terrain, center[0], center[1], false);
-                if (!top_color) top_color = 0xff739a52;
+                top_color = TopColor(render->terrain, last_cell);
             }
             face->color = top_color;
         } else {
             face->color = wall_color;
         }
-        face->texture_mode = triangle->kind == kMeshTop ? kKdcOrbitTextureTop :
-            triangle->kind == kMeshWallArt ? kKdcOrbitTextureWall : kKdcOrbitTextureWallBack;
+        face->texture_mode = FaceTexture(triangle->kind);
         face->textured = texture->texels &&
             (face->texture_mode != kKdcOrbitTextureWallBack ||
              (render->terrain && render->terrain->wall_native));
@@ -2699,8 +2769,10 @@ static void ReportProfile(double prepared, double drawn)
     frames = 0;
 }
 
+/* With `mesh_out`, the course is left for the GPU to project. */
 static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint8_t *field,
-                          int width, int height, double alpha, unsigned scale, bool build_bands)
+                          int width, int height, double alpha, unsigned scale, bool build_bands,
+                          KdcOrbitMesh *mesh_out)
 {
     const bool have_prepared = prepared_geometry_valid;
     prepared_geometry_valid = false;
@@ -2785,7 +2857,7 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     render->hd_hud = render->hd && KdcHdPackAvailable() && (scale > 1 || native_raster_skipped);
     if (!build_bands && (effects.lighting || effects.contact_shadows))
         render->grid = KdcCourseGridUpdate(&render->geometry, KdcReadWord(g_ram, MAP_ID));
-    if (!ProjectFaces(render, build_bands)) return false;
+    if (mesh_out ? !ProjectMesh(render, mesh_out) : !ProjectFaces(render, build_bands)) return false;
     render->trajectory = trajectory_segments;
     if (effects.trail) {
         const double within = high_refresh && isfinite(alpha) && alpha < 1 ? fmax(0, alpha) : 1;
@@ -2812,7 +2884,7 @@ static int Draw(uint8_t *dst, size_t pitch, const uint8_t *field,
     if (!dst || pitch < (size_t)width * scale * 4) return 0;
     const double started = Milliseconds();
     Render render;
-    if (!PrepareRender(&render, dst, pitch, field, width, height, alpha, scale, true))
+    if (!PrepareRender(&render, dst, pitch, field, width, height, alpha, scale, true, NULL))
         return 0;
     const double prepared = Milliseconds();
     KdcParallelFor((unsigned)((height + kBandRows - 1) / kBandRows), DrawBand, &render);
@@ -3324,7 +3396,9 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
     if (!atlas) return 0;
     const double started = Milliseconds();
     Render render;
-    if (!PrepareRender(&render, NULL, 0, field, width, height, alpha, scale, false))
+    KdcOrbitMesh projected = {0};
+    if (!PrepareRender(&render, NULL, 0, field, width, height, alpha, scale, false,
+                       atlas->projects ? &projected : NULL))
         return 0;
 
     unsigned cell_cursor = 0;
@@ -3344,7 +3418,7 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
         render.terrain->wall_hd;
     KdcOrbitGpuScene scene = {
         .width = render.width, .height = render.height, .scale = render.scale,
-        .faces = render.faces, .face_count = render.face_count,
+        .faces = render.faces, .face_count = render.face_count, .mesh = projected,
         .texture = &render.texture,
         .samples = render.samples, .smooth = render.smooth,
         .terrain_mask = render.terrain ? render.terrain->mask : NULL,

@@ -19,6 +19,21 @@ static unsigned face_count;
 static KdcCourseCamera camera;
 static KdcOrbitGpuScene scene;
 
+/* The same scenes for both renderers. The second projects the course itself. */
+static const struct Renderer {
+    void (*prewarm)(int, int);
+    const KdcOrbitGpuAtlas *(*begin)(void);
+    unsigned (*compose)(const KdcOrbitGpuScene *);
+    unsigned (*depth)(void);
+    bool (*read)(unsigned, uint8_t *, size_t, int, int);
+} renderers[2] = {
+    {KdcOrbitGlPrewarm, KdcOrbitGlBegin, KdcOrbitGlCompose, KdcOrbitGlDepth, KdcOrbitGlReadback},
+    {KdcOrbitHwPrewarm, KdcOrbitHwBegin, KdcOrbitHwCompose, KdcOrbitHwDepth, KdcOrbitHwReadback},
+}, *renderer = renderers;
+static KdcOrbitVertex vertices[3 * SIDE * SIDE * 16];
+static unsigned vertex_count;
+static uint32_t mesh_colors[KDC_ORBIT_COLORS];
+
 static double Luma(uint32_t c) { return 0.299 * ((c >> 16) & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255); }
 
 /* The mean of a small square about a course position. */
@@ -47,6 +62,13 @@ static void Triangle(Point a, Point b, Point c, const double normal[3], unsigned
     KdcCameraPivot(&camera, WIDTH, HEIGHT, &pivot_x, &pivot_y);
     const Point corner[3] = {a, b, c};
     KdcCameraPoint p[3];
+    for (unsigned i = 0; i < 3; ++i) {
+        KdcOrbitVertex *v = &vertices[vertex_count++];
+        *v = (KdcOrbitVertex){.x = (float)corner[i].x, .y = (float)corner[i].y, .z = (float)corner[i].z,
+                              .cell = (uint16_t)material};
+        for (unsigned n = 0; n < 3; ++n) v->normal[n] = (int8_t)lround(127 * normal[n]);
+    }
+    mesh_colors[material] = (color & 0xffffff) | material << 24;
     for (unsigned i = 0; i < 3; ++i) {
         p[i] = KdcCameraProject(&parallel, corner[i].x, corner[i].y, corner[i].z, WIDTH, HEIGHT);
         const double q = 1 / (1 - k * p[i].depth);
@@ -96,7 +118,7 @@ static const int kBeside[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
 
 static void Build(void)
 {
-    face_count = 0;
+    face_count = vertex_count = 0;
     for (unsigned y = 0; y < SIDE; ++y)
         for (unsigned x = 0; x < SIDE; ++x) {
             const float *cell = grid.cells[y * SIDE + x];
@@ -143,6 +165,21 @@ static void Prepare(int mode, bool contact)
         .yaw = camera.yaw, .pitch = KdcCameraPitch(&camera),
     };
     KdcCameraPivot(&camera, WIDTH, HEIGHT, &scene.pivot_x, &scene.pivot_y);
+    static uint64_t revision;
+    scene.mesh = (KdcOrbitMesh){.vertices = vertices, .vertex_count = vertex_count, .revision = ++revision,
+                                .colors = mesh_colors};
+    KdcCourseCamera flat = camera;
+    flat.fov = 0;
+    const KdcCameraPoint o = KdcCameraProject(&flat, 0, 0, 0, WIDTH, HEIGHT);
+    scene.mesh.origin[0] = (float)(o.x - scene.pivot_x);
+    scene.mesh.origin[1] = (float)(o.y - scene.pivot_y);
+    scene.mesh.origin[2] = (float)o.depth;
+    for (unsigned k = 0; k < 3; ++k) {
+        const KdcCameraPoint p = KdcCameraProject(&flat, k == 0, k == 1, k == 2, WIDTH, HEIGHT);
+        scene.mesh.axes[k][0] = (float)(p.x - o.x);
+        scene.mesh.axes[k][1] = (float)(p.y - o.y);
+        scene.mesh.axes[k][2] = (float)(p.depth - o.depth);
+    }
     KdcLightFor(mode, contact, 0x6080c0, &scene.light);
     KdcCourseCamera parallel = camera;
     parallel.fov = 0;
@@ -157,10 +194,10 @@ static void Prepare(int mode, bool contact)
 
 static void Compose(uint32_t (*out)[WIDTH])
 {
-    CHECK(KdcOrbitGlBegin());
-    const unsigned texture = KdcOrbitGlCompose(&scene);
+    CHECK(renderer->begin());
+    const unsigned texture = renderer->compose(&scene);
     CHECK(texture && glGetError() == GL_NO_ERROR);
-    CHECK(KdcOrbitGlReadback(texture, (uint8_t *)out, sizeof(out[0]), WIDTH, HEIGHT));
+    CHECK(renderer->read(texture, (uint8_t *)out, sizeof(out[0]), WIDTH, HEIGHT));
 }
 
 static void View(double yaw, double fov)
@@ -309,7 +346,7 @@ static void Sky(void)
         KdcCameraSetPitch(&camera, 0.5);
         Course();
         Prepare(KDC_LIGHT_OFF, false);
-        scene.face_count = 0;
+        scene.face_count = scene.mesh.vertex_count = 0;
         scene.sky = sky;
         /* All the way around: every step is as small as its neighbours, the last one too. */
         int worst = 0;
@@ -406,11 +443,11 @@ static void Depth(void)
     for (int mode = KDC_LIGHT_OFF; mode <= KDC_LIGHT_RICH; ++mode) {
         Prepare(mode, mode != KDC_LIGHT_OFF);
         Compose(other);
-        CHECK(!KdcOrbitGlDepth());
+        CHECK(!renderer->depth());
         scene.want_depth = true;
         Compose(picture);
         CHECK(!memcmp(picture, other, sizeof(picture)));
-        const unsigned depth = KdcOrbitGlDepth();
+        const unsigned depth = renderer->depth();
         CHECK(depth);
         static const double spots[][3] = {{8, 6.5, 1}, {4.5, 10.5, 1}, {10, 10, 4}, {3, 14, 1}};
         for (unsigned i = 0; i < 4; ++i) {
@@ -420,7 +457,7 @@ static void Depth(void)
         CHECK(FloatAt(depth, 2, 2) < -1e30f);
         /* A picture that fails leaves no old depth behind. */
         scene.scale = 0;
-        CHECK(!KdcOrbitGlCompose(&scene) && !KdcOrbitGlDepth());
+        CHECK(!renderer->compose(&scene) && !renderer->depth());
     }
 }
 
@@ -430,14 +467,14 @@ static void State(void)
     View(0, 0);
     Course();
     Prepare(KDC_LIGHT_RICH, true);
-    CHECK(KdcOrbitGlBegin());
+    CHECK(renderer->begin());
     glViewport(3, 5, 70, 90);
     glDepthMask(GL_FALSE);
     glDepthFunc(GL_GREATER);
     glEnable(GL_SCISSOR_TEST);
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_DST_ALPHA, GL_ONE);
-    CHECK(KdcOrbitGlCompose(&scene));
+    CHECK(renderer->compose(&scene));
     GLint view[4], func, blend[2], unit, fbo;
     GLboolean mask;
     glGetIntegerv(GL_VIEWPORT, view);
@@ -486,11 +523,20 @@ static void Materials(void)
     }
 }
 
-int main(void)
+/* "hw" for the second renderer, "es" for it on OpenGL ES, and a number of samples. */
+int main(int argc, char **argv)
 {
+    int samples = 0;
+    for (int i = 1; i < argc; ++i) {
+        gl_embedded |= !strcmp(argv[i], "es");
+        if (gl_embedded || !strcmp(argv[i], "hw")) renderer = &renderers[1];
+        if (atoi(argv[i])) samples = atoi(argv[i]);
+    }
+    KdcOrbitHwSetSamples(samples);
     OpenGlFixture(3, 3);
-    KdcOrbitGlPrewarm(WIDTH, HEIGHT);
-    CHECK(KdcOrbitGlBegin());
+    WatchGl();
+    renderer->prewarm(WIDTH, HEIGHT);
+    CHECK(renderer->begin());
     Slope();
     Light(0);
     Light(30 * KDC_CAMERA_PI / 180);
@@ -502,6 +548,7 @@ int main(void)
     State();
     Grids();
     Materials();
+    CHECK(!gl_complaints);
     CloseGlFixture();
     puts("diorama ok");
     return 0;

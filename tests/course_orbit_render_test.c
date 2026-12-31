@@ -22,6 +22,43 @@
 #include "course_orbit_raster.h"
 
 static unsigned compared_fields;
+#ifdef KDC_TEST_ORBIT_HW
+#include "picture_compare.h"
+#define KdcOrbitGlBegin KdcOrbitHwBegin
+#define KdcOrbitGlCompose KdcOrbitHwCompose
+#define KdcOrbitGlReadback KdcOrbitHwReadback
+static int edge_samples;
+static double worst_ssim = 1, worst_mae;
+static unsigned most_astray;
+
+/* Its rasterizer is not the CPU's: the pictures are compared by what can be seen. */
+static bool Alike(const uint8_t *cpu, const uint8_t *gpu, size_t pitch, int w, int h)
+{
+    const PictureMatch match = MatchPictures((const uint32_t *)gpu, (const uint32_t *)cpu, w, h, (int)pitch / 4, 8);
+    if (match.ssim < worst_ssim) worst_ssim = match.ssim;
+    if (match.mae > worst_mae) worst_mae = match.mae;
+    if (match.astray > most_astray) most_astray = match.astray;
+    /* Smooth edges are meant to differ, but only between the colours on their two sides. */
+    if (match.ssim >= (edge_samples ? 0.97 : 0.995) && match.mae < 2 && match.astray * (edge_samples ? 1000 : 10000) <= match.pixels) return true;
+    fprintf(stderr, "Picture %u, %dx%d: SSIM %.5f, MAE %.3f, %u astray\n", compared_fields, w, h,
+            match.ssim, match.mae, match.astray);
+    const char *save = getenv("KDC_ORBIT_PICTURE");
+    for (unsigned side = 0; save && side < 2; ++side) {
+        char name[512];
+        snprintf(name, sizeof(name), "%s-%u-%s.ppm", save, compared_fields, side ? "gpu" : "cpu");
+        FILE *file = fopen(name, "wb");
+        if (!file) break;
+        fprintf(file, "P6 %d %d 255\n", w, h);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (int k = 2; k >= 0; --k) fputc((side ? gpu : cpu)[(size_t)y * pitch + 4 * x + k], file);
+        fclose(file);
+    }
+    return save != NULL;
+}
+#else
+static bool Alike(const uint8_t *cpu, const uint8_t *gpu, size_t pitch, int w, int h);
+#endif
 static int channel_tolerance;        /* of blended pixels, which the GPU may round its own way */
 static uint8_t gpu_output[kPpuBufWidth * 4 * 4 * 240 * 4];
 
@@ -37,17 +74,23 @@ static int DrawHdDifferential(uint8_t *dst, size_t pitch, const uint8_t *field,
     unsigned tex = KdcOrbitDrawHdGpu(field, w, h, alpha, scale);
     assert(tex != 0);
     assert(KdcOrbitGlReadback(tex, gpu_output, pitch, w * (int)scale, h * (int)scale));
-    if (memcmp(dst, gpu_output, bytes)) {
-        for (size_t i = 0; i < bytes; ++i) {
-            if (abs(dst[i] - gpu_output[i]) <= channel_tolerance) continue;
-            fprintf(stderr, "Orbit GPU mismatch at %zu,%zu (scale %u): %02x != %02x\n",
-                    i % pitch / 4, i / pitch, scale, gpu_output[i], dst[i]);
-            assert(0);
-        }
-    }
+    assert(Alike(dst, gpu_output, pitch, w * (int)scale, h * (int)scale));
     ++compared_fields;
     return drew;
 }
+#ifndef KDC_TEST_ORBIT_HW
+static bool Alike(const uint8_t *cpu, const uint8_t *gpu, size_t pitch, int w, int h)
+{
+    (void)w;
+    for (size_t i = 0; i < pitch * (size_t)h; ++i) {
+        if (abs(cpu[i] - gpu[i]) <= channel_tolerance) continue;
+        fprintf(stderr, "Orbit GPU mismatch at %zu,%zu: %02x != %02x\n",
+                i % pitch / 4, i / pitch, gpu[i], cpu[i]);
+        return false;
+    }
+    return true;
+}
+#endif
 #define KdcOrbitDrawHd DrawHdDifferential
 #endif
 
@@ -154,6 +197,12 @@ static unsigned CountColor(const uint32_t *buffer, uint32_t color,
 
 static void Draw(void)
 {
+#ifdef KDC_TEST_ORBIT_HW
+    /* Every scene of the CPU's own tests, on both. Its enlarged picture is left as it was. */
+    static uint32_t enlarged[width * 4 * height * 4];
+    for (unsigned scale = 2; scale <= 4; scale += 2)
+        assert(KdcOrbitDrawHd((uint8_t *)enlarged, width * scale * 4, NULL, width, height, 1, scale));
+#endif
     Fill(pixels, sizeof(pixels) / sizeof(*pixels));
     assert(KdcOrbitDraw((uint8_t *)pixels, stride * 4, NULL, width, height, 1));
     CheckPadding(pixels, width);
@@ -1270,10 +1319,21 @@ static void Leaning(void)
     KdcOrbitReset();
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    (void)argc; (void)argv;
 #ifdef KDC_TEST_GPU_ORBIT
+#ifdef KDC_TEST_ORBIT_HW
+    for (int i = 1; i < argc; ++i) {
+        if (!strcmp(argv[i], "es")) gl_embedded = true;
+        else edge_samples = atoi(argv[i]);
+    }
+    KdcOrbitHwSetSamples(edge_samples);
+#endif
     OpenGlFixture(3, 3);
+#ifdef KDC_TEST_ORBIT_HW
+    WatchGl();
+#endif
     KdcOrbitSetGpuCompositor(KdcOrbitGlBegin, KdcOrbitGlCompose);
 #endif
     cart.rom = rom;
@@ -1535,6 +1595,11 @@ int main(void)
 #ifdef KDC_TEST_GPU_ORBIT
     assert(compared_fields);
     fprintf(stderr, "Compared %u GPU orbit fields against CPU\n", compared_fields);
+#ifdef KDC_TEST_ORBIT_HW
+    fprintf(stderr, "%s, %d samples: least SSIM %.5f, most MAE %.3f, most astray %u, %u complaints\n",
+            (const char *)glGetString(GL_VERSION), edge_samples, worst_ssim, worst_mae, most_astray, gl_complaints);
+    assert(!gl_complaints);
+#endif
     CloseGlFixture();
 #endif
     return result || failures != 0;
