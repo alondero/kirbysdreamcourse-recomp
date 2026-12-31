@@ -26,6 +26,11 @@ def stage(name):
     return lambda run: run['mean_ms'][name]
 
 
+def handing_over(run):
+    """The driver waits for the GPU in either of these, and moves from one to the other between runs."""
+    return run['mean_ms']['compose'] + run['mean_ms'][PRESENT]
+
+
 def frame(run):
     return run['distributions']['interval_ms']['mean']
 
@@ -41,7 +46,7 @@ def budgets(runs):
         ('#250 the sky adds', added(runs, 'sky', 'plain', stage('orbit-gpu')), 0.5),
         ('#250 the sky and a hole in one\'s particles add',
          added(runs, 'celebrate', 'plain', stage('orbit-gpu')), 0.5),
-        ('#247 presenting with a shader takes', [stage(PRESENT)(run) for run in runs['shader']], 0.5),
+        ('#247 presenting with a shader adds', added(runs, 'shader', 'plain', handing_over), 0.5),
         ('#247 a frame with a shader, compared with the CPU fallback, takes',
          added(runs, 'shader', 'cpu-shader', frame), 0.0),
     ]
