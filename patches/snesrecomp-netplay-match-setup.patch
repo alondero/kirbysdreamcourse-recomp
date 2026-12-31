@@ -1,0 +1,409 @@
+--- a/lib/recomp-net/include/recomp_net/session.h
++++ b/lib/recomp-net/include/recomp_net/session.h
+@@ -523,6 +523,17 @@
+  * only let a stale set win a race against the current one.
+  */
+ int rnet_session_send_modset(RNetSession *s, const char *text);
++/*
++ * Datagrams of the game itself, for what two builds of one game settle before
++ * the first tick. Unreliable, unordered and unread by this library: the game
++ * numbers, repeats and checks them. Every other peer gets each one.
++ */
++#define RNET_GAME_DATA_MAX 1100u
++#define RNET_GAME_QUEUE 32
++/* 0 when sent, -1 when the session is not running or the size is wrong. */
++int rnet_session_send_game(RNetSession *s, const void *data, size_t size);
++/* The size of the oldest one, copied to `out`, or 0. `from` gets its seat. */
++int rnet_session_take_game(RNetSession *s, void *out, size_t cap, int *from);
+ /* Nonzero once a peer's HELLO carried another wire version (RNET_WIRE_VERSION
+  * in src/protocol): that peer's version, or -1 for a peer that predates the
+  * field. The session never links with it; a host can say why it stalled. */
+--- a/lib/recomp-net/src/protocol/rnet_protocol.c
++++ b/lib/recomp-net/src/protocol/rnet_protocol.c
+@@ -612,6 +612,25 @@
+     return finish_packet(out, c, cap);
+ }
+ 
++int rnet_proto_encode_game(rnet_u8 *out, size_t cap, rnet_u32 magic, rnet_u32 session_id,
++                           rnet_u8 local_slot, const void *data, size_t size)
++{
++    rnet_u8 *c = out;
++    if ((data == NULL) || (size == 0u) || (size > RNET_STATE_CHUNK_MAX) || (cap < 18u + size))
++    {
++        return -1;
++    }
++    write_u32(&c, magic);
++    write_u16(&c, RNET_PKT_GAME);
++    write_u32(&c, session_id);
++    *c++ = local_slot;
++    *c++ = 0;
++    write_u16(&c, (rnet_u16)size);
++    memcpy(c, data, size);
++    c += size;
++    return finish_packet(out, c, cap);
++}
++
+ int rnet_proto_encode_rb_resolved(rnet_u8 *out, size_t cap, rnet_u32 magic, rnet_u32 session_id,
+                                   rnet_u8 local_slot, rnet_u32 resolved_through)
+ {
+@@ -975,6 +994,22 @@
+         out->modset_len = n;
+         break;
+     }
++    case RNET_PKT_GAME:
++        if ((size_t)(end - c) < 4)
++        {
++            return -1;
++        }
++        out->local_slot = *c++;
++        (void)*c++;
++        out->game_size = read_u16(&c);
++        if ((out->game_size == 0u) || (out->game_size > sizeof(out->state_chunk)) ||
++            ((size_t)(end - c) != (size_t)out->game_size))
++        {
++            return -1;
++        }
++        memcpy(out->state_chunk, c, out->game_size);
++        c += out->game_size;
++        break;
+     case RNET_PKT_RB_RESOLVED:
+         if ((size_t)(end - c) < 6)
+         {
+--- a/lib/recomp-net/src/protocol/rnet_protocol.h
++++ b/lib/recomp-net/src/protocol/rnet_protocol.h
+@@ -52,6 +52,10 @@
+ #define RNET_PKT_MODSET 26      /* host->peer: canonical effective mod set */
+ #define RNET_PKT_MODSET_ACK 27  /* peer->host: can/cannot honour it, and why */
+ 
++/* An opaque datagram of the game itself (rnet_session_send_game). An older
++ * build does not know the type and drops it. */
++#define RNET_PKT_GAME 28
++
+ #define RNET_MODSET_TEXT_MAX 1024u
+ #define RNET_MODSET_REASON_MAX 96u
+ 
+@@ -200,6 +204,9 @@
+ int rnet_proto_encode_rb_resolved(rnet_u8 *out, size_t cap, rnet_u32 magic, rnet_u32 session_id,
+                                   rnet_u8 local_slot, rnet_u32 resolved_through);
+ 
++int rnet_proto_encode_game(rnet_u8 *out, size_t cap, rnet_u32 magic, rnet_u32 session_id,
++                           rnet_u8 local_slot, const void *data, size_t size);
++
+ typedef struct RNetDecodedPacket
+ {
+     rnet_u16 type;
+@@ -259,6 +266,8 @@
+     rnet_u16 modset_len;
+     rnet_u8 modset_status;
+     char modset_reason[RNET_MODSET_REASON_MAX];
++    /* GAME: the bytes are in state_chunk */
++    rnet_u16 game_size;
+     /* SIO_MULTI_XFER */
+     rnet_u8 sio_unit_id;
+     rnet_u32 sio_xfer_seq;
+--- a/lib/recomp-net/src/session/rnet_session.c
++++ b/lib/recomp-net/src/session/rnet_session.c
+@@ -307,6 +307,15 @@
+     char modset_ack_reason[RNET_MAX_SLOTS][RNET_MODSET_REASON_MAX];
+     rnet_u8 modset_ack_status[RNET_MAX_SLOTS];
+     rnet_u32 modset_ack_pending; /* bit i = seat i's answer is waiting */
++    /* Datagrams of the game (RNET_PKT_GAME), oldest first. A full queue drops
++     * the newest: the game repeats what matters. */
++    struct {
++        rnet_u8 from;
++        rnet_u16 size;
++        rnet_u8 data[RNET_GAME_DATA_MAX];
++    } game_q[RNET_GAME_QUEUE];
++    int game_head;
++    int game_count;
+     /* RESOLVED is a watermark, so the queue holds at most one entry per
+      * sender (the highest): with more than two seats the receiver must know
+      * WHICH peer has resolved how far, not just that somebody has. */
+@@ -1222,6 +1231,16 @@
+             rb_ctrl_note_drop(s, "RB_POST");
+         }
+         break;
++    case RNET_PKT_GAME:
++        if ((pkt->local_slot != s->wire_slot) && (pkt->game_size <= RNET_GAME_DATA_MAX) &&
++            (s->game_count < RNET_GAME_QUEUE))
++        {
++            int at = (s->game_head + s->game_count++) % RNET_GAME_QUEUE;
++            s->game_q[at].from = pkt->local_slot;
++            s->game_q[at].size = pkt->game_size;
++            memcpy(s->game_q[at].data, pkt->state_chunk, pkt->game_size);
++        }
++        break;
+     case RNET_PKT_MODSET:
+         if (pkt->local_slot != s->wire_slot)
+         {
+@@ -5073,6 +5092,42 @@
+     return s->peer_wire_version_mismatch == 0xFFu ? -1 : (int)s->peer_wire_version_mismatch;
+ }
+ 
++int rnet_session_send_game(RNetSession *s, const void *data, size_t size)
++{
++    rnet_u8 buf[RNET_MAX_PACKET];
++    int n;
++    if ((s == NULL) || (s->phase != RNET_PHASE_RUNNING) || (size > RNET_GAME_DATA_MAX))
++    {
++        return -1;
++    }
++    n = rnet_proto_encode_game(buf, sizeof(buf), s->cfg.protocol_magic, s->cfg.session_id,
++                               (rnet_u8)s->wire_slot, data, size);
++    if (n <= 0)
++    {
++        return -1;
++    }
++    rnet_transport_send(&s->transport, buf, (size_t)n);
++    return 0;
++}
++
++int rnet_session_take_game(RNetSession *s, void *out, size_t cap, int *from)
++{
++    int size;
++    if ((s == NULL) || (out == NULL) || (s->game_count == 0) || (s->game_q[s->game_head].size > cap))
++    {
++        return 0;
++    }
++    size = s->game_q[s->game_head].size;
++    memcpy(out, s->game_q[s->game_head].data, (size_t)size);
++    if (from != NULL)
++    {
++        *from = s->game_q[s->game_head].from;
++    }
++    s->game_head = (s->game_head + 1) % RNET_GAME_QUEUE;
++    s->game_count--;
++    return size;
++}
++
+ int rnet_session_send_modset(RNetSession *s, const char *text)
+ {
+     rnet_u8 buf[RNET_MAX_PACKET];
+--- a/runner/src/netplay/snes_host_app.c
++++ b/runner/src/netplay/snes_host_app.c
+@@ -33,6 +33,9 @@
+            net->bind_hostport);
+   snprintf(out->net_cfg.peer_hostport, sizeof(out->net_cfg.peer_hostport), "%s",
+            net->peer_hostport);
++  /* On a LAN the host waits to be dialled, so only a guest has an address. */
++  out->net_cfg.room_host = snes_lobby_connected() && snes_lobby_in_lobby()
++      ? snes_lobby_is_host() != 0 : !net->peer_hostport[0];
+   /* Room-settled mode from recomp-ui (its model defaults rollback ON).
+    * Before apply_env so SNES_NET_MODE stays the operator override. */
+   out->net_cfg.rollback = net->rollback ? 1 : 0;
+@@ -305,7 +308,7 @@
+    * too, so let the driver read the queue once before calling it a
+    * disconnect. Both peers then log the refusal, not one refusal and one
+    * "peer_disconnect". */
+-  else if (snes_netplay_rollback_active() &&
++  else if ((snes_netplay_rollback_active() || snes_netplay_match_setup_pending()) &&
+            snes_netplay_peer_disconnected(peer_ms))
+     (void)snes_netplay_poll_admit();
+   if (barrier_refused(from_lobby, running, &desync_logged, &wait_logged))
+--- a/runner/src/netplay/snes_netplay.c
++++ b/runner/src/netplay/snes_netplay.c
+@@ -16,6 +16,20 @@
+     g_profiles.architecture=architecture;g_profiles.settled=settled;
+ }
+ 
++static struct {
++    SnesNetplayMatchSetup hooks;
++    int installed;
++    int settled;
++    const char *refusal;
++} g_match_setup;
++void snes_netplay_set_match_setup(const SnesNetplayMatchSetup *setup)
++{
++    g_match_setup.installed = setup && setup->poll;
++    if (g_match_setup.installed) g_match_setup.hooks = *setup;
++    g_match_setup.settled = 0;
++    g_match_setup.refusal = NULL;
++}
++
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -86,6 +100,7 @@
+     cfg->rollback = 1;
+     cfg->session_id = 1;
+     cfg->transport = 0;
++    cfg->room_host = -1;
+     strncpy(cfg->bind_hostport, "0.0.0.0:7777", sizeof(cfg->bind_hostport) - 1);
+     strncpy(cfg->peer_hostport, "127.0.0.1:7778", sizeof(cfg->peer_hostport) - 1);
+ }
+@@ -105,6 +120,8 @@
+     if (v && v[0] && v[0] != '0') cfg->enabled = 1;
+     v = getenv("SNES_NET_SLOT");
+     if (v && v[0]) cfg->local_slot = (int)strtol(v, NULL, 10);
++    v = getenv("SNES_NET_ROOM_HOST");
++    if (v && v[0]) cfg->room_host = v[0] != '0';
+     v = getenv("SNES_NET_SLOTS");
+     if (v && v[0]) cfg->slot_count = (int)strtol(v, NULL, 10);
+     v = getenv("SNES_NET_INPUT_PLAYER");
+@@ -157,6 +174,20 @@
+ int  snes_netplay_draining(void) { return 0; }
+ 
+ int  snes_netplay_active(void) { return 0; }
++int  snes_netplay_match_setup_pending(void) { return 0; }
++int  snes_netplay_send_match_data(const void *data, size_t size)
++{
++    (void)data;
++    (void)size;
++    return -1;
++}
++int  snes_netplay_take_match_data(void *out, size_t cap, int *from)
++{
++    (void)out;
++    (void)cap;
++    (void)from;
++    return 0;
++}
+ int  snes_netplay_is_running(void) { return 0; }
+ const char *snes_netplay_transport_name(void) { return "none"; }
+ int  snes_netplay_ice_failed(void) { return 0; }
+@@ -704,6 +735,7 @@
+ const char *snes_netplay_refusal(void)
+ {
+     if(g_profiles.refusal)return g_profiles.refusal;
++    if(g_match_setup.refusal)return g_match_setup.refusal;
+     return snes_netplay_rollback_active() ? snes_netplay_rb_refusal() : NULL;
+ }
+ 
+@@ -948,6 +980,12 @@
+             rnet_session_destroy(g_np.session);g_np.session=NULL;return -2;
+         }
+     }
++    g_match_setup.settled = 0;
++    g_match_setup.refusal = NULL;
++    if (g_match_setup.installed && g_match_setup.hooks.start)
++        g_match_setup.hooks.start(g_match_setup.hooks.ctx, cfg->local_slot,
++                                  cfg->room_host >= 0 ? cfg->room_host : cfg->local_slot == 0,
++                                  cfg->spectator);
+     np_diagnostic_reset(&g_np.timing, np_diagnostic_clock_ms());
+     g_np.last_slow_operation[0] = '\0';
+     g_np.max_slow_operation[0] = '\0';
+@@ -2450,7 +2488,7 @@
+     RNetSessionStats st;
+     if (!snes_netplay_active() || !g_np.session)
+         return 0;
+-    if (g_np.menu || g_np.xfer != NP_XFER_NONE)
++    if (g_np.menu || g_np.xfer != NP_XFER_NONE || snes_netplay_match_setup_pending())
+         return 1;
+     if (rnet_session_state_busy(g_np.session))
+         return 1;
+@@ -2740,6 +2778,42 @@
+     snes_netplay_diag_tick();
+ }
+ 
++int snes_netplay_match_setup_pending(void)
++{
++    return g_np.session && g_match_setup.installed && !g_match_setup.settled &&
++           !g_match_setup.refusal;
++}
++
++int snes_netplay_send_match_data(const void *data, size_t size)
++{
++    return rnet_session_send_game(g_np.session, data, size);
++}
++
++int snes_netplay_take_match_data(void *out, size_t cap, int *from)
++{
++    return rnet_session_take_game(g_np.session, out, cap, from);
++}
++
++/* 1 when the game agreed on its match, or has nothing to agree on. */
++static int np_match_setup_poll(int peer_gone)
++{
++    int result;
++    if (!g_match_setup.installed) return 1;
++    if (g_match_setup.refusal) return 0;
++    result = g_match_setup.hooks.poll(g_match_setup.hooks.ctx,
++                                      (uint32_t)np_diagnostic_clock_ms(), peer_gone);
++    if (result < 0 && !g_match_setup.settled) {
++        g_match_setup.refusal = g_match_setup.hooks.refusal
++            ? g_match_setup.hooks.refusal(g_match_setup.hooks.ctx) : NULL;
++        if (!g_match_setup.refusal || !g_match_setup.refusal[0])
++            g_match_setup.refusal = "match_setup_refused";
++        snes_netplay_request_return_to_lobby();
++        return 0;
++    }
++    if (result > 0) g_match_setup.settled = 1;
++    return g_match_setup.settled;
++}
++
+ int snes_netplay_poll_admit(void)
+ {
+     rnet_u32 sim;
+@@ -2765,6 +2839,9 @@
+         /* Rollback's coordinated stop must still be pumped here: a peer that
+          * drained first leaves, its BYE stops this session, and the driver
+          * finishes our drain from what is left in the queue. Returns STALL. */
++        if (snes_netplay_match_setup_pending() &&
++            rnet_session_peer_disconnected(g_np.session, 0))
++            (void)np_match_setup_poll(1);
+         if (g_np_rollback)
+             (void)snes_netplay_rb_poll_admit();
+         snes_netplay_diag_tick();
+@@ -2779,6 +2856,10 @@
+         snes_netplay_diag_tick();
+         return 0;
+     }
++    if (!np_match_setup_poll(rnet_session_peer_disconnected(g_np.session, 0))) {
++        snes_netplay_diag_tick();
++        return 0;
++    }
+     /* Synchronized pause: run to the hold tick (it admits nothing past it),
+      * so peers that opened behind the host still arrive there. A peer whose
+      * state was replaced, or one in a state transfer, does not run at all:
+--- a/runner/src/netplay/snes_netplay.h
++++ b/runner/src/netplay/snes_netplay.h
+@@ -1,6 +1,7 @@
+ #ifndef SNES_NETPLAY_H
+ #define SNES_NETPLAY_H
+ 
++#include <stddef.h>
+ #include <stdint.h>
+ 
+ #ifdef __cplusplus
+@@ -96,6 +97,10 @@
+      * adopted from recomp-net at start. No port is bound or dialled.
+      * transport_host is also 1 then; this is tested first. */
+     int         transport_ice_hub;
++    /* 1 = this player opened the room, 0 = joined it, -1 = slot 0 did. A slot
++     * is a lobby seat, and the host can move to another one.
++     * Env: SNES_NET_ROOM_HOST. */
++    int         room_host;
+ } SnesNetplayConfig;
+ 
+ void snes_netplay_config_defaults(SnesNetplayConfig *cfg);
+@@ -110,6 +115,30 @@
+ void snes_netplay_set_sync_byte_hooks(SnesNetplayCaptureSyncBytes capture,
+                                       SnesNetplayApplySyncBytes apply);
+ 
++/*
++ * What a game settles with its peers before the first tick, such as a course
++ * or a character. `poll` runs with every admission attempt of a running
++ * session, also after it agreed, so that a peer that missed the last answer
++ * can still get one. No tick is admitted until it returns 1. -1 refuses the
++ * match with the sentence `refusal` returns; `peer_gone` says that no answer
++ * will come any more. `start` runs once for each session; `room_host` is 1 for
++ * the player who opened the room, whichever seat that player took.
++ */
++typedef struct SnesNetplayMatchSetup {
++    void        (*start)(void *ctx, int local_slot, int room_host, int spectator);
++    int         (*poll)(void *ctx, uint32_t now_ms, int peer_gone);
++    const char *(*refusal)(void *ctx);
++    void         *ctx;
++} SnesNetplayMatchSetup;
++/* Copied; NULL removes it. Set it before snes_netplay_start. */
++void snes_netplay_set_match_setup(const SnesNetplayMatchSetup *setup);
++/* 1 while the setup holds the match. */
++int  snes_netplay_match_setup_pending(void);
++/* Datagrams for the setup: unreliable, to every peer, and never trusted. */
++#define SNES_NETPLAY_MATCH_DATA_MAX 1100
++int  snes_netplay_send_match_data(const void *data, size_t size);
++int  snes_netplay_take_match_data(void *out, size_t cap, int *from);
++
+ int  snes_netplay_active(void);
+ /*
+  * 1 while this session's admit path is ROLLBACK rather than delay-sync.

@@ -42,7 +42,7 @@ PATCHES = (
     "rewind-hotkey-close", "launcher-integration", "netplay-ready-modset", "netplay-signin-retry",
     "netplay-ice-hub-diag", "hdma-hle-boundary", "recovered-entry", "hdma-slot-continue",
     "hd-rgba-clear", "transition-audio", "game-input", "camera-moves", "gpu-shaders",
-    "voice-mix", "auto-opengl",
+    "voice-mix", "auto-opengl", "netplay-match-setup",
 )
 NETPLAY_SUBMODULES = {
     "lib/recomp-net": "8c76fb643339144a3a84d5ba8f5defe6250dcd26",
