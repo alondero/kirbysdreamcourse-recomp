@@ -359,7 +359,10 @@ static void BeforePresentationFrame(void)
     KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
     KdcGameHapticsConfigure();
     KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
-    if (KdcOrbitEnabled()) KdcOrbitBeforeFrame();
+    const bool orbit = KdcOrbitEnabled();
+    KdcOrbitConfigureCamera(orbit ? KdcOrbitFieldOfView(KdcSettingsCurrent()->camera_perspective) : 0,
+                            orbit && KdcSettingsCurrent()->camera_shot);
+    if (orbit) KdcOrbitBeforeFrame(KdcSettingsCurrent()->right_stick == KDC_STICK_TILTS);
     else if (KdcHighRefreshEnabled() || ribbon || KdcSettingsCurrent()->screen_shake ||
              KdcAimInputCenters())
         KdcOrbitInput(0, 0, false);

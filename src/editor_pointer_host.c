@@ -6,12 +6,14 @@
 #include <string.h>
 
 #include "config.h"
+#include "course_orbit.h"
 #include "desktop/sdl_compat.h"
 #include "editor_pointer.h"
 #include "editor_ui.h"
 #include "host_api.h"
 #include "host_main.h"
 #include "keybinds.h"
+#include "launcher_settings.h"
 #include "portrait_layout.h"
 #include "practice.h"
 
@@ -369,6 +371,28 @@ static void SampleGesture(KdcEditorInput *input, const SnesDisplayViewport *view
     SDL_free(devices);
     active = found;
 }
+
+/* The same two fingers on the course turn, tilt and zoom its camera. */
+static void PlayGesture(void)
+{
+    static bool camera;
+    const bool wanted = KdcOrbitEnabled() && KdcPracticeCurrentView()->screen == 0 &&
+                        snesrecomp_desktop_input_active();
+    if (!wanted && !camera) return;
+    int window_width = 0, window_height = 0;
+    SDL_GetWindowSize(g_window, &window_width, &window_height);
+    const int width = snesrecomp_desktop_frame_width(), height = snesrecomp_desktop_frame_height();
+    SnesDisplayViewport viewport;
+    Viewport(width, height, window_width, window_height, &viewport);
+    KdcEditorInput input = {.frame_width = width, .gesture_zoom = 1};
+    SampleGesture(&input, &viewport, window_width, window_height);
+    /* The first sample is where the fingers landed. */
+    if (wanted && camera && input.gesture) {
+        KdcOrbitDrag(input.gesture_dx, input.gesture_dy, width, height, 0);
+        KdcOrbitPinch(input.gesture_zoom);
+    }
+    camera = wanted && input.gesture;
+}
 #endif
 
 static float Stick(int value)
@@ -424,7 +448,12 @@ void KdcEditorPointerSample(void)
         }
         was_editor = editor;
     }
-    if (!editor) return;
+    if (!editor) {
+#if SNESRECOMP_SDL3
+        PlayGesture();
+#endif
+        return;
+    }
     if (path[0]) LoadPending(path);
 
     int window_width = 0, window_height = 0;

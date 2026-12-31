@@ -34,6 +34,8 @@ static const Name kShake[] = {{"off", KDC_SHAKE_OFF}, {"subtle", KDC_SHAKE_SUBTL
 static const Name kMouse[] = {{"point", KDC_MOUSE_POINT}, {"slingshot", KDC_MOUSE_SLINGSHOT},
                               {"off", KDC_MOUSE_OFF}, {NULL, 0}};
 static const Name kWheel[] = {{"loft", KDC_WHEEL_LOFT}, {"zoom", KDC_WHEEL_ZOOM}, {NULL, 0}};
+static const Name kLens[] = {{"off", 0}, {"25", 25}, {"30", 30}, {"35", 35}, {"40", 40}, {NULL, 0}};
+static const Name kStick[] = {{"zoom", KDC_STICK_ZOOMS}, {"tilt", KDC_STICK_TILTS}, {NULL, 0}};
 static const Name kRetryKey[] = {{"backspace", KDC_RETRY_KEY_BACKSPACE}, {"r", KDC_RETRY_KEY_R},
                                  {"f12", KDC_RETRY_KEY_F12}, {"none", KDC_RETRY_KEY_NONE}, {NULL, 0}};
 static const Name kRumble[] = {{"0", 0}, {"25", 25}, {"50", 50}, {"75", 75}, {"100", 100}, {NULL, 0}};
@@ -66,6 +68,10 @@ static const Option kOptions[] = {
     {"picture", "screen_shake", FIELD(screen_shake), kShake, KDC_SHAKE_OFF,
      DECIDED(KDC_SHAKE_OFF, KDC_SHAKE_STANDARD)},
     {"controls", "orbit_camera", FIELD(orbit), kSwitch, 1, DECIDED(0, 1)},
+    {"controls", "camera_perspective", FIELD(camera_perspective), kLens, 0, DECIDED(0, 30)},
+    {"controls", "camera_follows_shot", FIELD(camera_shot), kSwitch, 0, DECIDED(0, 1)},
+    {"controls", "right_stick", FIELD(right_stick), kStick, KDC_STICK_ZOOMS,
+     DECIDED(KDC_STICK_ZOOMS, KDC_STICK_ZOOMS)},
     {"controls", "modern_aim", FIELD(modern_aim), kSwitch, 0, DECIDED(0, 1)},
     {"controls", "mouse_aim", FIELD(mouse_aim), kMouse, KDC_MOUSE_POINT,
      DECIDED(KDC_MOUSE_POINT, KDC_MOUSE_POINT)},

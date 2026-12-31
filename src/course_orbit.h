@@ -17,8 +17,18 @@ void KdcOrbitConfigure(bool high_refresh, bool orbit_controls);
 struct KdcTrajectory;
 typedef bool KdcOrbitPrediction(struct KdcTrajectory *trajectory);
 void KdcOrbitConfigureRibbon(bool enabled, KdcOrbitPrediction *predict);
-/* The mouse on the same camera, in pixels of the picture and notches. */
-void KdcOrbitDrag(double pixels, int width, int notches, bool reset);
+/* Hands on the same camera: a drag in pixels of the picture and wheel notches, a pinch as the
+ * ratio of two fingers' distances, and the pitch as a stick axis, up positive. */
+void KdcOrbitDrag(double x, double y, int width, int height, int notches);
+void KdcOrbitPinch(double ratio);
+void KdcOrbitTilt(int axis);
+/* A smooth way home, or to the plan view of the course and back. */
+void KdcOrbitMove(KdcCameraMove move);
+/* The pitch in radians at once, for camera scripts. */
+void KdcOrbitSetPitch(double pitch);
+/* A field of view in radians draws the course in perspective, on the GPU; 0 for the original
+ * parallel projection. `follow_shot` leans in as the ball rolls up to the open cup. */
+void KdcOrbitConfigureCamera(double fov, bool follow_shot);
 /* The view of a picture of this size, centered on the ball or as it is, and the ball of the player on turn (cells and elevation
  * steps), whether or not the camera has moved. False without a course. */
 bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, double ball[3]);

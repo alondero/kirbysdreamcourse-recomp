@@ -78,13 +78,13 @@ static GLint max_size;
 
 /* Cached uniform locations. */
 static struct {
-    GLint columns, samples, smooth, has_owner, terrain_origin;
+    GLint columns, samples, smooth, has_owner, terrain_origin, perspective;
 } u_terrain;
 static struct {
     GLint colors, backdrop, scale, extra, hscroll, vscroll, has_scenery, scenery_hd;
 } u_bg;
 static struct {
-    GLint output_size, base_instance, terrain_origin, has_terrain_mask, silhouette;
+    GLint output_size, base_instance, terrain_origin, has_terrain_mask, silhouette, perspective, pivot;
 } u_decal, u_world_body, u_screen_body;
 static struct {
     GLint output_size;
@@ -242,6 +242,7 @@ static bool Init(void)
         u_terrain.smooth = glGetUniformLocation(programs[kProgTerrain], "smoothTexture");
         u_terrain.has_owner = glGetUniformLocation(programs[kProgTerrain], "hasOwner");
         u_terrain.terrain_origin = glGetUniformLocation(programs[kProgTerrain], "terrainOrigin");
+        u_terrain.perspective = glGetUniformLocation(programs[kProgTerrain], "perspective");
     }
     {
         const char *n[] = {"sceneryTex"};
@@ -264,6 +265,8 @@ static bool Init(void)
         u_decal.base_instance = glGetUniformLocation(programs[kProgDecal], "baseInstance");
         u_decal.terrain_origin = glGetUniformLocation(programs[kProgDecal], "terrainOrigin");
         u_decal.has_terrain_mask = glGetUniformLocation(programs[kProgDecal], "hasTerrainMask");
+        u_decal.perspective = glGetUniformLocation(programs[kProgDecal], "perspective");
+        u_decal.pivot = glGetUniformLocation(programs[kProgDecal], "pivot");
     }
     {
         const char *n[] = {"pieceData", "pieceCells", "spriteAtlas", "terrainMask"};
@@ -616,7 +619,7 @@ static void PackPiece(uint32_t *dst, const KdcOrbitGpuPiece *p, bool is_decal)
     dst[7] = p->masked ? 1u : 0u;
     dst[8] = p->cell_offset;
     dst[9] = 0;
-    double coeff[24] = {0};
+    double coeff[26] = {0};
     coeff[0] = p->native_x;
     coeff[1] = p->native_y;
     coeff[2] = p->offset_x;
@@ -630,6 +633,7 @@ static void PackPiece(uint32_t *dst, const KdcOrbitGpuPiece *p, bool is_decal)
             for (unsigned j = 0; j < 2; ++j)
                 coeff[17 + k * 2 + j] = p->plane[k][j];
         coeff[23] = p->step;
+        coeff[24] = p->near_scale;
     } else {
         const double inv_scale = 1.0 / p->scale;
         coeff[5] = p->point_y;
@@ -638,6 +642,8 @@ static void PackPiece(uint32_t *dst, const KdcOrbitGpuPiece *p, bool is_decal)
         coeff[8] = p->top;
         coeff[9] = inv_scale;
         coeff[10] = inv_scale / p->samples;
+        coeff[24] = p->down;
+        coeff[25] = p->up;
     }
     _Static_assert(10 + sizeof(coeff) / sizeof(uint32_t) <= kPieceWords,
                    "piece shader layout");
@@ -1033,6 +1039,7 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
     glUniform1i(u_terrain.smooth, scene->smooth ? 1 : 0);
     glUniform1i(u_terrain.has_owner, scene->terrain_owner_depth ? 1 : 0);
     glUniform2i(u_terrain.terrain_origin, scene->terrain_left, scene->terrain_top);
+    glUniform1f(u_terrain.perspective, (float)scene->perspective);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
     /* Subsequent passes only write Color (ATTACHMENT0). */
@@ -1061,6 +1068,8 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
         glUniform2i(u_decal.output_size, width, height);
         glUniform1ui(u_decal.base_instance, 0);
         glUniform2i(u_decal.terrain_origin, scene->terrain_left, scene->terrain_top);
+        glUniform1f(u_decal.perspective, (float)scene->perspective);
+        glUniform2f(u_decal.pivot, (float)scene->pivot_x, (float)scene->pivot_y);
         glUniform1i(u_decal.has_terrain_mask, scene->terrain_mask != NULL ? 1 : 0);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)scene->decal_count);
         glBindTexture(GL_TEXTURE_2D, 0);

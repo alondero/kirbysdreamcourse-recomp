@@ -1,5 +1,6 @@
 /* Synthetic geometry and planar graphics: no ROM assets or captured pixels. */
 #include "course_orbit.h"
+#include "course_geometry.h"
 #include "course_hud.h"
 #include "course_terrain.h"
 #include "course_trajectory.h"
@@ -1192,6 +1193,83 @@ static void Ribbon(void)
     KdcOrbitReset();
 }
 
+/* Higher, lower and through a lens: the ball stays in the picture, the interface where it was,
+ * and the course the size its projection says. The GPU has to agree with the CPU in parallel. */
+static void Leaning(void)
+{
+    enum { kScale = 4, kWide = width * kScale, kHigh = height * kScale };
+    static uint32_t picture[kWide * kHigh];
+    static const double pitches[] = {18, 30, 55, 80, 85};
+    double rows[5], deep = 0, tall = 0;
+    hd_enabled = true;
+    KdcOrbitConfigure(true, true);
+    PrewarmTerrain();
+    for (unsigned i = 0; i < sizeof(pitches) / sizeof(*pitches); ++i) {
+        NativeAngle();
+        for (int turn = 0; turn < 60; ++turn) KdcOrbitInput(turn < 20 ? 32767 : 0, 32767, false);
+        KdcOrbitSetPitch(pitches[i] * KDC_CAMERA_PI / 180);
+        KdcOrbitCapture(i, width, height);
+        assert(KdcOrbitDrawHd((uint8_t *)picture, kWide * 4, NULL, width, height, 1, kScale));
+        assert(picture[(200 * 4 + 1) * kWide + 20 * 4 + 1] == 0xffffff00);
+        assert(picture[(191 * 4 + 1) * kWide + 16 * 4 + 1] == 0xffff00ff);
+        double x, y;
+        assert(KdcOrbitProjectPoint(3, 2, 0, width, height, 1, &x, &y));
+        assert(x > 0 && x < width && y > 0 && y < height);
+        int first_row = kHigh, last_row = -1;
+        for (int at = 0; at < kWide * kHigh; ++at) if (picture[at] == 0xff00ff00) {
+            if (at / kWide < first_row) first_row = at / kWide;
+            last_row = at / kWide;
+        }
+        /* Ground of depth d on a wall of height h is d*sin + h*cos tall: the first two pitches
+         * give both, and the others have to agree. */
+        const double p = pitches[i] * KDC_CAMERA_PI / 180, now = last_row + 1 - first_row;
+        rows[i] = now;
+        if (i == 1) {
+            const double q = pitches[0] * KDC_CAMERA_PI / 180, d = sin(q) * cos(p) - sin(p) * cos(q);
+            deep = (rows[0] * cos(p) - rows[1] * cos(q)) / d;
+            tall = (sin(q) * rows[1] - sin(p) * rows[0]) / d;
+            assert(deep > 0 && tall >= -4);
+        } else if (i > 1) assert(fabs(deep * sin(p) + tall * cos(p) - now) < 0.03 * now);
+    }
+#ifdef KDC_TEST_GPU_ORBIT
+    static uint32_t parallel[kWide * kHigh];
+    for (unsigned lens = 0; lens < 2; ++lens) {
+        KdcOrbitConfigureCamera(lens * 35 * KDC_CAMERA_PI / 180, false);
+        NativeAngle();
+        KdcOrbitCapture(10 + lens, width, height);
+        const unsigned tex = KdcOrbitDrawHdGpu(NULL, width, height, 1, kScale);
+        assert(tex && KdcOrbitGlReadback(tex, (uint8_t *)picture, kWide * 4, kWide, kHigh));
+        assert(picture[(200 * 4 + 1) * kWide + 20 * 4 + 1] == 0xffffff00);
+        assert(picture[(191 * 4 + 1) * kWide + 16 * 4 + 1] == 0xffff00ff);
+        /* The course's corners land where the camera puts them: just inside is ground. Outside the
+         * farthest one is the backdrop; the others have a wall below. */
+        KdcCourseGeometry geometry;
+        assert(KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram), rom, sizeof(rom)));
+        static const double corners[4][2] = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
+        for (unsigned c = 0; c < 4; ++c) for (int side = -1; side <= (c == 3); side += 2) {
+            double ground;
+            assert(KdcCourseGeometrySample(&geometry, 2, 2, &ground));
+            const double away = side * 0.12;
+            double x, y;
+            assert(KdcOrbitProjectPoint(corners[c][0] + (corners[c][0] ? away : -away),
+                                        corners[c][1] + (corners[c][1] ? away : -away), ground,
+                                        width, height, 1, &x, &y));
+            const int px = (int)(x * kScale), py = (int)(y * kScale);
+            if (px < 0 || py < 0 || px >= kWide || py >= kHigh) continue;
+            assert((picture[py * kWide + px] == 0xff0000ff) == (side > 0));
+        }
+        if (!lens) memcpy(parallel, picture, sizeof(parallel));
+        else assert(memcmp(parallel, picture, sizeof(parallel)));
+    }
+    KdcOrbitConfigureCamera(0, false);
+#endif
+    hd_enabled = false;
+    KdcOrbitConfigure(false, true);
+    assert(!memcmp(g_ram, saved_ram, sizeof(g_ram)));
+    assert(!memcmp(&ppu, &saved_ppu, sizeof(ppu)));
+    KdcOrbitReset();
+}
+
 int main(void)
 {
 #ifdef KDC_TEST_GPU_ORBIT
@@ -1255,6 +1333,8 @@ int main(void)
     assert(pixels[200 * stride + 20] == 0xffffff00);
     assert(pixels[191 * stride + 16] == 0xffff00ff);
     memcpy(first, pixels, sizeof(first));
+    Leaning();
+    NativeAngle();
     assert(KdcOrbitDraw((uint8_t *)pixels, stride * 4, NULL, width, height, 0.2));
     assert(!memcmp(first, pixels, sizeof(first))); /* Drawing never advances controls. */
 

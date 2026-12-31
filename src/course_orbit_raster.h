@@ -58,6 +58,8 @@ typedef struct KdcOrbitGpuPiece {
     double sprite_z;
     double inverse[4][3], plane[3][2], step;
     double point_y, point_depth, left, top, scale;
+    double near_scale;               /* w at the anchor; 1 in parallel projection */
+    double down, up;                 /* depth per native pixel below and above the anchor */
     bool silhouette;
 } KdcOrbitGpuPiece;
 
@@ -74,6 +76,9 @@ typedef struct KdcOrbitGpuAtlas {
 
 typedef struct KdcOrbitGpuScene {
     int width, height, scale;
+    /* Perspective: positions are pivot + (parallel position - pivot) / w with w = 1 - k*depth, and
+     * the planes of a face hold attribute/w. 0 for parallel projection. */
+    double perspective, pivot_x, pivot_y;
     const KdcOrbitFace *faces;
     unsigned face_count;
     const KdcOrbitTexture *texture;

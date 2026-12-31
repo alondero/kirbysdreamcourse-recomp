@@ -51,10 +51,11 @@ typedef struct KdcAimController {
     unsigned mouse_buttons;
     double rest_x, rest_y;         /* where the mouse lay when something else took over */
     double press_x, press_y, last_x, last_y;
-    bool mouse_known, dragged;
+    bool mouse_known, dragged, right_known;
     /* For the camera: what the right button and the wheel ask of it this frame. */
-    double drag_x;
+    double drag_x, drag_y;
     int zoom;
+    unsigned since_right;          /* frames since the last right click, for a double click */
     bool reset_view;
 } KdcAimController;
 

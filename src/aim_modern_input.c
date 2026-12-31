@@ -302,8 +302,10 @@ static unsigned Control(unsigned pad, bool late)
     if (controller.by == KDC_AIM_BY_MOUSE) by_mouse = true;
     else if (controller.by == KDC_AIM_BY_STICK || (pad && context.phase == KDC_AIM_TURN && !controller.confirm))
         by_mouse = false;
-    if (KdcOrbitEnabled() && (controller.drag_x || controller.zoom || controller.reset_view))
-        KdcOrbitDrag(controller.drag_x, context.width, controller.zoom, controller.reset_view);
+    if (KdcOrbitEnabled()) {
+        KdcOrbitDrag(controller.drag_x, controller.drag_y, context.width, context.height, controller.zoom);
+        if (controller.reset_view) KdcOrbitMove(KDC_MOVE_HOME);
+    }
     return ToHost(out);
 }
 

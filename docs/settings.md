@@ -46,6 +46,9 @@ leaves the old file.
 | `trajectory_ribbon` | `off`, `on` | [The shot guide as a ribbon](trajectory-ribbon.md) |
 | `screen_shake` | `off`, `subtle`, `standard` | [Shake on impacts](haptics.md) |
 | `orbit_camera` | `on`, `off` | [Turn and zoom the view](orbit-camera.md) |
+| `camera_perspective` | `off`, `25`, `30`, `35`, `40` | [Field of view](orbit-camera.md#controls) in degrees |
+| `camera_follows_shot` | `off`, `on` | Lean in as the ball rolls up to the cup |
+| `right_stick` | `zoom`, `tilt` | What its up and down do |
 | `modern_aim` | `off`, `on` | [Aim with the stick and the mouse](modern-aiming.md) |
 | `mouse_aim` | `point`, `slingshot`, `off` | What the mouse does while aiming |
 | `mouse_wheel` | `loft`, `zoom` | What its wheel does |

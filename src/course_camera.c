@@ -1,7 +1,7 @@
 #include "course_camera.h"
 #include <math.h>
 
-static const double pi = 3.14159265358979323846;
+static const double pi = KDC_CAMERA_PI;
 
 void KdcCameraReset(KdcCourseCamera *camera)
 {
@@ -36,6 +36,120 @@ void KdcCameraDrag(KdcCourseCamera *camera, double pixels, double width, int not
     camera->zoom = fmax(0.25, fmin(4.0, camera->zoom * exp2(notches / 6.0)));
 }
 
+void KdcCameraTilt(KdcCourseCamera *camera, int axis, double seconds)
+{
+    if (!isfinite(seconds) || seconds <= 0) return;
+    if (seconds > 0.1) seconds = 0.1;
+    const double deadzone = 0.2, amount = fmin(1, fabs(axis / 32768.0));
+    if (amount <= deadzone) return;
+    camera->active = true;
+    KdcCameraSetPitch(camera, KdcCameraPitch(camera) +
+        copysign((amount - deadzone) / (1 - deadzone), axis) * (pi / 3) * seconds);
+}
+
+void KdcCameraDragTilt(KdcCourseCamera *camera, double pixels, double height)
+{
+    if (!(height > 0) || !isfinite(pixels) || !pixels) return;
+    camera->active = true;
+    KdcCameraSetPitch(camera, KdcCameraPitch(camera) + pixels / height * (pi / 2));
+}
+
+void KdcCameraPinch(KdcCourseCamera *camera, double ratio)
+{
+    if (!isfinite(ratio) || !(ratio > 0) || ratio == 1) return;
+    camera->active = true;
+    camera->zoom = fmax(0.25, fmin(4.0, camera->zoom * ratio));
+}
+
+double KdcCameraPitch(const KdcCourseCamera *camera) { return KDC_CAMERA_PITCH + camera->tilt; }
+
+void KdcCameraSetPitch(KdcCourseCamera *camera, double pitch)
+{
+    if (!isfinite(pitch)) return;
+    camera->tilt = fmax(KDC_CAMERA_PITCH_MIN, fmin(KDC_CAMERA_PITCH_MAX, pitch)) - KDC_CAMERA_PITCH;
+    if (fabs(camera->tilt) < 1e-9) camera->tilt = 0;
+}
+
+double KdcCameraSpringStep(KdcCameraSpring *spring, double value, double goal, double rate,
+                           double seconds)
+{
+    /* The exact solution of a critically damped spring over one step: stable at any rate. */
+    const double away = value - goal, push = spring->velocity + rate * away;
+    const double fade = exp(-rate * seconds);
+    spring->velocity = (spring->velocity - rate * push * seconds) * fade;
+    return goal + (away + push * seconds) * fade;
+}
+
+void KdcCameraRigStart(KdcCameraRig *rig, KdcCourseCamera *camera, KdcCameraMove move)
+{
+    if (move == KDC_MOVE_PLAN) {
+        if (rig->move == KDC_MOVE_PLAN) move = KDC_MOVE_BACK;
+        else if (rig->move != KDC_MOVE_BACK) {
+            rig->from_active = camera->active;
+            rig->from_yaw = camera->yaw;
+            rig->from_zoom = camera->zoom;
+            rig->from_tilt = camera->tilt;
+        }
+    }
+    if (rig->move == KDC_MOVE_NONE)
+        rig->yaw = rig->zoom = rig->tilt = (KdcCameraSpring){0};
+    rig->move = move;
+    if (move != KDC_MOVE_NONE) camera->active = true;
+}
+
+bool KdcCameraRigStep(KdcCameraRig *rig, KdcCourseCamera *camera, double seconds)
+{
+    if (rig->move == KDC_MOVE_NONE || !isfinite(seconds) || seconds <= 0) return false;
+    if (seconds > 0.1) seconds = 0.1;
+    const double rate = 9;           /* settles in about two thirds of a second */
+    double yaw = 0, zoom = 1, tilt = 0;
+    if (rig->move == KDC_MOVE_BACK) {
+        yaw = rig->from_yaw;
+        zoom = rig->from_zoom;
+        tilt = rig->from_tilt;
+    } else if (rig->move == KDC_MOVE_PLAN) {
+        /* Square to the nearest axis of the screen, and far enough away for the hole. */
+        yaw = camera->yaw;
+        zoom = fmin(rig->from_zoom, 0.6);
+        tilt = 80 * pi / 180 - KDC_CAMERA_PITCH;
+    }
+    /* The short way round, and zoom in octaves so in and out feel alike. */
+    camera->yaw = remainder(yaw + KdcCameraSpringStep(&rig->yaw, remainder(camera->yaw - yaw, 2 * pi),
+                                                      0, rate, seconds), 2 * pi);
+    camera->zoom = exp2(KdcCameraSpringStep(&rig->zoom, log2(camera->zoom), log2(zoom), rate, seconds));
+    camera->tilt = KdcCameraSpringStep(&rig->tilt, camera->tilt, tilt, rate, seconds);
+    if (rig->move == KDC_MOVE_PLAN) return false;
+    if (fabs(remainder(camera->yaw - yaw, 2 * pi)) > 0.001 || fabs(log2(camera->zoom / zoom)) > 0.002 ||
+        fabs(camera->tilt - tilt) > 0.001) return false;
+    camera->yaw = yaw;
+    camera->zoom = zoom;
+    camera->tilt = tilt;
+    const bool original = rig->move == KDC_MOVE_HOME || !rig->from_active;
+    rig->move = KDC_MOVE_NONE;
+    return original;
+}
+
+KdcCameraLean KdcCameraLeanOf(const KdcCourseCamera *camera)
+{
+    if (camera->tilt == 0) return (KdcCameraLean){0.5, 1};
+    const double pitch = KdcCameraPitch(camera);
+    return (KdcCameraLean){sin(pitch), cos(pitch) / cos(KDC_CAMERA_PITCH)};
+}
+
+double KdcCameraPerspective(const KdcCourseCamera *camera, int height)
+{
+    if (!(camera->fov > 0) || height <= 0) return 0;
+    /* The eye is where the picture's height fills the field of view. */
+    const double distance = height * 0.5 / tan(camera->fov * 0.5);
+    return camera->zoom * cos(KDC_CAMERA_PITCH) / distance;
+}
+
+double KdcCameraScaleAt(const KdcCourseCamera *camera, double depth, int height)
+{
+    const double k = KdcCameraPerspective(camera, height);
+    return k > 0 ? camera->zoom / fmax(KDC_CAMERA_NEAR, 1 - k * depth) : camera->zoom;
+}
+
 /* Rotate a horizontal cell offset into screen-aligned (horizontal, depth)
  * pixels of the original projection. */
 static void Rotate(const KdcCourseCamera *camera, double x, double y,
@@ -49,13 +163,12 @@ static void Rotate(const KdcCourseCamera *camera, double x, double y,
 
 /* Screen origin of the pivot: the view center, displaced by the rotated
  * but unmagnified original framing offset. */
-static void Pivot(const KdcCourseCamera *camera, int width, int height,
-                  double *x, double *y)
+void KdcCameraPivot(const KdcCourseCamera *camera, int width, int height, double *x, double *y)
 {
     double horizontal, depth;
     Rotate(camera, camera->lead_x, camera->lead_y, &horizontal, &depth);
     *x = width * 0.5 - horizontal + camera->shake_x;
-    *y = height * 0.5 - depth * 0.5 + camera->shake_y;
+    *y = height * 0.5 - depth * KdcCameraLeanOf(camera).down + camera->shake_y;
 }
 
 KdcCameraPoint KdcCameraProject(const KdcCourseCamera *camera,
@@ -65,11 +178,16 @@ KdcCameraPoint KdcCameraProject(const KdcCourseCamera *camera,
     double horizontal, depth, origin_x, origin_y;
     z -= camera->target_z;
     Rotate(camera, x - camera->target_x, y - camera->target_y, &horizontal, &depth);
-    Pivot(camera, width, height, &origin_x, &origin_y);
+    KdcCameraPivot(camera, width, height, &origin_x, &origin_y);
+    const KdcCameraLean lean = KdcCameraLeanOf(camera);
+    const double near = depth * lean.up + 16 * lean.down * z;
+    double scale = camera->zoom;
+    const double k = KdcCameraPerspective(camera, height);
+    if (k > 0) scale /= fmax(1e-6, 1 - k * near);
     return (KdcCameraPoint){
-        origin_x + camera->zoom * horizontal,
-        origin_y + camera->zoom * (depth * 0.5 - 16 * z),
-        depth + 8 * z,
+        origin_x + scale * horizontal,
+        origin_y + scale * (depth * lean.down - 16 * lean.up * z),
+        near,
     };
 }
 
@@ -89,12 +207,16 @@ bool KdcCameraUnproject(const KdcCourseCamera *camera, double screen_x,
 {
     if (!(camera->zoom > 0) || !isfinite(depth)) return false;
     double origin_x, origin_y;
-    Pivot(camera, width, height, &origin_x, &origin_y);
-    double horizontal = (screen_x - origin_x) / camera->zoom;
-    double vertical = (screen_y - origin_y) / camera->zoom;
-    /* vertical = d/2 - 16z and depth = d + 8z, relative to the target. */
-    double relative_z = (depth * 0.5 - vertical) / 20;
-    World(camera, horizontal, depth - 8 * relative_z, x, y);
+    KdcCameraPivot(camera, width, height, &origin_x, &origin_y);
+    const KdcCameraLean lean = KdcCameraLeanOf(camera);
+    const double w = 1 - KdcCameraPerspective(camera, height) * depth;
+    if (!(w > 0)) return false;
+    double horizontal = (screen_x - origin_x) / camera->zoom * w;
+    double vertical = (screen_y - origin_y) / camera->zoom * w;
+    /* vertical = down*d - 16*up*z and depth = up*d + 16*down*z, relative to the target. */
+    const double size = 16 * (lean.down * lean.down + lean.up * lean.up);
+    double relative_z = (depth * lean.down - vertical * lean.up) / size;
+    World(camera, horizontal, (vertical * lean.down + depth * lean.up) * 16 / size, x, y);
     *z = camera->target_z + relative_z;
     return true;
 }
@@ -105,12 +227,21 @@ bool KdcCameraUnprojectPlane(const KdcCourseCamera *camera, double screen_x,
 {
     if (!(camera->zoom > 0) || !isfinite(z)) return false;
     double origin_x, origin_y;
-    Pivot(camera, width, height, &origin_x, &origin_y);
+    KdcCameraPivot(camera, width, height, &origin_x, &origin_y);
+    const KdcCameraLean lean = KdcCameraLeanOf(camera);
+    const double k = KdcCameraPerspective(camera, height);
     double horizontal = (screen_x - origin_x) / camera->zoom;
     double vertical = (screen_y - origin_y) / camera->zoom;
     double relative_z = z - camera->target_z;
-    double planar = 2 * (vertical + 16 * relative_z);
-    World(camera, horizontal, planar, x, y);
-    *depth = planar + 8 * relative_z;
+    /* On the plane the depth, and with it w = 1 - k*depth, is linear in the planar distance:
+     * down*planar - 16*up*z = vertical*w. */
+    const double lift = 16 * lean.down * relative_z;
+    const double slope = lean.down + vertical * k * lean.up;
+    if (!(fabs(slope) > 1e-9)) return false;           /* along the plane */
+    const double planar = (vertical * (1 - k * lift) + 16 * lean.up * relative_z) / slope;
+    *depth = planar * lean.up + lift;
+    const double w = 1 - k * *depth;
+    if (!(w > 0)) return false;                        /* behind the eye: beyond the horizon */
+    World(camera, horizontal * w, planar, x, y);
     return true;
 }

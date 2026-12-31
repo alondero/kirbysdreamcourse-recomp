@@ -39,6 +39,8 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
     uniform int columns, samples, hasOwner;
     uniform ivec2 terrainOrigin;
     uniform bool smoothTexture;
+    uniform float perspective;
+    double sharpU, sharpV;
     layout(location = 0) out vec4 color;
     layout(location = 1) out float depth;
 
@@ -145,8 +147,8 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         uint i10 = texelFetch(wallArt, cell + ivec2(1, 0), 0).r;
         uint i01 = texelFetch(wallArt, cell + ivec2(0, 1), 0).r;
         uint i11 = texelFetch(wallArt, cell + ivec2(1, 1), 0).r;
-        precise double fx = (a - cell.x - 0.5lf) * coefficient(base, 18u) + 0.5lf;
-        precise double fy = (b - cell.y - 0.5lf) * coefficient(base, 19u) + 0.5lf;
+        precise double fx = (a - cell.x - 0.5lf) * sharpU + 0.5lf;
+        precise double fy = (b - cell.y - 0.5lf) * sharpV + 0.5lf;
         uint wx = uint(clamp(fx, 0.0lf, 1.0lf) * 256.0lf + 0.5lf);
         uint wy = uint(clamp(fy, 0.0lf, 1.0lf) * 256.0lf + 0.5lf);
         uvec3 c00 = wallIndexColor(i00, cell, fallback);
@@ -168,19 +170,38 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         double u = along(base, 12u, p, left), v = along(base, 15u, p, left);
         double wallBottom = along(base, 23u, p, left);
         double sourceDepth = along(base, 26u, p, left);
-        if (samples > 1) {
+        dvec2 du = dvec2(coefficient(base, 12u), coefficient(base, 13u));
+        dvec2 dv = dvec2(coefficient(base, 15u), coefficient(base, 16u));
+        dvec2 ds = dvec2(coefficient(base, 26u), coefficient(base, 27u));
+        sharpU = coefficient(base, 18u);
+        sharpV = coefficient(base, 19u);
+        int count = samples;
+        if (perspective > 0.0) {
+            /* The planes hold attribute/w, and 1/w = 1 + k*(depth/w). */
+            dvec2 dq = double(perspective) * dvec2(coefficient(base, 9u), coefficient(base, 10u));
+            double w = 1.0lf / (1.0lf + double(perspective) * along(base, 9u, p, left));
+            u *= w; v *= w; wallBottom *= w; sourceDepth *= w;
+            du = (du - u * dq) * w;
+            dv = (dv - v * dq) * w;
+            ds = (ds - sourceDepth * dq) * w;
+            float spanU = length(vec2(du)), spanV = length(vec2(dv));
+            sharpU = double(clamp(1.0 / max(spanU, 1e-6), 1.0, 64.0));
+            sharpV = double(clamp(1.0 / max(spanV, 1e-6), 1.0, 64.0));
+            count = int(clamp(floor(max(spanU, spanV) + 0.5), 1.0, 4.0));
+        }
+        if (count > 1) {
             uvec3 total = uvec3(0);
-            for (int j = 0; j < samples; ++j) {
-                for (int k = 0; k < samples; ++k) {
-                    double dx = (k + 0.5lf) / samples - 0.5lf;
-                    double dy = (j + 0.5lf) / samples - 0.5lf;
-                    precise double a = u + dx * coefficient(base, 12u) + dy * coefficient(base, 13u);
-                    precise double b = v + dx * coefficient(base, 15u) + dy * coefficient(base, 16u);
+            for (int j = 0; j < count; ++j) {
+                for (int k = 0; k < count; ++k) {
+                    double dx = (k + 0.5lf) / count - 0.5lf;
+                    double dy = (j + 0.5lf) / count - 0.5lf;
+                    precise double a = u + dx * du.x + dy * du.y;
+                    precise double b = v + dx * dv.x + dy * dv.y;
                     total += sampleNearest(base, a, b, fallback, textureMode, wallBottom,
-                        sourceDepth + dx * coefficient(base, 26u) + dy * coefficient(base, 27u));
+                        sourceDepth + dx * ds.x + dy * ds.y);
                 }
             }
-            return total / uint(samples * samples);
+            return total / uint(count * count);
         }
         if (!smoothTexture) return sampleNearest(base, u, v, fallback, textureMode, wallBottom, sourceDepth);
         if (textureMode != 0u) fallback = wallSmooth(base, u, v, wallBottom, fallback);
@@ -201,8 +222,8 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         if (i00 == i10 && i00 == i01 && i00 == i11 &&
             o00 == o10 && o00 == o01 && o00 == o11)
             return indexColor(base, i00, cell, fallback, sourceDepth);
-        precise double fx = (a - cell.x - 0.5lf) * coefficient(base, 18u) + 0.5lf;
-        precise double fy = (b - cell.y - 0.5lf) * coefficient(base, 19u) + 0.5lf;
+        precise double fx = (a - cell.x - 0.5lf) * sharpU + 0.5lf;
+        precise double fy = (b - cell.y - 0.5lf) * sharpV + 0.5lf;
         uint wx = uint(clamp(fx, 0.0lf, 1.0lf) * 256.0lf + 0.5lf);
         uint wy = uint(clamp(fy, 0.0lf, 1.0lf) * 256.0lf + 0.5lf);
         uvec3 c00 = indexColor(base, i00, cell, fallback, sourceDepth);
@@ -238,6 +259,8 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
             hitLeft = left;
             covered = true;
         }
+        if (covered && perspective > 0.0)
+            bestDepth = float(double(bestDepth) / (1.0lf + double(perspective) * double(bestDepth)));
         depth = bestDepth;
         if (!covered) {
             gl_FragDepth = 0.0;
@@ -404,6 +427,8 @@ static const char kOrbitPieceCommon[] = KDC_GLSL(
 
 static const char kOrbitDecalFragment[] = KDC_GLSL(
     uniform sampler2D depthTex;
+    uniform float perspective;
+    uniform vec2 pivot;
     void main() {
         ivec2 p = ivec2(gl_FragCoord.xy);
         int x0 = int(pword(pieceBase));
@@ -413,7 +438,24 @@ static const char kOrbitDecalFragment[] = KDC_GLSL(
         double ox = pcoeff(pieceBase, 0u) + pcoeff(pieceBase, 2u);
         double oy = pcoeff(pieceBase, 1u) + pcoeff(pieceBase, 3u);
         double sx, sy;
-        if (floatBitsToUint(d) == 0xff7fffffu) {
+        bool empty = floatBitsToUint(d) == 0xff7fffffu;
+        if (perspective > 0.0) {
+            /* Back to where parallel projection has this point. */
+            double w = empty ? pcoeff(pieceBase, 24u) : 1.0lf - double(perspective) * double(d);
+            dvec2 at = dvec2(pivot) + (dvec2(p) + 0.5lf - dvec2(pivot)) * w;
+            if (empty) {
+                sx = pcoeff(pieceBase, 17u) + pcoeff(pieceBase, 19u) * at.x + pcoeff(pieceBase, 21u) * at.y - ox;
+                sy = pcoeff(pieceBase, 18u) + pcoeff(pieceBase, 20u) * at.x + pcoeff(pieceBase, 22u) * at.y - oy;
+            } else {
+                double z = pcoeff(pieceBase, 7u) + pcoeff(pieceBase, 10u) * at.x +
+                           pcoeff(pieceBase, 13u) * at.y + pcoeff(pieceBase, 16u) * double(d);
+                if (abs(z - pcoeff(pieceBase, 4u)) > 1.5lf) discard;
+                sx = pcoeff(pieceBase, 5u) + pcoeff(pieceBase, 8u) * at.x + pcoeff(pieceBase, 11u) * at.y +
+                     pcoeff(pieceBase, 14u) * double(d) - ox;
+                sy = pcoeff(pieceBase, 6u) + pcoeff(pieceBase, 9u) * at.x + pcoeff(pieceBase, 12u) * at.y +
+                     pcoeff(pieceBase, 15u) * double(d) - oy;
+            }
+        } else if (empty) {
             precise double psx = pcoeff(pieceBase, 17u) + pcoeff(pieceBase, 19u) * x0c +
                                  pcoeff(pieceBase, 21u) * py - ox;
             precise double psy = pcoeff(pieceBase, 18u) + pcoeff(pieceBase, 20u) * x0c +
@@ -463,7 +505,7 @@ static const char kOrbitWorldBodyFragment[] = KDC_GLSL(
             c = silhouetteColor(c);
         }
         double below = (double(p.y) + 0.5lf - pcoeff(pieceBase, 5u)) * invScale;
-        double d = pcoeff(pieceBase, 6u) + (below >= 0.0lf ? 2.0lf * below : -0.5lf * below) +
+        double d = pcoeff(pieceBase, 6u) + (below >= 0.0lf ? pcoeff(pieceBase, 24u) * below : -pcoeff(pieceBase, 25u) * below) +
                    0.25lf + 4.0lf;
         gl_FragDepth = mapDepth(float(d));
         color = unpackBgra(c);

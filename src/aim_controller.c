@@ -128,17 +128,26 @@ static unsigned Turn(KdcAimController *aim, const KdcAimOptions *options, const 
 static void Camera(KdcAimController *aim, const KdcAimOptions *options, const KdcAimSample *sample,
                    unsigned pressed)
 {
-    aim->drag_x = 0;
+    enum { DOUBLE_CLICK = 24 };
+    aim->drag_x = aim->drag_y = 0;
     aim->zoom = 0;
     aim->reset_view = false;
     if (options->mouse == KDC_MOUSE_OFF) return;
     if (options->wheel == KDC_WHEEL_ZOOM) aim->zoom = sample->wheel;
+    if (aim->since_right < DOUBLE_CLICK) ++aim->since_right;
+    /* A middle click, or a double click of the right button: back to the original view. */
     aim->reset_view = (pressed & KDC_AIM_MOUSE_MIDDLE) != 0;
     if (!(sample->mouse_buttons & KDC_AIM_MOUSE_RIGHT)) return;
-    if (pressed & KDC_AIM_MOUSE_RIGHT) aim->dragged = false;
+    if (pressed & KDC_AIM_MOUSE_RIGHT) {
+        aim->reset_view |= !aim->dragged && aim->right_known && aim->since_right < DOUBLE_CLICK;
+        aim->since_right = 0;
+        aim->right_known = true;
+        aim->dragged = false;
+    }
     else if (aim->dragged || hypot(sample->mouse_x - aim->press_x, sample->mouse_y - aim->press_y) >= MOVED) {
         aim->dragged = true;
         aim->drag_x = sample->mouse_x - aim->last_x;
+        aim->drag_y = sample->mouse_y - aim->last_y;
     }
 }
 

@@ -128,9 +128,10 @@ static const struct Feature {
      "HUD placement. Distant sprites still follow the original game's "
      "visibility rules."},
     {"orbit", kDisplayGroup, FIELD(orbit), "Orbit camera",
-     "On a hole: right stick left/right orbits; up/down zooms; "
-     "stick click restores the original view. Keyboard: keypad "
-     "4/6, 8/2 and 5. The camera starts in the original view."},
+     "On a hole: right stick left/right orbits, up/down zooms, and with the left "
+     "trigger held it raises or lowers the camera. Click it for the original view; "
+     "click the left stick for the plan of the hole and back. Keyboard: keypad 4/6, "
+     "8/2, 9/3, 5 and 7. The camera starts in the original view."},
     {"high-refresh", kDisplayGroup, FIELD(smooth), "Smooth presentation",
      "Interpolate course camera and object motion between game ticks. "
      "Uses the reconstructed course view and adds one tick of visual delay. "
@@ -203,6 +204,10 @@ static const Choice kMouse[] = {{"point", "Point", KDC_MOUSE_POINT},
                                 {"off", "Off", KDC_MOUSE_OFF}};
 static const Choice kWheel[] = {{"loft", "Changes loft", KDC_WHEEL_LOFT},
                                 {"zoom", "Zooms", KDC_WHEEL_ZOOM}};
+static const Choice kLens[] = {{"off", "Off (original)", 0}, {"25", "Gentle", 25},
+                               {"30", "Standard", 30}, {"35", "Strong", 35}, {"40", "Very strong", 40}};
+static const Choice kStick[] = {{"zoom", "Zooms", KDC_STICK_ZOOMS},
+                                {"tilt", "Raises and lowers", KDC_STICK_TILTS}};
 static const Choice kRetryKey[] = {{"backspace", "Backspace", KDC_RETRY_KEY_BACKSPACE},
                                    {"r", "R", KDC_RETRY_KEY_R}, {"f12", "F12", KDC_RETRY_KEY_F12},
                                    {"none", "None", KDC_RETRY_KEY_NONE}};
@@ -229,6 +234,12 @@ static const struct Setting {
      "Shot controls stay in their original position. Unsupported scenes stay centered."},
     {"high-refresh", "fps", FIELD(fps), CHOICES(kRates), "Presentation rate",
      "Game speed stays unchanged. Display follows your monitor's refresh rate."},
+    {"orbit", "perspective", FIELD(camera_perspective), CHOICES(kLens), "Perspective",
+     "Draw what is near larger, like a miniature under a lens. Uses HD textures on OpenGL."},
+    {"orbit", "follow-shot", FIELD(camera_shot), CHOICES(kOnOff), "Lean in at the cup",
+     "Come closer while the ball rolls up to the open cup."},
+    {"orbit", "right-stick", FIELD(right_stick), CHOICES(kStick), "Right stick up/down",
+     "The left trigger switches to the other one while you hold it."},
     {"screen-shake", "strength", FIELD(screen_shake), CHOICES(kShake), "Strength", ""},
     {"rumble", "strength", FIELD(rumble), CHOICES(kRumble), "Strength", ""},
     {"modern-aim", "mouse", FIELD(mouse_aim), CHOICES(kMouse), "Mouse",

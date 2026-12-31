@@ -24,6 +24,7 @@ typedef enum {
 enum { KDC_SHAKE_OFF, KDC_SHAKE_SUBTLE, KDC_SHAKE_STANDARD };
 enum { KDC_MOUSE_POINT, KDC_MOUSE_SLINGSHOT, KDC_MOUSE_OFF };
 enum { KDC_WHEEL_LOFT, KDC_WHEEL_ZOOM };
+enum { KDC_STICK_ZOOMS, KDC_STICK_TILTS };
 enum { KDC_RETRY_KEY_BACKSPACE, KDC_RETRY_KEY_R, KDC_RETRY_KEY_F12, KDC_RETRY_KEY_NONE };
 
 typedef struct {
@@ -38,6 +39,9 @@ typedef struct {
     int screen_shake;           /* KDC_SHAKE_* */
     /* Camera and controls. */
     int orbit;
+    int camera_perspective;     /* field of view in degrees; 0 for the original projection */
+    int camera_shot;            /* lean in as the ball rolls up to the cup */
+    int right_stick;            /* KDC_STICK_*: what up and down do */
     int modern_aim;
     int mouse_aim;              /* KDC_MOUSE_* */
     int mouse_wheel;            /* KDC_WHEEL_* */
