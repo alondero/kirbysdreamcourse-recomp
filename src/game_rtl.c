@@ -70,6 +70,8 @@
 #include "recovered_entries.h"
 #include "regional_scenes.h"
 #include "casual_rules.h"
+#include "kdc_config.h"
+#include "player_cosmetics.h"
 #include "hole_retry.h"
 #include "shot_preview.h"
 #include <stdio.h>
@@ -228,6 +230,9 @@ void GameDrawPpuFrame(void)
     /* The pinned desktop host narrows the margin to uint8_t. Reapply the
      * full buffer-supported budget here, including very wide displays. */
     PpuSetExtraSpace(ppu, g_ws_extra);
+    static const KdcPlayerLook original[2];
+    KdcCosmeticsSet(KdcSettingsCurrent()->player_colors ? KdcSettingsCurrent()->look : original);
+    KdcCosmeticsApply(ppu);
     if (!usa || title_art == KDC_ROM_JAPAN)
         KdcPrepareRegionalView(ppu, g_ram, g_ws_extra, title_art == KDC_ROM_JAPAN);
     else
@@ -237,6 +242,7 @@ void GameDrawPpuFrame(void)
     if (!usa) {
         KdcPrepareSelectSky(ppu, rom, rom_size);
         snes_beam_frame_driver_draw_ppu_frame();
+        KdcCosmeticsRestore(ppu);
         if (alternate_title) KdcRegionalRestoreTitleArt(ppu);
         return;
     }
@@ -265,6 +271,7 @@ void GameDrawPpuFrame(void)
     } else {
         snes_beam_frame_driver_draw_ppu_frame();
     }
+    KdcCosmeticsRestore(ppu);
     if (alternate_title) KdcRegionalRestoreTitleArt(ppu);
     KdcOrbitNoteNativeRasterSkipped(skip_raster);
     KdcPracticeCaptureFont(g_snes->ppu);

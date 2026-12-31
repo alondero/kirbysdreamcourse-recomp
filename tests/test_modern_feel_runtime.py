@@ -212,6 +212,54 @@ class ModernFeelTest(unittest.TestCase):
         self.assertEqual((lines[0]['event'], lines[0]['seat']), ('PUTT_LAUNCH', 1))
         self.assertGreater(lines[0]['frame'], turn + 300)
 
+    # The players' colors and characters
+
+    WHO = 'characters = on\nplayer1_character = '
+
+    def test_colors_and_trail_only_change_the_picture(self):
+        """Kirby turns from pink to navy with a trail behind; memory and save are the original ones."""
+        flat = 'smooth_presentation = on\n'
+        navy = flat + 'player_colors = on\nplayer1_color = navy\nball_trail = vibrant\n'
+        for at in (640, 775):                       # at the tee, and on the way
+            with self.subTest(at):
+                stock, dressed = self.play(('hole-shot', flat, (), {'screenshot': at}),
+                                           ('hole-shot', navy, (), {'screenshot': at}))
+                self.passed(stock, dressed)
+                self.assertEqual(stock.state, dressed.state)
+                self.assertEqual(stock.save(), dressed.save())
+                (size, before), (_, after) = stock.pixels(), dressed.pixels()
+                changed = [i for i in range(0, len(before), 3) if before[i:i + 3] != after[i:i + 3]]
+                self.assertGreater(len(changed), 100)
+                pink = [i for i in changed if before[i] > 200 and before[i] > before[i + 1] + 60]
+                self.assertGreater(len(pink), 50)
+                blue = sum(after[i + 2] > after[i] for i in pink)
+                self.assertGreater(blue, len(pink) * .9)
+
+    def test_characters_play_their_own_way(self):
+        """One shot by everyone: Kirby's is the original, the others end elsewhere, always the same,
+        and the simulated shot knows it."""
+        base = 'trajectory_ribbon = on\ntrue_physics_preview = on\nrumble = 100\n'
+        log = {'haptics_log': True, 'checks': []}
+        names = ('kirby', 'dedede', 'meta-knight', 'waddle-dee')
+        stock, *runs = self.play(('trajectory-rest', base, (), log),
+                                 *(('trajectory-rest', base + self.WHO + name + '\n', (), log) for name in names),
+                                 *(('trajectory-rest', base + self.WHO + name + '\n', ('--fallback',), log)
+                                   for name in names[1:]))
+        self.passed(stock, *runs)
+        self.assertEqual(runs[0].state[0], stock.state[0])
+        ends, landings = {}, {}
+        for name, run in zip(names + names[1:], runs):
+            shots = {line['kind']: line for line in run.lines('trajectory.jsonl')}
+            self.assertEqual(shots['hit']['at'], shots['played']['at'], name)
+            end = tuple(shots['played']['at'])
+            self.assertEqual(ends.setdefault(name, end), end)      # native and fallback agree
+            if name not in landings:               # felt in recovered code only
+                landings[name] = sum(e['event'] == 'LANDING' for e in run.lines('haptics.jsonl'))
+            self.assertEqual(run.save(), (run.directory / 'initial.srm').read_bytes())
+            self.assertTrue((run.directory / 'saves/characters/save.srm').is_file())
+        self.assertEqual(len(set(ends.values())), len(names), ends)
+        self.assertGreater(landings['waddle-dee'], landings['dedede'], landings)
+
     # Casual rules
 
     def test_no_game_over_and_an_untouched_save(self):

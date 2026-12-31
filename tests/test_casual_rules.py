@@ -6,7 +6,8 @@ from tests.native import NativeTest
 class CasualRulesTest(NativeTest):
     def test_rules_saves_and_sharing(self):
         with tempfile.TemporaryDirectory() as directory:
-            executable = self.build(directory, 'casual_rules_test', 'src/casual_rules.c')
+            executable = self.build(directory, 'casual_rules_test', 'src/casual_rules.c',
+                                    'src/character_archetypes.c')
             self.execute(executable, cwd=directory)
 
 

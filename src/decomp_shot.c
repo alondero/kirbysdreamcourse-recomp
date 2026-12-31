@@ -4,6 +4,7 @@
  * Every frame moves player 1's ball and then player 2's: load its record, one step of the
  * physics, its ability and its reaction, camera and shadow, store the record. Then the two
  * balls may touch, and the frame is shown. docs/shot-and-abilities.md. */
+#include "character_archetypes.h"
 #include "decomp_course_scenes.h"
 #include "decomp_player_state.h"
 #include "decomp_shot_state.h"
@@ -698,6 +699,7 @@ static RecompReturn TurnBallStays(CpuState *cpu) {
 static RecompReturn WaitingBallRespond(CpuState *cpu) {
     enum { ROW = 0xbc };
     LdxAbs(cpu, 0xc5df, WAITING_PLAYER);
+    KDC_TUNE_POINT(cpu, 0xc5e2);
     LdaAbsX(cpu, 0xc5e2, PLAYER_EFFECT);
     LdaWordTable(cpu, 0xc5e5, WAITING_RESPONSES);
     StaDp(cpu, 0xc5eb, ROW);

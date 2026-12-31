@@ -25,10 +25,14 @@
 #define KDC_REPLAY_FLAG_HOLD_ABILITY (1u << 6)
 #define KDC_REPLAY_FLAG_RETRIED      (1u << 7)
 #define KDC_REPLAY_FLAG_TRUE_PREVIEW (1u << 8)
-#define KDC_REPLAY_FLAG_ASSISTS      0x1e0u
+#define KDC_REPLAY_FLAG_CHARACTERS   (1u << 10)
+/* Who the players were: KDC_RULE_CHARACTER_MASK of casual_rules.h, moved up. */
+#define KDC_REPLAY_CHARACTER_SHIFT   7
+#define KDC_REPLAY_CHARACTER_MASK    0x7800u
+#define KDC_REPLAY_FLAG_ASSISTS      0x5e0u
 /* Not an assist: the game's menu offered a retry, so it has one entry more. */
 #define KDC_REPLAY_FLAG_RETRY_MENU   (1u << 9)
-#define KDC_REPLAY_FLAG_KNOWN_MASK   0x3ffu
+#define KDC_REPLAY_FLAG_KNOWN_MASK   0x7fffu
 
 enum {
     KDC_REPLAY_MODE_1P_NORMAL = 0,

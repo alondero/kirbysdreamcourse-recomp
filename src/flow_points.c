@@ -34,6 +34,15 @@ bool KdcFlowOn(uint32_t pc, KdcFlowHandler handler)
     return true;
 }
 
+bool KdcFlowOnInside(uint32_t pc, KdcFlowHandler handler)
+{
+    if (!handler || handler_count >= MAX_HANDLERS || KdcRecoveredEntryActive(pc) ||
+        !interp_bridge_add_pre_opcode_hook(pc, InterpretedReach)) return false;
+    handlers[handler_count].pc = Key(pc);
+    handlers[handler_count++].handler = handler;
+    return true;
+}
+
 void KdcFlowRedirect(uint32_t pc) { redirect = pc; }
 
 uint32_t KdcFlowReach(CpuState *cpu, uint32_t pc)

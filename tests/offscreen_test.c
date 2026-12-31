@@ -7,6 +7,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The optional characters: nobody but Kirby here. */
+struct CpuState;
+void KdcCharacterTune(struct CpuState *cpu, uint32_t pc);
+void KdcCharacterTune(struct CpuState *cpu, uint32_t pc) { (void)cpu; (void)pc; }
+
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "CHECK %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 
 static uint8_t rom[0x100000], work[KDC_OFFSCREEN_RAM], own[KDC_OFFSCREEN_RAM], other[KDC_OFFSCREEN_RAM];

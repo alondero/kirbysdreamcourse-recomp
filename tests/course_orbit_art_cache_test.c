@@ -61,7 +61,7 @@ int main(void)
     snes.ppu = &ppu;
     g_snes = &snes;
     ppu.cgram[1] = 1; ppu.cgram[2] = 2; ppu.cgram[3] = 3;
-    Render render = {.ppu = &ppu, .hd = true, .scale = 4};
+    Render render = {.ppu = &ppu, .colors = ppu.cgram, .hd = true, .scale = 4};
     for (unsigned y = 0; y < 8; ++y) {
         ppu.vram[16 + y] = 0x00ff;   /* plane 0: index 1 */
         ppu.vram[0x1010 + y] = 0xff00; /* plane 1: index 2 */

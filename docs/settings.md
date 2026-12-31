@@ -15,7 +15,7 @@ The code is `src/kdc_config.c`; the options and their preset values are its tabl
 | Custom | Anything else. Changing one option selects it |
 
 An installation without settings is asked once. Neither preset turns on a gameplay
-assist (casual mode, hold to keep ability, true physics preview), and neither
+assist (casual mode, hold to keep ability, true physics preview) or [characters](players.md#characters), and neither
 touches the player's own files (course packs, HD interface pack, regional ROM).
 
 `--preset classic` and `--preset modern` play one session with a preset. Nothing is
@@ -53,6 +53,8 @@ leaves the old file.
 | `sky_360` | `off`, `on` | [A sky all around](diorama.md#sky) instead of the wallpaper |
 | `particles` | `off`, `on` | [Dust, sparks and confetti](diorama.md#particles) |
 | `ball_trail` | `off`, `subtle`, `vibrant`, `ability` | [Trail behind a moving ball](diorama.md#trails) |
+| `player_colors`, `player1_color`, `player2_color` | `off`, `on`; `original`, `pink`, `yellow`, `shadow`, `navy`, `royal`, `mint`, `ice`, `coral`, `custom` | [Colors of the players](players.md#colors) |
+| `player1_hue`, `player2_hue`; `player1_tint`, `player2_tint` | `0` to `359`; `0` to `100` | The custom color |
 | `right_stick` | `zoom`, `tilt` | What its up and down do |
 | `modern_aim` | `off`, `on` | [Aim with the stick and the mouse](modern-aiming.md) |
 | `mouse_aim` | `point`, `slingshot`, `off` | What the mouse does while aiming |
@@ -66,6 +68,7 @@ leaves the old file.
 | `soundtrack_enabled`, `soundtrack` | `off`, `on`; a path | [Your own soundtrack](soundtracks.md) |
 | `casual_mode`, `hold_to_keep_ability` | `off`, `on` | [Assists](casual-rules.md) |
 | `true_physics_preview` | `off`, `on` | [Assist: the simulated shot](trajectory-ribbon.md#the-simulated-shot) |
+| `characters`, `player1_character`, `player2_character` | `off`, `on`; `kirby`, `dedede`, `meta-knight`, `waddle-dee` | [Balls that play differently](players.md#characters) |
 
 ## Older installations
 

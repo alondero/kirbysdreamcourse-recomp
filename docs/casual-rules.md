@@ -26,7 +26,7 @@ to memory; a retry puts it back, so strokes, energy, foes and random numbers are
 ## Replays and netplay
 
 A [replay](replays.md) carries the rules it was played by, and that a hole was retried. In netplay
-only hold to keep ability applies, and both players must have the same.
+only hold to keep ability and [characters](players.md#characters) apply, and both players must have the same.
 
 ## Code and tests
 

@@ -300,7 +300,8 @@ The launcher includes:
   (widescreen, orbit camera, smooth presentation, HD textures, trajectory ribbon,
   screen shake), **Controls** (modern aiming, rumble), **Gameplay** (faster
   transitions, quick retry, extra courses, replays), assists (casual mode, hold to
-  keep ability, true physics preview), **Sound** (volumes of music and effects, effects
+  keep ability, true physics preview), **Players** ([colors and
+  characters](docs/players.md)), **Sound** (volumes of music and effects, effects
   from left to right, [your own soundtrack](docs/soundtracks.md)) and **Requires your files**
   (HD interface pack, regional scenes).
 
@@ -446,6 +447,12 @@ preview** plays the shot ahead to show where it ends ([details](docs/trajectory-
 save. **Hold to keep ability** keeps the ability you carry while you hold L or R. **Quick
 retry** starts a hole again at once, from the Start menu or with a key (Backspace at first).
 See [casual rules](docs/casual-rules.md).
+
+### Colors and characters
+
+**Player colors** gives Kirby and the second player another color, one of eight or your own.
+**Characters** makes a ball play like King Dedede, Meta Knight or Waddle Dee, with a save of its
+own. See [colors and characters](docs/players.md).
 
 ### Faster hole transitions
 

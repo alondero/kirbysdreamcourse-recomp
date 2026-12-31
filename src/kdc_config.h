@@ -1,6 +1,8 @@
 #ifndef KDC_CONFIG_H
 #define KDC_CONFIG_H
 
+#include "player_cosmetics.h"
+
 #include <stdbool.h>
 
 /* Every setting the game owns, in one file: kdc-settings.ini in the active
@@ -48,6 +50,9 @@ typedef struct {
     int music_volume, effects_volume; /* percent */
     int spatial_effects;        /* effects come from where the ball is */
     int soundtrack;             /* a pack in place of the original music */
+    /* Colors of the players: docs/player-colors.md. */
+    int player_colors;          /* the two below count */
+    KdcPlayerLook look[2];
     /* Camera and controls. */
     int orbit;
     int camera_perspective;     /* field of view in degrees; 0 for the original projection */
@@ -68,6 +73,8 @@ typedef struct {
     int casual;
     int hold_ability;
     int true_physics;
+    int characters;             /* the two below count: docs/characters.md */
+    int character[2];           /* KDC_CHARACTER_* */
     /* Files the player supplies. */
     int hd_pack;
     int regions, region_title, region_intro; /* KdcRomRegion */

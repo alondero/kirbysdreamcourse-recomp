@@ -78,6 +78,14 @@ int main(void)
     }
     Expect("s12");
 
+    /* Inside a recovered routine the interpreter is hooked as well, which is no fault. */
+    assert(!KdcFlowOnInside(0x801000, First));
+    hooks = 0;
+    const unsigned outside = KdcFlowInterpreterHooks();
+    assert(KdcFlowOnInside(0x801004, First) && hooks == 1 && KdcFlowInterpreterHooks() == outside);
+    assert(KdcFlowReach(&cpu, 0x801004) == 0);
+    Expect("1");
+
     KdcFlowClear();
     assert(KdcFlowInterpreterHooks() == 0 && KdcFlowReach(&cpu, 0x801000) == 0);
     Expect("");

@@ -164,8 +164,9 @@ it.
 Flags: bit 0 completed, bit 1 has pack, bit 2 compressed checkpoint, bit 3
 course run, bit 4 two player, bit 5 casual mode, bit 6 hold to keep ability, bit 7
 the hole was retried, bit 8 true physics preview, bit 9 the hole's menu offers a
-retry. Bits 5–8 are the assists; playback uses the rules of the recording, not the
-player's. A replay with any of bits 5–9 is refused by builds that do not know them.
+retry, bit 10 characters, bits 11–14 who they were (two bits for each player).
+Bits 5–8 and 10 are the assists; playback uses the rules of the recording, not the
+player's. A replay with any of bits 5–14 is refused by builds that do not know them.
 Unknown flag bits, version mismatches,
 out-of-range counts and size mismatches are format errors; a SHA-256
 mismatch is an integrity error. Maximums: 1024 bytes of modset, 8192 bytes

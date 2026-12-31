@@ -1,4 +1,5 @@
 #include "course_orbit.h"
+#include "player_cosmetics.h"
 #include "course_orbit_correspondence.h"
 #include "course_orbit_raster.h"
 #include "course_camera.h"
@@ -82,7 +83,6 @@ static double centering;
 static KdcCourseEffects effects;
 static unsigned effect_frame;
 static double focus_depth, focus_scale;
-static uint32_t trail_colors[2] = {0xffff8cc8, 0xffffd84a};
 
 void KdcOrbitConfigure(bool enabled, bool controls)
 {
@@ -206,6 +206,7 @@ typedef struct Render {
     const uint8_t *field;
     const Piece *decals, *bodies, *screen;
     unsigned decal_count, body_count, screen_count;
+    const uint16_t *colors;     /* the palette to draw with */
     uint32_t obj_colors[128];
     const KdcTrajectorySegment *trajectory;
     unsigned trajectory_count;
@@ -532,7 +533,7 @@ static struct Art *HdArtTileFind(const Render *render, unsigned address, bool ro
             q.words[i] = rom ? g_snes->cart->rom[address + 2 * i] |
                 (uint16_t)g_snes->cart->rom[address + 2 * i + 1] << 8 :
                 PpuRenderVram(render->ppu)[(address + i) & 0x7fff];
-        for (unsigned i = 1; i < (1u << bpp); ++i) q.colors[i] = render->ppu->cgram[palette + i];
+        for (unsigned i = 1; i < (1u << bpp); ++i) q.colors[i] = render->colors[palette + i];
         const uint64_t pack_revision = KdcHdPackAvailable() ? KdcHdPackRevision() : 0;
         if (!same || pack_revision != entry->pack_revision || memcmp(&q, &entry->query, sizeof(q))) {
             if (!pack_revision || !KdcHdPackTile(&q, entry->pixels)) {
@@ -2051,7 +2052,7 @@ static void PreparePieces(Render *render)
     KdcCourseCamera parallel = render->camera;
     parallel.fov = 0;
     const double k_depth = KdcCameraPerspective(&render->camera, render->height);
-    for (unsigned i = 0; i < 128; ++i) render->obj_colors[i] = Color(render->ppu->cgram[128 + i]);
+    for (unsigned i = 0; i < 128; ++i) render->obj_colors[i] = Color(render->colors[128 + i]);
     for (unsigned pass = 0; pass < 3; ++pass) {
         const Piece *first = &piece_buffer[count];
         for (unsigned i = sprite_count; i > 0; --i) {
@@ -2386,7 +2387,7 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
     if (!g_snes || !g_snes->ppu || !g_snes->cart || width < 1 || height < 1 ||
         !KdcHasCourseTerrain(g_snes->ppu, g_ram)) return false;
     const unsigned player = KdcReadWord(g_ram, TURN_PLAYER);
-    Render render = {.width = width, .height = height, .ppu = g_snes->ppu};
+    Render render = {.width = width, .height = height, .ppu = g_snes->ppu, .colors = KdcCosmeticsPalette(g_snes->ppu)};
     if (player > 2 || (player & 1) ||
         !KdcCourseGeometryInit(&render.geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
                                g_snes->cart->romImageSize)) return false;
@@ -2430,7 +2431,7 @@ void KdcOrbitStepEffects(void)
         const double way = hypot(at[0] - last[seat][0], at[1] - last[seat][1]) + fabs(at[2] - last[seat][2]) * 0.4;
         const bool moving = KdcReadWord(g_ram, SHOT_STARTED) && way > 0.004;
         KdcTrailsStep(seat, at[0], at[1], at[2] + 0.45, KdcReadWord(g_ram, PLAYER_ABILITY + player),
-                      moving, trail_colors[seat]);
+                      moving, 0xff000000u | KdcCosmeticsAccent(seat));
         memcpy(last[seat], at, sizeof(at));
     }
 }
@@ -2450,7 +2451,7 @@ void KdcOrbitCapture(unsigned frame, int width, int height)
     if (!Ready() || width < 1 || width > kPpuBufWidth || height < 1 || height > 240) return;
     if (KdcReadWord(g_ram, MAP_ID) != map_id ||
         KdcReadWord(g_ram, TURN_PLAYER) != focus_player) return;
-    Render render = {.width = width, .height = height, .ppu = g_snes->ppu};
+    Render render = {.width = width, .height = height, .ppu = g_snes->ppu, .colors = KdcCosmeticsPalette(g_snes->ppu)};
     if (prepared_geometry_valid) {
         render.geometry = prepared_geometry;
     } else if (!KdcCourseGeometryInit(&render.geometry, g_ram, sizeof(g_ram),
@@ -2672,7 +2673,7 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     if (!scale || scale > kKdcHdScale || !CanCompose(width, height) ||
         (build_bands && !ReserveDepth(width, height, scale))) return false;
     *render = (Render){.pixels = dst, .pitch = pitch, .width = width, .height = height,
-                       .depth = depth_buffer, .ppu = g_snes->ppu, .hd = KdcHdEnabled(), .scale = (int)scale,
+                       .depth = depth_buffer, .ppu = g_snes->ppu, .colors = KdcCosmeticsPalette(g_snes->ppu), .hd = KdcHdEnabled(), .scale = (int)scale,
                        .vram = PpuRenderVram(g_snes->ppu), .field = field};
     if (have_prepared) {
         render->geometry = prepared_geometry;

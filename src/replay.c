@@ -572,6 +572,9 @@ static bool StartRecording(void)
     if (cli_course) h->flags |= KDC_REPLAY_FLAG_COURSE_RUN;
     if (KdcRules() & KDC_RULE_CASUAL) h->flags |= KDC_REPLAY_FLAG_CASUAL;
     if (KdcRules() & KDC_RULE_HOLD_ABILITY) h->flags |= KDC_REPLAY_FLAG_HOLD_ABILITY;
+    if (KdcRules() & KDC_RULE_CHARACTERS)
+        h->flags |= KDC_REPLAY_FLAG_CHARACTERS |
+                    (KdcRules() & KDC_RULE_CHARACTER_MASK) << KDC_REPLAY_CHARACTER_SHIFT;
     if (KdcHoleRetryUsed()) h->flags |= KDC_REPLAY_FLAG_RETRIED;
     if (KdcHoleRetryInMenu()) h->flags |= KDC_REPLAY_FLAG_RETRY_MENU;
     if (KdcSettingsCurrent()->true_physics) h->flags |= KDC_REPLAY_FLAG_TRUE_PREVIEW;
@@ -996,7 +999,9 @@ bool KdcReplayFrameBegin(uint32_t *inputs, bool *handled_practice)
         if (PlaybackLoadCheckpoint(err, sizeof(err))) {
             const uint32_t flags = play.data.header.flags;
             KdcRulesPlayback(true, (flags & KDC_REPLAY_FLAG_CASUAL ? KDC_RULE_CASUAL : 0) |
-                                   (flags & KDC_REPLAY_FLAG_HOLD_ABILITY ? KDC_RULE_HOLD_ABILITY : 0));
+                                   (flags & KDC_REPLAY_FLAG_HOLD_ABILITY ? KDC_RULE_HOLD_ABILITY : 0) |
+                                   (flags & KDC_REPLAY_FLAG_CHARACTERS ? KDC_RULE_CHARACTERS |
+                                    (flags & KDC_REPLAY_CHARACTER_MASK) >> KDC_REPLAY_CHARACTER_SHIFT : 0));
             KdcHoleRetryPlayback(true, flags & KDC_REPLAY_FLAG_RETRY_MENU);
             play.state = PLAY_ACTIVE;
             play.play_frame = 0;

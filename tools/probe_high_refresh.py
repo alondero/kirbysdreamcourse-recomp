@@ -30,6 +30,7 @@ def main():
                         str(root / 'src/course_skybox.c'),
                         str(root / 'src/course_particles.c'),
                         str(root / 'src/course_trails.c'),
+                        str(root / 'src/player_cosmetics.c'),
                         str(root / 'src/course_sprite_view.c'),
                         str(root / 'src/course_camera.c'),
                         str(root / 'src/course_geometry.c'),

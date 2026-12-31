@@ -4,6 +4,7 @@
 #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700
 #endif
+#include "character_archetypes.h"
 #include "launcher_settings.h"
 #include "course_effects.h"
 #include "kdc_config.h"
@@ -117,6 +118,7 @@ static const char kControlsGroup[] = "Controls and feel";
 static const char kSoundGroup[] = "Sound";
 static const char kGameplayGroup[] = "Gameplay";
 static const char kAssistGroup[] = "Gameplay assists";
+static const char kPlayersGroup[] = "Players";
 static const char kYourFilesGroup[] = "Requires your files";
 
 #define FIELD(name) offsetof(KdcSettings, name)
@@ -163,6 +165,13 @@ static const struct Feature {
      "Dust, sparks, splashes and stars where things happen, and confetti at the cup."},
     {"ball-trail", kDioramaGroup, FIELD(trail), "Ball trail",
      "A ribbon behind a moving ball."},
+    {"player-colors", kPlayersGroup, FIELD(player_colors), "Kirby's colors",
+     "Choose the colors of both Kirbys, on the course and in the portraits. "
+     "Fire, ice and sparks keep their own. Only you see them in netplay."},
+    {"characters", kPlayersGroup, FIELD(characters), "Characters",
+     "For fun: play as King Dedede, Meta Knight or Waddle Dee, whose balls fly, curve, bounce "
+     "and roll in their own ways. Progress is kept apart from your ordinary save. Replays say "
+     "so, and both sides of a netplay game need the same. Applies from the title screen."},
     {"modern-aim", kControlsGroup, FIELD(modern_aim), "Modern aiming",
      "Point the left stick where the ball should go, seen from the current camera. "
      "Hold L2 or Shift for fine steps. With the mouse: point to aim, left button to "
@@ -237,6 +246,17 @@ static const Choice kLens[] = {{"off", "Off (original)", 0}, {"25", "Gentle", 25
 static const Choice kLight[] = {{"rich", "Rich", KDC_LIGHT_RICH}, {"subtle", "Subtle", KDC_LIGHT_SUBTLE}};
 static const Choice kTrail[] = {{"vibrant", "Vibrant", KDC_TRAIL_VIBRANT}, {"subtle", "Subtle", KDC_TRAIL_SUBTLE},
                                 {"ability", "By ability", KDC_TRAIL_ABILITY}};
+static const Choice kColors[] = {{"navy", "Meta Knight Navy", KDC_COLOR_NAVY},
+                                 {"original", "Original", KDC_COLOR_ORIGINAL},
+                                 {"pink", "Classic Pink", KDC_COLOR_PINK}, {"yellow", "Keeby Yellow", KDC_COLOR_YELLOW},
+                                 {"shadow", "Shadow Kirby", KDC_COLOR_SHADOW},
+                                 {"royal", "Dedede Royal", KDC_COLOR_ROYAL}, {"mint", "Emerald Mint", KDC_COLOR_MINT},
+                                 {"ice", "Ice Blue", KDC_COLOR_ICE}, {"coral", "Sunset Coral", KDC_COLOR_CORAL},
+                                 {"custom", "Custom", KDC_COLOR_CUSTOM}};
+static const Choice kCharacters[] = {{"kirby", "Kirby", KDC_CHARACTER_KIRBY},
+                                     {"dedede", "King Dedede: strong, heavy", KDC_CHARACTER_DEDEDE},
+                                     {"meta-knight", "Meta Knight: curve, loft", KDC_CHARACTER_META_KNIGHT},
+                                     {"waddle-dee", "Waddle Dee: bouncy, fast", KDC_CHARACTER_WADDLE_DEE}};
 static const Choice kStick[] = {{"zoom", "Zooms", KDC_STICK_ZOOMS},
                                 {"tilt", "Raises and lowers", KDC_STICK_TILTS}};
 static const Choice kRetryKey[] = {{"backspace", "Backspace", KDC_RETRY_KEY_BACKSPACE},
@@ -275,6 +295,14 @@ static const struct Setting {
     {"lighting", "strength", FIELD(lighting), CHOICES(kLight), "Strength", ""},
     {"ball-trail", "style", FIELD(trail), CHOICES(kTrail), "Style",
      "By ability: the colors of fire, ice, sparks and so on while an ability is in use."},
+    {"player-colors", "player-1", FIELD(look[0].color), CHOICES(kColors), "Player 1", ""},
+    {"player-colors", "hue-1", FIELD(look[0].hue), NULL, 359, "Player 1, custom hue",
+     "In degrees: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta."},
+    {"player-colors", "tint-1", FIELD(look[0].tint), NULL, 100, "Player 1, custom tint",
+     "Percent of color. 0 is gray."},
+    {"player-colors", "player-2", FIELD(look[1].color), CHOICES(kColors), "Player 2", "Also the computer."},
+    {"player-colors", "hue-2", FIELD(look[1].hue), NULL, 359, "Player 2, custom hue", ""},
+    {"player-colors", "tint-2", FIELD(look[1].tint), NULL, 100, "Player 2, custom tint", ""},
     {"screen-shake", "strength", FIELD(screen_shake), CHOICES(kShake), "Strength", ""},
     {"rumble", "strength", FIELD(rumble), CHOICES(kRumble), "Strength", ""},
     {"modern-aim", "mouse", FIELD(mouse_aim), CHOICES(kMouse), "Mouse",
@@ -282,6 +310,8 @@ static const struct Setting {
     {"modern-aim", "wheel", FIELD(mouse_wheel), CHOICES(kWheel), "Mouse wheel", ""},
     {"volumes", "music", FIELD(music_volume), NULL, 100, "Music, percent", ""},
     {"volumes", "effects", FIELD(effects_volume), NULL, 100, "Effects, percent", ""},
+    {"characters", "player-1", FIELD(character[0]), CHOICES(kCharacters), "Player 1", ""},
+    {"characters", "player-2", FIELD(character[1]), CHOICES(kCharacters), "Player 2", "Also the computer."},
     {"quick-retry", "key", FIELD(retry_key), CHOICES(kRetryKey), "Key",
      "A key that Settings > Hotkeys uses for something else does that instead."},
     {"replays", "auto-record", FIELD(auto_record), CHOICES(kOnOff), "Auto-record holes",

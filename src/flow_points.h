@@ -22,6 +22,11 @@ typedef void (*KdcFlowHandler)(struct CpuState *cpu, uint32_t pc);
 
 /* Handlers of one point run in registration order. */
 bool KdcFlowOn(uint32_t pc, KdcFlowHandler handler);
+/* The same for a point in the middle of a recovered routine, which is no entry of its own. When
+ * a frame ends inside the routine, the interpreter goes on with it, so the point is hooked
+ * there as well. That costs time on every interpreted instruction: register these only when a
+ * feature is in use. */
+bool KdcFlowOnInside(uint32_t pc, KdcFlowHandler handler);
 /* From a handler: continue at another PC. Later handlers do not run. */
 void KdcFlowRedirect(uint32_t pc);
 /* Run the handlers for pc. Returns the PC to continue at, or zero. */

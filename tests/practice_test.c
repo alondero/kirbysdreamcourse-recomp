@@ -65,6 +65,7 @@ bool KdcFlowOn(uint32_t pc, KdcFlowHandler hook)
 }
 void KdcFlowRedirect(uint32_t pc) { redirect = pc; }
 const char *RtlSaveRoot(void) { return root; }
+bool KdcRulesSaveRoot(const char *path) { return !strcmp(path, "saves") || !strcmp(path, "saves/casual"); }
 void RtlSetSaveRoot(const char *value) { snprintf(root, sizeof(root), "%s", value); }
 void RtlSetQuickSaveRoot(const char *value) { CHECK(!value); }
 int RtlWriteSram(void)

@@ -10,22 +10,28 @@
  * Hold to keep ability: a player who holds L or R while hitting a foe keeps the ability
  * they carry. The foe still becomes a star.
  *
- * The rules are fixed where they could split a run: casual mode at the title screen, the
- * ability rule when a hole is loaded. A replay carries its own. */
+ * Characters: the balls play like others of Kirby's world (character_archetypes.h), with a save
+ * of its own too, saves/characters, or saves/casual-characters with both.
+ *
+ * The rules are fixed where they could split a run: casual mode and characters at the title
+ * screen, the ability rule when a hole is loaded. A replay carries its own. */
 
 #include <stdbool.h>
 #include <stdint.h>
 
-#define KDC_CASUAL_SAVE_ROOT "saves/casual"
-
-/* As KDC_REPLAY_FLAG_CASUAL and KDC_REPLAY_FLAG_HOLD_ABILITY. */
-enum { KDC_RULE_CASUAL = 1, KDC_RULE_HOLD_ABILITY = 2 };
+/* Bits. The last two are who each player plays as, KDC_CHARACTER_* of character_archetypes.h,
+ * which counts while KDC_RULE_CHARACTERS is set. replay_format.h has flags for all of them. */
+enum { KDC_RULE_CASUAL = 1, KDC_RULE_HOLD_ABILITY = 2, KDC_RULE_CHARACTERS = 4,
+       KDC_RULE_CHARACTER_SHIFT = 4, KDC_RULE_CHARACTER_BITS = 2,
+       KDC_RULE_CHARACTER_MASK = 0xf0 };
 
 void KdcRulesInitialize(void);
 /* The rules in force for this hole, as bits. */
 unsigned KdcRules(void);
 /* A replay's rules replace the player's until `playing` is false. */
 void KdcRulesPlayback(bool playing, unsigned rules);
+/* Is this where the player's progress is kept, by the ordinary rules or by others? */
+bool KdcRulesSaveRoot(const char *root);
 /* How the netplay identity names the rules: both players must agree. */
 const char *KdcRulesNetplayIdentity(void);
 

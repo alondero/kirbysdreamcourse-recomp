@@ -37,6 +37,8 @@ static int CheckDefaults(const KdcSettings *s)
     CHECK(!s->casual && !s->hold_ability && !s->true_physics);
     CHECK(!s->volumes && s->music_volume == 100 && s->effects_volume == 100);
     CHECK(!s->spatial_effects && !s->soundtrack && !s->soundtrack_path[0]);
+    CHECK(!s->player_colors && s->look[0].color == KDC_COLOR_NAVY && s->look[1].color == KDC_COLOR_ORIGINAL);
+    CHECK(!s->characters && !s->character[1]);
     CHECK(s->hd_pack && !strcmp(s->hd_pack_path, "kdc-hd-ui.pack"));
     CHECK(!s->regions && !s->course_pack[0] && !s->companion_rom[0]);
     return 0;
@@ -119,7 +121,7 @@ static int Launcher(const char *rom, const char *hash)
             if (!strcmp(feature.id, "preset")) continue;
             const bool own = !strcmp(feature.id, "extra-courses") || !strcmp(feature.id, "regional-scenes") ||
                              !strcmp(feature.id, "hd-interface-pack") || !strcmp(feature.id, "soundtrack") ||
-                             !strcmp(feature.id, "volumes");
+                             !strcmp(feature.id, "volumes") || !strcmp(feature.id, "player-colors");
             CHECK(mods->feature_enable(mods->ctx, package, feature.id, !feature.enabled));
             if (strcmp(PresetShown(mods), own ? presets[p] : "custom")) {
                 fprintf(stderr, "toggling %s left the preset %s\n", feature.id, PresetShown(mods));
@@ -144,6 +146,9 @@ static int Launcher(const char *rom, const char *hash)
     CHECK(!mods->feature_set_option(mods->ctx, package, "volumes", "music", "101"));
     CHECK(!mods->feature_set_option(mods->ctx, package, "volumes", "music", "5x"));
     CHECK(mods->feature_set_option(mods->ctx, package, "volumes", "music", "37"));
+    CHECK(mods->feature_set_option(mods->ctx, package, "player-colors", "player-1", "custom"));
+    CHECK(mods->feature_set_option(mods->ctx, package, "player-colors", "hue-1", "359"));
+    CHECK(!mods->feature_set_option(mods->ctx, package, "player-colors", "hue-1", "360"));
     /* Custom only drops the label. */
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "modern"));
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "custom"));
@@ -157,6 +162,7 @@ static int Launcher(const char *rom, const char *hash)
     KdcSettingsForget();
     CHECK(KdcSettingsConfigured() && !CheckModern(KdcSettingsCurrent(), true));
     CHECK(KdcSettingsCurrent()->music_volume == 37 && KdcSettingsCurrent()->effects_volume == 100);
+    CHECK(KdcSettingsCurrent()->look[0].color == KDC_COLOR_CUSTOM && KdcSettingsCurrent()->look[0].hue == 359);
     mods = KdcLauncherSettings(&widescreen, hash);
     CHECK(!strcmp(PresetShown(mods), "modern"));
     info = (RecompLauncherCGameInfo){0};
