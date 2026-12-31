@@ -247,11 +247,11 @@ static const Choice kLens[] = {{"off", "Off (original)", 0}, {"25", "Gentle", 25
 static const Choice kLight[] = {{"rich", "Rich", KDC_LIGHT_RICH}, {"subtle", "Subtle", KDC_LIGHT_SUBTLE}};
 static const Choice kTrail[] = {{"vibrant", "Vibrant", KDC_TRAIL_VIBRANT}, {"subtle", "Subtle", KDC_TRAIL_SUBTLE},
                                 {"ability", "By ability", KDC_TRAIL_ABILITY}};
-static const Choice kColors[] = {{"navy", "Meta Knight Navy", KDC_COLOR_NAVY},
+static const Choice kColors[] = {{"navy", "Midnight Navy", KDC_COLOR_NAVY},
                                  {"original", "Original", KDC_COLOR_ORIGINAL},
                                  {"pink", "Classic Pink", KDC_COLOR_PINK}, {"yellow", "Keeby Yellow", KDC_COLOR_YELLOW},
                                  {"shadow", "Shadow Kirby", KDC_COLOR_SHADOW},
-                                 {"royal", "Dedede Royal", KDC_COLOR_ROYAL}, {"mint", "Emerald Mint", KDC_COLOR_MINT},
+                                 {"royal", "Royal Red", KDC_COLOR_ROYAL}, {"mint", "Emerald Mint", KDC_COLOR_MINT},
                                  {"ice", "Ice Blue", KDC_COLOR_ICE}, {"coral", "Sunset Coral", KDC_COLOR_CORAL},
                                  {"custom", "Custom", KDC_COLOR_CUSTOM}};
 static const Choice kCharacters[] = {{"kirby", "Kirby", KDC_CHARACTER_KIRBY},
