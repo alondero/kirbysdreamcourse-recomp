@@ -197,6 +197,8 @@ def main():
                         help='Enable OpenGL HD composition for the candidate only')
     parser.add_argument('--gpu-orbit', action='store_true',
                         help='Enable OpenGL orbit composition for the candidate only')
+    parser.add_argument('--orbit-renderer', choices=('hw', 'fp64'),
+                        help='With --gpu-orbit: which of its two renderers; without it the game chooses')
     parser.add_argument('--verify-presents', action='store_true',
                         help='Compare per-presentation pixel CRCs and guest state in separate paired replays')
     parser.add_argument('--rom', type=Path, default=Path("Kirby's Dream Course (USA).sfc"))
@@ -319,6 +321,8 @@ def main():
             env.update(RUNTIME_ENV)
             env['KDC_HD_GPU'] = str(int(args.gpu_hd and name == 'candidate'))
             env['KDC_ORBIT_GPU'] = str(int(args.gpu_orbit and name == 'candidate'))
+            if args.orbit_renderer:
+                env['KDC_ORBIT_RENDERER'] = args.orbit_renderer
             if args.set:
                 (case / 'kdc-settings.ini').write_text(
                     '\n'.join(['version = 1', f'hd_textures = {"on" if hd else "off"}',

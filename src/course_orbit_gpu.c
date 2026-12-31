@@ -258,7 +258,7 @@ static bool Init(void)
     programs[kProgHud] = LinkProgram(header_330, kOrbitHudVertex,
                                      kOrbitHudFragment, NULL, NULL);
     programs[kProgLight] = LinkProgram(header_330, kOrbitFullscreenVertex,
-                                       kOrbitLightFragment, NULL, NULL);
+                                       kOrbitShade, kOrbitLightFragment, NULL);
     programs[kProgSky] = LinkProgram(header_330, kOrbitBgVertex,
                                      kOrbitSkyFragment, NULL, NULL);
     programs[kProgParticle] = LinkProgram(header_330, kOrbitParticleVertex,
@@ -1434,15 +1434,11 @@ static unsigned Compose(const KdcOrbitGpuScene *scene)
     return glGetError() == GL_NO_ERROR ? texture[light ? kLitOutput : kColorOutput] : 0;
 }
 
-#ifndef GL_TIME_ELAPSED
-#define GL_TIME_ELAPSED 0x88BF      /* OpenGL 3.3, or ARB_timer_query */
-#endif
-
 /* For tools/benchmark_hd.py --gpu-time: the GPU's nanoseconds for each composed course, one a
  * line, in KDC_ORBIT_GL_TIME. A result is read when its query is needed again, so that asking
  * for it does not hold up the frame that is measured. Only for measuring: with a query open,
  * Mesa's software renderer can return from glReadPixels before the picture is finished. */
-static bool TimeCourse(void)
+bool KdcOrbitTimeCourse(void)
 {
     enum { kQueries = 8 };
     static GLuint query[kQueries];
@@ -1471,7 +1467,7 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
     if (unavailable || !programs[kProgTerrain] || !scene || scene->scale < 1)
         return 0;
     const KdcGlState before = KdcGlSave();
-    const bool timed = TimeCourse();
+    const bool timed = KdcOrbitTimeCourse();
     const unsigned made = Compose(scene);
     if (timed) glEndQuery(GL_TIME_ELAPSED);
     KdcGlRestore(&before);

@@ -39,6 +39,7 @@ static const Name kWheel[] = {{"loft", KDC_WHEEL_LOFT}, {"zoom", KDC_WHEEL_ZOOM}
 static const Name kLens[] = {{"off", 0}, {"25", 25}, {"30", 30}, {"35", 35}, {"40", 40}, {NULL, 0}};
 static const Name kLight[] = {{"off", KDC_LIGHT_OFF}, {"subtle", KDC_LIGHT_SUBTLE}, {"rich", KDC_LIGHT_RICH},
                               {NULL, 0}};
+static const Name kSamples[] = {{"off", 0}, {"2x", 2}, {"4x", 4}, {NULL, 0}};
 static const Name kTrail[] = {{"off", KDC_TRAIL_OFF}, {"subtle", KDC_TRAIL_SUBTLE},
                               {"vibrant", KDC_TRAIL_VIBRANT}, {"ability", KDC_TRAIL_ABILITY}, {NULL, 0}};
 static const Name kColors[] = {{"original", KDC_COLOR_ORIGINAL}, {"pink", KDC_COLOR_PINK},
@@ -89,6 +90,7 @@ static const Option kOptions[] = {
     {"diorama", "sky_360", FIELD(sky), kSwitch, 0, DECIDED(0, 1)},
     {"diorama", "particles", FIELD(particles), kSwitch, 0, DECIDED(0, 1)},
     {"diorama", "ball_trail", FIELD(trail), kTrail, KDC_TRAIL_OFF, DECIDED(KDC_TRAIL_OFF, KDC_TRAIL_VIBRANT)},
+    {"diorama", "smooth_edges", FIELD(smooth_edges), kSamples, 0, DECIDED(0, 4)},
     {"players", "player_colors", FIELD(player_colors), kSwitch, 0, KEPT},
     {"players", "player1_color", FIELD(look[0].color), kColors, KDC_COLOR_NAVY, KEPT},
     {"players", "player1_hue", FIELD(look[0].hue), kDegrees, 200, KEPT},

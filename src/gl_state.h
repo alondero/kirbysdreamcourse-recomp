@@ -2,6 +2,10 @@
 /* What our passes change of the OpenGL state that they share with the host's presenter. */
 #include "gl_core_3_1.h"
 
+#ifndef GL_TIME_ELAPSED
+#define GL_TIME_ELAPSED 0x88BF      /* OpenGL 3.3, or ARB_timer_query */
+#endif
+
 typedef struct KdcGlState {
     GLint draw, read, vao, viewport[4], depth_func, blend[4];
     GLboolean depth_mask, enabled[5];

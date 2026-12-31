@@ -45,6 +45,7 @@ typedef struct {
     int sky;                    /* the 360-degree sky instead of the wallpaper */
     int particles;
     int trail;                  /* KDC_TRAIL_* */
+    int smooth_edges;           /* samples in each pixel: 0, 2 or 4 */
     /* Sound: docs/soundtracks.md. */
     int volumes;                /* the two below count */
     int music_volume, effects_volume; /* percent */

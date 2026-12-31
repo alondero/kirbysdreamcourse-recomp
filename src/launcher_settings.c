@@ -166,6 +166,8 @@ static const struct Feature {
      "Dust, sparks, splashes and stars where things happen, and confetti at the cup."},
     {"ball-trail", kDioramaGroup, FIELD(trail), "Ball trail",
      "A ribbon behind a moving ball."},
+    {"smooth-edges", kDioramaGroup, FIELD(smooth_edges), "Smooth edges",
+     "Draw the steps along the course's edges as clean lines (multisample antialiasing)."},
     {"player-colors", kPlayersGroup, FIELD(player_colors), "Kirby's colors",
      "Choose the colors of both Kirbys, on the course and in the portraits. "
      "Fire, ice and sparks keep their own. Only you see them in netplay."},
@@ -245,6 +247,7 @@ static const Choice kWheel[] = {{"loft", "Changes loft", KDC_WHEEL_LOFT},
 static const Choice kLens[] = {{"off", "Off (original)", 0}, {"25", "Gentle", 25},
                                {"30", "Standard", 30}, {"35", "Strong", 35}, {"40", "Very strong", 40}};
 static const Choice kLight[] = {{"rich", "Rich", KDC_LIGHT_RICH}, {"subtle", "Subtle", KDC_LIGHT_SUBTLE}};
+static const Choice kSamples[] = {{"4x", "4x", 4}, {"2x", "2x", 2}};
 static const Choice kTrail[] = {{"vibrant", "Vibrant", KDC_TRAIL_VIBRANT}, {"subtle", "Subtle", KDC_TRAIL_SUBTLE},
                                 {"ability", "By ability", KDC_TRAIL_ABILITY}};
 static const Choice kColors[] = {{"navy", "Midnight Navy", KDC_COLOR_NAVY},
@@ -296,6 +299,7 @@ static const struct Setting {
     {"lighting", "strength", FIELD(lighting), CHOICES(kLight), "Strength", ""},
     {"ball-trail", "style", FIELD(trail), CHOICES(kTrail), "Style",
      "By ability: the colors of fire, ice, sparks and so on while an ability is in use."},
+    {"smooth-edges", "samples", FIELD(smooth_edges), CHOICES(kSamples), "Samples", ""},
     {"player-colors", "player-1", FIELD(look[0].color), CHOICES(kColors), "Player 1", ""},
     {"player-colors", "hue-1", FIELD(look[0].hue), NULL, 359, "Player 1, custom hue",
      "In degrees: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta."},

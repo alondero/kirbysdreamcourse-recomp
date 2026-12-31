@@ -192,16 +192,39 @@ can read back the composed pixels. Set `KDC_HD_GPU=0` for a CPU control.
 
 Desktop OpenGL orbit composition keeps the entire orbit pipeline GPU-resident
 and hands its completed RGBA8 texture directly to the OpenGL presenter without
-per-frame readbacks or full-frame uploads. It bins projected terrain faces into
-16×8 screen bins to resolve exact painter-order terrain colour, raw R32F depth
-for ground decals, and a bijective `GL_DEPTH_COMPONENT32F` depth buffer for
-Early-Z scenery (`GL_EQUAL` at depth 0) and world-space upright sprites
-(`GL_GEQUAL`). Animated terrain/mask changes upload only their dirty row range,
-scenery frames use a 48-slot GPU texture LRU cache, sprite/HUD tiles use a
-persistent 32×32 GPU atlas with per-frame 8×8 fallback scratch slots, and
-per-frame dynamic buffers double-buffer across two ring slots. Shaders and FBO
-attachments prewarm once when the OpenGL context initializes. It requires
-OpenGL 4.0 or OpenGL 3.3 with `ARB_gpu_shader_fp64` and `ARB_gpu_shader5`.
+per-frame readbacks or full-frame uploads. There are two renderers:
+
+- `src/course_orbit_hw.c`, the preferred one, lets the graphics card rasterize. The
+  course's triangles are uploaded once for each map and a matrix moves them. It has a
+  32-bit float depth buffer, optional multisampling (`smooth_edges`), and mipmaps with
+  anisotropic filtering where the art is minified. A texture with the depth order of the
+  original drawing says which texels a tile lost to the tile in front of it. It needs
+  OpenGL 3.3, and no double precision. The same shaders compile as OpenGL ES 3.00.
+- `src/course_orbit_gpu.c`, the earlier one, bins projected terrain faces into
+  16x8 screen bins and resolves exact painter order in double precision. Its pictures equal
+  the CPU's to the bit. It requires OpenGL 4.0 or OpenGL 3.3 with `ARB_gpu_shader_fp64`
+  and `ARB_gpu_shader5`.
+
+`KDC_ORBIT_RENDERER=hw` or `fp64` allows only one of them, to compare; without it the game
+takes the second when the first cannot start, and then the CPU. In both, animated terrain
+uploads only its dirty rows, sprite and HUD tiles use a persistent texture atlas, dynamic
+buffers alternate between two slots, and shaders and targets are made when the OpenGL
+context starts.
+
+`benchmark_hd.py --scenario orbit --gpu-orbit --gpu-time --orbit-renderer hw|fp64`, hole 1-1,
+from frame 603, Mesa 25.2 software rendering on 4 shared cores, median / p99 in ms:
+
+| Window | Renderer | Compose | GPU time, mean |
+| --- | --- | --- | --- |
+| 1536x896 | `hw` | 37 / 54 | 40 |
+| 1536x896 | `hw`, `smooth_edges = 4x` | 33 / 41 | 36 |
+| 1536x896 | `fp64` | 132 / 151 | 144 |
+| 3840x2160 | `hw` | 71 / 99 | 83 |
+| 3840x2160 | `hw`, `smooth_edges = 4x` | 70 / 78 | 73 |
+| 3840x2160 | `fp64` | 198 / 210 | 218 |
+
+The runs shared the machine with other work, so small differences mean nothing. Times of a graphics
+card are still to be measured.
 [Khronos double-precision extension](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_gpu_shader_fp64.txt),
 [Khronos shader extension](https://registry.khronos.org/OpenGL/extensions/ARB/ARB_gpu_shader5.txt)
 

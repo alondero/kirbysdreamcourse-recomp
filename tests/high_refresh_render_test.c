@@ -133,7 +133,7 @@ static void HoleEntryKeepsHdTerrain(void)
 
 int main(void)
 {
-    assert(!OrbitFixtureMain());
+    assert(!OrbitFixtureMain(0, NULL));
     use_custom = true;
     custom_count = 1;
     custom[0] = Body(3, 2, 3, -8);

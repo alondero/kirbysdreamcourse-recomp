@@ -353,27 +353,34 @@ if(NOT ANDROID)
             "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/assets/shaders" VERBATIM)
 endif()
 if(NOT ANDROID)
-    target_sources(KirbyDreamCourseRecomp PRIVATE src/hd_gpu.c src/course_orbit_gpu.c src/gpu_overlay.c)
+    target_sources(KirbyDreamCourseRecomp PRIVATE src/hd_gpu.c src/course_orbit_gpu.c src/course_orbit_hw.c
+        src/gpu_overlay.c)
     add_executable(kdc_hd_gpu_fixture EXCLUDE_FROM_ALL tests/hd_tiles_test.c src/hd_gpu.c
         "${SNESRECOMP_ROOT}/runner/src/snes/ws_shadow.c"
         "${SNESRECOMP_ROOT}/runner/src/snes/ppu_legacy.c")
     target_compile_definitions(kdc_hd_gpu_fixture PRIVATE KDC_TEST_GPU_HD=1)
-    add_executable(kdc_orbit_gpu_fixture EXCLUDE_FROM_ALL tests/course_orbit_render_test.c
-        src/course_camera.c src/course_geometry.c src/course_sprite_view.c src/hd_tile_source.c
-        src/hd_scaler.c src/course_checker.c src/course_terrain.c src/hd_image.c src/host_parallel.c
-        src/course_orbit.c src/course_orbit_correspondence.c src/course_trajectory.c src/course_hud.c src/course_orbit_gpu.c src/hd_gpu.c
-        src/course_lighting.c src/course_skybox.c src/course_particles.c src/course_trails.c src/player_cosmetics.c)
-    target_compile_definitions(kdc_orbit_gpu_fixture PRIVATE KDC_TEST_GPU_ORBIT=1)
-    if(NOT WIN32)
-        target_link_libraries(kdc_orbit_gpu_fixture PRIVATE Threads::Threads)
-    endif()
+    # Two renderers, course_orbit_gpu.c and course_orbit_hw.c, and the same scenes for both.
+    foreach(renderer IN ITEMS gpu hw)
+        add_executable(kdc_orbit_${renderer}_fixture EXCLUDE_FROM_ALL tests/course_orbit_render_test.c
+            src/course_camera.c src/course_geometry.c src/course_sprite_view.c src/hd_tile_source.c
+            src/hd_scaler.c src/course_checker.c src/course_terrain.c src/hd_image.c src/host_parallel.c
+            src/course_orbit.c src/course_orbit_correspondence.c src/course_trajectory.c src/course_hud.c
+            src/course_orbit_gpu.c src/course_orbit_hw.c src/hd_gpu.c src/course_lighting.c src/course_skybox.c
+            src/course_particles.c src/course_trails.c src/player_cosmetics.c)
+        target_compile_definitions(kdc_orbit_${renderer}_fixture PRIVATE KDC_TEST_GPU_ORBIT=1)
+        if(NOT WIN32)
+            target_link_libraries(kdc_orbit_${renderer}_fixture PRIVATE Threads::Threads)
+        endif()
+    endforeach()
     add_executable(kdc_diorama_gpu_fixture EXCLUDE_FROM_ALL tests/diorama_gpu_test.c
-        src/course_camera.c src/course_orbit_gpu.c src/course_lighting.c src/course_skybox.c
+        src/course_camera.c src/course_orbit_gpu.c src/course_orbit_hw.c src/course_lighting.c src/course_skybox.c
         src/course_particles.c src/course_trails.c src/course_trajectory.c src/course_geometry.c)
+    target_compile_definitions(kdc_orbit_hw_fixture PRIVATE KDC_TEST_ORBIT_HW=1)
     add_executable(kdc_shader_gpu_fixture EXCLUDE_FROM_ALL tests/shader_presets_gpu_test.c
         "${SNESRECOMP_ROOT}/runner/src/util.c")
     snesrecomp_target_glsl_shader(kdc_shader_gpu_fixture)
-    foreach(fixture IN ITEMS kdc_hd_gpu_fixture kdc_orbit_gpu_fixture kdc_diorama_gpu_fixture kdc_shader_gpu_fixture)
+    foreach(fixture IN ITEMS kdc_hd_gpu_fixture kdc_orbit_gpu_fixture kdc_orbit_hw_fixture
+            kdc_diorama_gpu_fixture kdc_shader_gpu_fixture)
         target_sources(${fixture} PRIVATE "${SNESRECOMP_ROOT}/third_party/gl_core/gl_core_3_1.c")
         target_include_directories(${fixture} PRIVATE src
             "${SNESRECOMP_ROOT}/runner/src" "${SNESRECOMP_ROOT}/third_party/gl_core")
