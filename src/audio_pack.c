@@ -293,6 +293,7 @@ static bool Track(const Json *value, unsigned song, KdcPackTrack *track, char *e
     if (loop) {
         if (loop->kind != J_TRUE && loop->kind != J_FALSE) return Say(error, size, "%s: loop must be true or false.", key);
         track->loop = loop->kind == J_TRUE;
+        track->loop_given = true;
     }
     if (track->loop_end >= 0 && track->loop_end <= (track->loop_start > 0 ? track->loop_start : 0))
         return Say(error, size, "%s: the loop ends before it starts.", key);
@@ -347,15 +348,69 @@ bool KdcAudioPackParse(const char *json, size_t length, KdcAudioPack *pack, char
 
 /* ---- Files ---------------------------------------------------------------------------- */
 
-static FILE *OpenText(const char *path)
-{
+/* Where a path leads once every link is followed; NULL if nowhere. */
 #ifdef _WIN32
-    wchar_t wide[KDC_SOUNDTRACK_PATH_MAX + 16];
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, KDC_SOUNDTRACK_PATH_MAX + 16)) return NULL;
-    return _wfopen(wide, L"rb");
+typedef wchar_t PathChar;
+static size_t Length(const PathChar *path) { return wcslen(path); }
+static bool Slash(PathChar c) { return c == L'\\'; }
+
+static PathChar *RealPath(const char *path)
+{
+    enum { LONGEST = 32768 };
+    wchar_t *wide = malloc(LONGEST * sizeof(*wide)), *real = malloc(LONGEST * sizeof(*real));
+    HANDLE file = INVALID_HANDLE_VALUE;
+    if (wide && real && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, LONGEST))
+        file = CreateFileW(wide, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_FLAG_BACKUP_SEMANTICS, NULL);     /* folders too */
+    const DWORD size = file == INVALID_HANDLE_VALUE ? 0 : GetFinalPathNameByHandleW(file, real, LONGEST, 0);
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    free(wide);
+    if (size && size < LONGEST) return real;
+    free(real);
+    return NULL;
+}
 #else
-    return fopen(path, "rb");
+typedef char PathChar;
+static size_t Length(const PathChar *path) { return strlen(path); }
+static bool Slash(PathChar c) { return c == '/'; }
+static PathChar *RealPath(const char *path) { return realpath(path, NULL); }
 #endif
+
+/* A link or a junction in the pack may lead out of it. */
+static bool Inside(const char *folder, const char *path)
+{
+    PathChar *outer = RealPath(folder), *inner = RealPath(path);
+    bool inside = false;
+    if (outer && inner) {
+        size_t length = Length(outer);
+        if (length && Slash(outer[length - 1])) --length;       /* a root */
+        inside = Length(inner) > length && !memcmp(outer, inner, length * sizeof(*outer)) && Slash(inner[length]);
+    }
+    free(outer);
+    free(inner);
+    return inside;
+}
+
+static const char kFile[] = "pack.json";
+
+/* Whether a path names the file itself, and not a folder like "my_pack.json". */
+static bool NamesFile(const char *path, size_t length)
+{
+    const size_t size = sizeof(kFile) - 1;
+    if (length < size) return false;
+    for (size_t i = 0; i < size; ++i) {
+        char c = path[length - size + i];
+#ifdef _WIN32
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+#endif
+        if (c != kFile[i]) return false;
+    }
+    if (length == size) return true;
+    const char before = path[length - size - 1];
+#ifdef _WIN32
+    if (before == '\\' || before == ':') return true;
+#endif
+    return before == '/';
 }
 
 /* Opens the file of a song, and settles its loop. */
@@ -365,9 +420,19 @@ static bool Check(const KdcAudioPack *pack, unsigned song, KdcPackTrack *track, 
     snprintf(path, sizeof(path), "%s/%s", pack->folder, track->file);
     KdcDecoder *decoder = KdcDecoderOpen(path);
     if (!decoder) return Say(error, size, "%s: %s cannot be played.", KdcSongName(song), track->file);
+    if (!Inside(pack->folder, path)) {
+        KdcDecoderClose(decoder);
+        return Say(error, size, "%s: the file must be inside the pack's folder.", KdcSongName(song));
+    }
     const int64_t length = KdcDecoderLength(decoder);
-    if (track->loop_start < 0 && track->loop_end < 0 && KdcDecoderLoop(decoder, &track->loop_start, &track->loop_end) &&
-        track->loop_start >= length) track->loop_start = track->loop_end = -1;
+    int64_t start, end;
+    if (track->loop_start < 0 && track->loop_end < 0 && (track->loop || !track->loop_given) &&
+        KdcDecoderLoop(decoder, &start, &end) && start < length) {
+        track->loop = true;
+        track->loop_start = start;
+        /* The file's own comments may be wrong; then the loop ends where the file does. */
+        track->loop_end = end > start && end <= length ? end : -1;
+    }
     KdcDecoderClose(decoder);
     if (track->loop_start < 0) track->loop_start = 0;
     if (track->loop_end < 0) track->loop_end = length;
@@ -381,19 +446,18 @@ bool KdcAudioPackLoad(const char *path, KdcAudioPack *pack, char *error, size_t 
 {
     memset(pack, 0, sizeof(*pack));
     if (error && size) *error = '\0';
-    static const char kFile[] = "pack.json";
     char folder[KDC_SOUNDTRACK_PATH_MAX], file[KDC_SOUNDTRACK_PATH_MAX + sizeof(kFile)];
     size_t length = strlen(path);
     if (!length || length >= sizeof(folder)) return Say(error, size, "Choose a pack.json.");
     strcpy(folder, path);
-    if (length >= sizeof(kFile) - 1 && !strcmp(folder + length - (sizeof(kFile) - 1), kFile)) {
+    if (NamesFile(folder, length)) {
         length -= sizeof(kFile) - 1;
         folder[length] = '\0';
         if (!length) strcpy(folder, ".");
     }
     while (length > 1 && (folder[length - 1] == '/' || folder[length - 1] == '\\')) folder[--length] = '\0';
     snprintf(file, sizeof(file), "%s/%s", folder, kFile);
-    FILE *source = OpenText(file);
+    FILE *source = KdcOpenAudioFile(file);
     if (!source) return Say(error, size, "There is no pack.json in that folder.");
     char *text = malloc(PACK_TEXT_MAX + 1);
     const size_t got = text ? fread(text, 1, PACK_TEXT_MAX + 1, source) : 0;
@@ -425,7 +489,7 @@ static void Consider(const char *folder, const char *name, char *path, size_t si
     if (name[0] == '.' || strlen(name) >= KDC_TRACK_FILE_MAX || (best[0] && strcmp(name, best) >= 0)) return;
     char file[KDC_SOUNDTRACK_PATH_MAX + KDC_TRACK_FILE_MAX + 16];
     snprintf(file, sizeof(file), "%s/%s/pack.json", folder, name);
-    FILE *source = OpenText(file);
+    FILE *source = KdcOpenAudioFile(file);
     if (!source) return;
     fclose(source);
     file[strlen(file) - strlen("/pack.json")] = '\0';

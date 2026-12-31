@@ -20,7 +20,7 @@ enum { KDC_SOUNDTRACK_PATH_MAX = 1024, KDC_TRACK_FILE_MAX = 240 };
 
 typedef struct KdcPackTrack {
     char file[KDC_TRACK_FILE_MAX];   /* empty: the original music */
-    bool loop;
+    bool loop, loop_given;          /* and whether pack.json says so itself */
     int64_t loop_start, loop_end;   /* in samples of the file; -1 where not given */
     float gain;                     /* a factor */
 } KdcPackTrack;

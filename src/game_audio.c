@@ -118,7 +118,11 @@ static void Dump(void)
         if (!frames) return;
         while (KdcMusicPump()) {}
         KdcMusicMix(block, (int)frames);
-        fwrite(block, 2 * sizeof(int16_t), frames, dump_file);
+        if (dump_file && fwrite(block, 2 * sizeof(int16_t), frames, dump_file) != frames) {
+            fputs("KDC_AUDIO_DUMP: the file is not complete\n", stderr);
+            fclose(dump_file);
+            dump_file = NULL;
+        }
     }
 }
 

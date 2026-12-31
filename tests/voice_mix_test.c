@@ -134,6 +134,44 @@ int main(void)
     double early = 0;
     for (unsigned n = 100; n < 128; ++n) early += abs(glide->sampleBuffer[n * 2]);
     CHECK(early > 0);
+
+    /* The group is that of the key-on: a note that starts now is the effects', others stay. */
+    Dsp *keyed = Make((uint8_t)~1u);
+    mix = (DspVoiceMix){BORROWED, 0, DSP_MIX_UNITY, DSP_MIX_UNITY, DSP_MIX_UNITY};
+    keyed->apu_ram[BORROWED] = 0;
+    CHECK(dsp_set_voice_mix(keyed, &mix));
+    keyed->apu_ram[BORROWED] = 1;       /* without a key-on `late` stayed silent */
+    keyed->channel[0].keyOnDelay = 2;
+    dsp_cycle(keyed);
+    dsp_cycle(keyed);
+    CHECK(!keyed->channel[0].keyOnDelay);
+    keyed->channel[0].gain = keyed->channel[0].gainValue = 700;
+    Run(keyed);
+    CHECK(Energy(keyed, 0) > 5);
+
+    /* Back to ordinary output, and a reset while it mixes. */
+    CHECK(dsp_set_voice_mix(effects, NULL) && dsp_set_voice_mix(plain, NULL) && !dsp_set_voice_mix(NULL, &mix));
+    Run(effects);
+    Run(plain);
+    CHECK(!memcmp(effects->sampleBuffer + CYCLES * 2, plain->sampleBuffer + CYCLES * 2, CYCLES * 4));
+    dsp_reset(glide);
+    dsp_cycle(glide);
+    CHECK(SameMachine(glide, glide) && !glide->sampleBuffer[0]);
+
+    /* Levels past their range count as the most, however loud the voice. */
+    Dsp *loud = Make(0), *most = Make(0);
+    for (unsigned i = 0; i < 8; ++i) {
+        loud->channel[i].volumeL = loud->channel[i].volumeR = -128;
+        most->channel[i].volumeL = most->channel[i].volumeR = -128;
+        loud->channel[i].gain = loud->channel[i].gainValue = most->channel[i].gain = most->channel[i].gainValue = 0x7ff;
+    }
+    mix = (DspVoiceMix){BORROWED, DSP_MIX_UNITY, DSP_MIX_UNITY, 2 * DSP_MIX_UNITY, 2 * DSP_MIX_UNITY};
+    CHECK(dsp_set_voice_mix(most, &mix));
+    mix = (DspVoiceMix){BORROWED, 0xffff, 0xffff, 0xffff, 0xffff};
+    CHECK(dsp_set_voice_mix(loud, &mix));
+    Run(most);
+    Run(loud);
+    CHECK(!memcmp(loud->sampleBuffer, most->sampleBuffer, CYCLES * 4));
     puts("voice mix ok");
     return 0;
 }

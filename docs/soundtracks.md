@@ -33,7 +33,7 @@ many songs a pack has and what is wrong with it.
 | Field of a song | Meaning |
 | --- | --- |
 | `file` | Ogg Vorbis (`.ogg`), FLAC (`.flac`) or WAV (`.wav`), mono or stereo, 8 to 192 kHz. It must lie inside the pack's folder; write `/` between folders |
-| `loop_start_sample`, `loop_end_sample` | The music plays up to the end sample and goes on at the start sample, without a gap. Samples count at the file's own rate. Without them, `LOOPSTART` with `LOOPEND` or `LOOPLENGTH` from the comments of an Ogg or FLAC file count, and else the whole file |
+| `loop_start_sample`, `loop_end_sample` | The music plays up to the end sample and goes on at the start sample, without a gap. Samples count at the file's own rate. Without them, `LOOPSTART` with `LOOPEND` or `LOOPLENGTH` from the comments of an Ogg or FLAC file count, and else the whole file. A `LOOPEND` that the file does not have is ignored |
 | `loop` | `false` plays once. Fanfares (marked below) play once unless loop points are given |
 | `gain_db` | -60 to 12. The original songs are quiet, at about -27 dB on average, so most modern recordings need -8 to -14 |
 | `comment` | Anything |

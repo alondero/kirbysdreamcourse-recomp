@@ -1,4 +1,7 @@
 /* See audio_decoder.h. The decoders are third_party/audio, unchanged. */
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700       /* fseeko */
+#endif
 #include "audio_decoder.h"
 
 #include <ctype.h>
@@ -52,12 +55,24 @@ struct KdcDecoder {
     int64_t loop_start, loop_end, loop_length;      /* -1: not in the file */
 };
 
-static FILE *OpenFile(const char *path)
+/* Files may be larger than a long says on Windows. */
+#ifdef _WIN32
+#define SeekFile _fseeki64
+#define TellFile _ftelli64
+#else
+#define SeekFile fseeko
+#define TellFile ftello
+#endif
+
+FILE *KdcOpenAudioFile(const char *path)
 {
 #ifdef _WIN32
-    wchar_t wide[1024];
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, 1024)) return NULL;
-    return _wfopen(wide, L"rb");
+    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof(*wide)) : NULL;
+    FILE *file = wide && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, size) ?
+        _wfopen(wide, L"rb") : NULL;
+    free(wide);
+    return file;
 #else
     return fopen(path, "rb");
 #endif
@@ -93,12 +108,12 @@ static FILE *FileOf(void *user) { return ((KdcDecoder *)user)->file; }
 static size_t FlacRead(void *user, void *out, size_t bytes) { return fread(out, 1, bytes, FileOf(user)); }
 static drflac_bool32 FlacSeek(void *user, int offset, drflac_seek_origin origin)
 {
-    return !fseek(FileOf(user), offset, origin == DRFLAC_SEEK_CUR ? SEEK_CUR :
+    return !SeekFile(FileOf(user), offset, origin == DRFLAC_SEEK_CUR ? SEEK_CUR :
                   origin == DRFLAC_SEEK_END ? SEEK_END : SEEK_SET);
 }
 static drflac_bool32 FlacTell(void *user, drflac_int64 *at)
 {
-    *at = ftell(FileOf(user));
+    *at = TellFile(FileOf(user));
     return *at >= 0;
 }
 static void FlacMeta(void *user, drflac_metadata *meta)
@@ -115,12 +130,12 @@ static void FlacMeta(void *user, drflac_metadata *meta)
 static size_t WavRead(void *user, void *out, size_t bytes) { return fread(out, 1, bytes, user); }
 static drwav_bool32 WavSeek(void *user, int offset, drwav_seek_origin origin)
 {
-    return !fseek(user, offset, origin == DRWAV_SEEK_CUR ? SEEK_CUR :
+    return !SeekFile(user, offset, origin == DRWAV_SEEK_CUR ? SEEK_CUR :
                   origin == DRWAV_SEEK_END ? SEEK_END : SEEK_SET);
 }
 static drwav_bool32 WavTell(void *user, drwav_int64 *at)
 {
-    *at = ftell(user);
+    *at = TellFile(user);
     return *at >= 0;
 }
 
@@ -163,7 +178,7 @@ KdcDecoder *KdcDecoderOpen(const char *path)
     KdcDecoder *d = calloc(1, sizeof(*d));
     if (!d) return NULL;
     d->loop_start = d->loop_end = d->loop_length = -1;
-    d->file = OpenFile(path);
+    d->file = KdcOpenAudioFile(path);
     if (!d->file || !OpenStream(d, path) || d->channels < 1 || d->channels > 2 ||
         d->rate < 8000 || d->rate > 192000 || d->length < 1 || d->length > INT64_MAX / 8) {
         KdcDecoderClose(d);

@@ -75,15 +75,18 @@
  bool dsp_set_output_voices(Dsp *dsp, uint8_t voices) {
    if (!dsp) return false;
    DspOutputFilter *filter = dsp->output_filter;
-@@ -99,14 +109,75 @@
+@@ -99,14 +109,78 @@
    return true;
  }
  
++static uint16_t min_level(uint16_t level, uint16_t most) { return level < most ? level : most; }
++
 +static void mix_targets(const DspVoiceMix *mix, uint16_t target[4]) {
-+  target[0] = mix->rest_level;
-+  target[1] = mix->borrowed_level;
-+  target[2] = mix->borrowed_left;
-+  target[3] = mix->borrowed_right;
++  /* Within their ranges a voice times its level fits an int. */
++  target[0] = min_level(mix->rest_level, DSP_MIX_UNITY);
++  target[1] = min_level(mix->borrowed_level, DSP_MIX_UNITY);
++  target[2] = min_level(mix->borrowed_left, 2 * DSP_MIX_UNITY);
++  target[3] = min_level(mix->borrowed_right, 2 * DSP_MIX_UNITY);
 +}
 +
 +bool dsp_set_voice_mix(Dsp *dsp, const DspVoiceMix *mix) {
@@ -153,7 +156,7 @@
    Dsp *mirror = &filter->mirror;
    /* FIR sample history follows firValues; preserve it while importing the
     * canonical cursor, coefficients and complete current voice outputs. */
-@@ -115,8 +186,20 @@
+@@ -115,8 +189,20 @@
    for (unsigned i = 0; i < 8; ++i) {
      DspChannel *channel = &mirror->channel[i];
      if (!(filter->voices & (1u << i))) channel->sampleOut = 0;
@@ -176,7 +179,7 @@
      l = l < -32768 ? -32768 : l > 32767 ? 32767 : l;
      r = r < -32768 ? -32768 : r > 32767 ? 32767 : r;
    }
-@@ -148,6 +231,7 @@
+@@ -148,6 +234,7 @@
      uint8_t voices = filter->voices;
      filter->voices = (uint8_t)~voices;
      (void)dsp_set_output_voices(dsp, voices);
@@ -184,7 +187,7 @@
    }
    memset(dsp->ram, 0, sizeof(dsp->ram));
    dsp->ram[0x7c] = 0xff; // set ENDx
-@@ -278,8 +362,7 @@
+@@ -278,8 +365,7 @@
    int routedL = totalL, routedR = totalR;
    output_voices(dsp, &routedL, &routedR);
    dsp_handleEcho(dsp, &totalL, &totalR, true);

@@ -79,6 +79,29 @@ class AudioPackTest(NativeTest):
             self.assertEqual(head[0], 'no', file)
             self.assertIn('inside the pack', head[4], file)
 
+    def test_links_out_of_the_pack_are_refused(self):
+        outside = self.folder / 'elsewhere'
+        outside.mkdir()
+        write_wav(outside / 'a.wav', tone(440, 1000, 48000), 48000)
+        pack = self.make('links', {'title': 'link.wav', 'menu': 'music/a.wav', 'records': 'also.wav'},
+                         a=(tone(440, 1000, 48000), 48000))
+        try:
+            (pack / 'link.wav').symlink_to(outside / 'a.wav')
+            (pack / 'music').symlink_to(outside, target_is_directory=True)
+            (pack / 'also.wav').symlink_to(pack / 'a.wav')
+        except OSError as error:
+            self.skipTest(f'links need a right on this system: {error}')
+        head, tracks = self.show(pack)
+        self.assertEqual(head[0], 'ok')
+        self.assertIn("inside the pack's folder", head[4])
+        self.assertEqual([t[1] for t in tracks], ['also.wav'])      # a link within the pack is fine
+
+    def test_folders_of_any_name(self):
+        for name in ('my_pack.json', 'T\u00f6ne \u97f3\u697d', 'long-' + '\u97f3' * 60):
+            pack = self.make(name, {'title': 'a.wav'}, a=(tone(440, 1000, 48000), 48000))
+            for path in (pack, pack / 'pack.json'):
+                self.assertEqual(self.show(path)[0][0], 'ok', path)
+
     def test_a_broken_manifest_is_refused(self):
         pack = self.folder / 'broken'
         pack.mkdir()
@@ -165,6 +188,23 @@ class AudioPackTest(NativeTest):
         write_flac(folder / 'a.flac', tone(440, 9000, 48000), 48000, ['TITLE=x', 'LoopStart=1000', 'LOOPLENGTH=5000'])
         write_pack(folder, {'title': 'a.flac'})
         self.assertEqual(self.show(folder)[1], [['0x82', 'a.flac', '1', '1000', '6000', '1.0000']])
+
+    def test_comments_that_cannot_be_right_and_fanfares(self):
+        folder = self.folder / 'odd-comments'
+        folder.mkdir()
+        for name, comments in (('late', ['LOOPSTART=1000', 'LOOPEND=99999']), ('early', ['LOOPSTART=1000', 'LOOPEND=900']),
+                               ('beyond', ['LOOPSTART=99999']), ('good', ['LOOPSTART=1000', 'LOOPEND=6000'])):
+            write_flac(folder / f'{name}.flac', tone(440, 9000, 48000), 48000, comments)
+        write_pack(folder, {'title': 'late.flac', 'menu': 'early.flac', 'records': 'beyond.flac', 'ball-in-cup': 'good.flac',
+                            'ending': {'file': 'good.flac', 'loop': False}, 'new-medal': 'beyond.flac'})
+        head, tracks = self.show(folder)
+        self.assertEqual((head[2], head[3]), ('6', '0'))
+        loops = {t[0]: t[2:5] for t in tracks}
+        self.assertEqual(loops['0x82'], ['1', '1000', '9000'])
+        self.assertEqual(loops['0x94'], ['1', '1000', '9000'])
+        self.assertEqual(loops['0x97'], ['1', '1000', '6000'])      # loop points make a fanfare loop
+        self.assertEqual(loops['0x80'], ['0', '0', '9000'])         # but not against pack.json
+        self.assertEqual(loops['0x7f'], ['0', '0', '9000'])
 
     def test_another_rate_keeps_the_pitch_and_adds_nothing(self):
         for source, output in ((44100, 48000), (48000, 32000), (22050, 48000)):

@@ -165,7 +165,7 @@ static bool Refill(Deck *deck)
         if (r->flushed) return false;
         r->flushed = true;      /* silence behind the last sample, for the filter */
         memset(raw, 0, sizeof(raw));
-        got = HALF;
+        got = HALF + 1;
     }
     for (int i = 0; i < got * 2; ++i) r->input[r->filled * 2 + i] = raw[i];
     r->filled += got;
@@ -178,7 +178,7 @@ static int Resample(Deck *deck, int16_t *out, int frames)
     int done = 0;
     while (done < frames) {
         const int64_t base = (int64_t)floor(r->at);
-        while (base + HALF >= r->first + r->filled)
+        while (base + HALF + 1 >= r->first + r->filled)     /* a phase may round up to the next */
             if (!Refill(deck)) return done;
         const int phase = (int)((r->at - (double)base) * r->phases + 0.5);
         const float *row = r->table + (phase == r->phases ? 0 : phase) * TAPS;
@@ -353,7 +353,8 @@ static void Start(unsigned song, int rate, int level)
         playing_song = song;
         return;
     }
-    /* All decks are still fading: the next frame tries again. */
+    /* All decks are still fading: the next frame tries again. KdcMusicFollow says that the pack
+     * plays the song all the same, as a moment of silence is better than one of the other version. */
 }
 
 bool KdcMusicFollow(const KdcMusicState *state)
