@@ -36,6 +36,10 @@ typedef struct KdcHapticPulse {
 typedef void KdcHapticSink(void *context, unsigned seat, const KdcHapticPulse *pulse);
 void KdcHapticsSetSink(KdcHapticSink *sink, void *context);
 
+/* Told of every event of a live frame, whatever the settings are. */
+typedef void KdcHapticObserver(KdcHapticEvent event, uint8_t player_seat, float intensity);
+void KdcHapticsSetObserver(KdcHapticObserver *observer);
+
 /* rumble in percent; shake as KDC_SHAKE_*. */
 void KdcHapticsConfigure(int rumble, int shake);
 /* While quiet, events do nothing and what plays ends: fast-forward, a pause. */

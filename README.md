@@ -300,18 +300,20 @@ The launcher includes:
   (widescreen, orbit camera, smooth presentation, HD textures, trajectory ribbon,
   screen shake), **Controls** (modern aiming, rumble), **Gameplay** (faster
   transitions, quick retry, extra courses, replays), assists (casual mode, hold to
-  keep ability, true physics preview) and **Requires your files**
+  keep ability, true physics preview), **Players** ([colors and
+  characters](docs/players.md)), **Sound** (volumes of music and effects, effects
+  from left to right, [your own soundtrack](docs/soundtracks.md)) and **Requires your files**
   (HD interface pack, regional scenes).
 
 **Pixel shape** sets the shape of each pixel (4:3 TV, 8:7 square pixels or
 1:1 square frame). It does not show more of the course; **Mods → Widescreen**
 does, and keeps the chosen pixel shape.
 
-On Windows and Linux, **Shader** offers the bundled **CRT Soft**, **LCD Grid**,
-**Sharp** and **Warm Composite** presentation presets plus player-supplied
+On Windows and Linux, **Shader** offers the bundled **Diorama Crisp**, **Toy Tilt
+Shift**, **CRT Soft**, **LCD Grid**, **Sharp** and **Warm Composite** presets plus player-supplied
 `.glsl` / `.glslp` files. They require the OpenGL presenter and are
 presentation-only. See [display shaders](docs/display-shaders.md) for custom
-presets, fallback behavior and the current software-HD performance caveat.
+presets and what a preset may read.
 
 Changes persist in `config.ini` and `keybinds.ini` beside the executable (or
 inside a `--data` folder when one is selected), and the launcher remembers
@@ -445,6 +447,12 @@ preview** plays the shot ahead to show where it ends ([details](docs/trajectory-
 save. **Hold to keep ability** keeps the ability you carry while you hold L or R. **Quick
 retry** starts a hole again at once, from the Start menu or with a key (Backspace at first).
 See [casual rules](docs/casual-rules.md).
+
+### Colors and characters
+
+**Player colors** gives Kirby and the second player another color, one of eight or your own.
+**Characters** offers three other ways to play, Korby, Kurvy and Kippy, with a save of their own.
+They look like Kirby. See [colors and characters](docs/players.md).
 
 ### Faster hole transitions
 

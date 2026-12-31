@@ -1,0 +1,21 @@
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -5533,6 +5533,8 @@
+   out->right_y = gi->right_axis_y;
+   out->right_stick = (gi->modifiers & (1u << kGamepadBtn_R3)) != 0 &&
+                      !gi->last_cmd[kGamepadBtn_R3];
++  out->left_stick = (gi->modifiers & (1u << kGamepadBtn_L3)) != 0 &&
++                    !gi->last_cmd[kGamepadBtn_L3];
+   out->left_x = gi->last_axis_x;
+   out->left_y = gi->last_axis_y;
+   out->left_buttons = (uint16_t)(gi->axis_buttons & ~((g_input_state | g_pad_buttons) >> (seat * 12)));
+--- a/runner/src/desktop/host_main.h
++++ b/runner/src/desktop/host_main.h
+@@ -290,6 +290,7 @@
+   int16_t left_x, left_y;            /* also turned into directions for the guest */
+   int16_t left_trigger, right_trigger; /* 0 to 32767; 0 while bound to a command */
+   uint16_t left_buttons;             /* directions of the guest's pad that only this stick holds */
++  int left_stick;                    /* clicked, and not bound to a command */
+ } SnesDesktopAnalogInput;
+ int snesrecomp_desktop_input_active(void);
+ int snesrecomp_desktop_analog_input(int seat, SnesDesktopAnalogInput *out);

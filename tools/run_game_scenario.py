@@ -43,10 +43,11 @@ def integer(value, name, minimum, maximum):
 
 def load_scenario(path):
     scenario = json.loads(path.read_text(encoding='utf-8-sig'))
-    fixtures = ('recording', 'host_script', 'initial_sram', 'course_pack', 'camera_script', 'aim_script')
+    fixtures = ('recording', 'host_script', 'initial_sram', 'course_pack', 'camera_script', 'aim_script', 'soundtrack')
     fields(scenario, 'scenario', ('frames',), (
         'dev_hole', 'dev_two_player', 'events', 'capture_from', 'capture_to', 'screenshot',
         'checks', 'preferences', 'widescreen', 'orbit_sprite_log', 'apu_state_log', 'trajectory_dump', 'haptics_log',
+        'audio_log',
         'replay_record', *fixtures,
     ))
     frames = integer(scenario['frames'], 'frames', 1, 2**31 - 1)
@@ -63,7 +64,7 @@ def load_scenario(path):
             scenario[name] = (path.parent / scenario[name]).resolve(strict=True)
     if len(scenario.keys() & {'events', 'recording', 'host_script'}) > 1:
         raise ValueError('choose one of events, recording or host_script')
-    for name in ('widescreen', 'orbit_sprite_log', 'apu_state_log', 'trajectory_dump', 'haptics_log'):
+    for name in ('widescreen', 'orbit_sprite_log', 'apu_state_log', 'trajectory_dump', 'haptics_log', 'audio_log'):
         if name in scenario and type(scenario[name]) is not bool:
             raise ValueError(f'{name} must be a boolean')
 
@@ -180,6 +181,11 @@ def stage_run(scenario, args, output, result):
         managed['KDC_TRAJECTORY_DUMP'] = str(output / 'trajectory.jsonl')
     if scenario.get('haptics_log'):
         managed['KDC_HAPTICS_LOG'] = str(output / 'haptics.jsonl')
+    if scenario.get('audio_log'):
+        managed['KDC_AUDIO_LOG'] = str(output / 'audio.jsonl')
+        managed['KDC_AUDIO_DUMP'] = str(output / 'audio.raw')
+    if 'soundtrack' in scenario:
+        managed['KDC_SOUNDTRACK'] = resolved['soundtrack'] = str(scenario['soundtrack'])
     if 'replay_record' in scenario:
         command += ['--replay-record', str(output / 'run.kdcreplay'),
                     '--replay-record-frames', str(scenario['replay_record'])]

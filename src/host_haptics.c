@@ -142,12 +142,16 @@ static void Log(unsigned frame, KdcHapticEvent event, unsigned seat, float inten
 }
 
 
+static KdcHapticObserver *observer;
+void KdcHapticsSetObserver(KdcHapticObserver *observe) { observer = observe; }
+
 void KdcHapticsEmit(KdcHapticEvent event, uint8_t seat, float intensity)
 {
     if ((unsigned)event >= KDC_HAPTIC_EVENTS || seat >= SEATS || !snesrecomp_host_frame_is_live()) return;
     const Profile *p = &kProfiles[event];
     if (!(intensity > 0)) intensity = 0;
     if (intensity > 1) intensity = 1;
+    if (observer) observer(event, seat, intensity);
     const float scale = p->floor + (1 - p->floor) * intensity;
     const float loud = rumble_quiet ? 0 : scale * rumble_percent / 100;
     const KdcHapticPulse pulse = {Motor(p->low, loud), Motor(p->high, loud), Motor(p->trigger, loud), p->ms};

@@ -223,7 +223,7 @@ static void Label(uint8_t *ram, unsigned x, unsigned y, const char *text, unsign
 static bool BeginSession(const char *root, bool fresh)
 {
     if (!g_sram || g_sram_size <= 0 ||
-        (strcmp(RtlSaveRoot(), "saves") && strcmp(RtlSaveRoot(), KDC_CASUAL_SAVE_ROOT))) {
+        !KdcRulesSaveRoot(RtlSaveRoot())) {
         view.error = "SAVE SESSION UNAVAILABLE";
         return false;
     }

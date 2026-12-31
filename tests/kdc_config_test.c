@@ -2,6 +2,7 @@
  * and the launcher's preset selector. Each mode runs in a fresh directory
  * that tests/test_launcher_settings.py prepared. */
 #include "kdc_config.h"
+#include "game_audio.h"
 #include "launcher_settings.h"
 #include "recomp_launcher.h"
 
@@ -17,6 +18,13 @@
 
 bool KdcHdEnabled(void) { return KdcHdTexturesEnabled(); }
 
+/* Packs have their own test: tests/test_audio_pack.py. */
+bool KdcGameAudioInspect(const char *path, char *status, size_t size)
+{
+    snprintf(status, size, "%s", *path ? "Pack checked." : "No pack.");
+    return *path != 0;
+}
+
 static const char package[] = "kdc.presentation";
 
 /* What the game was before it had a settings file. */
@@ -27,6 +35,10 @@ static int CheckDefaults(const KdcSettings *s)
     CHECK(!s->practice_ghost && !s->extra_courses && !s->rumble && !s->screen_shake);
     CHECK(!s->modern_aim && !s->trajectory_ribbon && !s->quick_retry);
     CHECK(!s->casual && !s->hold_ability && !s->true_physics);
+    CHECK(!s->volumes && s->music_volume == 100 && s->effects_volume == 100);
+    CHECK(!s->spatial_effects && !s->soundtrack && !s->soundtrack_path[0]);
+    CHECK(!s->player_colors && s->look[0].color == KDC_COLOR_NAVY && s->look[1].color == KDC_COLOR_ORIGINAL);
+    CHECK(!s->characters && !s->character[1]);
     CHECK(s->hd_pack && !strcmp(s->hd_pack_path, "kdc-hd-ui.pack"));
     CHECK(!s->regions && !s->course_pack[0] && !s->companion_rom[0]);
     return 0;
@@ -36,7 +48,7 @@ static int CheckClassic(const KdcSettings *s, bool widescreen)
 {
     CHECK(!widescreen && !s->hd_textures && !s->smooth && !s->hud_edges && !s->orbit);
     CHECK(!s->faster_transitions && !s->auto_record && !s->rumble && !s->screen_shake);
-    CHECK(!s->modern_aim && !s->trajectory_ribbon && !s->quick_retry);
+    CHECK(!s->modern_aim && !s->trajectory_ribbon && !s->quick_retry && !s->spatial_effects);
     CHECK(!s->casual && !s->hold_ability && !s->true_physics);
     return 0;
 }
@@ -46,7 +58,7 @@ static int CheckModern(const KdcSettings *s, bool widescreen)
     CHECK(widescreen && s->aspect == 0 && s->hud_edges && s->hd_textures);
     CHECK(s->smooth && s->fps == 0 && s->orbit && s->faster_transitions && s->auto_record);
     CHECK(s->rumble == 100 && s->screen_shake == KDC_SHAKE_STANDARD && s->modern_aim);
-    CHECK(s->trajectory_ribbon && s->quick_retry);
+    CHECK(s->trajectory_ribbon && s->quick_retry && s->spatial_effects);
     CHECK(!s->casual && !s->hold_ability && !s->true_physics);
     return 0;
 }
@@ -108,7 +120,8 @@ static int Launcher(const char *rom, const char *hash)
             CHECK(mods->feature_get(mods->ctx, i, &feature));
             if (!strcmp(feature.id, "preset")) continue;
             const bool own = !strcmp(feature.id, "extra-courses") || !strcmp(feature.id, "regional-scenes") ||
-                             !strcmp(feature.id, "hd-interface-pack");
+                             !strcmp(feature.id, "hd-interface-pack") || !strcmp(feature.id, "soundtrack") ||
+                             !strcmp(feature.id, "volumes") || !strcmp(feature.id, "player-colors");
             CHECK(mods->feature_enable(mods->ctx, package, feature.id, !feature.enabled));
             if (strcmp(PresetShown(mods), own ? presets[p] : "custom")) {
                 fprintf(stderr, "toggling %s left the preset %s\n", feature.id, PresetShown(mods));
@@ -127,6 +140,15 @@ static int Launcher(const char *rom, const char *hash)
             }
         }
     }
+    /* A volume is a number, and one outside its range is refused. */
+    CHECK(mods->feature_option_get(mods->ctx, package, "volumes", 0, &option) && !strcmp(option.id, "music"));
+    CHECK(option.type == RECOMP_MOD_OPTION_INTEGER && option.max_value == 100 && !strcmp(option.value, "100"));
+    CHECK(!mods->feature_set_option(mods->ctx, package, "volumes", "music", "101"));
+    CHECK(!mods->feature_set_option(mods->ctx, package, "volumes", "music", "5x"));
+    CHECK(mods->feature_set_option(mods->ctx, package, "volumes", "music", "37"));
+    CHECK(mods->feature_set_option(mods->ctx, package, "player-colors", "player-1", "custom"));
+    CHECK(mods->feature_set_option(mods->ctx, package, "player-colors", "hue-1", "359"));
+    CHECK(!mods->feature_set_option(mods->ctx, package, "player-colors", "hue-1", "360"));
     /* Custom only drops the label. */
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "modern"));
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "custom"));
@@ -139,6 +161,8 @@ static int Launcher(const char *rom, const char *hash)
     CHECK(widescreen && !CheckModern(KdcSettingsCurrent(), widescreen));
     KdcSettingsForget();
     CHECK(KdcSettingsConfigured() && !CheckModern(KdcSettingsCurrent(), true));
+    CHECK(KdcSettingsCurrent()->music_volume == 37 && KdcSettingsCurrent()->effects_volume == 100);
+    CHECK(KdcSettingsCurrent()->look[0].color == KDC_COLOR_CUSTOM && KdcSettingsCurrent()->look[0].hue == 359);
     mods = KdcLauncherSettings(&widescreen, hash);
     CHECK(!strcmp(PresetShown(mods), "modern"));
     info = (RecompLauncherCGameInfo){0};

@@ -4,8 +4,10 @@
 #include "replay_draw.h"
 
 #include "course_geometry.h"
+#include "draw_blend.h"
 #include "course_orbit.h"
 #include "course_view.h"
+#include "game_effects.h"
 #include "replay.h"
 #include "replay_format.h"
 
@@ -47,7 +49,7 @@ enum {
     PLAYBACK_MISMATCH = 5,
 };
 
-#define COL_PANEL   0xE81828C8u
+#define COL_PANEL   0xFF1828C8u
 #define COL_BORDER  0xFFFFD24Du
 #define COL_TEXT    0xFFF8F0FFu
 #define COL_DIM     0xFFB0A0C8u
@@ -57,24 +59,6 @@ enum {
 #define COL_GREEN   0xFF6BE06Bu
 #define COL_BAR     0xFF14122Au
 #define COL_GHOST   0x9080E0FFu
-
-static unsigned Div255(unsigned v)
-{
-    v += 128u;
-    return (v + (v >> 8)) >> 8;
-}
-
-static uint32_t Blend(uint32_t background, uint32_t ink)
-{
-    const unsigned a = ink >> 24;
-    if (a == 255u) return ink;
-    if (!a) return background;
-    const unsigned inv = 255u - a;
-    const unsigned r = Div255(((ink >> 16) & 255u) * a + ((background >> 16) & 255u) * inv);
-    const unsigned g = Div255(((ink >> 8) & 255u) * a + ((background >> 8) & 255u) * inv);
-    const unsigned b = Div255((ink & 255u) * a + (background & 255u) * inv);
-    return 0xff000000u | r << 16 | g << 8 | b;
-}
 
 typedef struct {
     uint32_t *pixels;
@@ -124,7 +108,7 @@ static void BlendPixel(Canvas *c, int x, int y, uint32_t ink)
     if (y < 0 || y >= c->height) return;
     if (x < 0 || x >= c->stride) return;
     uint32_t *row = c->pixels + (size_t)y * (size_t)c->stride;
-    row[x] = Blend(row[x], ink);
+    row[x] = KdcBlend(row[x], ink);
 }
 
 static void BlendDisc(Canvas *c, int cx, int cy, int r, uint32_t ink)
@@ -152,26 +136,6 @@ static void BlendLine(Canvas *c, double x0, double y0, double x1, double y1, uin
 
 /* ------------------------------------------------------------- ghost -- */
 
-static bool ProjectGhostPoint(double u, double v, double z, int width, int height,
-                              double alpha, double *sx, double *sy)
-{
-    if (KdcOrbitComposing())
-        return KdcOrbitProjectPoint(u, v, z, width, height, alpha, sx, sy);
-    /* Native fallback: the original isometric projection minus live scroll. */
-    if (!g_snes || !g_snes->cart || !g_snes->ppu) return false;
-    KdcCourseGeometry geometry;
-    if (!KdcCourseGeometryInit(&geometry, g_ram, 0x20000, g_snes->cart->rom,
-                               g_snes->cart->romImageSize))
-        return false;
-    double px, py;
-    KdcCourseGeometryProject(&geometry, u, v, z, &px, &py);
-    double cx = KdcCourseScroll(g_snes->ppu->hScroll[0], KdcReadWord(g_ram, 0x86)) + 128;
-    double cy = KdcCourseScroll(g_snes->ppu->vScroll[0], KdcReadWord(g_ram, 0x88)) + 113;
-    *sx = px - cx + width / 2.0;
-    *sy = py - cy + 113;
-    return true;
-}
-
 static void DrawGhost(Canvas *c, int width, int height, double alpha)
 {
     if (!KdcReplayGhostVisible()) return;
@@ -189,9 +153,9 @@ static void DrawGhost(Canvas *c, int width, int height, double alpha)
         if (a->shot != b->shot || a->player != b->player) continue;
         if (!a->in_flight && !b->in_flight) continue;
         double ax, ay, bx, by;
-        if (!ProjectGhostPoint(a->u_q8 / 256.0, a->v_q8 / 256.0, a->z_q8 / 256.0,
+        if (!KdcProjectToPicture(a->u_q8 / 256.0, a->v_q8 / 256.0, a->z_q8 / 256.0,
                                width, height, alpha, &ax, &ay) ||
-            !ProjectGhostPoint(b->u_q8 / 256.0, b->v_q8 / 256.0, b->z_q8 / 256.0,
+            !KdcProjectToPicture(b->u_q8 / 256.0, b->v_q8 / 256.0, b->z_q8 / 256.0,
                                width, height, alpha, &bx, &by))
             continue;
         BlendLine(c, (int)(ax * s), (int)(ay * s),
@@ -216,7 +180,7 @@ static void DrawGhost(Canvas *c, int width, int height, double alpha)
             z += (next->z_q8 / 256.0 - z) * t;
         }
         double sx, sy;
-        if (ProjectGhostPoint(u, v, z, width, height, alpha, &sx, &sy))
+        if (KdcProjectToPicture(u, v, z, width, height, alpha, &sx, &sy))
             BlendDisc(c, (int)(sx * s + 0.5), (int)(sy * s + 0.5),
                       4 * c->scale, COL_GHOST);
     }

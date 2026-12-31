@@ -11,6 +11,7 @@
 *.state[0-9]*
 /roms/
 /courses/
+/soundtracks/
 /rom-assets/
 /assets/extracted/
 /generated/

@@ -13,9 +13,26 @@ The original renderer remains active until camera input is used on a hole.
 | Input | Action |
 | --- | --- |
 | Player one's right stick left/right | Orbit |
-| Right stick up/down | Zoom in/out |
-| Right-stick click (R3) | Restore original view |
-| Keypad 4/6, 8/2, 5 | Orbit, zoom, reset respectively |
+| Right stick up/down | Zoom in/out, or tilt while the left trigger is held (`right_stick` swaps them) |
+| Right-stick click (R3) | Glide back to the original view |
+| Left-stick click (L3) | Plan view of the hole, and back |
+| Keypad 4/6, 8/2, 9/3, 5, 7 | Orbit, zoom, tilt, original view, plan view |
+| Right-button drag | Orbit and tilt ([modern aiming](modern-aiming.md)); double click for the original view |
+| Two fingers on a touch screen | Orbit, tilt and pinch to zoom |
+
+The pitch goes from 18 to 85 degrees above the horizon; the original view is at 30. A tilt
+is stored as the difference from the original pitch, so at the original pitch every
+projected point is exactly the one of the original projection. The plan view is at 80
+degrees. Moves are critically damped springs: they never overshoot, and a hand on the
+camera takes over at once.
+
+**Perspective** (`camera_perspective`) draws the course through a lens with a vertical
+field of view of 25 to 40 degrees. The middle of the picture keeps its scale. Terrain,
+sprites, ground marks, the shot guide and what a mouse points at all use the same
+projection. It needs HD textures on OpenGL; the CPU renderer keeps the parallel
+projection. **Lean in at the cup** (`camera_follows_shot`) comes up to 1.4 times closer and
+lower while a slow ball is within 2.5 cells of the open cup, and returns after the shot. Where a
+wall or a hill would then hide the ball, it rises instead until the ball is in sight.
 
 The shared camera uses player one's configured gamepad seat, including in
 two-player games. Guest bindings take precedence over R3 and keypad shortcuts.

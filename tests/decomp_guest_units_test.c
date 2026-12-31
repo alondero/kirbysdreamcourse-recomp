@@ -399,6 +399,17 @@ void KdcObserveProjection(const CpuState *cpu, uint32_t pc) {
 
 /* Points where optional features act. The stub handler treats both runs alike:
  * it reports the point, may edit A, and may skip ahead as the features do. */
+/* Inside a routine (KdcFlowOnInside): the interpreter is hooked there with replacements too,
+ * for a routine that it goes on with after a frame's end. */
+static bool is_inside_point(uint32_t pc) {
+    switch (pc & 0x7fffff) {
+    case 0x01805c: case 0x0180f0: case 0x01b048: case 0x01b24f: case 0x01ba62: case 0x01c2c4: case 0x01c30f:
+    case 0x02c5e2:
+        return true;
+    default:
+        return false;
+    }
+}
 static bool is_flow_point(uint32_t pc) {
     switch (pc & 0x7fffff) {
     case 0x00f0ff: case 0x00f120: case 0x00f141: case 0x00f15d: case 0x00f1df:
@@ -553,7 +564,8 @@ static void pass_frames(void) {
 
 static void step_original(void) {
     CpuState *c = &g_m->cpu;
-    if (!g_use_replacements && is_flow_point(g_m->pc) && !is_wait(g_m->pc)) {
+    if (is_inside_point(g_m->pc) ||
+        (!g_use_replacements && is_flow_point(g_m->pc) && !is_wait(g_m->pc))) {
         uint32_t next = KdcFlowReach(c, g_m->pc);
         if (next) { g_m->pc = next; return; }
     }

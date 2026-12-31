@@ -282,7 +282,8 @@ Optional features act at **flow points**: places in the game's own flow, named b
 original PC, such as "a hole is loaded" or "the root menu returned a choice".
 A feature subscribes with `KdcFlowOn()`. Recovered C announces the point with
 `KdcFlowReach()`, and a handler can edit guest state or call `KdcFlowRedirect()`
-to continue elsewhere. To add a point, recover its block in
+to continue elsewhere. `KdcFlowOnInside()` subscribes to a point in the middle of a
+recovered routine; it hooks the interpreter too, so it is only for options in use. To add a point, recover its block in
 `src/decomp_course_flow.c`, list it in `src/recovered_entries.c`, and add an
 oracle unit.
 

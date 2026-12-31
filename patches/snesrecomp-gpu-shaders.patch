@@ -1,0 +1,287 @@
+--- a/runner/src/desktop/glsl_shader.c
++++ b/runner/src/desktop/glsl_shader.c
+@@ -307,6 +307,11 @@
+       GlslTextureUniform_Read(program, "Pass", j, &p->unif.Pass[j]);
+       GlslTextureUniform_Read(program, "PassPrev", j, &p->unif.PassPrev[j]);
+     }
++    p->unif.DepthTexture = glGetUniformLocation(program, "DepthTexture");
++    p->unif.HasDepth = glGetUniformLocation(program, "HasDepth");
++    p->unif.FocusDepth = glGetUniformLocation(program, "FocusDepth");
++    p->unif.DepthScale = glGetUniformLocation(program, "DepthScale");
++    gs->uses_depth |= p->unif.DepthTexture >= 0;
+     GlslTexture *t = gs->first_texture;
+     for (int j = 0; t != NULL; t = t->next, j++)
+       p->unif.Texture[j] = glGetUniformLocation(program, t->id);
+@@ -450,6 +455,12 @@
+   return gs;
+ }
+ 
++void GlslShader_SetDepth(GlslShader *gs, uint texture, float focus, float scale) {
++  gs->depth_texture = texture;
++  gs->focus_depth = focus;
++  gs->depth_scale = scale;
++}
++
+ void GlslShader_Destroy(GlslShader *gs) {
+   for (GlslPass *p = gs->pass + 1, *p_end = p + gs->n_pass; p < p_end; p++) {
+     glDeleteProgram(p->gl_program);
+@@ -550,6 +561,14 @@
+   // PassPrevX uniforms
+   for (int i = 1; i < pass; i++)
+     RenderCtx_SetGlslTextureUniform(ctx, &p->unif.PassPrev[pass - i], gs->pass[i].width, gs->pass[i].height, gs->pass[i].gl_texture);
++  // A unit of its own even without a depth, so it never reads another input.
++  RenderCtx_SetTexture(ctx, p->unif.DepthTexture, gs->depth_texture);
++  if (p->unif.HasDepth >= 0)
++    glUniform1i(p->unif.HasDepth, gs->depth_texture != 0);
++  if (p->unif.FocusDepth >= 0)
++    glUniform1f(p->unif.FocusDepth, gs->focus_depth);
++  if (p->unif.DepthScale >= 0)
++    glUniform1f(p->unif.DepthScale, gs->depth_scale);
+   // #parameter uniforms
+   for (GlslParam *pa = gs->first_param; pa != NULL; pa = pa->next)
+     if (pa->uniform[pass] >= 0)
+--- a/runner/src/desktop/glsl_shader.h
++++ b/runner/src/desktop/glsl_shader.h
+@@ -37,6 +37,8 @@
+   GlslTextureUniform Pass[kGlslMaxPasses];
+   GlslTextureUniform PassPrev[kGlslMaxPasses];
+   int Texture[kGlslMaxTextures];
++  /* Optional: the scene's depth. See GlslShader_SetDepth. */
++  int DepthTexture, HasDepth, FocusDepth, DepthScale;
+ } GlslUniforms;
+ 
+ typedef struct GlslPass {
+@@ -93,9 +95,20 @@
+   uint frame_count;
+   int max_prev_frame;
+   GlTextureWithSize prev_frame[8];
++  bool uses_depth;
++  uint depth_texture;
++  float focus_depth, depth_scale;
+ } GlslShader;
+ 
+ GlslShader *GlslShader_CreateFromFile(const char *filename);
++/* For the next GlslShader_Render: `texture` 0 is no depth. A preset reads it through these
++ * uniforms, all optional and in every pass:
++ *   sampler2D DepthTexture  R32F, the frame's rows. Larger is nearer; below -1e30 is the far
++ *                           background and above 1e30 the interface, which has no distance.
++ *   int HasDepth            0 when this frame has none
++ *   float FocusDepth        the depth that the player looks at
++ *   float DepthScale        times a difference of depths: 1 is half a picture's height away */
++void GlslShader_SetDepth(GlslShader *gs, uint texture, float focus, float scale);
+ void GlslShader_Destroy(GlslShader *gs);
+ void GlslShader_Render(GlslShader *gs, GlTextureWithSize *tex, int viewport_x, int viewport_y, int viewport_width, int viewport_height);
+ 
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -1404,12 +1404,20 @@
+   if (snes_osd_image(&px, &w, &h) && px && w > 0 && h > 0)
+     snes_ovl_blit_panel_rect(dst, pitch, dst_w, dst_h, px, w, h,
+                              4 / scale_div, 4 / scale_div, w / scale_div, h / scale_div);
++#ifndef __ANDROID__
++  if (px && w > 0 && h > 0 && g_config.output_method == kOutputMethod_OpenGL)
++    snesrecomp_opengl_mark_interface(4 / scale_div, 4 / scale_div, w / scale_div, h / scale_div);
++#endif
+   /* The volume bar sits at the right edge, vertically centred, while the
+    * volume was just changed. */
+   if (snes_osd_volume_image(&px, &w, &h) && px && w > 0 && h > 0) {
+     const int bw = w / scale_div, bh = h / scale_div;
+     snes_ovl_blit_panel_rect(dst, pitch, dst_w, dst_h, px, w, h,
+                              dst_w - bw - 4 / scale_div, (dst_h - bh) / 2, bw, bh);
++#ifndef __ANDROID__
++    if (g_config.output_method == kOutputMethod_OpenGL)
++      snesrecomp_opengl_mark_interface(dst_w - bw - 4 / scale_div, (dst_h - bh) / 2, bw, bh);
++#endif
+   }
+   snes_osd_present_done();
+ }
+@@ -1525,8 +1533,6 @@
+   int scale = HdPresentScale();
+   if (scale <= 1 || g_config.output_method != kOutputMethod_OpenGL ||
+       snes_runahead_frames() || g_snes->disableRender || g_game->publish_native_field ||
+-      /* Presets may take ownership of their input texture for frame history. */
+-      (g_config.shader && *g_config.shader) ||
+       !g_game->begin_gpu_hd || !g_game->draw_gpu_hd)
+     return;
+   g_gpu_hd = g_game->begin_gpu_hd(g_snes_width, g_snes_height, scale);
+@@ -1540,7 +1546,7 @@
+         HostGetenv("PRESENT_LOG");
+   const uint32_t *pixels;
+   int w, h;
+-  return diagnostics || g_framedump_active || (g_config.shader && *g_config.shader) ||
++  return diagnostics || g_framedump_active ||
+       snes_osd_image(&pixels, &w, &h) ||
+       snes_osd_volume_image(&pixels, &w, &h);
+ }
+@@ -1553,7 +1559,6 @@
+ #ifndef __ANDROID__
+   if (g_config.output_method == kOutputMethod_OpenGL &&
+       !snes_runahead_frames() &&
+-      !(g_config.shader && *g_config.shader) &&
+       g_game->draw_gpu_hd_frame) {
+     unsigned tex = g_game->draw_gpu_hd_frame(g_my_pixels, w, h,
+                                              g_present_alpha, (unsigned)scale);
+--- a/runner/src/desktop/opengl.c
++++ b/runner/src/desktop/opengl.c
+@@ -49,6 +49,11 @@
+ static unsigned int g_program, g_flash_program, g_VAO;
+ static GlTextureWithSize g_texture;
+ static GlslShader *g_glsl_shader;
++/* For shaders and for reading textures; the game's own vertex arrays stay as they are. */
++static unsigned g_shader_vao, g_copy_fbo;
++static unsigned g_scene_depth;
++static float g_scene_focus, g_scene_scale;
++extern int snes_frame_counter;
+ static bool g_want_screenshot;
+ static double g_screenshot_flash_start_time = -1.0;
+ static const double kScreenshotFlashSeconds = 0.15;
+@@ -172,6 +177,9 @@
+   glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)(3 * sizeof(float)));
+   glEnableVertexAttribArray(1);
+ 
++  glGenVertexArrays(1, &g_shader_vao);
++  glGenFramebuffers(1, &g_copy_fbo);
++
+   // vertex shader
+   const GLchar *vs_code = "#version 330 core\n" CODE(
+   layout(location = 0) in vec3 aPos;
+@@ -380,6 +388,70 @@
+   glGetTexImage(GL_TEXTURE_2D, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+ }
+ 
++/* The depth of the frame that is presented next, for a preset that reads it (glsl_shader.h).
++ * The texture has the frame's rows, or is 1x1 for one depth everywhere. */
++void snesrecomp_opengl_set_scene_depth(unsigned texture, float focus, float scale) {
++  g_scene_depth = texture;
++  g_scene_focus = focus;
++  g_scene_scale = scale;
++}
++
++bool snesrecomp_opengl_shader_uses_depth(void) {
++  return g_glsl_shader && g_glsl_shader->uses_depth;
++}
++
++/* Something was drawn over the frame there, in its own rows: it has no distance. */
++void snesrecomp_opengl_mark_interface(int x, int y, int w, int h) {
++  if (!g_scene_depth || !snesrecomp_opengl_shader_uses_depth()) return;
++  static const GLfloat kInterface[4] = {3.0e38f, 0, 0, 0};
++  GLint previous;
++  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
++  glBindFramebuffer(GL_FRAMEBUFFER, g_copy_fbo);
++  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_scene_depth, 0);
++  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
++    glEnable(GL_SCISSOR_TEST);
++    glScissor(x, y, w, h);
++    glClearBufferfv(GL_COLOR, 0, kInterface);
++    glDisable(GL_SCISSOR_TEST);
++  }
++  /* The preset samples it next. */
++  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
++  glBindFramebuffer(GL_FRAMEBUFFER, previous);
++}
++
++/* SNESRECOMP_PRESENTED_DIR=<dir>: the window as the player sees it, shader and scaling
++ * included, for the simulated frames SCREENSHOT_FROM..SCREENSHOT_TO, one file for each. */
++static void SavePresented(const SnesDisplayViewport *v) {
++  static const char *dir;
++  static long from, to, last = -1;
++  static bool asked;
++  if (!asked) {
++    asked = true;
++    dir = getenv("SNESRECOMP_PRESENTED_DIR");
++    const char *a = getenv("SNESRECOMP_SCREENSHOT_FROM"), *b = getenv("SNESRECOMP_SCREENSHOT_TO");
++    from = a ? strtol(a, NULL, 0) : 0;
++    to = b ? strtol(b, NULL, 0) : 0x7fffffff;
++  }
++  if (!dir || !dir[0] || snes_frame_counter < from || snes_frame_counter > to || snes_frame_counter == last)
++    return;
++  last = snes_frame_counter;
++  uint8 *pixels = (uint8 *)malloc((size_t)v->width * v->height * 3);
++  if (!pixels) return;
++  char path[1024];
++  snprintf(path, sizeof(path), "%s/presented_%06d.ppm", dir, snes_frame_counter);
++  FILE *f = fopen(path, "wb");
++  if (f) {
++    glPixelStorei(GL_PACK_ALIGNMENT, 1);
++    glReadPixels(v->x, v->y, v->width, v->height, GL_RGB, GL_UNSIGNED_BYTE, pixels);
++    glPixelStorei(GL_PACK_ALIGNMENT, 4);
++    fprintf(f, "P6\n%d %d\n255\n", v->width, v->height);
++    for (int y = v->height - 1; y >= 0; y--)
++      fwrite(pixels + (size_t)y * v->width * 3, 3, v->width, f);
++    fclose(f);
++  }
++  free(pixels);
++}
++
+ static void OpenGLRenderer_Present(GlTextureWithSize *frame) {
+   int drawable_width, drawable_height;
+ 
+@@ -409,9 +481,17 @@
+     glBindVertexArray(g_VAO);
+     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+   } else {
++    glBindVertexArray(g_shader_vao);
++    glDisable(GL_BLEND);
++    glDisable(GL_DEPTH_TEST);
++    glDisable(GL_SCISSOR_TEST);
++    GlslShader_SetDepth(g_glsl_shader, g_scene_depth, g_scene_focus, g_scene_scale);
+     GlslShader_Render(g_glsl_shader, frame, viewport.x, viewport.y,
+                       viewport.width, viewport.height);
++    glBindVertexArray(g_VAO);
+   }
++  g_scene_depth = 0;
++  SavePresented(&viewport);
+ 
+   if (g_want_screenshot) {
+     g_want_screenshot = false;
+@@ -444,7 +524,36 @@
+ void snesrecomp_opengl_present_external(unsigned texture) {
+   GlTextureWithSize frame = {.gl_texture = texture, .width = g_draw_width,
+                              .height = g_draw_height};
+-  OpenGLRenderer_Present(&frame);
++  if (!g_glsl_shader) {
++    OpenGLRenderer_Present(&frame);
++    return;
++  }
++  if (!g_glsl_shader->max_prev_frame) {
++    OpenGLRenderer_Present(&frame);
++  } else {
++    /* The preset keeps earlier frames and takes the texture for that; this one is the
++     * game's, so it gets a copy. */
++    GLint previous;
++    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, g_copy_fbo);
++    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
++    glBindTexture(GL_TEXTURE_2D, g_texture.gl_texture);
++    if (g_texture.width == g_draw_width && g_texture.height == g_draw_height)
++      glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, g_draw_width, g_draw_height);
++    else
++      glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, g_draw_width, g_draw_height, 0);
++    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, previous);
++    g_texture.width = g_draw_width;
++    g_texture.height = g_draw_height;
++    OpenGLRenderer_Present(&g_texture);
++  }
++  /* A preset sets how its input is read. */
++  glBindTexture(GL_TEXTURE_2D, texture);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+ }
+ 
+ static const struct RendererFuncs kOpenGLRendererFuncs = {
+--- a/runner/src/desktop/opengl.h
++++ b/runner/src/desktop/opengl.h
+@@ -19,6 +19,10 @@
+  * is on. */
+ /* Swap interval for the GL presenter: 0 immediate, 1 wait for the panel,
+  * -1 late-swap-tearing ("Adaptive"). Call before OpenGLRenderer_Create. */
++/* What a display shader may know about the next frame: opengl.c. */
++void snesrecomp_opengl_set_scene_depth(unsigned texture, float focus, float scale);
++bool snesrecomp_opengl_shader_uses_depth(void);
++void snesrecomp_opengl_mark_interface(int x, int y, int w, int h);
+ void snesrecomp_opengl_set_vsync(int interval);
+ void snesrecomp_opengl_set_viewport(void (*compute)(int, int, int, int,
+                                                    SnesDisplayViewport *));

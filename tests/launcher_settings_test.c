@@ -1,3 +1,4 @@
+#include "game_audio.h"
 #include "launcher_settings.h"
 #include "kdc_config.h"
 #include "course_pack.h"
@@ -34,6 +35,13 @@ void __wrap_recompui_sha256_compute(const uint8_t *data, size_t size, uint8_t ou
 }
 
 bool KdcHdEnabled(void) { return KdcHdTexturesEnabled(); }
+
+/* Packs have their own test: tests/test_audio_pack.py. */
+bool KdcGameAudioInspect(const char *path, char *status, size_t size)
+{
+    snprintf(status, size, "%s", *path ? "Pack checked." : "No pack.");
+    return *path != 0;
+}
 
 static bool FindFeature(const RecompLauncherCModProvider *provider, const char *id,
                         RecompLauncherCModFeature *feature)
@@ -165,7 +173,7 @@ int main(int argc, char **argv)
     CHECK(provider->package_get(provider->ctx, 0, &package));
     CHECK(!strcmp(feature.package_id, package.id));
     CHECK(FindFeature(provider, "orbit", &feature));
-    CHECK(!strcmp(feature.id, "orbit") && feature.enabled && !feature.option_count);
+    CHECK(!strcmp(feature.id, "orbit") && feature.enabled && feature.option_count == 3);
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
     CHECK(KdcOrbitEnabled());
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "orbit", 0));

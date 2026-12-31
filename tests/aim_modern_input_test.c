@@ -1,6 +1,7 @@
 /* Modern aiming without the game: headings from a stick and a pointer, and the turning, against
  * the game's own rules (KdcAimPass is $81:B555; tests/test_modern_feel_runtime.py has the game). */
 #include "aim_controller.h"
+#include "editor_pointer.h"
 #include "kdc_config.h"
 
 #include <math.h>
@@ -277,8 +278,62 @@ static void MouseModes(void)
     CHECK(Frame(&game, &sample, KDC_PAD_RIGHT | KDC_PAD_START) == (KDC_PAD_RIGHT | KDC_PAD_START));
 }
 
+/* The picture in a window with borders of 100 pixels at its sides. */
+static KdcAimSample Window(KdcPointerPress *press, float x, float y, unsigned down)
+{
+    const SnesDisplayViewport viewport = {.x = 100, .y = 0, .width = 512, .height = 448};
+    float px = 0, py = 0;
+    const bool counts = KdcPointerFollow(press, x, y, 256, 224, &viewport, down, &px, &py);
+    return (KdcAimSample){.mouse = counts, .mouse_x = px, .mouse_y = py, .mouse_buttons = press->held};
+}
+
+static void Borders(void)
+{
+    /* A sling pulled over the border goes on pulling, and shoots when it is let go. */
+    options.mouse = KDC_MOUSE_SLINGSHOT;
+    KdcPointerPress press = {0};
+    Game game = Start(0, 0);
+    KdcAimSample sample = Window(&press, 180, 200, 0);
+    for (unsigned i = 0; i < 5; ++i) Frame(&game, &sample, 0);
+    sample = Window(&press, 180, 200, KDC_AIM_MOUSE_LEFT);
+    Frame(&game, &sample, 0);
+    for (unsigned i = 0; i < 60; ++i) {
+        sample = Window(&press, 60, 200, KDC_AIM_MOUSE_LEFT);
+        CHECK(sample.mouse && sample.mouse_x == -20 && sample.mouse_buttons);
+        Frame(&game, &sample, 0);
+    }
+    CHECK(game.state.angle == 45 && !game.shots);
+    for (unsigned i = 0; i < 20; ++i) { sample = Window(&press, 60, 200, 0); Frame(&game, &sample, 0); }
+    CHECK(game.shots == 1);
+
+    /* A press on the border is none, there or once it comes into the picture. */
+    options.mouse = KDC_MOUSE_POINT;
+    game = Start(0, 0);
+    press = (KdcPointerPress){0};
+    sample = Window(&press, 50, 200, 0);
+    Frame(&game, &sample, 0);
+    for (unsigned i = 0; i < 60; ++i) {
+        sample = Window(&press, 50.0f + 4 * i, 200, KDC_AIM_MOUSE_LEFT);
+        CHECK(!sample.mouse_buttons && sample.mouse == (50 + 4 * i >= 100));
+        Frame(&game, &sample, 0);
+    }
+    CHECK(!game.shots);
+
+    /* Turning the camera over the border and back is one drag, not a double click. */
+    press = (KdcPointerPress){0};
+    double dragged = 0;
+    for (unsigned i = 0; i < 24; ++i) {
+        sample = Window(&press, 160.0f + 20 * fabsf(i - 12.0f) - 120, 200, KDC_AIM_MOUSE_RIGHT);
+        Frame(&game, &sample, 0);
+        dragged += fabs(aim.drag_x);
+        CHECK(!aim.reset_view && sample.mouse_buttons == KDC_AIM_MOUSE_RIGHT);
+    }
+    CHECK(dragged > 200);
+}
+
 int main(void)
 {
+    Borders();
     Stick();
     Pointer();
     Turning();

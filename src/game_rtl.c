@@ -34,6 +34,7 @@
 
 #include "aim_modern_input.h"
 #include "audio_tempo.h"
+#include "game_audio.h"
 #include "game_rtl.h"
 #include "decomp_scene_memory.h"
 
@@ -63,11 +64,14 @@
 #include "cpu_preview.h"
 #include "cpu_label.h"
 #include "flow_points.h"
+#include "game_effects.h"
 #include "game_haptics.h"
 #include "host_haptics.h"
 #include "recovered_entries.h"
 #include "regional_scenes.h"
 #include "casual_rules.h"
+#include "kdc_config.h"
+#include "player_cosmetics.h"
 #include "hole_retry.h"
 #include "shot_preview.h"
 #include <stdio.h>
@@ -120,6 +124,7 @@ static void InitializeUsaHooks(void)
     KdcCpuInitialize();
     KdcShotPreviewInitialize();
     KdcGameHapticsInitialize();
+    KdcGameEffectsInitialize();
     KdcAimInputInitialize();
     KdcTransitionsInitialize();
     KdcReplayInitialize();
@@ -225,6 +230,9 @@ void GameDrawPpuFrame(void)
     /* The pinned desktop host narrows the margin to uint8_t. Reapply the
      * full buffer-supported budget here, including very wide displays. */
     PpuSetExtraSpace(ppu, g_ws_extra);
+    static const KdcPlayerLook original[2];
+    KdcCosmeticsSet(KdcSettingsCurrent()->player_colors ? KdcSettingsCurrent()->look : original);
+    KdcCosmeticsApply(ppu);
     if (!usa || title_art == KDC_ROM_JAPAN)
         KdcPrepareRegionalView(ppu, g_ram, g_ws_extra, title_art == KDC_ROM_JAPAN);
     else
@@ -234,6 +242,7 @@ void GameDrawPpuFrame(void)
     if (!usa) {
         KdcPrepareSelectSky(ppu, rom, rom_size);
         snes_beam_frame_driver_draw_ppu_frame();
+        KdcCosmeticsRestore(ppu);
         if (alternate_title) KdcRegionalRestoreTitleArt(ppu);
         return;
     }
@@ -262,6 +271,7 @@ void GameDrawPpuFrame(void)
     } else {
         snes_beam_frame_driver_draw_ppu_frame();
     }
+    KdcCosmeticsRestore(ppu);
     if (alternate_title) KdcRegionalRestoreTitleArt(ppu);
     KdcOrbitNoteNativeRasterSkipped(skip_raster);
     KdcPracticeCaptureFont(g_snes->ppu);
@@ -279,6 +289,7 @@ static void UsaStateLoaded(void)
         KdcAimInputReset();
         KdcShotPreviewReset();
         KdcAudioTempoReset();
+        KdcGameAudioLoaded();
     }
     /* A quick retry goes back within the same session, whose hole transitions stay fast:
      * KdcTransitionsReset would end that. None runs on a hole that can be retried. */
@@ -309,6 +320,7 @@ void GameSessionReset(void)
     KdcHapticsReset();
     KdcAimInputReset();
     KdcAudioTempoReset();
+    KdcGameAudioLoaded();
 }
 
 static bool GameFrameBegin(uint32_t *inputs)

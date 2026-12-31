@@ -91,6 +91,8 @@ Copy one of the examples and put local fixtures and investigations under
 | `replay_record` | Record this many frames, from the start of the hole, to `run.kdcreplay` in the run's directory. |
 | `trajectory_dump` | Set to `true` to write each simulated shot, and the played one, to `trajectory.jsonl` (see [the ribbon](trajectory-ribbon.md)). |
 | `haptics_log` | Set to `true` to write each [rumble and shake event](haptics.md) to `haptics.jsonl`. |
+| `audio_log` | Set to `true` to write songs, loops and volumes to `audio.jsonl` and the finished sound to `audio.raw`, on the game's clock ([soundtracks](soundtracks.md#tests)). |
+| `soundtrack` | A soundtrack pack to play, whatever the settings say. |
 | `widescreen` | Set to `true` to enable widescreen. Set the aspect with `widescreen_ratio` in the `kdc-settings.ini` preference. |
 | `orbit_sprite_log` | Set to `true` to capture the orbit renderer's sprite positions in `orbit-sprites.log`. |
 | `preferences` | Optional map of game preference filenames to file contents, for example `{"kdc-settings.ini": "version = 1\nsmooth_presentation = on\n"}`. Use `--paced` when testing presentation timing. |

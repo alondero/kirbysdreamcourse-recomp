@@ -2,6 +2,7 @@
  * called as the recovered code calls them. */
 #include "casual_rules.h"
 
+#include "character_archetypes.h"
 #include "common_rtl.h"
 #include "cpu_state.h"
 #include "decomp_scene_memory.h"
@@ -66,6 +67,7 @@ bool KdcFlowOn(uint32_t pc, KdcFlowHandler handler)
     points[count++].handler = handler;
     return true;
 }
+bool KdcFlowOnInside(uint32_t pc, KdcFlowHandler handler) { (void)pc; return handler != NULL; }
 void KdcFlowRedirect(uint32_t pc) { redirect = pc; }
 
 static uint32_t At(uint32_t pc)
@@ -169,6 +171,53 @@ static void Saves(void)
     netplay = false;
 }
 
+/* Characters keep their progress apart from both, and netplay has a save of its own. */
+static void Characters(void)
+{
+    const unsigned dee = KDC_CHARACTER_KIPPY;
+    Title(false);
+    memset(sram, 0x11, SRAM);
+    settings.characters = 1;
+    settings.character[0] = KDC_CHARACTER_KIRBY;
+    settings.character[1] = (int)dee;
+    CHECK(!(KdcRules() & KDC_RULE_CHARACTERS));      /* only at the title */
+    Title(false);
+    CHECK(!strcmp(root, "saves/characters") && sram[0] == 0x11 && SavedByte("saves/save.srm") == 0x11);
+    CHECK(KdcCharacterOf(0) == KDC_CHARACTER_KIRBY && KdcCharacterOf(2) == dee);
+    memset(sram, 0x44, SRAM);
+    Title(true);                             /* casual as well: from the ordinary save again */
+    CHECK(!strcmp(root, "saves/casual-characters") && sram[0] == 0x11);
+    CHECK(KdcRules() & KDC_RULE_CASUAL && KdcRulesSaveRoot(root) && !KdcRulesSaveRoot("saves/practice"));
+    CHECK(SavedByte("saves/characters/save.srm") == 0x44 && SavedByte("saves/save.srm") == 0x11);
+    /* A replay's characters are its own. */
+    KdcRulesPlayback(true, 0);
+    CHECK(KdcCharacterOf(2) == KDC_CHARACTER_KIRBY);
+    KdcRulesPlayback(false, 0);
+    /* A number that is no character never reaches the other flags. */
+    settings.character[0] = 0x7f;
+    settings.character[1] = -1;
+    Title(false);
+    CHECK(!(KdcRules() & ~(unsigned)(KDC_RULE_CASUAL | KDC_RULE_HOLD_ABILITY | KDC_RULE_CHARACTERS | KDC_RULE_CHARACTER_MASK)));
+    CHECK(!(KdcRules() & (KDC_RULE_CASUAL | KDC_RULE_HOLD_ABILITY)));
+    settings.character[0] = KDC_CHARACTER_KIRBY;
+    settings.character[1] = (int)dee;
+    Title(false);
+    char identity[96];
+    snprintf(identity, sizeof(identity), "%s", KdcRulesNetplayIdentity());
+    CHECK(strstr(identity, "characters=kirby,kippy"));
+    settings.characters = 0;
+    CHECK(strcmp(identity, KdcRulesNetplayIdentity()));
+    Title(false);
+    CHECK(!strcmp(root, "saves") && sram[0] == 0x11 && !(KdcRules() & KDC_RULE_CHARACTERS));
+    settings.characters = 1;
+    netplay = true;
+    Title(false);
+    CHECK(!strcmp(root, "saves") && KdcCharacterOf(2) == dee);
+    netplay = false;
+    settings.characters = 0;
+    Title(false);
+}
+
 static void Abilities(void)
 {
     enum { ABILITIES = 11, L = 0x20, R = 0x10, A = 0x80 };
@@ -234,6 +283,7 @@ int main(void)
     cpu.ram = ram;
     KdcRulesInitialize();
     Saves();                                 /* first: the others leave a casual save */
+    Characters();
     Energy();
     Falls();
     Abilities();

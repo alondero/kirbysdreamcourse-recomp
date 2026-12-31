@@ -4,9 +4,12 @@
 #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700
 #endif
+#include "character_archetypes.h"
 #include "launcher_settings.h"
+#include "course_effects.h"
 #include "kdc_config.h"
 #include "course_pack.h"
+#include "game_audio.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
 #include "rom_region.h"
@@ -38,6 +41,8 @@ typedef struct {
     bool pack_available, pack_selected;
     int pending_course_verified;
     char course_path_error[160];
+    bool soundtrack_ok;
+    char soundtrack_status[256];
     int pending_replays;
     const char *expected_rom_hash;
     const char *last_error;
@@ -108,9 +113,12 @@ static int Count(void *ctx)
  * and saved state key features by id, so the order here is presentation only. */
 static const char kPresetGroup[] = "Choose a preset";
 static const char kDisplayGroup[] = "Display and camera";
+static const char kDioramaGroup[] = "Course look";
 static const char kControlsGroup[] = "Controls and feel";
+static const char kSoundGroup[] = "Sound";
 static const char kGameplayGroup[] = "Gameplay";
 static const char kAssistGroup[] = "Gameplay assists";
+static const char kPlayersGroup[] = "Players";
 static const char kYourFilesGroup[] = "Requires your files";
 
 #define FIELD(name) offsetof(KdcSettings, name)
@@ -128,9 +136,10 @@ static const struct Feature {
      "HUD placement. Distant sprites still follow the original game's "
      "visibility rules."},
     {"orbit", kDisplayGroup, FIELD(orbit), "Orbit camera",
-     "On a hole: right stick left/right orbits; up/down zooms; "
-     "stick click restores the original view. Keyboard: keypad "
-     "4/6, 8/2 and 5. The camera starts in the original view."},
+     "On a hole: right stick left/right orbits, up/down zooms, and with the left "
+     "trigger held it raises or lowers the camera. Click it for the original view; "
+     "click the left stick for the plan of the hole and back. Keyboard: keypad 4/6, "
+     "8/2, 9/3, 5 and 7. The camera starts in the original view."},
     {"high-refresh", kDisplayGroup, FIELD(smooth), "Smooth presentation",
      "Interpolate course camera and object motion between game ticks. "
      "Uses the reconstructed course view and adds one tick of visual delay. "
@@ -144,6 +153,26 @@ static const struct Feature {
     {"screen-shake", kDisplayGroup, FIELD(screen_shake), "Screen shake",
      "Nudge the camera on hard hits, slams and falls. Turn it off if motion "
      "on screen bothers you."},
+    {"lighting", kDioramaGroup, FIELD(lighting), "Diorama lighting",
+     "A sun over the course: hills, blocks and actors cast shadows, water glitters and "
+     "spikes glow. Needs HD textures, the orbit camera and OpenGL, like the rest of this "
+     "group. The renderer Auto uses OpenGL for them if the graphics card can."},
+    {"contact-shadows", kDioramaGroup, FIELD(contact_shadows), "Contact shadows",
+     "Darken corners and the feet of walls a little, where light does not reach."},
+    {"sky", kDioramaGroup, FIELD(sky), "360-degree sky",
+     "Clouds or stars all around the course, in the colors of the hole's own backdrop. "
+     "Off keeps the original wallpaper."},
+    {"particles", kDioramaGroup, FIELD(particles), "Particles",
+     "Dust, sparks, splashes and stars where things happen, and confetti at the cup."},
+    {"ball-trail", kDioramaGroup, FIELD(trail), "Ball trail",
+     "A ribbon behind a moving ball."},
+    {"player-colors", kPlayersGroup, FIELD(player_colors), "Kirby's colors",
+     "Choose the colors of both Kirbys, on the course and in the portraits. "
+     "Fire, ice and sparks keep their own. Only you see them in netplay."},
+    {"characters", kPlayersGroup, FIELD(characters), "Characters",
+     "For fun: play as Korby, Kurvy or Kippy, whose balls fly, curve, bounce and roll in "
+     "their own ways. They look like Kirby. Progress is kept apart from your ordinary save. Replays say "
+     "so, and both sides of a netplay game need the same. Applies from the title screen."},
     {"modern-aim", kControlsGroup, FIELD(modern_aim), "Modern aiming",
      "Point the left stick where the ball should go, seen from the current camera. "
      "Hold L2 or Shift for fine steps. With the mouse: point to aim, left button to "
@@ -151,6 +180,16 @@ static const struct Feature {
      "The original buttons keep working."},
     {"rumble", kControlsGroup, FIELD(rumble), "Controller rumble",
      "Feel shots, bounces, slams, splashes and the cup."},
+    {"volumes", kSoundGroup, FIELD(volumes), "Music and effect volumes",
+     "Set the music and the sound effects apart. Settings > Sound has the volume of both together."},
+    {"spatial-effects", kSoundGroup, FIELD(spatial_effects), "Effects from left to right",
+     "Hear bounces, hits and splashes from where the ball is in the picture."},
+#ifndef __ANDROID__
+    {"soundtrack", kSoundGroup, FIELD(soundtrack), "Your own soundtrack",
+     "Play your own music files in place of the original songs, with the original sound effects. "
+     "A pack is a folder with a pack.json, which says what plays where. "
+     "Songs that a pack leaves out keep the original music."},
+#endif
     {"faster-transitions", kGameplayGroup, FIELD(faster_transitions), "Faster hole transitions",
      "Run the results between holes at up to 3x speed, with the music at its own pitch. "
      "Confirm scorecards yourself. Gameplay retains its original speed."},
@@ -203,6 +242,24 @@ static const Choice kMouse[] = {{"point", "Point", KDC_MOUSE_POINT},
                                 {"off", "Off", KDC_MOUSE_OFF}};
 static const Choice kWheel[] = {{"loft", "Changes loft", KDC_WHEEL_LOFT},
                                 {"zoom", "Zooms", KDC_WHEEL_ZOOM}};
+static const Choice kLens[] = {{"off", "Off (original)", 0}, {"25", "Gentle", 25},
+                               {"30", "Standard", 30}, {"35", "Strong", 35}, {"40", "Very strong", 40}};
+static const Choice kLight[] = {{"rich", "Rich", KDC_LIGHT_RICH}, {"subtle", "Subtle", KDC_LIGHT_SUBTLE}};
+static const Choice kTrail[] = {{"vibrant", "Vibrant", KDC_TRAIL_VIBRANT}, {"subtle", "Subtle", KDC_TRAIL_SUBTLE},
+                                {"ability", "By ability", KDC_TRAIL_ABILITY}};
+static const Choice kColors[] = {{"navy", "Midnight Navy", KDC_COLOR_NAVY},
+                                 {"original", "Original", KDC_COLOR_ORIGINAL},
+                                 {"pink", "Classic Pink", KDC_COLOR_PINK}, {"yellow", "Keeby Yellow", KDC_COLOR_YELLOW},
+                                 {"shadow", "Shadow Kirby", KDC_COLOR_SHADOW},
+                                 {"royal", "Royal Red", KDC_COLOR_ROYAL}, {"mint", "Emerald Mint", KDC_COLOR_MINT},
+                                 {"ice", "Ice Blue", KDC_COLOR_ICE}, {"coral", "Sunset Coral", KDC_COLOR_CORAL},
+                                 {"custom", "Custom", KDC_COLOR_CUSTOM}};
+static const Choice kCharacters[] = {{"kirby", "Kirby", KDC_CHARACTER_KIRBY},
+                                     {"korby", "Korby: strong, heavy", KDC_CHARACTER_KORBY},
+                                     {"kurvy", "Kurvy: curve, loft", KDC_CHARACTER_KURVY},
+                                     {"kippy", "Kippy: bouncy, fast", KDC_CHARACTER_KIPPY}};
+static const Choice kStick[] = {{"zoom", "Zooms", KDC_STICK_ZOOMS},
+                                {"tilt", "Raises and lowers", KDC_STICK_TILTS}};
 static const Choice kRetryKey[] = {{"backspace", "Backspace", KDC_RETRY_KEY_BACKSPACE},
                                    {"r", "R", KDC_RETRY_KEY_R}, {"f12", "F12", KDC_RETRY_KEY_F12},
                                    {"none", "None", KDC_RETRY_KEY_NONE}};
@@ -213,7 +270,8 @@ static const Choice kPresets[] = {{"classic", "Classic 1994", KDC_PRESET_CLASSIC
                                   {"custom", "Custom", KDC_PRESET_CUSTOM}};
 #define CHOICES(list) list, sizeof(list) / sizeof(list[0])
 
-/* The first choice of each list is its default. */
+/* The first choice of each list is its default. Without a list it is a number from 0 to
+ * `count`, which is also the default. */
 static const struct Setting {
     const char *feature, *id;
     size_t field;
@@ -229,11 +287,32 @@ static const struct Setting {
      "Shot controls stay in their original position. Unsupported scenes stay centered."},
     {"high-refresh", "fps", FIELD(fps), CHOICES(kRates), "Presentation rate",
      "Game speed stays unchanged. Display follows your monitor's refresh rate."},
+    {"orbit", "perspective", FIELD(camera_perspective), CHOICES(kLens), "Perspective",
+     "Draw what is near larger, like a miniature under a lens. Uses HD textures on OpenGL."},
+    {"orbit", "follow-shot", FIELD(camera_shot), CHOICES(kOnOff), "Lean in at the cup",
+     "Come closer while the ball rolls up to the open cup."},
+    {"orbit", "right-stick", FIELD(right_stick), CHOICES(kStick), "Right stick up/down",
+     "The left trigger switches to the other one while you hold it."},
+    {"lighting", "strength", FIELD(lighting), CHOICES(kLight), "Strength", ""},
+    {"ball-trail", "style", FIELD(trail), CHOICES(kTrail), "Style",
+     "By ability: the colors of fire, ice, sparks and so on while an ability is in use."},
+    {"player-colors", "player-1", FIELD(look[0].color), CHOICES(kColors), "Player 1", ""},
+    {"player-colors", "hue-1", FIELD(look[0].hue), NULL, 359, "Player 1, custom hue",
+     "In degrees: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta."},
+    {"player-colors", "tint-1", FIELD(look[0].tint), NULL, 100, "Player 1, custom tint",
+     "Percent of color. 0 is gray."},
+    {"player-colors", "player-2", FIELD(look[1].color), CHOICES(kColors), "Player 2", "Also the computer."},
+    {"player-colors", "hue-2", FIELD(look[1].hue), NULL, 359, "Player 2, custom hue", ""},
+    {"player-colors", "tint-2", FIELD(look[1].tint), NULL, 100, "Player 2, custom tint", ""},
     {"screen-shake", "strength", FIELD(screen_shake), CHOICES(kShake), "Strength", ""},
     {"rumble", "strength", FIELD(rumble), CHOICES(kRumble), "Strength", ""},
     {"modern-aim", "mouse", FIELD(mouse_aim), CHOICES(kMouse), "Mouse",
      "Slingshot: hold the left button, pull back and let go to choose the direction."},
     {"modern-aim", "wheel", FIELD(mouse_wheel), CHOICES(kWheel), "Mouse wheel", ""},
+    {"volumes", "music", FIELD(music_volume), NULL, 100, "Music, percent", ""},
+    {"volumes", "effects", FIELD(effects_volume), NULL, 100, "Effects, percent", ""},
+    {"characters", "player-1", FIELD(character[0]), CHOICES(kCharacters), "Player 1", ""},
+    {"characters", "player-2", FIELD(character[1]), CHOICES(kCharacters), "Player 2", "Also the computer."},
     {"quick-retry", "key", FIELD(retry_key), CHOICES(kRetryKey), "Key",
      "A key that Settings > Hotkeys uses for something else does that instead."},
     {"replays", "auto-record", FIELD(auto_record), CHOICES(kOnOff), "Auto-record holes",
@@ -323,12 +402,18 @@ static const char *HdPackStatus(const KdcLauncherSettingsState *state)
     return "Pack verified.";
 }
 
+static void InspectSoundtrack(KdcLauncherSettingsState *state)
+{
+    state->soundtrack_ok = KdcGameAudioInspect(state->pending.soundtrack_path, state->soundtrack_status,
+                                               sizeof(state->soundtrack_status));
+}
+
 static int GetResourceCount(void *ctx, const char *package, const char *feature)
 {
     (void)ctx;
     if (Is(package, feature, "extra-courses")) return 1;
 #ifndef __ANDROID__
-    if (Is(package, feature, "regional-scenes")) return 1;
+    if (Is(package, feature, "regional-scenes") || Is(package, feature, "soundtrack")) return 1;
 #endif
     return IsHdPack(package, feature);
 }
@@ -367,6 +452,20 @@ static int GetResource(void *ctx, const char *package, const char *feature,
         out->verified = *path && !KdcValidateRomPath(path, state->expected_rom_hash);
         snprintf(out->status, sizeof(out->status), "%s", out->verified ? "ROM verified." :
                  (*path ? "ROM unavailable or invalid." : "Choose the ROM from the other region."));
+        return 1;
+    }
+    if (Is(package, feature, "soundtrack") && index == 0 && out) {
+        *out = (RecompLauncherCModResource){0};
+        snprintf(out->id, sizeof(out->id), "pack");
+        snprintf(out->label, sizeof(out->label), "Soundtrack pack");
+        snprintf(out->description, sizeof(out->description),
+                 "Choose the pack.json of a pack. Without a choice, the first pack in the "
+                 "soundtracks folder beside the game plays.");
+        snprintf(out->file_patterns, sizeof(out->file_patterns), "pack.json");
+        snprintf(out->file_description, sizeof(out->file_description), "Soundtrack packs");
+        snprintf(out->path, sizeof(out->path), "%s", state->pending.soundtrack_path);
+        out->verified = state->soundtrack_ok;
+        snprintf(out->status, sizeof(out->status), "%s", state->soundtrack_status);
         return 1;
     }
     if (!IsHdPack(package, feature) || index != 0 || !out) return 0;
@@ -419,6 +518,16 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
         state->last_error = *path ? KdcValidateRomPath(path, state->expected_rom_hash) : NULL;
         if (state->last_error) return 0;
         strcpy(destination, path);
+        return 1;
+    }
+    if (Is(package, feature, "soundtrack") && resource && !strcmp(resource, "pack") && path) {
+        if (strlen(path) >= sizeof(state->pending.soundtrack_path) || strpbrk(path, "\r\n")) {
+            state->last_error = "The soundtrack path cannot be saved.";
+            return 0;
+        }
+        strcpy(state->pending.soundtrack_path, path);
+        InspectSoundtrack(state);
+        state->last_error = NULL;
         return 1;
     }
     if (!IsHdPack(package, feature) || !resource || strcmp(resource, "pack") || !path) return 0;
@@ -487,6 +596,9 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
                  KdcHdPackOverridden() ? " KDC_HD_PACK overrides the file and pack toggle." : "");
         snprintf(out->status, sizeof(out->status), "%s", HdPackStatus(state));
         out->has_error = state->pack_error != NULL;
+    } else if (!strcmp(feature->id, "soundtrack")) {
+        snprintf(out->status, sizeof(out->status), "%s", state->soundtrack_status);
+        out->has_error = state->pending.soundtrack && !state->soundtrack_ok;
     } else if (!strcmp(feature->id, "preset")) {
         const KdcPreset preset = PendingPreset(state);
         for (unsigned i = 0; i < sizeof(kPresets) / sizeof(kPresets[0]); ++i)
@@ -537,6 +649,14 @@ static int GetOption(void *ctx, const char *package, const char *feature,
     snprintf(out->description, sizeof(out->description), "%s", setting->description);
     const int value = setting->field == FIELD(preset) ? (int)PendingPreset(state) :
         *Field((KdcSettings *)&state->pending, setting->field);
+    if (!setting->choices) {
+        out->type = RECOMP_MOD_OPTION_INTEGER;
+        out->max_value = setting->count;
+        out->step = 5;
+        snprintf(out->value, sizeof(out->value), "%d", value);
+        snprintf(out->default_value, sizeof(out->default_value), "%d", setting->count);
+        return 1;
+    }
     for (int i = 0; i < setting->count; ++i)
         if (setting->choices[i].number == value)
             snprintf(out->value, sizeof(out->value), "%s", setting->choices[i].value);
@@ -553,7 +673,7 @@ static int GetChoice(void *ctx, const char *package, const char *feature,
 {
     (void)ctx;
     const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
-    if (!setting || index < 0 || index >= setting->count || !out) return 0;
+    if (!setting || !setting->choices || index < 0 || index >= setting->count || !out) return 0;
     *out = (RecompLauncherCModChoice){0};
     snprintf(out->value, sizeof(out->value), "%s", setting->choices[index].value);
     snprintf(out->label, sizeof(out->label), "%s", setting->choices[index].label);
@@ -566,6 +686,13 @@ static int SetOption(void *ctx, const char *package, const char *feature,
     KdcLauncherSettingsState *state = ctx;
     const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
     if (!setting || !value) return 0;
+    if (!setting->choices) {
+        char *rest;
+        const long number = strtol(value, &rest, 10);
+        if (rest == value || *rest || number < 0 || number > setting->count) return 0;
+        *Field(&state->pending, setting->field) = (int)number;
+        return 1;
+    }
     for (int i = 0; i < setting->count; ++i) {
         if (strcmp(value, setting->choices[i].value)) continue;
         if (setting->field == FIELD(preset)) ApplyPreset(state, (KdcPreset)setting->choices[i].number);
@@ -811,6 +938,7 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
     state.pending_course_verified = ValidateCoursePackPath(&state, state.pending.course_pack);
 #ifndef __ANDROID__
     InspectHdPack(&state);
+    InspectSoundtrack(&state);
 #endif
     return &provider;
 }

@@ -49,6 +49,10 @@ void KdcReplayToggleRecord(void);
 void KdcReplayToggleGhost(void);
 bool KdcReplayGhostVisible(void);
 bool KdcReplayOverlayVisible(void);
+/* A still is wanted of the frame about to be shown. */
+bool KdcReplayStillDue(void);
+/* The recording badge is all there is to draw. */
+bool KdcReplayOnlyRecording(void);
 void KdcReplayCaptureStillIfPending(const uint8_t *argb, size_t pitch,
                                     int width, int height, unsigned scale);
 

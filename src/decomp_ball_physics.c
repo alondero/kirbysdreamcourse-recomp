@@ -9,6 +9,7 @@
  * of three things: a wall bounce, an edge bounce, or the handler of the floor
  * kind underneath. The special floors are bank $82 routines that end in RTL or
  * jump back to the default landing and rolling code here. */
+#include "character_archetypes.h"
 #include "decomp_ball_physics.h"
 
 #include "decomp_ball_state.h"
@@ -1757,6 +1758,7 @@ static RecompReturn AirStep(CpuState *cpu) {
     StaAbs(cpu, 0x8053, BOUNCE_SPEED);
     LdaAbs(cpu, 0x8056, DEFAULT_BOUNCE_HEIGHT);
     StaAbs(cpu, 0x8059, BOUNCE_HEIGHT);
+    KDC_TUNE_POINT(cpu, 0x805c);
     LdaAbs(cpu, 0x805c, Z_LEVEL);
     if (!Bpl(cpu, 0x805f)) {
         return JmlBody(cpu, 0x8061, FallOut);
@@ -1831,6 +1833,7 @@ static RecompReturn GroundStep(CpuState *cpu) {
     StaAbs(cpu, 0x80e6, FRICTION_RECORD);
     LdaLongX(cpu, 0x80e9, FRICTIONS);
     StaAbs(cpu, 0x80ed, FRICTION);
+    KDC_TUNE_POINT(cpu, 0x80f0);
     GUEST_CALL(JslBody(cpu, 0x80f0, CellCrossing));
     LdxAbs(cpu, 0x80f4, EDGE_SIDE);
     bool collides = Bpl(cpu, 0x80f7);

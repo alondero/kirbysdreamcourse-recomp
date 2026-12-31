@@ -57,6 +57,29 @@ class NativeTest(unittest.TestCase):
                         f'{build} has no prepared launcher')
         return Path(match[1])
 
+    def run_gl_fixture(self, target, *arguments, **options):
+        """Build one of the game build's OpenGL fixtures and run it. Linux runs it on a hidden
+        X server when there is no display; elsewhere KDC_TEST_GL=1 says that OpenGL works."""
+        display = []
+        if os.name == 'nt' or os.uname().sysname != 'Linux':
+            if os.environ.get('KDC_TEST_GL') != '1':
+                self.skipTest('Set KDC_TEST_GL=1 where OpenGL 4 is available')
+        elif not os.environ.get('DISPLAY'):
+            if not shutil.which('xvfb-run'):
+                self.skipTest('Requires a display or xvfb-run')
+            display = ['xvfb-run', '-a']
+        build = self.host_build()
+        made = subprocess.run(['cmake', '--build', str(build), '--target', target],
+                              capture_output=True, text=True, errors='replace', timeout=600)
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        executable = build / (target + ('.exe' if os.name == 'nt' else ''))
+        result = subprocess.run([*display, str(executable), *map(str, arguments)], capture_output=True,
+                                text=True, errors='replace', cwd=ROOT, timeout=300, **options)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        output = result.stdout + result.stderr      # xvfb-run makes one of the two
+        self.assertNotRegex(output, r'(?i)shader:|program:|while (compiling|linking)|expecting|unknown key|warning')
+        return output
+
     def usa_rom(self):
         """The verified ROM, for tests that execute original code."""
         named = os.environ.get('KDC_USA_ROM')

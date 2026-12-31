@@ -186,8 +186,8 @@ GPU samples cached indexed or RGBA tiles from an atlas, resolves priority and
 colour math with integer operations, and provides the result as a texture to
 the presenter. Pixels with no record use the native frame. Mode 7 lines
 requiring CPU subpixel rendering and lines that exhaust the record buffer
-use the existing CPU pixels. SDL renderers, shader presets, run-ahead and
-the practice overlay use the CPU compositor. Frame dumps and the host OSD
+use the existing CPU pixels. SDL renderers and run-ahead
+use the CPU compositor. Frame dumps and the host OSD
 can read back the composed pixels. Set `KDC_HD_GPU=0` for a CPU control.
 
 Desktop OpenGL orbit composition keeps the entire orbit pipeline GPU-resident
@@ -207,8 +207,11 @@ OpenGL 4.0 or OpenGL 3.3 with `ARB_gpu_shader_fp64` and `ARB_gpu_shader5`.
 
 Both normal-view and orbit GPU composition are enabled by default on desktop
 OpenGL; set `KDC_HD_GPU=0` or `KDC_ORBIT_GPU=0` for CPU controls. Unsupported
-contexts, non-OpenGL renderers, shader presets, run-ahead and the practice
-overlay fall back to the CPU paths.
+contexts, non-OpenGL renderers and run-ahead fall back to the CPU paths. Practice panels,
+replay marks and ghosts are laid over the GPU picture (`src/gpu_overlay.c`), and display
+shaders read it directly ([display-shaders.md](display-shaders.md)).
+`benchmark_hd.py --shader toy-tilt-shift --preset modern` measures them together and fails
+when the GPU orbit renderer falls back.
 
 ### Reproduce
 

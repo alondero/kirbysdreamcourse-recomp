@@ -12,6 +12,7 @@
  * leaves a point, and each leg ends in a marker. A long path takes several frames; a
  * deadline then returns to the interpreter, which re-enters the routines registered
  * for these addresses. */
+#include "character_archetypes.h"
 #include "decomp_aim_preview.h"
 
 #include "decomp_ball_state.h"
@@ -86,6 +87,7 @@ static RecompReturn ShotSpeed(CpuState *cpu) {
     RolAbs(cpu, 0xc308, PRODUCT);
     RolA(cpu, 0xc30b);
     StaAbs(cpu, 0xc30c, SHOT_SPEED);
+    KDC_TUNE_POINT(cpu, 0xc30f);
     return Rtl(cpu, 0xc30f);
 }
 
@@ -188,6 +190,7 @@ static RecompReturn SpinFromChoice(CpuState *cpu) {
             IncAbs(cpu, 0xc2c1, SPINNING);
         }
     }
+    KDC_TUNE_POINT(cpu, 0xc2c4);
     LdxAbs(cpu, 0xc2c4, TURN_PLAYER);
     LdaAbs(cpu, 0xc2c7, SPIN_Y);
     StaAbsX(cpu, 0xc2ca, PLAYER_SPIN_Y);
@@ -262,6 +265,7 @@ static RecompReturn LaunchVelocityAt(CpuState *cpu) {
     GUEST_CALL(JslGuest(cpu, 0xba58, AT(KdcHleSine)));
     GUEST_CALL(JsrBody(cpu, 0xba5c, HorizontalPart));
     StaAbs(cpu, 0xba5f, VELOCITY_Y);
+    KDC_TUNE_POINT(cpu, 0xba62);
     return Rtl(cpu, 0xba62);
 }
 
@@ -656,6 +660,7 @@ static RecompReturn StepRoll(CpuState *cpu) {
     StxAbs(cpu, 0xb245, FRICTION_RECORD);
     LdaLongX(cpu, 0xb248, FRICTIONS);
     StaAbs(cpu, 0xb24c, FRICTION);
+    KDC_TUNE_POINT(cpu, 0xb24f);
     GUEST_CALL(JslGuest(cpu, 0xb24f, AT(KdcHleBallCellCrossing)));
     LdxAbs(cpu, 0xb253, EDGE_SIDE);
     if (!Bpl(cpu, 0xb256)) {
@@ -706,6 +711,7 @@ static RecompReturn PreviewStep(CpuState *cpu) {
     StaAbs(cpu, 0xb03f, BOUNCE_SPEED);
     LdaAbs(cpu, 0xb042, DEFAULT_BOUNCE_HEIGHT);
     StaAbs(cpu, 0xb045, BOUNCE_HEIGHT);
+    KDC_TUNE_POINT(cpu, 0xb048);
     LdaAbs(cpu, 0xb048, Z_LEVEL);
     if (!Bpl(cpu, 0xb04b)) {
         return Rts(cpu, 0xb04d);

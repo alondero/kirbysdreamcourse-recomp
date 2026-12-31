@@ -16,7 +16,7 @@ bool snesrecomp_host_frame_is_live(void);
 ''',
             'host_main.h': '''#pragma once
 #include <stdint.h>
-typedef struct { int16_t right_x, right_y; int right_stick; } SnesDesktopAnalogInput;
+typedef struct { int16_t right_x, right_y; int right_stick, left_stick; int16_t left_trigger; } SnesDesktopAnalogInput;
 int snesrecomp_desktop_input_active(void);
 int snesrecomp_desktop_analog_input(int seat, SnesDesktopAnalogInput *out);
 ''',
@@ -37,9 +37,9 @@ SDL_Scancode keybinds_get_button(int, int);
 typedef int SDL_Scancode;
 typedef int SDL_Keycode;
 typedef int SDL_Keymod;
-enum { SDL_SCANCODE_KP_2=2, SDL_SCANCODE_KP_4=4, SDL_SCANCODE_KP_5=5,
+enum { SDL_SCANCODE_KP_2=2, SDL_SCANCODE_KP_3=3, SDL_SCANCODE_KP_7=7, SDL_SCANCODE_KP_9=9, SDL_SCANCODE_KP_4=4, SDL_SCANCODE_KP_5=5,
        SDL_SCANCODE_KP_6=6, SDL_SCANCODE_KP_8=8 };
-enum { SDLK_KP_2=12, SDLK_KP_4=14, SDLK_KP_5=15, SDLK_KP_6=16, SDLK_KP_8=18 };
+enum { SDLK_KP_2=12, SDLK_KP_3=13, SDLK_KP_7=17, SDLK_KP_9=19, SDLK_KP_4=14, SDLK_KP_5=15, SDLK_KP_6=16, SDLK_KP_8=18 };
 enum { KMOD_CTRL=1, KMOD_ALT=2, KMOD_SHIFT=4, KMOD_GUI=8 };
 const uint8_t *snesrecomp_sdl_get_keyboard_state(void);
 SDL_Keymod SDL_GetModState(void);
@@ -58,11 +58,11 @@ SDL_Keymod SDL_GetModState(void);
             subprocess.run([str(executable)], check=True, capture_output=True, env=environment)
             script = temporary / 'camera.txt'
             script.write_text('# frame horizontal vertical reset\n\n2 32767 -32768 1\n'
-                              '5 -12000 6000 0 # hold axes\n', encoding='ascii')
+                              '5 -12000 6000 0 # hold axes\n7 0 0 2 80 20\n8 0 0 3 # plan\n', encoding='ascii')
             environment['KDC_CAMERA_SCRIPT'] = str(script)
             subprocess.run([str(executable), 'script'], check=True,
                            capture_output=True, env=environment)
-            for text in ('0 32768 0 0\n', '0 0 -32769 0\n', '0 0 0 2\n',
+            for text in ('0 32768 0 0\n', '0 0 -32769 0\n', '0 0 0 4\n', '0 0 0 0 17\n', '0 0 0 0 86\n', '0 0 0 0 30 46\n', '0 0 0 0 30 20 1\n',
                          '-1 0 0 0\n', '3 0 0 0\n2 0 0 0\n', '0 0 0\n',
                          '0 0 0 0 garbage\n', '99999999999999999999999 0 0 0\n',
                          '0 0 0 0 ' + ' ' * 256):

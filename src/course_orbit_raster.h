@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "course_effects.h"
 #include "course_trajectory.h"
 
 /* A projected terrain triangle. Barycentric weights, depth and texture
@@ -36,6 +37,8 @@ typedef struct KdcOrbitFace {
     bool textured;
     unsigned texture_mode;
     unsigned wall_side; /* which cliff strip: 0 faces left, 1 faces right */
+    float normal[3];    /* unit length, where a cell and a step have their true lengths */
+    unsigned material;  /* KdcMaterial */
 } KdcOrbitFace;
 
 typedef struct KdcOrbitTexture {
@@ -58,8 +61,18 @@ typedef struct KdcOrbitGpuPiece {
     double sprite_z;
     double inverse[4][3], plane[3][2], step;
     double point_y, point_depth, left, top, scale;
+    double near_scale;               /* w at the anchor; 1 in parallel projection */
+    double down, up;                 /* depth per native pixel below and above the anchor */
     bool silhouette;
+    float tint[3], rim;              /* light on a body, when the scene has light */
 } KdcOrbitGpuPiece;
+
+/* An actor that keeps the sun from the course: an upright capsule. */
+enum { KDC_ORBIT_CASTERS = 32 };
+typedef struct KdcOrbitCaster {
+    float x, y, z, radius;           /* cells, cells, steps, native pixels */
+    float height;                    /* between the centres of its ends, in native pixels */
+} KdcOrbitCaster;
 
 typedef struct KdcOrbitGpuRect {
     int x0, x1, y0, y1;
@@ -74,6 +87,9 @@ typedef struct KdcOrbitGpuAtlas {
 
 typedef struct KdcOrbitGpuScene {
     int width, height, scale;
+    /* Perspective: positions are pivot + (parallel position - pivot) / w with w = 1 - k*depth, and
+     * the planes of a face hold attribute/w. 0 for parallel projection. */
+    double perspective, pivot_x, pivot_y;
     const KdcOrbitFace *faces;
     unsigned face_count;
     const KdcOrbitTexture *texture;
@@ -125,6 +141,18 @@ typedef struct KdcOrbitGpuScene {
     const uint32_t *restore_pixels;
     const uint8_t *restore_mask;
     int restore_y0, restore_y1;
+    /* docs/diorama.md. A screen position and depth in parallel projection are at the course
+     * position to_world * (x, y, depth) + world_origin; to_world holds three columns. */
+    KdcLight light;
+    const KdcCourseGrid *grid;       /* with light only */
+    float to_world[9], world_origin[3];
+    const KdcOrbitCaster *casters;
+    unsigned caster_count;
+    KdcSky sky;
+    double yaw, pitch, target_x, target_y, seconds;
+    const KdcParticleInstance *particles;
+    unsigned particle_count;
+    bool want_depth;                 /* bodies and the interface write the depth texture as well */
 } KdcOrbitGpuScene;
 
 typedef const KdcOrbitGpuAtlas *KdcOrbitGpuBeginFn(void);
@@ -141,6 +169,9 @@ const KdcOrbitGpuAtlas *KdcOrbitGlBegin(void);
 /* Composes the complete orbit frame on OpenGL and returns its RGBA8 texture,
  * or 0 on error (caller should fall back to CPU). */
 unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene);
+/* The depth of the last composed frame, R32F: larger is nearer, -FLT_MAX nothing of the course,
+ * 1e30 and more the interface. With want_depth only. */
+unsigned KdcOrbitGlDepth(void);
 /* Reads back a completed GPU orbit texture for differential tests. */
 bool KdcOrbitGlReadback(unsigned texture, uint8_t *pixels, size_t pitch,
                         int width, int height);

@@ -3,7 +3,9 @@
 #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700
 #endif
+#include "character_archetypes.h"
 #include "kdc_config.h"
+#include "course_effects.h"
 
 #include <errno.h>
 #include <stddef.h>
@@ -34,10 +36,27 @@ static const Name kShake[] = {{"off", KDC_SHAKE_OFF}, {"subtle", KDC_SHAKE_SUBTL
 static const Name kMouse[] = {{"point", KDC_MOUSE_POINT}, {"slingshot", KDC_MOUSE_SLINGSHOT},
                               {"off", KDC_MOUSE_OFF}, {NULL, 0}};
 static const Name kWheel[] = {{"loft", KDC_WHEEL_LOFT}, {"zoom", KDC_WHEEL_ZOOM}, {NULL, 0}};
+static const Name kLens[] = {{"off", 0}, {"25", 25}, {"30", 30}, {"35", 35}, {"40", 40}, {NULL, 0}};
+static const Name kLight[] = {{"off", KDC_LIGHT_OFF}, {"subtle", KDC_LIGHT_SUBTLE}, {"rich", KDC_LIGHT_RICH},
+                              {NULL, 0}};
+static const Name kTrail[] = {{"off", KDC_TRAIL_OFF}, {"subtle", KDC_TRAIL_SUBTLE},
+                              {"vibrant", KDC_TRAIL_VIBRANT}, {"ability", KDC_TRAIL_ABILITY}, {NULL, 0}};
+static const Name kColors[] = {{"original", KDC_COLOR_ORIGINAL}, {"pink", KDC_COLOR_PINK},
+                               {"yellow", KDC_COLOR_YELLOW}, {"shadow", KDC_COLOR_SHADOW},
+                               {"navy", KDC_COLOR_NAVY}, {"royal", KDC_COLOR_ROYAL}, {"mint", KDC_COLOR_MINT},
+                               {"ice", KDC_COLOR_ICE}, {"coral", KDC_COLOR_CORAL},
+                               {"custom", KDC_COLOR_CUSTOM}, {NULL, 0}};
+static const Name kCharacters[] = {{"kirby", KDC_CHARACTER_KIRBY}, {"korby", KDC_CHARACTER_KORBY},
+                                   {"kurvy", KDC_CHARACTER_KURVY},
+                                   {"kippy", KDC_CHARACTER_KIPPY}, {NULL, 0}};
+static const Name kStick[] = {{"zoom", KDC_STICK_ZOOMS}, {"tilt", KDC_STICK_TILTS}, {NULL, 0}};
 static const Name kRetryKey[] = {{"backspace", KDC_RETRY_KEY_BACKSPACE}, {"r", KDC_RETRY_KEY_R},
                                  {"f12", KDC_RETRY_KEY_F12}, {"none", KDC_RETRY_KEY_NONE}, {NULL, 0}};
 static const Name kRumble[] = {{"0", 0}, {"25", 25}, {"50", 50}, {"75", 75}, {"100", 100}, {NULL, 0}};
 static const Name kRegions[] = {{"default", 0}, {"usa", 1}, {"japan", 2}, {NULL, 0}};
+
+/* Not names at all: a whole number from 0 to the value here. */
+static const Name kPercent[] = {{NULL, 100}}, kDegrees[] = {{NULL, 359}};
 
 /* One line of the file. An option a preset decides has a value for each. */
 typedef struct {
@@ -65,7 +84,23 @@ static const Option kOptions[] = {
     {"picture", "trajectory_ribbon", FIELD(trajectory_ribbon), kSwitch, 0, DECIDED(0, 1)},
     {"picture", "screen_shake", FIELD(screen_shake), kShake, KDC_SHAKE_OFF,
      DECIDED(KDC_SHAKE_OFF, KDC_SHAKE_STANDARD)},
+    {"diorama", "lighting", FIELD(lighting), kLight, KDC_LIGHT_OFF, DECIDED(KDC_LIGHT_OFF, KDC_LIGHT_RICH)},
+    {"diorama", "contact_shadows", FIELD(contact_shadows), kSwitch, 0, DECIDED(0, 1)},
+    {"diorama", "sky_360", FIELD(sky), kSwitch, 0, DECIDED(0, 1)},
+    {"diorama", "particles", FIELD(particles), kSwitch, 0, DECIDED(0, 1)},
+    {"diorama", "ball_trail", FIELD(trail), kTrail, KDC_TRAIL_OFF, DECIDED(KDC_TRAIL_OFF, KDC_TRAIL_VIBRANT)},
+    {"players", "player_colors", FIELD(player_colors), kSwitch, 0, KEPT},
+    {"players", "player1_color", FIELD(look[0].color), kColors, KDC_COLOR_NAVY, KEPT},
+    {"players", "player1_hue", FIELD(look[0].hue), kDegrees, 200, KEPT},
+    {"players", "player1_tint", FIELD(look[0].tint), kPercent, 100, KEPT},
+    {"players", "player2_color", FIELD(look[1].color), kColors, KDC_COLOR_ORIGINAL, KEPT},
+    {"players", "player2_hue", FIELD(look[1].hue), kDegrees, 30, KEPT},
+    {"players", "player2_tint", FIELD(look[1].tint), kPercent, 100, KEPT},
     {"controls", "orbit_camera", FIELD(orbit), kSwitch, 1, DECIDED(0, 1)},
+    {"controls", "camera_perspective", FIELD(camera_perspective), kLens, 0, DECIDED(0, 25)},
+    {"controls", "camera_follows_shot", FIELD(camera_shot), kSwitch, 0, DECIDED(0, 1)},
+    {"controls", "right_stick", FIELD(right_stick), kStick, KDC_STICK_ZOOMS,
+     DECIDED(KDC_STICK_ZOOMS, KDC_STICK_ZOOMS)},
     {"controls", "modern_aim", FIELD(modern_aim), kSwitch, 0, DECIDED(0, 1)},
     {"controls", "mouse_aim", FIELD(mouse_aim), kMouse, KDC_MOUSE_POINT,
      DECIDED(KDC_MOUSE_POINT, KDC_MOUSE_POINT)},
@@ -78,12 +113,23 @@ static const Option kOptions[] = {
     {"play", "record_replays", FIELD(auto_record), kSwitch, 0, DECIDED(0, 1)},
     {"play", "practice_ghost", FIELD(practice_ghost), kSwitch, 0, DECIDED(0, 0)},
     {"play", "extra_courses", FIELD(extra_courses), kSwitch, 0, KEPT},
+    {"sound", "separate_volumes", FIELD(volumes), kSwitch, 0, KEPT},
+    {"sound", "music_volume", FIELD(music_volume), kPercent, 100, KEPT},
+    {"sound", "effects_volume", FIELD(effects_volume), kPercent, 100, KEPT},
+    {"sound", "spatial_effects", FIELD(spatial_effects), kSwitch, 0, DECIDED(0, 1)},
     {"assists", "casual_mode", FIELD(casual), kSwitch, 0, DECIDED(0, 0)},
     {"assists", "hold_to_keep_ability", FIELD(hold_ability), kSwitch, 0, DECIDED(0, 0)},
     {"assists", "true_physics_preview", FIELD(true_physics), kSwitch, 0, DECIDED(0, 0)},
+    {"assists", "characters", FIELD(characters), kSwitch, 0, DECIDED(0, 0)},
+    {"assists", "player1_character", FIELD(character[0]), kCharacters, KDC_CHARACTER_KORBY,
+     DECIDED(KDC_CHARACTER_KORBY, KDC_CHARACTER_KORBY)},
+    {"assists", "player2_character", FIELD(character[1]), kCharacters, KDC_CHARACTER_KIRBY,
+     DECIDED(KDC_CHARACTER_KIRBY, KDC_CHARACTER_KIRBY)},
     {"files", "course_pack", FIELD(course_pack), NULL, 0, KEPT},
     {"files", "interface_pack_enabled", FIELD(hd_pack), kSwitch, 1, KEPT},
     {"files", "interface_pack", FIELD(hd_pack_path), NULL, 0, KEPT},
+    {"files", "soundtrack_enabled", FIELD(soundtrack), kSwitch, 0, KEPT},
+    {"files", "soundtrack", FIELD(soundtrack_path), NULL, 0, KEPT},
     {"files", "regional_scenes", FIELD(regions), kSwitch, 0, KEPT},
     {"files", "title_screen", FIELD(region_title), kRegions, 0, KEPT},
     {"files", "idle_intro", FIELD(region_intro), kRegions, 0, KEPT},
@@ -102,6 +148,13 @@ static char *Text(KdcSettings *s, const Option *o) { return (char *)s + o->field
 
 static bool Lookup(const Name *names, const char *text, int *value)
 {
+    if (!names->name) {
+        char *rest;
+        const long number = strtol(text, &rest, 10);
+        if (rest == text || *rest || number < 0 || number > names->value) return false;
+        *value = (int)number;
+        return true;
+    }
     for (; names->name; ++names)
         if (!strcmp(names->name, text)) { *value = names->value; return true; }
     return false;
@@ -109,6 +162,12 @@ static bool Lookup(const Name *names, const char *text, int *value)
 
 static const char *NameOf(const Name *names, int value)
 {
+    if (!names->name) {
+        static char text[4];
+        if (value < 0 || value > names->value) return NULL;
+        snprintf(text, sizeof(text), "%u", (unsigned)value % 1000);
+        return text;
+    }
     for (; names->name; ++names)
         if (names->value == value) return names->name;
     return NULL;

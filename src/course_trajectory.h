@@ -58,6 +58,12 @@ typedef struct KdcTrajectorySegment {
 unsigned KdcTrajectoryBuild(const KdcTrajectory *trajectory, const KdcCourseCamera *camera,
                             const KdcCourseGeometry *geometry, int width, int height, int scale,
                             double phase, KdcTrajectorySegment *segments, unsigned capacity);
+/* Any other way through the course, fading and thinning as its points say. `half` is half the
+ * width in output pixels. Points closer than a few pixels are skipped. */
+typedef struct KdcTrailPoint { double x, y, z, size; uint32_t color; } KdcTrailPoint;
+unsigned KdcTrajectoryTrail(const KdcTrailPoint *points, unsigned count, double half, double core,
+                            double glow, const KdcCourseCamera *camera, int width, int height, int scale,
+                            KdcTrajectorySegment *segments, unsigned capacity);
 /* The bounds of a segment's pixels, end exclusive, within the surface. */
 bool KdcTrajectoryBounds(const KdcTrajectorySegment *segment, int width, int height,
                          int *x0, int *y0, int *x1, int *y1);

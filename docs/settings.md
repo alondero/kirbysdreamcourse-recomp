@@ -11,11 +11,11 @@ The code is `src/kdc_config.c`; the options and their preset values are its tabl
 | Preset | What it is |
 | --- | --- |
 | Classic 1994 | The original picture, controls and pacing |
-| Modern 2026 | Widescreen with the HUD at the edges, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, screen shake, rumble, modern aiming, faster transitions, quick retry and automatic replays |
+| Modern 2026 | Widescreen with the HUD at the edges, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, effects from left to right, modern aiming, faster transitions, quick retry and automatic replays |
 | Custom | Anything else. Changing one option selects it |
 
 An installation without settings is asked once. Neither preset turns on a gameplay
-assist (casual mode, hold to keep ability, true physics preview), and neither
+assist (casual mode, hold to keep ability, true physics preview) or [characters](players.md#characters), and neither
 touches the player's own files (course packs, HD interface pack, regional ROM).
 
 `--preset classic` and `--preset modern` play one session with a preset. Nothing is
@@ -46,6 +46,16 @@ leaves the old file.
 | `trajectory_ribbon` | `off`, `on` | [The shot guide as a ribbon](trajectory-ribbon.md) |
 | `screen_shake` | `off`, `subtle`, `standard` | [Shake on impacts](haptics.md) |
 | `orbit_camera` | `on`, `off` | [Turn and zoom the view](orbit-camera.md) |
+| `camera_perspective` | `off`, `25`, `30`, `35`, `40` | [Field of view](orbit-camera.md#controls) in degrees |
+| `camera_follows_shot` | `off`, `on` | Lean in as the ball rolls up to the cup |
+| `lighting` | `off`, `subtle`, `rich` | [Sun, shadows and materials](diorama.md#light) |
+| `contact_shadows` | `off`, `on` | [Darker corners](diorama.md#light) |
+| `sky_360` | `off`, `on` | [A sky all around](diorama.md#sky) instead of the wallpaper |
+| `particles` | `off`, `on` | [Dust, sparks and confetti](diorama.md#particles) |
+| `ball_trail` | `off`, `subtle`, `vibrant`, `ability` | [Trail behind a moving ball](diorama.md#trails) |
+| `player_colors`, `player1_color`, `player2_color` | `off`, `on`; `original`, `pink`, `yellow`, `shadow`, `navy`, `royal`, `mint`, `ice`, `coral`, `custom` | [Colors of the players](players.md#colors) |
+| `player1_hue`, `player2_hue`; `player1_tint`, `player2_tint` | `0` to `359`; `0` to `100` | The custom color |
+| `right_stick` | `zoom`, `tilt` | What its up and down do |
 | `modern_aim` | `off`, `on` | [Aim with the stick and the mouse](modern-aiming.md) |
 | `mouse_aim` | `point`, `slingshot`, `off` | What the mouse does while aiming |
 | `mouse_wheel` | `loft`, `zoom` | What its wheel does |
@@ -53,8 +63,12 @@ leaves the old file.
 | `faster_transitions` | `off`, `on` | [Results between holes at up to 3x](faster-transitions.md) |
 | `quick_retry`, `retry_key` | `off`, `on`; `backspace`, `r`, `f12`, `none` | [Start a hole again](casual-rules.md#quick-retry) |
 | `record_replays`, `practice_ghost` | `off`, `on` | [Replays](replays.md) |
+| `separate_volumes`, `music_volume`, `effects_volume` | `off`, `on`; `0` to `100` | [Volumes of music and effects](soundtracks.md), percent |
+| `spatial_effects` | `off`, `on` | [Effects from left to right](soundtracks.md) |
+| `soundtrack_enabled`, `soundtrack` | `off`, `on`; a path | [Your own soundtrack](soundtracks.md) |
 | `casual_mode`, `hold_to_keep_ability` | `off`, `on` | [Assists](casual-rules.md) |
 | `true_physics_preview` | `off`, `on` | [Assist: the simulated shot](trajectory-ribbon.md#the-simulated-shot) |
+| `characters`, `player1_character`, `player2_character` | `off`, `on`; `kirby`, `korby`, `kurvy`, `kippy` | [Balls that play differently](players.md#characters) |
 
 ## Older installations
 

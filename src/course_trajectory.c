@@ -113,7 +113,7 @@ void KdcTrajectoryBlend(const KdcTrajectory *from, const KdcTrajectory *to, doub
 
 /* ---- Pieces on the screen ----------------------------------------------------------- */
 
-typedef struct Vertex { double x, y, depth; uint32_t color; } Vertex;
+typedef struct Vertex { double x, y, depth, size; uint32_t color; } Vertex;   /* size: of perspective */
 typedef struct Pieces {
     KdcTrajectorySegment *segments;
     unsigned count, capacity;
@@ -138,15 +138,18 @@ static uint32_t Fade(uint32_t color, double strength)
 static Vertex Place(const Pieces *s, double x, double y, double z, uint32_t color)
 {
     const KdcCameraPoint p = KdcCameraProject(s->camera, x, y, z, s->width, s->height);
-    return (Vertex){p.x, p.y, p.depth, color};
+    const double size = s->camera->fov > 0 ?
+        KdcCameraScaleAt(s->camera, p.depth, s->height) / s->camera->zoom : 1;
+    return (Vertex){p.x, p.y, p.depth, size, color};
 }
 
 /* Consecutive capsules through the vertices, cut at the bisector of every bend. */
 static void Strip(Pieces *s, const Vertex *v, unsigned count, bool closed, double half,
                   double core, double glow)
 {
-    /* On the ground, a pixel lower on the screen is two units nearer. */
-    const double bias = 2 * half * (1 + GLOW_WIDTH * glow) / s->camera->zoom + 2;
+    /* On the ground, a pixel lower on the screen is this much nearer: two units by default. */
+    const KdcCameraLean lean = KdcCameraLeanOf(s->camera);
+    const double bias = lean.up / lean.down * half * (1 + GLOW_WIDTH * glow) / s->camera->zoom + 2;
     const unsigned pieces = closed ? count : count - 1;
     if (count < 2) return;
     for (unsigned i = 0; i < pieces; ++i) {
@@ -156,8 +159,8 @@ static void Strip(Pieces *s, const Vertex *v, unsigned count, bool closed, doubl
         if (!(length < 1e5)) continue;
         KdcTrajectorySegment *out = &s->segments[s->count];
         *out = (KdcTrajectorySegment){
-            (float)a->x, (float)a->y, (float)(a->depth + bias), (float)half,
-            (float)b->x, (float)b->y, (float)(b->depth + bias), (float)half,
+            (float)a->x, (float)a->y, (float)(a->depth + bias), (float)(half * a->size),
+            (float)b->x, (float)b->y, (float)(b->depth + bias), (float)(half * b->size),
             {0, 0, 1}, {0, 0, 1}, a->color, b->color, (float)core, (float)glow};
         for (unsigned end = 0; end < 2; ++end) {
             if (!closed && (end ? i + 1 == pieces : i == 0)) continue;
@@ -286,6 +289,24 @@ unsigned KdcTrajectoryBuild(const KdcTrajectory *t, const KdcCourseCamera *camer
         line[held++] = v;
     }
     if (held > 1) Strip(&s, line, held, false, half, 1, 1);
+    return s.count;
+}
+
+unsigned KdcTrajectoryTrail(const KdcTrailPoint *points, unsigned count, double half, double core,
+                            double glow, const KdcCourseCamera *camera, int width, int height, int scale,
+                            KdcTrajectorySegment *segments, unsigned capacity)
+{
+    Vertex line[64];
+    Pieces s = {segments, 0, capacity, camera, width, height, half, scale};
+    unsigned held = 0;
+    if (!(camera->zoom > 0)) return 0;
+    for (unsigned i = 0; i < count && held < sizeof(line) / sizeof(line[0]); ++i) {
+        Vertex v = Place(&s, points[i].x, points[i].y, points[i].z, points[i].color);
+        v.size *= points[i].size;
+        if (held && hypot(v.x - line[held - 1].x, v.y - line[held - 1].y) < 2 * scale) continue;
+        line[held++] = v;
+    }
+    if (held > 1) Strip(&s, line, held, false, half, core, glow);
     return s.count;
 }
 

@@ -1,6 +1,7 @@
 /* See casual_rules.h, docs/casual-rules.md and docs/hole-flow.md. */
 #include "casual_rules.h"
 
+#include "character_archetypes.h"
 #include "common_rtl.h"
 #include "cpu_state.h"
 #include "decomp_scene_memory.h"
@@ -29,14 +30,19 @@ enum {
     PAD_HELD = 0x67,               /* and of whoever is on turn */
     FOE_ABILITY = TASK_WORD_B,     /* of the foe's task */
 };
-#define ORDINARY_ROOT "saves"
+/* By what changes the progress. */
+enum { APART_CASUAL = 1, APART_CHARACTERS = 2, APART_COUNT = 4 };
+static const char *const kRoots[APART_COUNT] = {
+    "saves", "saves/casual", "saves/characters", "saves/casual-characters",
+};
 
 static unsigned active;            /* latched rules of the player */
 static bool playback;
 static unsigned playback_rules;
-/* The ordinary battery image while the casual one is in use. */
+/* The ordinary battery image while another one is in use. */
 static uint8_t *ordinary;
 static int ordinary_size;
+static unsigned apart;             /* which one: APART_* */
 
 unsigned KdcRules(void) { return playback ? playback_rules : active; }
 
@@ -44,12 +50,19 @@ void KdcRulesPlayback(bool playing, unsigned rules)
 {
     playback = playing;
     playback_rules = playing ? rules : 0;
+    if (playback_rules & KDC_RULE_CHARACTERS) KdcCharactersUse();
 }
 
 const char *KdcRulesNetplayIdentity(void)
 {
     /* Casual mode only concerns one player, and never applies to netplay. */
-    return KdcSettingsCurrent()->hold_ability ? "rules=hold-ability" : "rules=original";
+    const KdcSettings *s = KdcSettingsCurrent();
+    const char *rules = s->hold_ability ? "rules=hold-ability" : "rules=original";
+    if (!s->characters) return rules;
+    static char text[80];
+    snprintf(text, sizeof(text), "%s;characters=%s,%s", rules, KdcCharacterId(s->character[0]),
+             KdcCharacterId(s->character[1]));
+    return text;
 }
 
 bool KdcRulesKeepAbility(unsigned rules, unsigned held, unsigned current, unsigned offered)
@@ -71,36 +84,52 @@ static void Write(uint8_t *ram, unsigned address, unsigned value)
 /* Move to the save of the wanted mode. It fails closed: when the ordinary progress cannot be
  * put aside, the game keeps the original rules. At startup it is still as in its file, which
  * then stays untouched. */
-static void ChooseSave(bool casual, bool startup)
+static void ChooseSave(unsigned wanted, bool startup)
 {
-    if (casual == (ordinary != NULL)) return;
+    if (wanted == apart) return;
     if (!g_sram || g_sram_size <= 0) return;
-    if (casual) {
-        if (strcmp(RtlSaveRoot(), ORDINARY_ROOT)) return;
+    if (apart) {
+        if (strcmp(RtlSaveRoot(), kRoots[apart]) || g_sram_size != ordinary_size) return;
+        if (!RtlWriteSram()) fputs("Optional rules: could not save their progress\n", stderr);
+        memcpy(g_sram, ordinary, (size_t)ordinary_size);
+        free(ordinary);
+        ordinary = NULL;
+        apart = 0;
+        RtlSetSaveRoot(kRoots[0]);
+        fputs("Optional rules: off\n", stderr);
+    }
+    if (wanted) {
+        if (strcmp(RtlSaveRoot(), kRoots[0])) return;
         uint8_t *copy = malloc((size_t)g_sram_size);
         if (!copy) return;
         memcpy(copy, g_sram, (size_t)g_sram_size);
         if (!startup && !RtlWriteSram()) {
             free(copy);
-            fputs("Casual mode: could not save progress, playing by the original rules\n", stderr);
-            snes_osd_push("Casual mode is off: progress could not be saved.", 4000);
+            fputs("Optional rules: could not save progress, playing by the original ones\n", stderr);
+            snes_osd_push("Casual mode and characters are off: progress could not be saved.", 4000);
             return;
         }
         ordinary = copy;
         ordinary_size = g_sram_size;
-        RtlSetSaveRoot(KDC_CASUAL_SAVE_ROOT);
+        apart = wanted;
+        RtlSetSaveRoot(kRoots[apart]);
         RtlEnsureSaveDir();
-        RtlReadSram();             /* keeps the copy when there is no casual save yet */
-        fputs("Casual mode: on, saving to " KDC_CASUAL_SAVE_ROOT "\n", stderr);
-        return;
+        RtlReadSram();             /* keeps the copy when there is no such save yet */
+        fprintf(stderr, "Optional rules: on, saving to %s\n", kRoots[apart]);
     }
-    if (strcmp(RtlSaveRoot(), KDC_CASUAL_SAVE_ROOT) || g_sram_size != ordinary_size) return;
-    if (!RtlWriteSram()) fputs("Casual mode: could not save its progress\n", stderr);
-    memcpy(g_sram, ordinary, (size_t)ordinary_size);
-    free(ordinary);
-    ordinary = NULL;
-    RtlSetSaveRoot(ORDINARY_ROOT);
-    fputs("Casual mode: off\n", stderr);
+}
+
+bool KdcRulesSaveRoot(const char *root)
+{
+    for (unsigned i = 0; i < APART_COUNT; ++i) if (!strcmp(root, kRoots[i])) return true;
+    return false;
+}
+
+static unsigned Characters(const KdcSettings *s)
+{
+    const unsigned mask = (1u << KDC_RULE_CHARACTER_BITS) - 1;
+    return KDC_RULE_CHARACTERS | ((unsigned)s->character[0] & mask) << KDC_RULE_CHARACTER_SHIFT |
+           ((unsigned)s->character[1] & mask) << (KDC_RULE_CHARACTER_SHIFT + KDC_RULE_CHARACTER_BITS);
 }
 
 /* One player on a hole, or in the last battle. */
@@ -116,11 +145,18 @@ static void Observe(CpuState *cpu, uint32_t pc)
     case KDC_SITE(KdcFlowBootReady):
     case KDC_SITE(KdcFlowEnterTitle): {
         if (playback) return;
-        const bool wanted = KdcSettingsCurrent()->casual && !KdcNetplayGated();
+        /* Netplay has a save of its own already. */
+        const KdcSettings *s = KdcSettingsCurrent();
+        const bool netplay = KdcNetplayGated();
+        const unsigned wanted = netplay ? 0 : (s->casual ? APART_CASUAL : 0) |
+                                              (s->characters ? APART_CHARACTERS : 0);
         static bool started;
         ChooseSave(wanted, !started);
         started = true;
-        active = (active & ~KDC_RULE_CASUAL) | (ordinary ? KDC_RULE_CASUAL : 0);
+        active &= ~(KDC_RULE_CASUAL | KDC_RULE_CHARACTERS | KDC_RULE_CHARACTER_MASK);
+        if (apart & APART_CASUAL) active |= KDC_RULE_CASUAL;
+        if (netplay ? s->characters : (apart & APART_CHARACTERS) != 0) active |= Characters(s);
+        if (active & KDC_RULE_CHARACTERS) KdcCharactersUse();
         break;
     }
     case KDC_SITE(KdcFlowHoleLoaded):
@@ -177,4 +213,5 @@ void KdcRulesInitialize(void)
             fputs("Unable to register the optional rules\n", stderr);
             abort();
         }
+    KdcCharactersInitialize();
 }

@@ -1,5 +1,6 @@
 /* Where each enhancement appears in the shared launcher, and what it is called.
  * Built once for desktop and once with __ANDROID__ defined. */
+#include "game_audio.h"
 #include "launcher_settings.h"
 #include "recomp_launcher.h"
 
@@ -15,6 +16,13 @@
 
 bool KdcHdEnabled(void) { return false; }
 
+/* Packs have their own test: tests/test_audio_pack.py. */
+bool KdcGameAudioInspect(const char *path, char *status, size_t size)
+{
+    snprintf(status, size, "%s", *path ? "Pack checked." : "No pack.");
+    return *path != 0;
+}
+
 static const char package_id[] = "kdc.presentation";
 static const char display[] = "Display and camera";
 static const char gameplay[] = "Gameplay";
@@ -27,8 +35,20 @@ static const struct { const char *id, *group; } expected[] = {
     {"hd_textures", display},
     {"trajectory-ribbon", display},
     {"screen-shake", display},
+    {"lighting", "Course look"},
+    {"contact-shadows", "Course look"},
+    {"sky", "Course look"},
+    {"particles", "Course look"},
+    {"ball-trail", "Course look"},
+    {"player-colors", "Players"},
+    {"characters", "Players"},
     {"modern-aim", "Controls and feel"},
     {"rumble", "Controls and feel"},
+    {"volumes", "Sound"},
+    {"spatial-effects", "Sound"},
+#ifndef __ANDROID__
+    {"soundtrack", "Sound"},
+#endif
     {"faster-transitions", gameplay},
     {"quick-retry", gameplay},
     {"casual-mode", "Gameplay assists"},
