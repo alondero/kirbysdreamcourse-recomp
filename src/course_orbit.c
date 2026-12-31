@@ -1543,7 +1543,7 @@ static void BackgroundRows(const Render *render, int row0, int row1)
  * native rows [row0,row1). It stays at native resolution. */
 static void HudRows(const Render *render, int row0, int row1)
 {
-    if (render->finale || !render->scenery || KdcHudActive(render->ppu)) return;
+    if (render->finale || KdcHudHidden() || !render->scenery || KdcHudActive(render->ppu)) return;
     const int scale = render->scale, native_width = render->width / scale;
     const int extra = (native_width - 256) / 2;
     const uint16_t scroll = render->ppu->hScroll[2];
@@ -1595,7 +1595,7 @@ static void FillHudSpan(const Render *render, int row, int x0, int x1, uint32_t 
 
 static void HudWindowRows(const Render *render, int row0, int row1)
 {
-    if (render->finale) return;
+    if (render->finale || KdcHudHidden()) return;
     if (render->ppu->bgXsc[2] != 0x3c || PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     const int scale = render->scale, native_width = render->width / scale;
     const int extra = (native_width - 256) / 2;
@@ -1679,7 +1679,7 @@ static inline uint32_t FastUiBlend(uint32_t background, uint32_t ink)
 
 static void HudBg3HdRows(const Render *render, int row0, int row1)
 {
-    if (render->finale) return;
+    if (render->finale || KdcHudHidden()) return;
     if (!render->scenery && !KdcHudActive(render->ppu)) return;
     if (render->ppu->bgXsc[2] != 0x3c || PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     const int scale = render->scale, native_width = render->width / scale;
@@ -1817,7 +1817,7 @@ static void HudBg3HdRows(const Render *render, int row0, int row1)
  * portrait composition, for native rows [row0,row1). */
 static void RestoreRows(const Render *render, int row0, int row1)
 {
-    if (render->finale || !render->field || render->ppu->bgXsc[2] != 0x3c ||
+    if (render->finale || KdcHudHidden() || !render->field || render->ppu->bgXsc[2] != 0x3c ||
         PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     const int native_width = render->width / render->scale;
     const int extra = (native_width - 256) / 2;
@@ -2957,7 +2957,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
     static uint32_t post_hd_buf[kPpuBufWidth * 240];
     static uint32_t restore_buf[kPpuBufWidth * 240];
     static uint8_t restore_mask[kPpuBufWidth * 240];
-    if (render->finale) return true;
+    if (render->finale || KdcHudHidden()) return true;
     const int scale = render->scale;
     const int native_w = render->width / scale;
     const int native_h = render->height / scale;

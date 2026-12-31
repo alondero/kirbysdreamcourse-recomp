@@ -14,6 +14,7 @@ typedef struct {
     int clip_y0, clip_y1; /* rows this canvas may write; allows parallel bands */
     float clip_x0, clip_x1; /* logical columns; clip_x1 <= clip_x0 means everything */
     bool layer; /* the picture starts transparent and is laid over another one */
+    float fade; /* 0 draws fully, 1 nothing */
 } KdcCanvas;
 
 /* Premultiplied ARGB with halved copies for clean reduction. */
@@ -32,6 +33,9 @@ uint32_t KdcCanvasMix(uint32_t a, uint32_t b, float t);
 /* Colours are straight-alpha ARGB. */
 void KdcCanvasRect(KdcCanvas *c, float x, float y, float w, float h, float radius,
                    uint32_t top, uint32_t bottom);
+/* Around its middle, turned clockwise by `angle` in radians. */
+void KdcCanvasEllipse(KdcCanvas *c, float x, float y, float rx, float ry, float angle,
+                      uint32_t top, uint32_t bottom);
 void KdcCanvasFrame(KdcCanvas *c, float x, float y, float w, float h, float radius,
                     float thickness, uint32_t color);
 void KdcCanvasShadow(KdcCanvas *c, float x, float y, float w, float h, float radius,

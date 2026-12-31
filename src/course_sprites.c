@@ -41,7 +41,7 @@ enum {
 
 /* Types of tasks, kinds of objects and layout tables. */
 enum {
-    TASK_SHOT_NUMBER = 0x12, TASK_FOE = 0x49, TASK_CUP_RIM = 0x4a, TASK_GORDO = 0x4c,
+    TASK_SHOT_PANEL = 0x10, TASK_SHOT_NUMBER = 0x12, TASK_POWER_GLOW = 0x18, TASK_FOE = 0x49, TASK_CUP_RIM = 0x4a, TASK_GORDO = 0x4c,
     TASK_GORDO_BOBS = 0x4d, TASK_KRACKO = 0x51, TASK_LIGHTNING = 0x54, TASK_SPARK_UP = 0x55,
     TASK_SPARK_DOWN_RIGHT = 0x5b, TASK_REWARD_MARK = 0x5d, TASK_GOAL_STAR = 0x61,
     TASK_GOAL_STAR_TWIN = 0x62, TASK_TEE_MARKER = 0x6c, TASK_SCORE_NUMBER = 0x8c,
@@ -68,6 +68,7 @@ typedef struct OrbitAnchor {
     int16_t origin_x, origin_y;
     uint32_t source_pc;
     bool world, unresolved, ground;
+    bool hud;                       /* shot panel, number of the shot, portraits */
     uint64_t motion_id;
 } OrbitAnchor;
 typedef struct Piece {
@@ -106,7 +107,7 @@ static unsigned left_pixels, right_pixels;
 static unsigned recovered_left, recovered_right;
 static FILE *diagnostic;
 static FILE *orbit_diagnostic;
-static bool reported_invalid;
+static bool reported_invalid, hide_hud;
 static OrbitAnchor projections[1024], task_anchors[64], pending_anchor;
 static unsigned projection_count, projection_next;
 static uint16_t anchor_map;
@@ -703,12 +704,19 @@ static void Capture(const CpuState *cpu, unsigned bank, uint16_t layout,
          * ball's screen position (the stock creation path is single-player).
          * Its bob/rise remains a billboard. */
         request->anchor = BallAnchor(cpu, AbsoluteWord(cpu, TURN_PLAYER));
+        request->anchor.hud = true;
     } else if (ShotHudCaller(source_pc) || ScorecardTask(cpu, task) ||
                (task < 128 && !(task & 1) &&
                 AbsoluteWord(cpu, TASK_DRAW_PC + task) == NEAR(StatusBarDraw) &&
                 (AbsoluteWord(cpu, TASK_DRAW_BANK + task) & 0x7f) == 4)) {
         request->anchor.world = request->anchor.unresolved = false;
+        request->anchor.hud = !ScorecardTask(cpu, task);
     }
+    /* The picture of the ball in the shot panel is an actor of the panel's own task. */
+    if (task < 128 && !(task & 1) && task == AbsoluteWord(cpu, SPIN_TASK) &&
+        AbsoluteWord(cpu, TASK_TYPE + task) == TASK_SHOT_PANEL) request->anchor.hud = true;
+    if (task < 128 && !(task & 1) && task == AbsoluteWord(cpu, METER_TASK) &&
+        AbsoluteWord(cpu, TASK_TYPE + task) == TASK_POWER_GLOW) request->anchor.hud = true;
     /* $81:A0B6 queues the held object from the player's screen-space
      * attachment registers. Its displaced origin is not a projection-cache
      * key. Keep the ball anchor and retain the displacement as motion. */
@@ -1033,6 +1041,7 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
             const Piece *piece = &displayed.pieces[i];
             if (piece->bucket != bucket) continue;
             ++order;
+            if (hide_hud && piece->anchor.hud) continue;
             int size = sizes[PPU_objSize(ppu)][piece->large];
             int x = (int16_t)(piece->world_x - camera_x);
             int y = (int16_t)(piece->world_y - camera_y);
@@ -1094,6 +1103,26 @@ void KdcResetSprites(Ppu *ppu)
     if (ppu) KdcPrepareSprites(ppu, NULL, 0);
 }
 
+/* The native picture draws from OAM: move the same pieces out of it. */
+void KdcHideHudSprites(Ppu *ppu, bool hide)
+{
+    enum { FAR_AWAY = 2000 };
+    hide_hud = hide;
+    if (!hide || displayed.invalid) return;
+    for (unsigned i = 0; i < displayed.count; ++i) {
+        const Piece *piece = &displayed.pieces[i];
+        if (!piece->anchor.hud) continue;
+        const int x = piece->world_x - displayed.camera_x, y = piece->world_y - displayed.camera_y;
+        for (unsigned slot = 0; slot < 128; ++slot) {
+            const unsigned place = ppu->oam[slot * 2];
+            const unsigned high = ppu->highOam[slot / 4] >> ((slot & 3) * 2) & 3;
+            const int ox = (int)(place & 255) - (high & 1 ? 256 : 0), rows = (int)(place >> 8) - y;
+            if (ppu->oam[slot * 2 + 1] == piece->attributes && ox == x && ((rows & 255) == 0 || (rows & 255) == 255))
+                ppu->presentationObjShift[slot] = FAR_AWAY;
+        }
+    }
+}
+
 void KdcVisitOrbitSprites(const Ppu *ppu, const uint8_t *ram,
                          KdcOrbitSpriteVisitor visitor, void *context)
 {
@@ -1103,7 +1132,7 @@ void KdcVisitOrbitSprites(const Ppu *ppu, const uint8_t *ram,
     for (unsigned bucket = 0; bucket < 10; ++bucket) {
         for (unsigned i = 0; i < displayed.count; ++i) {
             const Piece *piece = &displayed.pieces[i];
-            if (piece->bucket != bucket) continue;
+            if (piece->bucket != bucket || (hide_hud && piece->anchor.hud)) continue;
             const OrbitAnchor *anchor = &piece->anchor;
             KdcOrbitSprite sprite = {
                 anchor->x, anchor->y, anchor->z,

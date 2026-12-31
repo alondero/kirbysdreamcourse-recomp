@@ -13,6 +13,7 @@ uint64_t KdcHdPackRevision(void) { return 0; }
 bool KdcHdPackTile(const PpuHdTileQuery *q, uint32_t *pixels)
 { (void)q; (void)pixels; return false; }
 bool KdcHudActive(const Ppu *ppu) { (void)ppu; return false; }
+bool KdcHudHidden(void) { return false; }
 bool KdcHudOverlayPixel(const Ppu *ppu, int x, int y)
 { (void)ppu; (void)x; (void)y; return false; }
 bool KdcHudSample(const Ppu *ppu, unsigned layer, int x, int y,

@@ -38,6 +38,7 @@ static const Row kVisuals[] = {
     SETTING("hud-style", NULL, NULL, NULL),
     SETTING("hud-style", "scale", NULL, NULL),
     SETTING("hud-style", "minimap", NULL, NULL),
+    SETTING("hud-style", "numbers", NULL, NULL),
     SETTING("widescreen", NULL, NULL, "Show more of the course at the sides."),
     SETTING("widescreen", "aspect", NULL, NULL),
     SETTING("hd_textures", NULL, NULL, NULL),

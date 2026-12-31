@@ -1,0 +1,48 @@
+# Window UI and the in-game menu
+
+Screens that belong to this port are drawn over the finished picture, after display
+shaders, at the window's own resolution. The game's 256x224 picture is not touched.
+
+## The in-game menu
+
+`Esc`, `Ctrl+L`, or Select with the left stick pressed opens it over the running game.
+`menu_on_escape = off` leaves `Esc` to quitting. The game stands still behind blurred
+glass, nothing is hidden or restarted, and the course shows at once what a setting
+changes. Pad, keyboard, mouse and touch work; the hints below show the buttons of the
+device used last.
+
+| Tab | What is there |
+| --- | --- |
+| Quick actions | Resume, quick retry, photo mode, replays, save states and rewind, the full launcher, title, quit |
+| Live visuals | Shape of the picture, HUD, light, particles, camera, shaders |
+| Audio and feel | Volumes, rumble, shake |
+| Controls and assists | Aiming, camera and gameplay options |
+
+What is not possible at the moment says why. Changes are saved when the menu closes.
+Gameplay options take effect where they did before, usually at the next title screen or
+hole. During an online match the menu does not stop the game.
+
+## Drawing
+
+`src/window_ui.c` keeps a list of parts per frame. `KdcUiAdd` takes a box, a painting
+function and a small block of values. A part whose box and values are the same as in the
+last frame is not painted again, and only changed rectangles go to the display. So
+contexts must be zeroed before they are filled, and must hold no pointers to things that
+change. `ui->unit` is the size of one unit on a window 720 high.
+
+The patch `patches/snesrecomp-window-layer.patch` adds the layer to the framework for SDL,
+OpenGL and Vulkan output: one texture over the picture, and a blur and dim for the
+backdrop. Screenshots of the window include it.
+
+`src/window_screens.c` has the stack of screens, notices, and the hints at the bottom.
+`src/window_host.c` connects them to input and the game. A screen is a `KdcScreen`: open,
+tick, draw, close, and how much of the game shows behind it.
+
+`src/input_glyphs.c` draws the buttons of Xbox, PlayStation, Switch and Steam Deck pads
+and keys. They are plain shapes with letters, and no maker's artwork.
+
+## Tests
+
+`tests/test_ingame_overlay.py` goes through every row with every device and compares
+work RAM and save with a run without the menu. `KDC_SCREEN_SCRIPT=<file>` operates
+screens without anybody at the controls; `src/window_host.c` describes its lines.

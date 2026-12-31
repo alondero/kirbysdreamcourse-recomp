@@ -42,7 +42,7 @@ static void Blend(const KdcCanvas *c, uint32_t *pixel, uint32_t color, float cov
 {
     if (coverage <= 0) return;
     unsigned a = color >> 24;
-    a = (unsigned)((float)(a + (a >> 7)) * (coverage > 1 ? 1 : coverage) + 0.5f);
+    a = (unsigned)((float)(a + (a >> 7)) * (coverage > 1 ? 1 : coverage) * (1 - c->fade) + 0.5f);
     if (a) *pixel = c->layer ? OverLayer(*pixel, color, a) : Over(*pixel, color, a);
 }
 
@@ -95,6 +95,27 @@ void KdcCanvasRect(KdcCanvas *c, float x, float y, float w, float h, float radiu
                 Clamp01(0.5f - RoundedDistance(lx, ly, x + w * 0.5f, y + h * 0.5f,
                                                w * 0.5f, h * 0.5f, r));
             Blend(c, &row[px], color, cover);
+        }
+    }
+}
+
+void KdcCanvasEllipse(KdcCanvas *c, float x, float y, float rx, float ry, float angle,
+                      uint32_t top, uint32_t bottom)
+{
+    if (rx <= 0 || ry <= 0) return;
+    const float cosine = cosf(angle), sine = sinf(angle);
+    const float w = hypotf(rx * cosine, ry * sine), h = hypotf(rx * sine, ry * cosine);
+    const Bounds b = Visible(c, x - w - 1, y - h - 1, x + w + 1, y + h + 1);
+    for (int py = b.y0; py < b.y1; ++py) {
+        const float dy = (float)py + 0.5f - y;
+        const uint32_t color = top == bottom ? top : KdcCanvasMix(top, bottom, (dy + h) / (2 * h));
+        uint32_t *row = c->pixels + (size_t)py * c->stride;
+        for (int px = b.x0; px < b.x1; ++px) {
+            const float dx = ((float)px + 0.5f) * c->aspect - x;
+            const float u = (dx * cosine + dy * sine) / rx, v = (dy * cosine - dx * sine) / ry;
+            const float at = sqrtf(u * u + v * v), slope = hypotf(u / rx, v / ry);
+            /* The distance to the edge, to first order. */
+            Blend(c, &row[px], color, slope > 0 ? Clamp01(0.5f - (at - 1) * at / slope) : 1);
         }
     }
 }
@@ -255,6 +276,7 @@ static uint32_t Texel(const uint32_t *pixels, int w, int h, int x, int y)
 void KdcCanvasImage(KdcCanvas *c, const KdcImage *image, float x, float y,
                     float scale_x, float scale_y, float alpha)
 {
+    alpha *= 1 - c->fade;
     if (!image->levels[0] || scale_x <= 0 || scale_y <= 0) return;
     int level = 0;
     float bigger = scale_x > scale_y ? scale_x : scale_y;

@@ -27,7 +27,7 @@ class IngameOverlayTest(NativeTest):
 
 class IngameOverlayGameTest(RealGame):
     def test_the_frozen_game_goes_on_as_if_nothing_happened(self):
-        shoot = [(620, 'A'), (660, 'A'), (700, 'A')]
+        shoot = [(601, 'a'), (661, 'a'), (691, 'a'), (754, 'a')]
         menu = ['500 menu', '+3 next', '+8 down', '+10 right', '+14 shot', '+16 left', '+22 next', '+26 left',
                 '+30 left', '+40 previous', '+44 previous', '+52 shot', '+60 back']
         runs = [dict(frames=900, hole='normal:1:1', press=shoot, memory=899),

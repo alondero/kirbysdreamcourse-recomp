@@ -132,7 +132,7 @@ static int Launcher(const char *rom, const char *hash)
             for (int o = 0; !own && mods->feature_option_get(mods->ctx, package, feature.id, o, &option); ++o) {
                 /* These are the player's own. */
                 if (!strcmp(option.id, "key") || !strcmp(option.id, "menu-key") ||
-                    !strcmp(option.id, "scale") || !strcmp(option.id, "sensitivity")) continue;
+                    !strcmp(option.id, "scale") || !strcmp(option.id, "numbers") || !strcmp(option.id, "sensitivity")) continue;
                 CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", presets[p]));
                 CHECK(!ChangeOption(mods, feature.id, &option));
                 if (strcmp(PresetShown(mods), "custom")) {

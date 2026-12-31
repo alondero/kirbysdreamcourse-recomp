@@ -38,6 +38,7 @@ typedef struct {
     int hud_style;              /* KDC_HUD_*: docs/modern-hud.md */
     int hud_scale;              /* percent */
     int minimap;
+    int hud_numbers;            /* the power of a shot in percent */
     int hd_textures;
     int smooth;                 /* interpolated presentation */
     int fps;                    /* 0 display, or frames per second */

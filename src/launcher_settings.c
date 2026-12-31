@@ -298,6 +298,8 @@ static const struct Setting {
     {"hud-style", "scale", FIELD(hud_scale), CHOICES(kHudScale), "HUD scale", ""},
     {"hud-style", "minimap", FIELD(minimap), CHOICES(kMinimap), "Course minimap",
      "The hole from above, with the balls, the foes and the cup."},
+    {"hud-style", "numbers", FIELD(hud_numbers), CHOICES(kOnOff), "Power in percent",
+     "A number beside the shot meter."},
     {"high-refresh", "fps", FIELD(fps), CHOICES(kRates), "Presentation rate",
      "Game speed stays unchanged. Display follows your monitor's refresh rate."},
     {"orbit", "perspective", FIELD(camera_perspective), CHOICES(kLens), "Perspective",

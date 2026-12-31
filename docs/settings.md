@@ -11,7 +11,7 @@ The code is `src/kdc_config.c`; the options and their preset values are its tabl
 | Preset | What it is |
 | --- | --- |
 | Classic 1994 | The original picture, controls and pacing |
-| Modern 2026 | Widescreen with the HUD at the edges, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, effects from left to right, modern aiming, faster transitions, quick retry and automatic replays |
+| Modern 2026 | Widescreen with the HUD at the edges, the [modern HUD](modern-hud.md) with a map, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, effects from left to right, modern aiming, faster transitions, quick retry and automatic replays |
 | Custom | Anything else. Changing one option selects it |
 
 An installation without settings is asked once. Neither preset turns on a gameplay
@@ -41,6 +41,7 @@ leaves the old file.
 | `preset` | `custom`, `classic`, `modern` | The preset in use |
 | `widescreen_ratio` | `auto`, `16:9`, `21:9`, `32:9` | Shape of the wide picture |
 | `hud` | `centered`, `edges` | Where the wide picture has its HUD |
+| `hud_style`, `hud_scale`, `minimap`, `hud_numbers` | `classic`, `modern`; `75` to `150`; `off`, `on`; `on`, `off` | [Modern HUD](modern-hud.md) |
 | `hd_textures` | `off`, `on` | [HD textures](hd-textures.md) |
 | `smooth_presentation`, `presentation_rate` | `off`, `on`; `display` or 60 to 360 | [Smooth motion](high-refresh-presentation.md) |
 | `trajectory_ribbon` | `off`, `on` | [The shot guide as a ribbon](trajectory-ribbon.md) |
@@ -59,6 +60,7 @@ leaves the old file.
 | `modern_aim` | `off`, `on` | [Aim with the stick and the mouse](modern-aiming.md) |
 | `mouse_aim` | `point`, `slingshot`, `off` | What the mouse does while aiming |
 | `mouse_wheel` | `loft`, `zoom` | What its wheel does |
+| `menu_on_escape` | `on`, `off` | `Esc` opens the [in-game menu](window-ui.md) |
 | `rumble` | `0`, `25`, `50`, `75`, `100` | [Rumble](haptics.md), percent |
 | `faster_transitions` | `off`, `on` | [Results between holes at up to 3x](faster-transitions.md) |
 | `quick_retry`, `retry_key` | `off`, `on`; `backspace`, `r`, `f12`, `none` | [Start a hole again](casual-rules.md#quick-retry) |

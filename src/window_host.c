@@ -14,6 +14,7 @@
 #include "ingame_overlay.h"
 #include "kdc_config.h"
 #include "keybinds.h"
+#include "modern_hud.h"
 #include "netplay.h"
 #include "practice.h"
 #include "replay.h"
@@ -556,6 +557,7 @@ bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, do
     ui_width = (float)ui.width;
     ui_height = (float)ui.height;
     float blur, dim;
+    KdcModernHudDraw(&ui);
     KdcScreensDraw(&ui, &blur, &dim);
     KdcUiPicture done;
     const bool any = KdcUiEnd(&done);

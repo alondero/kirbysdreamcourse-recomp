@@ -8,7 +8,7 @@
  * No values are written into guest RAM, OAM, VRAM or registers. */
 static struct {
     const uint8_t *ram;
-    bool enabled, active, multi, expanded, energy_only, top_strip;
+    bool enabled, active, hidden, multi, expanded, energy_only, top_strip;
     unsigned portraits;
     uint8_t slots[2][4];
     int extra, shift[2];
@@ -442,10 +442,50 @@ bool KdcHudOverlayPixel(const Ppu *ppu, int x, int y)
 void KdcPrepareHud(Ppu *ppu, const uint8_t *ram, int extra, bool enabled)
 {
     hud.ram = ram; hud.extra = extra; hud.enabled = enabled;
-    hud.active = false; hud.top_strip = false;
+    hud.active = hud.hidden = false; hud.top_strip = false;
     memset(ppu->presentationObjShift, 0, sizeof(ppu->presentationObjShift));
     ppu->presentationPrepare = enabled && extra ? PrepareLine : NULL;
     ppu->presentationContext = NULL;
     ppu->presentationWindows = enabled && extra ? Windows : NULL;
     PpuSetBackgroundSample(ppu, NULL, NULL);
 }
+
+static bool SampleScenery(const Ppu *ppu, unsigned layer, int x, int y,
+                          uint16_t *tile, int *px, int *py, void *context)
+{
+    (void)ppu; (void)context;
+    if (layer != 2) return false;
+    *tile = Clean(x, y, px, py);
+    return true;
+}
+
+/* Without the bar its white backing has to go as well. */
+static bool NoWindows(const Ppu *ppu, unsigned layer, int y, int16_t *edges, uint8_t *count, uint8_t *bits)
+{
+    (void)layer;
+    if (y < kKdcHudCardY0 || y >= kKdcHudCardY1 || ppu->windowsel != 0x220000 || ppu->fixedColor != 0x7fff) return false;
+    edges[0] = -ppu->extraLeftCur;
+    edges[1] = 256 + ppu->extraRightCur;
+    *count = 1;
+    *bits = 0;
+    return true;
+}
+
+static void PrepareHiddenLine(Ppu *ppu, int line, void *context)
+{
+    (void)line; (void)context;
+    const bool course = KdcIsCourse(ppu) && ppu->bgXsc[2] == 0x3c && ppu->hScroll[2] == 0 && ppu->vScroll[2] == 0;
+    PpuSetBackgroundSample(ppu, course ? SampleScenery : NULL, NULL);
+}
+
+void KdcHideHud(Ppu *ppu, const uint8_t *ram)
+{
+    hud.ram = ram;
+    hud.active = false;
+    hud.hidden = true;
+    ppu->presentationPrepare = PrepareHiddenLine;
+    ppu->presentationContext = NULL;
+    ppu->presentationWindows = NoWindows;
+}
+
+bool KdcHudHidden(void) { return hud.hidden; }

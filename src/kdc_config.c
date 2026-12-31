@@ -86,6 +86,7 @@ static const Option kOptions[] = {
      DECIDED(KDC_HUD_CLASSIC, KDC_HUD_MODERN)},
     {"picture", "hud_scale", FIELD(hud_scale), kHudScale, 100, KEPT},
     {"picture", "minimap", FIELD(minimap), kSwitch, 0, DECIDED(0, 1)},
+    {"picture", "hud_numbers", FIELD(hud_numbers), kSwitch, 1, KEPT},
     {"picture", "hd_textures", FIELD(hd_textures), kSwitch, 0, DECIDED(0, 1)},
     {"picture", "smooth_presentation", FIELD(smooth), kSwitch, 0, DECIDED(0, 1)},
     {"picture", "presentation_rate", FIELD(fps), kFps, 0, DECIDED(0, 0)},

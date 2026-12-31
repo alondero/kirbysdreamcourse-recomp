@@ -53,6 +53,7 @@
 #include "course_view.h"
 #include "course_sprites.h"
 #include "course_hud.h"
+#include "modern_hud.h"
 #include "launcher_settings.h"
 #include "course_pack.h"
 #include "course_orbit.h"
@@ -262,6 +263,9 @@ void GameDrawPpuFrame(void)
         KdcPrepareSprites(g_snes->ppu, g_ram, g_ws_extra);
     }
     KdcPrepareHud(g_snes->ppu, g_ram, g_ws_extra, KdcHudEdges());
+    const bool modern_hud = KdcModernHudFrame(g_snes->ppu, g_ram);
+    if (modern_hud) KdcHideHud(g_snes->ppu, g_ram);
+    KdcHideHudSprites(g_snes->ppu, modern_hud);
     KdcPrepareSelectSky(ppu, rom, rom_size);
     if (skip_raster) {
         /* Orbit HD with an interface pack overwrites 100% of g_hd_surface and
