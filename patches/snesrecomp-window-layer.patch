@@ -1,0 +1,688 @@
+diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
+index d5bd60f..a97c98b 100644
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -1991,6 +1991,51 @@ static void OverlayNoteClosed(void) {
+   for (int i = 0; i < kSnesHostPadSeats; ++i) g_gamepad[i].analog_blocked = true;
+   g_overlay_release_mask |= OverlayNavInputs();
+ }
++
++/* ---- A screen of the title over the frozen game ----------------------------------------- */
++
++static bool g_request_launcher, g_request_reset;
++static bool TitleEvent(const SDL_Event *event) {
++  return g_game->window_event && g_game->window_event(event);
++}
++
++static void DrawPpuFrameWithPerf(void);
++/* The picture is composed again from the captured frame, as between two simulated ones, so
++ * what the title changes about its presentation shows at once. No guest code runs. */
++static void RunTitleScreen(bool *running) {
++  unsigned frames = 0;
++  const uint32 generation = RtlStateGeneration();
++  host_report_breadcrumb("title screen OPEN - guest frozen until it closes");
++  g_turbo = false;
++  g_overlay_modal = true;
++  SetAudioPaused(true);
++  while (*running && g_game->screen_open()) {
++    SDL_Event event;
++    while (SDL_PollEvent(&event)) {
++      const bool taken = TitleEvent(&event);
++      if (event.type == SDL_QUIT) *running = false;
++      /* The pads' state stays current whoever wanted the event. */
++      if (HandleDeviceEvent(&event) || taken) continue;
++      if (event.type == SDL_KEYUP)
++        HandleInput(SNESRECOMP_SDL_EVENT_KEY(event), SNESRECOMP_SDL_EVENT_MOD(event), false);
++    }
++    PollKeyboardControls(snesrecomp_sdl_get_keyboard_state());
++    if (g_game->screen_tick) g_game->screen_tick(
++        g_pad_buttons | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12,
++        g_input_state, SDL_GetTicks());
++    g_present_alpha = 1;
++    DrawPpuFrameWithPerf();
++    SDL_Delay(4);
++    frames++;
++  }
++  g_overlay_modal = false;
++  ResetAudioTimeline();
++  SetAudioPaused(g_paused);
++  if (generation == RtlStateGeneration()) OverlayNoteClosed();
++  g_reset_clock = true;
++  host_report_breadcrumb("title screen CLOSED after %u pictures - guest resuming", frames);
++}
++
+ static uint32 OverlayFilterGuestInput(uint32 inputs) {
+   g_overlay_release_mask &= inputs;   /* a released button drops out */
+   return inputs & ~g_overlay_release_mask;
+@@ -2857,12 +2902,149 @@ static void SdlRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pi
+   }
+ }
+ 
++#if SNESRECOMP_SDL3
++static bool DrawWindowLayer(int width, int height, const SnesDisplayViewport *picture,
++                            SnesDesktopWindowLayer *out);
++
++/* The frame again, smaller and smaller and then stretched: SDL has no shaders to blur with. */
++static void SdlRenderer_Blur(float amount, float dim) {
++  static SDL_Texture *step[4];
++  static int step_w, step_h;
++  int w = 0, h = 0;
++  SdlRenderer_GetOutputSize(&w, &h);
++  if (w < 32 || h < 32) return;
++  if (step_w != w || step_h != h) {
++    for (int i = 0; i < 4; i++) {
++      if (step[i]) SDL_DestroyTexture(step[i]);
++      step[i] = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
++                                  w >> (i + 1), h >> (i + 1));
++      if (step[i]) {
++        SDL_SetTextureScaleMode(step[i], SDL_SCALEMODE_LINEAR);
++        SDL_SetTextureBlendMode(step[i], SDL_BLENDMODE_NONE);
++      }
++    }
++    step_w = w;
++    step_h = h;
++  }
++  if (amount > 0 && step[0] && step[1] && step[2] && step[3]) {
++    const SDL_Rect *r = &g_sdl_present_rect;
++    SDL_FRect first = {r->x / 2.0f, r->y / 2.0f, r->w / 2.0f, r->h / 2.0f};
++    SDL_SetRenderTarget(g_renderer, step[0]);
++    SDL_RenderClear(g_renderer);
++    SDL_ScaleMode mode = SDL_SCALEMODE_NEAREST;
++    SDL_GetTextureScaleMode(g_texture, &mode);
++    SDL_SetTextureScaleMode(g_texture, SDL_SCALEMODE_LINEAR);
++    SDL_RenderTexture(g_renderer, g_texture, NULL, &first);
++    SDL_SetTextureScaleMode(g_texture, mode);
++    for (int i = 1; i < 4; i++) {
++      SDL_SetRenderTarget(g_renderer, step[i]);
++      SDL_RenderTexture(g_renderer, step[i - 1], NULL, NULL);
++    }
++    for (int i = 2; i >= 0; i--) {
++      SDL_SetRenderTarget(g_renderer, step[i]);
++      SDL_RenderTexture(g_renderer, step[i + 1], NULL, NULL);
++    }
++    SDL_SetRenderTarget(g_renderer, NULL);
++    SDL_SetTextureBlendMode(step[0], SDL_BLENDMODE_BLEND);
++    SDL_SetTextureAlphaModFloat(step[0], amount);
++    SDL_RenderTexture(g_renderer, step[0], NULL, NULL);
++    SDL_SetTextureBlendMode(step[0], SDL_BLENDMODE_NONE);
++    SDL_SetTextureAlphaModFloat(step[0], 1);
++  }
++  if (dim > 0) {
++    SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_BLEND);
++    SDL_SetRenderDrawColorFloat(g_renderer, 0, 0, 0, dim);
++    SDL_RenderFillRect(g_renderer, NULL);
++    SDL_SetRenderDrawColorFloat(g_renderer, 0, 0, 0, 1);
++    SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_NONE);
++  }
++}
++
++static void SdlRenderer_WindowLayer(void) {
++  static SDL_Texture *texture;
++  static int texture_w, texture_h;
++  static uint64_t revision;
++  int w = 0, h = 0;
++  SdlRenderer_GetOutputSize(&w, &h);
++  const SnesDisplayViewport picture = {g_sdl_present_rect.x, g_sdl_present_rect.y,
++                                       g_sdl_present_rect.w, g_sdl_present_rect.h};
++  SnesDesktopWindowLayer layer;
++  if (!DrawWindowLayer(w, h, &picture, &layer)) return;
++  if (layer.blur > 0 || layer.dim > 0) SdlRenderer_Blur(layer.blur, layer.dim);
++  if (layer.used.w <= 0 || layer.used.h <= 0) return;
++  bool fresh = false;
++  if (!texture || texture_w != layer.width || texture_h != layer.height) {
++    if (texture) SDL_DestroyTexture(texture);
++    texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
++                                layer.width, layer.height);
++    if (!texture) return;
++    texture_w = layer.width;
++    texture_h = layer.height;
++    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
++    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
++    fresh = true;
++  }
++  if (fresh || revision != layer.revision) {
++    if (fresh || revision + 1 != layer.revision) {
++      layer.changed[0] = (SnesDesktopWindowPart){0, 0, layer.width, layer.height};
++      layer.changed_count = 1;
++    }
++    for (int i = 0; i < layer.changed_count; i++) {
++      const SnesDesktopWindowPart *p = &layer.changed[i];
++      const SDL_Rect to = {p->x, p->y, p->w, p->h};
++      SDL_UpdateTexture(texture, &to, layer.pixels + (size_t)p->y * layer.width + p->x,
++                        layer.width * 4);
++    }
++    revision = layer.revision;
++  }
++  const SnesDesktopWindowPart part = layer.used;
++  const float sx = (float)w / layer.width, sy = (float)h / layer.height;
++  const SDL_FRect from = {(float)part.x, (float)part.y, (float)part.w, (float)part.h};
++  const SDL_FRect to = {part.x * sx, part.y * sy, part.w * sx, part.h * sy};
++  SDL_RenderTexture(g_renderer, texture, &from, &to);
++}
++
++/* SNESRECOMP_PRESENTED_DIR for this renderer: see opengl.c. The whole window. */
++static void SdlRenderer_SavePresented(void) {
++  static const char *dir;
++  static long from, to, last = -1;
++  static bool asked;
++  if (!asked) {
++    asked = true;
++    dir = HostGetenv("PRESENTED_DIR");
++    const char *a = HostGetenv("SCREENSHOT_FROM"), *b = HostGetenv("SCREENSHOT_TO");
++    from = a ? strtol(a, NULL, 0) : 0;
++    to = b ? strtol(b, NULL, 0) : 0x7fffffff;
++  }
++  const char *once = snesrecomp_desktop_window_path();
++  if (!once) {
++    if (!dir || !dir[0] || snes_frame_counter < from || snes_frame_counter > to ||
++        snes_frame_counter == last) return;
++    last = snes_frame_counter;
++  }
++  SDL_Surface *shot = SDL_RenderReadPixels(g_renderer, NULL);
++  SDL_Surface *argb = shot ? SDL_ConvertSurface(shot, SDL_PIXELFORMAT_ARGB8888) : NULL;
++  if (argb) {
++    char path[1024];
++    if (once) snprintf(path, sizeof(path), "%s", once);
++    else snprintf(path, sizeof(path), "%s/presented_%06d.ppm", dir, snes_frame_counter);
++    WritePpm(path, argb->pixels, argb->pitch, argb->w, argb->h, g_present_frame, false);
++  }
++  SDL_DestroySurface(argb);
++  SDL_DestroySurface(shot);
++}
++#endif
++
+ static void SdlRenderer_EndDraw(void) {
+   SDL_UnlockTexture(g_texture);
+   SDL_RenderClear(g_renderer);
+   /* SDL3's SDL_RenderTexture takes SDL_FRect, not SDL_Rect. */
+   snesrecomp_sdl_render_texture(g_renderer, g_texture, &g_sdl_renderer_rect,
+                                 &g_sdl_present_rect);
++#if SNESRECOMP_SDL3
++  SdlRenderer_WindowLayer();
++  SdlRenderer_SavePresented();
++#endif
+   SDL_RenderPresent(g_renderer);
+ }
+ 
+@@ -2876,6 +3058,16 @@ static void SdlRenderer_Reconfigure(void) {
+     snesrecomp_sdl_set_texture_linear(g_texture, g_config.linear_filtering);
+ }
+ 
++/* ---- What the title lays over the window: window_layer.h --------------------------------- */
++
++static bool DrawWindowLayer(int width, int height, const SnesDisplayViewport *picture,
++                            SnesDesktopWindowLayer *out) {
++  memset(out, 0, sizeof(*out));
++  return width > 0 && height > 0 && g_game->draw_window &&
++         g_game->draw_window(width, height, picture, g_present_alpha, out) &&
++         out->pixels && out->width > 0 && out->height > 0;
++}
++
+ static const struct RendererFuncs kSdlRendererFuncs = {
+   &SdlRenderer_Init,
+   &SdlRenderer_Destroy,
+@@ -3738,6 +3930,7 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+   g_snes_height = game->frame_height > 0 ? game->frame_height : 224;
+ #ifndef __ANDROID__
+   snesrecomp_opengl_set_viewport(game->compute_viewport);
++  if (game->draw_window) snesrecomp_opengl_set_window_layer(DrawWindowLayer);
+ #endif
+   const char *build_version = game->build_version ? game->build_version : "dev";
+ 
+@@ -4575,7 +4768,8 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+ 
+     double event_profile_start = ProfileStart();
+     while (SDL_PollEvent(&event)) {
+-      if (HandleDeviceEvent(&event))
++      const bool taken = TitleEvent(&event);
++      if (HandleDeviceEvent(&event) || (taken && event.type != SDL_QUIT))
+         continue;
+       switch (event.type) {
+       case SDL_MOUSEWHEEL:
+@@ -4922,18 +5116,34 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+         fprintf(stderr, "[ingame_launcher_selftest] opening the launcher at frame %ld\n",
+                 launcher_frame);
+         launcher_frame = -1;
++        g_request_launcher = true;
+         g_open_launcher_hotkey = 1;
+       }
+     }
+     if (game->in_game_launcher &&
+         (g_open_launcher_hotkey || PadGesturePressed(&g_launcher_gesture)) &&
+-        !snes_rewind_is_open() && !snes_savestate_menu_is_open()) {
++        !snes_rewind_is_open() && !snes_savestate_menu_is_open() &&
++        !(!g_request_launcher && game->open_menu && game->open_menu())) {
+       g_open_launcher_hotkey = 0;
++      g_request_launcher = false;
+       RunInGameLauncher(&running, &exit_reason);
+       if (!running) break;
+       continue;   /* guest was frozen: no frame to run or present */
+     }
+     g_open_launcher_hotkey = 0;
++    if (g_request_reset) {
++      g_request_reset = false;
++      HandleCommand(kKeys_Reset, true);
++    }
++    if (game->screen_open && !snes_rewind_is_open() && !snes_savestate_menu_is_open() &&
++        game->screen_open()) {
++      RunTitleScreen(&running);
++      if (!running) {
++        exit_reason = "quit from a screen of the title";
++        break;
++      }
++      continue;   /* guest was frozen: no frame to run or present */
++    }
+     if ((g_rewind_hotkey || PadGesturePressed(&g_rewind_gesture)) && !snes_rewind_is_open() &&
+         !snes_savestate_menu_is_open()) {
+       /* Consume the hotkey before the modal loop: that loop ends with a
+@@ -5566,6 +5776,46 @@ int snesrecomp_desktop_analog_input(int seat, SnesDesktopAnalogInput *out) {
+   return 1;
+ }
+ 
++void snesrecomp_desktop_request(SnesDesktopRequest request) {
++  switch (request) {
++  case kSnesDesktopRequest_Launcher: g_request_launcher = true; g_open_launcher_hotkey = 1; break;
++  case kSnesDesktopRequest_StateMenu: g_savestate_menu_hotkey = 1; break;
++  case kSnesDesktopRequest_Rewind: g_rewind_hotkey = 1; break;
++  case kSnesDesktopRequest_Reset: g_request_reset = true; break;
++  }
++}
++
++static char g_window_path[1024];
++static bool g_window_path_due;
++void snesrecomp_desktop_save_window(const char *path) {
++  g_window_path_due = snprintf(g_window_path, sizeof(g_window_path), "%s", path) < (int)sizeof(g_window_path);
++}
++const char *snesrecomp_desktop_window_path(void) {
++  if (!g_window_path_due) return NULL;
++  g_window_path_due = false;
++  return g_window_path;
++}
++
++void snesrecomp_desktop_reconfigure(void) {
++  if (g_renderer_funcs.Reconfigure) g_renderer_funcs.Reconfigure();
++}
++
++int snesrecomp_desktop_pad_button(int seat, int snes_button) {
++  static const uint8 kKbdRemap[] = { 4, 5, 6, 7, 2, 3, 8, 0, 9, 1, 10, 11 };
++  const int first = seat ? kKeys_ControlsP2 : kKeys_Controls;
++  for (int button = 0; button < kGamepadBtn_Count; ++button) {
++    const int cmd = FindCmdForGamepadButton(button, 0) - first;
++    if (cmd >= 0 && cmd < 12 && kKbdRemap[cmd] == snes_button) return button;
++  }
++  return -1;
++}
++
++uint32_t snesrecomp_desktop_pad_id(int seat) {
++  if (seat < 0 || seat >= HostConfiguredSeats()) return 0;
++  const SDL_JoystickID id = g_gamepad[seat].joystick_id;
++  return id == (SDL_JoystickID)-1 ? 0 : (uint32_t)id;
++}
++
+ int snesrecomp_desktop_rumble(int seat, uint16_t low, uint16_t high, uint16_t triggers, uint32_t ms) {
+   if (seat < 0 || seat >= HostConfiguredSeats() || !g_config.enable_gamepad[seat] ||
+       (ConfigHasPlayerSource(seat) && g_config.player_src[seat] != 2)) return 0;
+@@ -5597,6 +5847,11 @@ static void ApplyVolume(void) {
+ #endif
+   g_sdl_audio_mixer_volume = (v * SNESRECOMP_SDL_MIX_MAXVOLUME + 50) / 100;
+ }
++void snesrecomp_desktop_set_volume(int percent) {
++  g_config.volume = percent;
++  ApplyVolume();
++  g_config_dirty = true;
++}
+ static void HandleVolumeAdjustment(int volume_adjustment) {
+   g_config.volume = IntMin(IntMax(0, g_config.volume + volume_adjustment * 5), 100);
+   ApplyVolume();
+diff --git a/runner/src/desktop/host_main.h b/runner/src/desktop/host_main.h
+index 86917ab..205ce6a 100644
+--- a/runner/src/desktop/host_main.h
++++ b/runner/src/desktop/host_main.h
+@@ -39,6 +39,7 @@
+ #include <stdint.h>
+ #include "display_aspect.h"
+ #include "rom_identity.h"
++#include "window_layer.h"
+ 
+ /* Compositor surfaces may be wider than the guest PPU's own line buffer. */
+ enum { kSnesDesktopMaxFrameWidth = 1024 };
+@@ -267,8 +268,45 @@ typedef struct SnesDesktopHostGame {
+    * set once, with no input, when ordinary speed returns. */
+   int (*fast_audio)(const int16_t *in, int frames, int queued, bool finish,
+                     int16_t *out, int capacity);
++
++  /* What lies over the window (window_layer.h). `alpha` is that of draw_frame. */
++  bool (*draw_window)(int width, int height, const SnesDisplayViewport *picture, double alpha,
++                      SnesDesktopWindowLayer *out);
++  /* Every SDL_Event first, in play and in the title's own screens. True: the title has dealt
++   * with it and nobody else sees it. */
++  bool (*window_event)(const void *sdl_event);
++  /* The in-game launcher's hotkey or gesture. Nonzero: the title opens a screen of its own
++   * instead, and may still ask for the launcher with snesrecomp_desktop_request. */
++  int (*open_menu)(void);
++  /* A screen of the title that stands over the frozen game, in the same window. While it is
++   * open no guest code runs and the sound rests. `screen_tick` runs before each picture of it,
++   * with the buttons that the controllers and the keyboard hold: seat 0 in the low 12 bits
++   * (SNES_PAD_*), seat 1 in the next 12. */
++  bool (*screen_open)(void);
++  void (*screen_tick)(uint32_t pads, uint32_t keys, uint32_t milliseconds);
+ } SnesDesktopHostGame;
+ 
++/* Something only the host can do, done as soon as the title's screen has closed. */
++typedef enum SnesDesktopRequest {
++  kSnesDesktopRequest_Launcher,
++  kSnesDesktopRequest_StateMenu,
++  kSnesDesktopRequest_Rewind,
++  kSnesDesktopRequest_Reset,
++} SnesDesktopRequest;
++void snesrecomp_desktop_request(SnesDesktopRequest request);
++/* Read the display shader, filtering and the like again after g_config changed. */
++void snesrecomp_desktop_reconfigure(void);
++void snesrecomp_desktop_set_volume(int percent);
++/* Write the whole window, as it is next presented, to a PPM file. */
++void snesrecomp_desktop_save_window(const char *path);
++/* For the presenters: the path once, or NULL. */
++const char *snesrecomp_desktop_window_path(void);
++/* The SDL id of the controller in a seat, or 0. */
++uint32_t snesrecomp_desktop_pad_id(int seat);
++/* The controller's button (kGamepadBtn_* of config.h) that is an SNES button, by its bit
++ * number in SNES_PAD_*, or -1. */
++int snesrecomp_desktop_pad_button(int seat, int snes_button);
++
+ /* The whole program. Returns the process exit code. */
+ /* Rebind presentation, audio and rewind after a live cartridge change. */
+ void snesrecomp_desktop_cart_changed(void);
+diff --git a/runner/src/desktop/opengl.c b/runner/src/desktop/opengl.c
+index ccbc290..4141922 100644
+--- a/runner/src/desktop/opengl.c
++++ b/runner/src/desktop/opengl.c
+@@ -39,6 +39,8 @@
+ #include "glsl_shader.h"
+ #include "config.h"
+ #include "display_aspect.h"
++#include "window_layer.h"
++#include "host_main.h"
+ 
+ #define CODE(...) #__VA_ARGS__
+ 
+@@ -419,8 +421,191 @@ void snesrecomp_opengl_mark_interface(int x, int y, int w, int h) {
+   glBindFramebuffer(GL_FRAMEBUFFER, previous);
+ }
+ 
++/* ---- What the title lays over the window: window_layer.h --------------------------------- */
++
++static SnesDesktopWindowLayerFunc *g_window_layer;
++void snesrecomp_opengl_set_window_layer(SnesDesktopWindowLayerFunc *draw) { g_window_layer = draw; }
++
++static unsigned LayerProgram(const char *fragment) {
++  static const char *const kVertex = "#version 330 core\n"
++      "uniform vec4 place;\n"      /* of the window, 0..1 from its top left */
++      "uniform vec4 part;\n"       /* of the texture */
++      "out vec2 at;\n"
++      "void main() {\n"
++      "  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
++      "  at = part.xy + c * part.zw;\n"
++      "  vec2 p = place.xy + c * place.zw;\n"
++      "  gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);\n"
++      "}\n";
++  const unsigned program = glCreateProgram();
++  const char *const sources[2] = {kVertex, fragment};
++  for (int i = 0; i < 2; i++) {
++    const unsigned shader = glCreateShader(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
++    int ok = 0;
++    char log[512];
++    glShaderSource(shader, 1, &sources[i], NULL);
++    glCompileShader(shader);
++    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
++    if (!ok) {
++      glGetShaderInfoLog(shader, sizeof(log), NULL, log);
++      fprintf(stderr, "Window layer shader: %s\n", log);
++    }
++    glAttachShader(program, shader);
++    glDeleteShader(shader);
++  }
++  glLinkProgram(program);
++  return program;
++}
++
++static void LayerQuad(unsigned program, float x, float y, float w, float h,
++                      float u, float v, float uw, float vh) {
++  glUseProgram(program);
++  glUniform4f(glGetUniformLocation(program, "place"), x, y, w, h);
++  glUniform4f(glGetUniformLocation(program, "part"), u, v, uw, vh);
++  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++}
++
++/* The finished frame, at a quarter of its size and blurred both ways, laid over itself. */
++static void BlurWindow(int width, int height, float amount, float dim) {
++  static unsigned blur, mix, textures[2];
++  static int have_w, have_h;
++  const int w = width / 4 > 0 ? width / 4 : 1, h = height / 4 > 0 ? height / 4 : 1;
++  if (!blur) {
++    blur = LayerProgram("#version 330 core\n"
++        "in vec2 at; out vec4 color; uniform sampler2D source; uniform vec2 step_;\n"
++        "void main() {\n"
++        "  const float o[3] = float[](0.0, 1.411764, 3.294117);\n"
++        "  const float k[3] = float[](0.196482, 0.296906, 0.104850);\n"
++        "  vec3 sum = texture(source, at).rgb * k[0];\n"
++        "  for (int i = 1; i < 3; ++i)\n"
++        "    sum += (texture(source, at + step_ * o[i]).rgb + texture(source, at - step_ * o[i]).rgb) * k[i];\n"
++        "  color = vec4(sum, 1.0);\n"
++        "}\n");
++    mix = LayerProgram("#version 330 core\n"
++        "in vec2 at; out vec4 color; uniform sampler2D source; uniform vec2 how;\n"
++        "void main() {\n"
++        /* Blurred frame over sharp frame by how.x, then black over both by how.y. */
++        "  color = vec4(texture(source, at).rgb * how.x * (1.0 - how.y), 1.0 - (1.0 - how.x) * (1.0 - how.y));\n"
++        "}\n");
++    glGenTextures(2, textures);
++  }
++  GLint previous;
++  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
++  if (have_w != w || have_h != h) {
++    for (int i = 0; i < 2; i++) {
++      glBindTexture(GL_TEXTURE_2D, textures[i]);
++      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++    }
++    have_w = w;
++    have_h = h;
++  }
++  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g_copy_fbo);
++  glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[0], 0);
++  glBlitFramebuffer(0, 0, width, height, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++  glBindFramebuffer(GL_FRAMEBUFFER, g_copy_fbo);
++  glViewport(0, 0, w, h);
++  glUseProgram(blur);
++  const GLint step = glGetUniformLocation(blur, "step_");
++  /* Wider each time, so that the blur grows with the window: about 2% of its height. */
++  const float unit = h > 270 ? h / 270.0f : 1.0f;
++  for (int pass = 0; pass < 6; pass++) {
++    const float reach = unit * (1 + pass / 2);
++    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, textures[1 - (pass & 1)], 0);
++    glBindTexture(GL_TEXTURE_2D, textures[pass & 1]);
++    glUniform2f(step, pass & 1 ? 0 : reach / w, pass & 1 ? reach / h : 0);
++    LayerQuad(blur, 0, 0, 1, 1, 0, 1, 1, -1);
++  }
++  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
++  glBindFramebuffer(GL_FRAMEBUFFER, previous);
++  glViewport(0, 0, width, height);
++  glBindTexture(GL_TEXTURE_2D, textures[0]);
++  glUseProgram(mix);
++  glUniform2f(glGetUniformLocation(mix, "how"), amount, dim);
++  glEnable(GL_BLEND);
++  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++  LayerQuad(mix, 0, 0, 1, 1, 0, 1, 1, -1);
++  glDisable(GL_BLEND);
++}
++
++static void DrawWindowLayer(int width, int height, const SnesDisplayViewport *picture) {
++  static unsigned program, texture;
++  static int have_w, have_h;
++  static uint64_t revision;
++  SnesDesktopWindowLayer layer;
++  if (!g_window_layer || !g_window_layer(width, height, picture, &layer)) return;
++  glDisable(GL_SCISSOR_TEST);
++  glDisable(GL_DEPTH_TEST);
++  glDisable(GL_CULL_FACE);
++  glBindVertexArray(g_shader_vao);
++  glActiveTexture(GL_TEXTURE0);
++  if (layer.blur > 0 || layer.dim > 0) BlurWindow(width, height, layer.blur, layer.dim);
++  if (layer.used.w > 0 && layer.used.h > 0) {
++    if (!program) {
++      program = LayerProgram("#version 330 core\n"
++          "in vec2 at; out vec4 color; uniform sampler2D source;\n"
++          "void main() { color = texture(source, at); }\n");
++      glGenTextures(1, &texture);
++    }
++    glBindTexture(GL_TEXTURE_2D, texture);
++    const bool fresh = have_w != layer.width || have_h != layer.height;
++    if (fresh) {
++      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, layer.width, layer.height, 0, GL_BGRA,
++                   GL_UNSIGNED_INT_8_8_8_8_REV, NULL);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++      have_w = layer.width;
++      have_h = layer.height;
++    }
++    if (fresh || revision != layer.revision) {
++      if (fresh || revision + 1 != layer.revision) {
++        layer.changed[0] = (SnesDesktopWindowPart){0, 0, layer.width, layer.height};
++        layer.changed_count = 1;
++      }
++      glPixelStorei(GL_UNPACK_ROW_LENGTH, layer.width);
++      for (int i = 0; i < layer.changed_count; i++) {
++        const SnesDesktopWindowPart *p = &layer.changed[i];
++        glTexSubImage2D(GL_TEXTURE_2D, 0, p->x, p->y, p->w, p->h, GL_BGRA,
++                        GL_UNSIGNED_INT_8_8_8_8_REV,
++                        layer.pixels + (size_t)p->y * layer.width + p->x);
++      }
++      glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
++      revision = layer.revision;
++    }
++    glViewport(0, 0, width, height);
++    glEnable(GL_BLEND);
++    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++    const float x = (float)layer.used.x / layer.width, y = (float)layer.used.y / layer.height;
++    const float w = (float)layer.used.w / layer.width, h = (float)layer.used.h / layer.height;
++    LayerQuad(program, x, y, w, h, x, y, w, h);
++    glDisable(GL_BLEND);
++  }
++  glBindVertexArray(g_VAO);
++}
++
+ /* SNESRECOMP_PRESENTED_DIR=<dir>: the window as the player sees it, shader and scaling
+  * included, for the simulated frames SCREENSHOT_FROM..SCREENSHOT_TO, one file for each. */
++static void WriteWindow(const char *path, const SnesDisplayViewport *v) {
++  uint8 *pixels = (uint8 *)malloc((size_t)v->width * v->height * 3);
++  if (!pixels) return;
++  FILE *f = fopen(path, "wb");
++  if (f) {
++    glPixelStorei(GL_PACK_ALIGNMENT, 1);
++    glReadPixels(v->x, v->y, v->width, v->height, GL_RGB, GL_UNSIGNED_BYTE, pixels);
++    glPixelStorei(GL_PACK_ALIGNMENT, 4);
++    fprintf(f, "P6\n%d %d\n255\n", v->width, v->height);
++    for (int y = v->height - 1; y >= 0; y--)
++      fwrite(pixels + (size_t)y * v->width * 3, 3, v->width, f);
++    fclose(f);
++  }
++  free(pixels);
++}
++
+ static void SavePresented(const SnesDisplayViewport *v) {
+   static const char *dir;
+   static long from, to, last = -1;
+@@ -435,21 +620,9 @@ static void SavePresented(const SnesDisplayViewport *v) {
+   if (!dir || !dir[0] || snes_frame_counter < from || snes_frame_counter > to || snes_frame_counter == last)
+     return;
+   last = snes_frame_counter;
+-  uint8 *pixels = (uint8 *)malloc((size_t)v->width * v->height * 3);
+-  if (!pixels) return;
+   char path[1024];
+   snprintf(path, sizeof(path), "%s/presented_%06d.ppm", dir, snes_frame_counter);
+-  FILE *f = fopen(path, "wb");
+-  if (f) {
+-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+-    glReadPixels(v->x, v->y, v->width, v->height, GL_RGB, GL_UNSIGNED_BYTE, pixels);
+-    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+-    fprintf(f, "P6\n%d %d\n255\n", v->width, v->height);
+-    for (int y = v->height - 1; y >= 0; y--)
+-      fwrite(pixels + (size_t)y * v->width * 3, 3, v->width, f);
+-    fclose(f);
+-  }
+-  free(pixels);
++  WriteWindow(path, v);
+ }
+ 
+ static void OpenGLRenderer_Present(GlTextureWithSize *frame) {
+@@ -491,7 +664,11 @@ static void OpenGLRenderer_Present(GlTextureWithSize *frame) {
+     glBindVertexArray(g_VAO);
+   }
+   g_scene_depth = 0;
++  DrawWindowLayer(drawable_width, drawable_height, &viewport);
+   SavePresented(&viewport);
++  const char *window_path = snesrecomp_desktop_window_path();
++  if (window_path)
++    WriteWindow(window_path, &(SnesDisplayViewport){0, 0, drawable_width, drawable_height});
+ 
+   if (g_want_screenshot) {
+     g_want_screenshot = false;
+diff --git a/runner/src/desktop/opengl.h b/runner/src/desktop/opengl.h
+index f77af44..050a8df 100644
+--- a/runner/src/desktop/opengl.h
++++ b/runner/src/desktop/opengl.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ #include <stdint.h>
+ #include "display_aspect.h"
++#include "window_layer.h"
+ 
+ /* The shared desktop OpenGL presenter (desktop/opengl.c). util.h declares
+  * OpenGLRenderer_Create itself; this header carries only the presentation
+@@ -31,6 +32,9 @@ bool snesrecomp_opengl_available(void);
+ void snesrecomp_opengl_set_viewport(void (*compute)(int, int, int, int,
+                                                    SnesDisplayViewport *));
+ 
++/* What lies over the window, after the display shader: window_layer.h. */
++void snesrecomp_opengl_set_window_layer(SnesDesktopWindowLayerFunc *draw);
++
+ /* Capture the next fully composited OpenGL frame to screenshots/*.bmp. */
+ void OpenGLRenderer_RequestScreenshot(void);
+ void snesrecomp_opengl_present_external(unsigned texture);
+diff --git a/runner/src/desktop/window_layer.h b/runner/src/desktop/window_layer.h
+new file mode 100644
+index 0000000..b1633d9
+--- /dev/null
++++ b/runner/src/desktop/window_layer.h
+@@ -0,0 +1,26 @@
++#pragma once
++
++#include <stdbool.h>
++#include <stdint.h>
++#include "display_aspect.h"
++
++typedef struct SnesDesktopWindowPart {
++  int x, y, w, h;
++} SnesDesktopWindowPart;
++
++/* A picture that a title lays over the whole window, at the window's own
++ * resolution and after any display shader: a HUD, a menu, a message. */
++typedef struct SnesDesktopWindowLayer {
++  const uint32_t *pixels;       /* premultiplied 0xAARRGGBB, `width` to a row */
++  int width, height;            /* of the picture, which is stretched over the window */
++  SnesDesktopWindowPart used;   /* outside this part it is transparent */
++  uint64_t revision;            /* one more each time that the picture changes */
++  SnesDesktopWindowPart changed[8]; /* since the revision before */
++  int changed_count;
++  float blur;                   /* 0 to 1: how much the frame behind it is blurred */
++  float dim;                    /* 0 to 1: how much darker it gets */
++} SnesDesktopWindowLayer;
++
++/* `picture` is where the game's frame is in the window. False: nothing to lay over it. */
++typedef bool SnesDesktopWindowLayerFunc(int width, int height, const SnesDisplayViewport *picture,
++                                        SnesDesktopWindowLayer *out);

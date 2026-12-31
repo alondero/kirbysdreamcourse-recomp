@@ -135,6 +135,9 @@ static const struct Feature {
      "Pixel shape (Settings > Display) still applies. Choose centered or edge "
      "HUD placement. Distant sprites still follow the original game's "
      "visibility rules."},
+    {"hud-style", kDisplayGroup, FIELD(hud_style), "Modern HUD",
+     "Crisp cards, a shot meter and a map of the hole at your screen's own resolution, in place "
+     "of the original status bar and shot panel. Off is the classic one."},
     {"orbit", kDisplayGroup, FIELD(orbit), "Orbit camera",
      "On a hole: right stick left/right orbits, up/down zooms, and with the left "
      "trigger held it raises or lowers the camera. Click it for the original view; "
@@ -150,6 +153,8 @@ static const struct Feature {
     {"trajectory-ribbon", kDisplayGroup, FIELD(trajectory_ribbon), "3D trajectory ribbon",
      "Draw the shot guide as a smooth ribbon in the course, with height lines and "
      "landing rings, instead of the original dots. It shows what the dots show."},
+    {"hole-flyover", kDisplayGroup, FIELD(flyover), "Hole flyover",
+     "Sweep from the cup back to the tee before the first shot of a hole. Any button skips it."},
     {"screen-shake", kDisplayGroup, FIELD(screen_shake), "Screen shake",
      "Nudge the camera on hard hits, slams and falls. Turn it off if motion "
      "on screen bothers you."},
@@ -230,6 +235,11 @@ static const Choice kOnOff[] = {{"off", "Off", 0}, {"on", "On", 1}};
 static const Choice kAspects[] = {{"auto", "Fit window", 0}, {"16:9", "16:9", 1},
                                   {"21:9", "21:9", 2}, {"32:9", "32:9", 3}};
 static const Choice kHud[] = {{"centered", "Centered (original)", 0}, {"edges", "Edges", 1}};
+static const Choice kHudScale[] = {{"100", "100%", 100}, {"75", "75%", 75}, {"125", "125%", 125},
+                                   {"150", "150%", 150}};
+static const Choice kMinimap[] = {{"off", "Off", 0}, {"corner", "Corner", 1}};
+static const Choice kSensitivity[] = {{"100", "100%", 100}, {"50", "50%", 50}, {"75", "75%", 75},
+                                      {"125", "125%", 125}, {"150", "150%", 150}, {"200", "200%", 200}};
 static const Choice kRates[] = {{"display", "Display", 0}, {"60", "60", 60}, {"90", "90", 90},
                                 {"120", "120", 120}, {"144", "144", 144}, {"165", "165", 165},
                                 {"240", "240", 240}, {"360", "360", 360}};
@@ -285,12 +295,18 @@ static const struct Setting {
     {"widescreen", "hud", FIELD(hud_edges), CHOICES(kHud), "HUD placement",
      "Edges keeps ability portraits and energy at the sides, with other status separated. "
      "Shot controls stay in their original position. Unsupported scenes stay centered."},
+    {"hud-style", "scale", FIELD(hud_scale), CHOICES(kHudScale), "HUD scale", ""},
+    {"hud-style", "minimap", FIELD(minimap), CHOICES(kMinimap), "Course minimap",
+     "The hole from above, with the balls, the foes and the cup."},
     {"high-refresh", "fps", FIELD(fps), CHOICES(kRates), "Presentation rate",
      "Game speed stays unchanged. Display follows your monitor's refresh rate."},
     {"orbit", "perspective", FIELD(camera_perspective), CHOICES(kLens), "Perspective",
      "Draw what is near larger, like a miniature under a lens. Uses HD textures on OpenGL."},
     {"orbit", "follow-shot", FIELD(camera_shot), CHOICES(kOnOff), "Lean in at the cup",
      "Come closer while the ball rolls up to the open cup."},
+    {"orbit", "sensitivity", FIELD(camera_sensitivity), CHOICES(kSensitivity), "Camera speed", ""},
+    {"modern-aim", "menu-key", FIELD(menu_key), CHOICES(kOnOff), "Escape opens the menu",
+     "The menu over the game. Settings > Hotkeys and the launcher gesture open it as well."},
     {"orbit", "right-stick", FIELD(right_stick), CHOICES(kStick), "Right stick up/down",
      "The left trigger switches to the other one while you hold it."},
     {"lighting", "strength", FIELD(lighting), CHOICES(kLight), "Strength", ""},
@@ -991,4 +1007,95 @@ void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
     /* ROM selection belongs to the Android system document picker. */
     info->disc_selection_locked = 1;
 #endif
+}
+
+/* ---- The menu in the game ---------------------------------------------------------------- */
+
+/* The strength that shares its field with the switch of its feature. */
+static const struct Setting *Strength(const struct Feature *feature)
+{
+    const struct Setting *first = FindSetting("kdc.presentation", feature->id, 0, NULL);
+    return first && feature->enabled != COMPOSITE && first->field == feature->enabled ? first : NULL;
+}
+
+/* The choices of a strength from weak to strong, whatever order the launcher lists them in. */
+static const Choice *Ranked(const struct Setting *setting, int rank)
+{
+    for (int i = 0; i < setting->count; ++i) {
+        int below = 0;
+        for (int j = 0; j < setting->count; ++j)
+            below += setting->choices[j].number < setting->choices[i].number;
+        if (below == rank) return &setting->choices[i];
+    }
+    return NULL;
+}
+
+static bool InOrder(const struct Setting *setting, const char *option)
+{
+    return !option || setting->field == FIELD(hud_scale) || setting->field == FIELD(camera_sensitivity);
+}
+
+bool KdcSettingRead(const char *id, const char *option, bool widescreen, KdcSettingRow *row)
+{
+    const char *package = "kdc.presentation";
+    const struct Feature *feature = FindFeature(package, id);
+    *row = (KdcSettingRow){0};
+    if (!feature) return false;
+    KdcLauncherSettingsState state = {.pending = *KdcSettingsSaved(), .pending_widescreen = widescreen};
+    state.pending_replays = state.pending.auto_record || state.pending.practice_ghost;
+    const struct Setting *setting = option ? FindSetting(package, id, 0, option) : Strength(feature);
+    row->label = option ? setting ? setting->label : NULL : feature->name;
+    row->description = option && setting && *setting->description ? setting->description : feature->description;
+    if (!option && !setting) {
+        row->index = FeatureEnabled(&state, feature);
+        row->count = 2;
+        snprintf(row->value, sizeof(row->value), "%s", row->index ? "On" : "Off");
+        return true;
+    }
+    if (!setting) return false;
+    const int value = setting->field == FIELD(preset) ? (int)PendingPreset(&state) :
+                                                        *Field(&state.pending, setting->field);
+    if (!setting->choices) {
+        row->number = true;
+        row->index = value;
+        row->count = setting->count + 1;
+        snprintf(row->value, sizeof(row->value), setting->count == 100 ? "%d%%" : "%d", value);
+        return true;
+    }
+    const int offset = option ? 0 : 1;
+    row->count = setting->count + offset;
+    snprintf(row->value, sizeof(row->value), "Off");
+    for (int i = 0; i < setting->count; ++i) {
+        const Choice *choice = InOrder(setting, option) ? Ranked(setting, i) : &setting->choices[i];
+        if (!choice || choice->number != value) continue;
+        row->index = i + offset;
+        snprintf(row->value, sizeof(row->value), "%s", choice->label);
+    }
+    return true;
+}
+
+bool KdcSettingWrite(const char *id, const char *option, int index, bool *widescreen)
+{
+    const char *package = "kdc.presentation";
+    const struct Feature *feature = FindFeature(package, id);
+    KdcSettingRow row;
+    if (!KdcSettingRead(id, option, *widescreen, &row) || index < 0 || index >= row.count) return false;
+    KdcLauncherSettingsState state = {.pending = *KdcSettingsSaved(), .pending_widescreen = *widescreen};
+    state.pending_replays = state.pending.auto_record || state.pending.practice_ghost;
+    const struct Setting *setting = option ? FindSetting(package, id, 0, option) : Strength(feature);
+    if (!setting) (void)EnableFeature(&state, package, id, index);
+    else if (!setting->choices) *Field(&state.pending, setting->field) = index;
+    else if (setting->field == FIELD(preset)) ApplyPreset(&state, (KdcPreset)setting->choices[index].number);
+    else if (option)
+        *Field(&state.pending, setting->field) =
+            (InOrder(setting, option) ? Ranked(setting, index) : &setting->choices[index])->number;
+    else *Field(&state.pending, setting->field) = index ? Ranked(setting, index - 1)->number : 0;
+    if (setting == NULL || setting->field != FIELD(preset)) state.pending.preset = PendingPreset(&state);
+    const bool was_hd = KdcHdEnabled();
+    KdcSettingsUse(&state.pending);
+    *widescreen = state.pending_widescreen;
+    if (KdcHdEnabled() && !was_hd) KdcHdPackPrewarm();
+    else if (!KdcHdEnabled() && was_hd) KdcHdPackUnload();
+    (void)KdcExtraCoursesEnabled();
+    return true;
 }

@@ -29,6 +29,10 @@ static const Name kPresets[] = {{"custom", KDC_PRESET_CUSTOM}, {"classic", KDC_P
                                 {"modern", KDC_PRESET_MODERN}, {NULL, 0}};
 static const Name kAspects[] = {{"auto", 0}, {"16:9", 1}, {"21:9", 2}, {"32:9", 3}, {NULL, 0}};
 static const Name kHud[] = {{"centered", 0}, {"edges", 1}, {NULL, 0}};
+static const Name kHudStyle[] = {{"classic", KDC_HUD_CLASSIC}, {"modern", KDC_HUD_MODERN}, {NULL, 0}};
+static const Name kHudScale[] = {{"75", 75}, {"100", 100}, {"125", 125}, {"150", 150}, {NULL, 0}};
+static const Name kSensitivity[] = {{"50", 50}, {"75", 75}, {"100", 100}, {"125", 125}, {"150", 150},
+                                    {"200", 200}, {NULL, 0}};
 static const Name kFps[] = {{"display", 0}, {"60", 60}, {"90", 90}, {"120", 120}, {"144", 144},
                             {"165", 165}, {"240", 240}, {"360", 360}, {NULL, 0}};
 static const Name kShake[] = {{"off", KDC_SHAKE_OFF}, {"subtle", KDC_SHAKE_SUBTLE},
@@ -78,6 +82,10 @@ static const Option kOptions[] = {
     {"", "preset", FIELD(preset), kPresets, KDC_PRESET_CUSTOM, KEPT},
     {"picture", "widescreen_ratio", FIELD(aspect), kAspects, 0, DECIDED(0, 0)},
     {"picture", "hud", FIELD(hud_edges), kHud, 0, DECIDED(0, 1)},
+    {"picture", "hud_style", FIELD(hud_style), kHudStyle, KDC_HUD_CLASSIC,
+     DECIDED(KDC_HUD_CLASSIC, KDC_HUD_MODERN)},
+    {"picture", "hud_scale", FIELD(hud_scale), kHudScale, 100, KEPT},
+    {"picture", "minimap", FIELD(minimap), kSwitch, 0, DECIDED(0, 1)},
     {"picture", "hd_textures", FIELD(hd_textures), kSwitch, 0, DECIDED(0, 1)},
     {"picture", "smooth_presentation", FIELD(smooth), kSwitch, 0, DECIDED(0, 1)},
     {"picture", "presentation_rate", FIELD(fps), kFps, 0, DECIDED(0, 0)},
@@ -98,7 +106,10 @@ static const Option kOptions[] = {
     {"players", "player2_tint", FIELD(look[1].tint), kPercent, 100, KEPT},
     {"controls", "orbit_camera", FIELD(orbit), kSwitch, 1, DECIDED(0, 1)},
     {"controls", "camera_perspective", FIELD(camera_perspective), kLens, 0, DECIDED(0, 25)},
+    {"controls", "camera_sensitivity", FIELD(camera_sensitivity), kSensitivity, 100, KEPT},
     {"controls", "camera_follows_shot", FIELD(camera_shot), kSwitch, 0, DECIDED(0, 1)},
+    {"controls", "hole_flyover", FIELD(flyover), kSwitch, 0, DECIDED(0, 1)},
+    {"controls", "menu_on_escape", FIELD(menu_key), kSwitch, 1, KEPT},
     {"controls", "right_stick", FIELD(right_stick), kStick, KDC_STICK_ZOOMS,
      DECIDED(KDC_STICK_ZOOMS, KDC_STICK_ZOOMS)},
     {"controls", "modern_aim", FIELD(modern_aim), kSwitch, 0, DECIDED(0, 1)},
@@ -453,6 +464,13 @@ bool KdcSettingsSave(const KdcSettings *settings)
     configured = true;
     UpdateCurrent();
     return true;
+}
+
+void KdcSettingsUse(const KdcSettings *settings)
+{
+    Load();
+    memmove(&saved, settings, sizeof(saved));
+    UpdateCurrent();
 }
 
 bool KdcSettingsSetPracticeGhost(bool enabled)

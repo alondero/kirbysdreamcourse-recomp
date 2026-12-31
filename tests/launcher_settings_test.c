@@ -173,7 +173,7 @@ int main(int argc, char **argv)
     CHECK(provider->package_get(provider->ctx, 0, &package));
     CHECK(!strcmp(feature.package_id, package.id));
     CHECK(FindFeature(provider, "orbit", &feature));
-    CHECK(!strcmp(feature.id, "orbit") && feature.enabled && feature.option_count == 3);
+    CHECK(!strcmp(feature.id, "orbit") && feature.enabled && feature.option_count == 4);
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
     CHECK(KdcOrbitEnabled());
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "orbit", 0));

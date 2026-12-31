@@ -28,12 +28,22 @@ static uint32_t Over(uint32_t under, uint32_t color, unsigned alpha)
     return 0xff000000u | (rb & 0xff00ff) | (g & 0x00ff00);
 }
 
-static void Blend(uint32_t *pixel, uint32_t color, float coverage)
+/* The same on premultiplied pixels, whose alpha counts too. */
+static uint32_t OverLayer(uint32_t under, uint32_t color, unsigned alpha)
+{
+    if (alpha >= 256) return color | 0xff000000u;
+    const unsigned keep = 256 - alpha;
+    const uint32_t rb = ((under & 0xff00ff) * keep + (color & 0xff00ff) * alpha) >> 8 & 0xff00ff;
+    const uint32_t ag = ((under >> 8 & 0xff00ff) * keep + ((color >> 8 & 0xff) | 0xff0000) * alpha) & 0xff00ff00;
+    return rb | ag;
+}
+
+static void Blend(const KdcCanvas *c, uint32_t *pixel, uint32_t color, float coverage)
 {
     if (coverage <= 0) return;
     unsigned a = color >> 24;
     a = (unsigned)((float)(a + (a >> 7)) * (coverage > 1 ? 1 : coverage) + 0.5f);
-    if (a) *pixel = Over(*pixel, color, a);
+    if (a) *pixel = c->layer ? OverLayer(*pixel, color, a) : Over(*pixel, color, a);
 }
 
 typedef struct { int x0, x1, y0, y1; } Bounds;
@@ -84,7 +94,7 @@ void KdcCanvasRect(KdcCanvas *c, float x, float y, float w, float h, float radiu
             float cover = straight && lx > x + 1 && lx < x + w - 1 ? 1 :
                 Clamp01(0.5f - RoundedDistance(lx, ly, x + w * 0.5f, y + h * 0.5f,
                                                w * 0.5f, h * 0.5f, r));
-            Blend(&row[px], color, cover);
+            Blend(c, &row[px], color, cover);
         }
     }
 }
@@ -107,7 +117,7 @@ void KdcCanvasFrame(KdcCanvas *c, float x, float y, float w, float h, float radi
                 if (skip > px) { px = skip; continue; }
             }
             float d = RoundedDistance(lx, ly, x + w * 0.5f, y + h * 0.5f, w * 0.5f, h * 0.5f, r);
-            Blend(&row[px], color, Clamp01(0.5f - d) * Clamp01(d + thickness + 0.5f));
+            Blend(c, &row[px], color, Clamp01(0.5f - d) * Clamp01(d + thickness + 0.5f));
         }
     }
 }
@@ -123,7 +133,7 @@ void KdcCanvasShadow(KdcCanvas *c, float x, float y, float w, float h, float rad
             float d = RoundedDistance(((float)px + 0.5f) * c->aspect, (float)py + 0.5f,
                                       x + w * 0.5f, y + h * 0.5f, w * 0.5f, h * 0.5f, r);
             float t = Clamp01(0.5f - d / (2 * blur));
-            Blend(&row[px], color, t * t * (3 - 2 * t));
+            Blend(c, &row[px], color, t * t * (3 - 2 * t));
         }
     }
 }
@@ -142,7 +152,7 @@ void KdcCanvasLine(KdcCanvas *c, float x0, float y0, float x1, float y1,
             float t = length > 0 ? Clamp01((lx * dx + ly * dy) / length) : 0;
             float ex = lx - t * dx, ey = ly - t * dy, d2 = ex * ex + ey * ey;
             if (d2 > (half + 1) * (half + 1)) continue;
-            Blend(&row[px], color, Clamp01(half + 0.5f - sqrtf(d2)));
+            Blend(c, &row[px], color, Clamp01(half + 0.5f - sqrtf(d2)));
         }
     }
 }
@@ -163,7 +173,7 @@ void KdcCanvasArc(KdcCanvas *c, float x, float y, float radius, float a0, float 
             if (d > half + 1 && d < radius - half - 1) continue;
             if (fabsf(remainderf(atan2f(ly - y, lx - x) - mid, 6.2831853f)) > reach)
                 d = fminf(hypotf(lx - ex0, ly - ey0), hypotf(lx - ex1, ly - ey1));
-            Blend(&row[px], color, Clamp01(half + 0.5f - d));
+            Blend(c, &row[px], color, Clamp01(half + 0.5f - d));
         }
     }
 }
@@ -192,7 +202,7 @@ void KdcCanvasTriangle(KdcCanvas *c, float x0, float y0, float x1, float y1,
         for (int px = b.x0; px < b.x1; ++px) {
             float lx = ((float)px + 0.5f) * c->aspect, ly = (float)py + 0.5f, d = 1;
             for (int i = 0; i < 3; ++i) d = fminf(d, nx[i] * lx + ny[i] * ly + nd[i] + 0.5f);
-            Blend(&row[px], color, Clamp01(d));
+            Blend(c, &row[px], color, Clamp01(d));
         }
     }
 }
@@ -288,7 +298,12 @@ void KdcCanvasImage(KdcCanvas *c, const KdcImage *image, float x, float y,
             uint32_t hi = ((under >> 8 & 0xff) * keep >> 8) + (ag & 0xff);
             if ((lo & 0x1ff) > 255) lo = (lo & 0xffff0000u) | 255;
             if ((lo >> 16) > 255) lo = (lo & 0xffff) | 0xff0000;
-            row[px] = 0xff000000u | lo | (hi > 255 ? 255 : hi) << 8;
+            uint32_t alpha_out = 255;
+            if (c->layer) {
+                alpha_out = ((under >> 24) * keep >> 8) + a;
+                if (alpha_out > 255) alpha_out = 255;
+            }
+            row[px] = alpha_out << 24 | lo | (hi > 255 ? 255 : hi) << 8;
         }
     }
 }
@@ -331,7 +346,7 @@ void KdcCanvasText(KdcCanvas *c, float x, float y, float size, const char *text,
                     float a = field[y0 * w + x0], p = field[y0 * w + x1];
                     float q = field[y1 * w + x0], r = field[y1 * w + x1];
                     float value = (a + (p - a) * fx) * (1 - fy) + (q + (r - q) * fx) * fy;
-                    Blend(&row[px], color, Clamp01((value - 128) * distance + 0.5f));
+                    Blend(c, &row[px], color, Clamp01((value - 128) * distance + 0.5f));
                 }
             }
         }

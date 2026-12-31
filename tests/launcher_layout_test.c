@@ -30,10 +30,12 @@ static const char your_files[] = "Requires your files";
 
 static const struct { const char *id, *group; } expected[] = {
     {"widescreen", display},
+    {"hud-style", display},
     {"orbit", display},
     {"high-refresh", display},
     {"hd_textures", display},
     {"trajectory-ribbon", display},
+    {"hole-flyover", display},
     {"screen-shake", display},
     {"lighting", "Course look"},
     {"contact-shadows", "Course look"},

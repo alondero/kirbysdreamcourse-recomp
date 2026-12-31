@@ -65,6 +65,7 @@
 #include "regional_scenes.h"
 #include "netplay.h"
 #include "widescreen.h"
+#include "window_host.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -320,12 +321,15 @@ static void Shutdown(void)
     KdcGameAudioShutdown();
 }
 
+static void ApplySettings(void);
+
 static void OnRomLoaded(const uint8_t *rom, size_t size)
 {
 #if defined(__linux__) && !defined(__ANDROID__)
     /* SDL video is initialized and the host is about to create its game window. */
     SDL_AddEventWatch(SetLinuxWindowIcon, NULL);
 #endif
+    KdcWindowOnChange(ApplySettings);
     if (KdcActiveRegion() == KDC_ROM_JAPAN) {
         RtlSetSaveRoot("saves/japan");
         RtlSetQuickSaveRoot(NULL);
@@ -346,8 +350,29 @@ static void OnRomLoaded(const uint8_t *rom, size_t size)
 static int OrbitGpuEnabled(void);
 #endif
 
+/* What the settings say about the picture: each frame, and when the menu changes one while the
+ * game is frozen. */
+static void ApplySettings(void)
+{
+    KdcOrbitConfigure(KdcHighRefreshEnabled(), KdcOrbitEnabled());
+    const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
+    KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
+    KdcGameHapticsConfigure();
+    bool depth = false;
+#ifndef __ANDROID__
+    depth = g_config.output_method == kOutputMethod_OpenGL && KdcHdScale() > 1 && OrbitGpuEnabled() &&
+            snesrecomp_opengl_shader_uses_depth();
+#endif
+    KdcGameEffectsConfigure(depth);
+    KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
+    const bool orbit = KdcOrbitEnabled();
+    KdcOrbitConfigureCamera(orbit ? KdcOrbitFieldOfView(KdcSettingsCurrent()->camera_perspective) : 0,
+                            orbit && KdcSettingsCurrent()->camera_shot);
+}
+
 static void BeforePresentationFrame(void)
 {
+    if (snesrecomp_host_frame_is_live()) KdcWindowFrame();
     if (!KdcUseUsEnhancements()) return;
     if (!snesrecomp_host_frame_is_live()) return;
     KdcEditorPointerSample();
@@ -364,21 +389,9 @@ static void BeforePresentationFrame(void)
         direct_controls = direct;
     }
 #endif
-    KdcOrbitConfigure(KdcHighRefreshEnabled(), KdcOrbitEnabled());
+    ApplySettings();
     const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
-    KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
-    KdcGameHapticsConfigure();
-    bool depth = false;
-#ifndef __ANDROID__
-    depth = g_config.output_method == kOutputMethod_OpenGL && KdcHdScale() > 1 && OrbitGpuEnabled() &&
-            snesrecomp_opengl_shader_uses_depth();
-#endif
-    KdcGameEffectsConfigure(depth);
-    KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
-    const bool orbit = KdcOrbitEnabled();
-    KdcOrbitConfigureCamera(orbit ? KdcOrbitFieldOfView(KdcSettingsCurrent()->camera_perspective) : 0,
-                            orbit && KdcSettingsCurrent()->camera_shot);
-    if (orbit) KdcOrbitBeforeFrame(KdcSettingsCurrent()->right_stick == KDC_STICK_TILTS);
+    if (KdcOrbitEnabled()) KdcOrbitBeforeFrame(KdcSettingsCurrent()->right_stick == KDC_STICK_TILTS);
     else if (KdcHighRefreshEnabled() || ribbon || KdcSettingsCurrent()->screen_shake ||
              KdcAimInputCenters() || KdcGameEffectsAny())
         KdcOrbitInput(0, 0, false);
@@ -615,6 +628,11 @@ static const SnesDesktopHostGame kGameHost = {
     .draw_gpu_hd        = DrawGpuHd,
     .draw_gpu_hd_frame  = DrawGpuHdFrame,
 #endif
+    .draw_window        = KdcWindowDraw,
+    .window_event       = KdcWindowEvent,
+    .open_menu          = KdcWindowOpenMenu,
+    .screen_open        = KdcWindowScreenOpen,
+    .screen_tick        = KdcWindowScreenTick,
     /* Match SNES sprite evaluation by default; users may override this in
      * their existing config.ini. Other values mirror the framework template. */
     .default_config_ini =

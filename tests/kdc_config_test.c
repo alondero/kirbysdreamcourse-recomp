@@ -130,7 +130,9 @@ static int Launcher(const char *rom, const char *hash)
             CHECK(mods->feature_enable(mods->ctx, package, feature.id, feature.enabled));
             CHECK(!strcmp(PresetShown(mods), presets[p]));
             for (int o = 0; !own && mods->feature_option_get(mods->ctx, package, feature.id, o, &option); ++o) {
-                if (!strcmp(option.id, "key")) continue; /* a key is the player's own */
+                /* These are the player's own. */
+                if (!strcmp(option.id, "key") || !strcmp(option.id, "menu-key") ||
+                    !strcmp(option.id, "scale") || !strcmp(option.id, "sensitivity")) continue;
                 CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", presets[p]));
                 CHECK(!ChangeOption(mods, feature.id, &option));
                 if (strcmp(PresetShown(mods), "custom")) {
@@ -153,7 +155,7 @@ static int Launcher(const char *rom, const char *hash)
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "modern"));
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "custom"));
     RecompLauncherCModFeature feature;
-    CHECK(mods->feature_get(mods->ctx, 3, &feature) && !strcmp(feature.id, "hd_textures") && feature.enabled);
+    CHECK(mods->feature_get(mods->ctx, 4, &feature) && !strcmp(feature.id, "hd_textures") && feature.enabled);
 
     /* Play saves the choice. */
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "modern"));
