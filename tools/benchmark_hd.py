@@ -213,6 +213,8 @@ def main():
     parser.add_argument('--preset', choices=('classic', 'modern'), help='Play with a settings preset')
     parser.add_argument('--set', action='append', default=[], metavar='KEY=VALUE',
                         help='A line of kdc-settings.ini, e.g. lighting=rich; not with --preset or --ribbon')
+    parser.add_argument('--celebrate', action='store_true',
+                        help='Repeat the particles of a hole in one every second')
     parser.add_argument('--gpu-time', action='store_true',
                         help='With --gpu-orbit: also report orbit-gpu, the GPU\'s own time for each course')
     parser.add_argument('--orbit-profile', action='store_true',
@@ -242,6 +244,8 @@ def main():
         parser.error('--gpu-hd and --gpu-orbit require --backend opengl')
     if args.shader and args.backend != 'opengl':
         parser.error('--shader requires --backend opengl')
+    if args.celebrate and 'particles=on' not in args.set:
+        parser.error('--celebrate requires --set particles=on')
     if args.gpu_time and not args.gpu_orbit:
         parser.error('--gpu-time requires --gpu-orbit')
     if args.set and (args.preset or args.ribbon):
@@ -319,6 +323,8 @@ def main():
                 (case / 'kdc-settings.ini').write_text(
                     '\n'.join(['version = 1', f'hd_textures = {"on" if hd else "off"}',
                                *(line.replace('=', ' = ', 1) for line in args.set)]) + '\n')
+            if args.celebrate:
+                env['KDC_PARTICLE_CELEBRATE'] = '1'
             if args.threads is not None:
                 env['KDC_THREADS'] = str(args.threads)
             if args.ribbon:

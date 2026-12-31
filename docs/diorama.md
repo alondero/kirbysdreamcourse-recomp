@@ -91,6 +91,8 @@ software renderer is far over every budget. Use `--hole normal:2:2` for a course
 python tools/benchmark_diorama.py --executable local/guarded-build/KirbyDreamCourseRecomp.exe
 ```
 
-The cost of a course is the CPU's time for composing it plus the GPU's own time, which
-`KDC_ORBIT_GL_TIME=file` writes in nanoseconds, one line a course, from timer queries. A display
-shader runs after the course: its CPU time is in `upload-present`, its GPU time is not measured.
+An effect costs the GPU's own time for a course, which `KDC_ORBIT_GL_TIME=file` writes in
+nanoseconds, one line a course, from timer queries. The CPU's part of the sky and
+particles is about 0.02 ms, and 0.08 ms with 300 particles. The scenario itself draws few particles, so one case repeats those of a hole in
+one every second (`KDC_PARTICLE_CELEBRATE=1`). A display shader runs after the course: its CPU
+time is in `upload-present`, and its GPU time counts only in the comparison of whole frames.

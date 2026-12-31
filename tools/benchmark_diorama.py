@@ -1,8 +1,9 @@
 """What light, sky and display shaders add to a frame: the budgets of issues #247, #248 and #250.
 
-Runs the orbit scenario of benchmark_hd.py with one group of settings after another, in turns. The
-cost of a course is the CPU's time for composing it plus the GPU's own time from timer queries. A
-round compares its cases with its own plain course, and the median of the rounds counts.
+Runs the orbit scenario of benchmark_hd.py with one group of settings after another, in turns. An
+effect costs the GPU's own time from timer queries: its CPU time drowns in what a driver
+moves between composing and presenting (docs/diorama.md has what was measured apart). The CPU
+fallback is compared by whole frames. Cases are compared within a round; the median round counts.
 """
 import argparse
 import json
@@ -14,9 +15,10 @@ import sys
 PLAIN = ('orbit_camera=on', 'camera_perspective=25', 'trajectory_ribbon=on')
 LIGHT = ('lighting=rich', 'contact_shadows=on')
 SKY = ('sky_360=on', 'particles=on')
-CASES = {'plain': (PLAIN, True, False), 'light': (PLAIN + LIGHT, True, False),
-         'sky': (PLAIN + SKY, True, False), 'shader': (PLAIN, True, True),
-         'cpu-shader': (PLAIN, False, True)}
+GPU = ('--gpu-orbit', '--gpu-time')
+CASES = {'plain': (PLAIN, GPU, False), 'light': (PLAIN + LIGHT, GPU, False),
+         'sky': (PLAIN + SKY, GPU, False), 'celebrate': (PLAIN + SKY, (*GPU, '--celebrate'), False),
+         'shader': (PLAIN, GPU, True), 'cpu-shader': (PLAIN, (), True)}
 PRESENT = 'upload-present'
 
 
@@ -24,14 +26,8 @@ def stage(name):
     return lambda run: run['mean_ms'][name]
 
 
-def course(run):
-    """CPU and GPU added up: at most this much, because the two work side by side."""
-    return run['mean_ms']['compose'] + run['mean_ms']['orbit-gpu']
-
-
-def renderer(run):
-    """All of the renderer; the CPU's course has no GPU time."""
-    return run['mean_ms']['renderer-total'] + run['mean_ms'].get('orbit-gpu', 0)
+def frame(run):
+    return run['distributions']['interval_ms']['mean']
 
 
 def added(runs, case, against, cost):
@@ -41,11 +37,13 @@ def added(runs, case, against, cost):
 def budgets(runs):
     """(what, milliseconds in each round, limit) for each budget."""
     return [
-        ('#248 light and contact shadows add', added(runs, 'light', 'plain', course), 1.0),
-        ('#250 sky and particles add', added(runs, 'sky', 'plain', course), 0.5),
+        ('#248 light and contact shadows add', added(runs, 'light', 'plain', stage('orbit-gpu')), 1.0),
+        ('#250 the sky adds', added(runs, 'sky', 'plain', stage('orbit-gpu')), 0.5),
+        ('#250 the sky and a hole in one\'s particles add',
+         added(runs, 'celebrate', 'plain', stage('orbit-gpu')), 0.5),
         ('#247 presenting with a shader takes', [stage(PRESENT)(run) for run in runs['shader']], 0.5),
-        ("#247 with a shader, the GPU's renderer adds to the CPU's",
-         added(runs, 'shader', 'cpu-shader', renderer), 0.0),
+        ('#247 a frame with a shader, compared with the CPU fallback, takes',
+         added(runs, 'shader', 'cpu-shader', frame), 0.0),
     ]
 
 
@@ -67,13 +65,11 @@ def main():
     # The first round only warms up drivers and caches.
     for iteration in range(args.repeat + 1):
         for case in list(CASES)[::-1 if iteration % 2 else 1]:
-            settings, gpu, shader = CASES[case]
+            settings, options, shader = CASES[case]
             command = [sys.executable, str(Path(__file__).with_name('benchmark_hd.py')),
                        '--executable', str(args.executable), '--scenario', 'orbit', '--backend', 'opengl',
                        '--display', '--hd', '1', '--repeat', '1', '--no-captures', '--profile-start', '550',
-                       '--frames', str(args.frames), '--hole', args.hole, '--window-size', args.window_size, '--gpu-hd']
-            if gpu:
-                command += ['--gpu-orbit', '--gpu-time']
+                       '--frames', str(args.frames), '--hole', args.hole, '--window-size', args.window_size, '--gpu-hd', *options]
             if shader:
                 command += ['--shader', args.shader]
             if args.rom:
@@ -91,7 +87,7 @@ def main():
         costs = ', '.join(f'{name} {statistics.median(map(stage(name), results)):.3f}'
                           for name in ('compose', 'orbit-gpu', PRESENT, 'renderer-total')
                           if name in results[0]['mean_ms'])
-        print(f'{case:10} {costs} ms')
+        print(f'{case:10} {costs}, frame {statistics.median(map(frame, results)):.3f} ms')
     failed = False
     for what, rounds, limit in budgets(runs):
         cost = statistics.median(rounds)

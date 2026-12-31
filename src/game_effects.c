@@ -218,6 +218,10 @@ void KdcGameEffectsConfigure(bool depth)
 
 void KdcGameEffectsFrameEnd(void)
 {
+    /* For tools/benchmark_hd.py --celebrate: the largest burst of the game, once a second. */
+    static int celebrate = -1;
+    if (celebrate < 0) celebrate = getenv("KDC_PARTICLE_CELEBRATE") != NULL;
+    if (celebrate && snes_frame_counter % 60 == 0) Happened(KDC_HAPTIC_HOLE_IN_ONE, 0, 1);
     if (enabled && waiting) {
         double at[3];
         KdcGameBall(launch_seat, at);
