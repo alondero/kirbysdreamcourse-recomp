@@ -121,11 +121,12 @@ static void ToyTiltShift(GlslShader *shader)
     fprintf(stderr, "tilt: focus %.3f, far %.3f, near %.3f, interface %.3f\n", focus, far, near, panel);
     CHECK(focus > 0.95 && panel > 0.95 && far < 0.5 && near < 0.5);
     for (int y = 402; y < 438; ++y) for (int x = 82; x < 598; ++x) CHECK(fabs(Out(x, y) - In(x, y)) < 1);
-    /* Without a depth a band across the middle is sharp. */
+    /* Without a depth nothing says what is the interface: all of it stays sharp. */
     Run(shader, false);
     const double band = RATIO(200, m - 16, 480, m + 16), top = RATIO(200, 0, 480, 32);
-    fprintf(stderr, "tilt without depth: middle %.3f, top %.3f\n", band, top);
-    CHECK(band > 0.95 && top < 0.5);
+    const double bottom = RATIO(200, HEIGHT - 32, 480, HEIGHT);
+    fprintf(stderr, "tilt without depth: middle %.3f, top %.3f, bottom %.3f\n", band, top, bottom);
+    CHECK(band > 0.95 && top > 0.9 && bottom > 0.9);         /* the corners are darker */
 }
 
 int main(int argc, char **argv)

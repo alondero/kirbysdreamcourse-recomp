@@ -145,7 +145,7 @@
    // vertex shader
    const GLchar *vs_code = "#version 330 core\n" CODE(
    layout(location = 0) in vec3 aPos;
-@@ -380,6 +388,68 @@
+@@ -380,6 +388,70 @@
    glGetTexImage(GL_TEXTURE_2D, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
  }
  
@@ -175,6 +175,8 @@
 +    glClearBufferfv(GL_COLOR, 0, kInterface);
 +    glDisable(GL_SCISSOR_TEST);
 +  }
++  /* The preset samples it next. */
++  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
 +  glBindFramebuffer(GL_FRAMEBUFFER, previous);
 +}
 +
@@ -214,7 +216,7 @@
  static void OpenGLRenderer_Present(GlTextureWithSize *frame) {
    int drawable_width, drawable_height;
  
-@@ -409,9 +479,17 @@
+@@ -409,9 +481,17 @@
      glBindVertexArray(g_VAO);
      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
    } else {
@@ -232,7 +234,7 @@
  
    if (g_want_screenshot) {
      g_want_screenshot = false;
-@@ -444,7 +522,35 @@
+@@ -444,7 +524,36 @@
  void snesrecomp_opengl_present_external(unsigned texture) {
    GlTextureWithSize frame = {.gl_texture = texture, .width = g_draw_width,
                               .height = g_draw_height};
@@ -255,6 +257,7 @@
 +      glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, g_draw_width, g_draw_height);
 +    else
 +      glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 0, 0, g_draw_width, g_draw_height, 0);
++    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
 +    glBindFramebuffer(GL_READ_FRAMEBUFFER, previous);
 +    g_texture.width = g_draw_width;
 +    g_texture.height = g_draw_height;

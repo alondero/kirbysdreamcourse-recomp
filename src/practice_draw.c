@@ -1,6 +1,7 @@
 /* Decode the typeface from the user's live title-menu VRAM. No extracted
  * artwork ships with this panel; its geometry is drawn by the host. */
 #include "practice.h"
+#include "draw_blend.h"
 #include "replay.h"
 #include "launcher_settings.h"
 #include "hole_editor.h"
@@ -63,32 +64,6 @@ static void RoundedBox(Canvas *c, int x, int y, int w, int h, uint32_t color)
     }
 }
 
-static unsigned Div255(unsigned v)
-{
-    v += 128u;
-    return (v + (v >> 8)) >> 8;
-}
-
-static uint32_t Blend(uint32_t background, uint32_t ink)
-{
-    const unsigned a = ink >> 24;
-    if (a == 255u) return ink;
-    if (!a) return background;
-    const unsigned under = background >> 24;
-    if (under != 255u) {                   /* a layer that is laid over the picture later */
-        const unsigned left = Div255(under * (255u - a)), sum = a + left;
-        uint32_t out = sum << 24;
-        for (unsigned shift = 0; shift < 24; shift += 8)
-            out |= (((ink >> shift & 255u) * a + (background >> shift & 255u) * left) / sum) << shift;
-        return out;
-    }
-    const unsigned inv = 255u - a;
-    const unsigned r = Div255(((ink >> 16) & 255u) * a + ((background >> 16) & 255u) * inv);
-    const unsigned g = Div255(((ink >> 8) & 255u) * a + ((background >> 8) & 255u) * inv);
-    const unsigned b = Div255((ink & 255u) * a + (background & 255u) * inv);
-    return 0xff000000u | (r << 16) | (g << 8) | b;
-}
-
 static void BlitArt(Canvas *c, int x, int y, const uint32_t pixels[1024])
 {
     x=(c->left+x)*4;
@@ -97,7 +72,7 @@ static void BlitArt(Canvas *c, int x, int y, const uint32_t pixels[1024])
         if (y+j<0 || y+j>=c->height) continue;
         uint32_t *row=c->pixels+(size_t)(y+j)*c->stride;
         for (int i=0;i<32;++i) if (x+i>=0 && x+i<c->stride)
-            row[x+i]=Blend(row[x+i],pixels[j*32+i]);
+            row[x+i]=KdcBlend(row[x+i],pixels[j*32+i]);
     }
 }
 

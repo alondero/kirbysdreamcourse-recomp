@@ -51,7 +51,7 @@ void KdcParticlesReset(void)
 
 void KdcParticlesEmit(const KdcBurst *burst)
 {
-    if ((unsigned)burst->kind >= KDC_PARTICLE_KINDS || !burst->life || !burst->color_count ||
+    if ((unsigned)burst->kind >= KDC_PARTICLE_KINDS || !burst->life || !burst->colors || !burst->color_count ||
         !(burst->size > 0) || !isfinite(burst->x + burst->y + burst->z)) return;
     if (!noise) noise = 0x4b44432d;
     used = true;

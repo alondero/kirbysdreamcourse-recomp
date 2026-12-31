@@ -61,7 +61,7 @@ static const char kOrbitLightFragment[] = KDC_GLSL(
             /* The nearest that the ray comes to an upright capsule. */
             vec3 u = from - casters[i].xyz * metric;
             float along = dot(sun, u);
-            float h = clamp((u.z - sun.z * along) / (1.0 - sun.z * sun.z), 0.0, casterHeights[i]);
+            float h = clamp((u.z - sun.z * along) / max(1.0 - sun.z * sun.z, 1e-4), 0.0, casterHeights[i]);
             float t = sun.z * h - along;
             if (t <= 0.0) continue;
             float away = length(u + sun * t - vec3(0.0, 0.0, h));
@@ -146,9 +146,9 @@ static const char kOrbitLightFragment[] = KDC_GLSL(
             }
             /* The sun is given a height at which the original view looks into its reflection. */
             vec3 lamp = normalize(vec3(-view.xy, view.z) + (material == WATER ? 0.42 : 0.12) * sun);
-            float shine = pow(max(dot(bent, normalize(lamp + view)), 0.0), tight);
+            float shine = pow(clamp(dot(bent, normalize(lamp + view)), 1e-4, 1.0), tight);
             shine = smoothstep(glint, 1.0, shine) * strength;
-            float rim = pow(1.0 - max(dot(bent, view), 0.0), 3.0) * 0.30 * sheen;
+            float rim = pow(clamp(1.0 - dot(bent, view), 0.0, 1.0), 3.0) * 0.30 * sheen;
             lit += (1.0 - lit) * (shine * (0.35 + 0.65 * seen) + rim * skyColor / max(skyColor.b, 0.01)) * contrast;
         }
         color = vec4(clamp(lit, 0.0, 1.0), 1.0);

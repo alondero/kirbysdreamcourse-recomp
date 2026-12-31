@@ -4,6 +4,7 @@
 #include "replay_draw.h"
 
 #include "course_geometry.h"
+#include "draw_blend.h"
 #include "course_orbit.h"
 #include "course_view.h"
 #include "game_effects.h"
@@ -59,32 +60,6 @@ enum {
 #define COL_BAR     0xFF14122Au
 #define COL_GHOST   0x9080E0FFu
 
-static unsigned Div255(unsigned v)
-{
-    v += 128u;
-    return (v + (v >> 8)) >> 8;
-}
-
-static uint32_t Blend(uint32_t background, uint32_t ink)
-{
-    const unsigned a = ink >> 24;
-    if (a == 255u) return ink;
-    if (!a) return background;
-    const unsigned under = background >> 24;
-    if (under != 255u) {                   /* a layer that is laid over the picture later */
-        const unsigned left = Div255(under * (255u - a)), sum = a + left;
-        uint32_t out = sum << 24;
-        for (unsigned shift = 0; shift < 24; shift += 8)
-            out |= (((ink >> shift & 255u) * a + (background >> shift & 255u) * left) / sum) << shift;
-        return out;
-    }
-    const unsigned inv = 255u - a;
-    const unsigned r = Div255(((ink >> 16) & 255u) * a + ((background >> 16) & 255u) * inv);
-    const unsigned g = Div255(((ink >> 8) & 255u) * a + ((background >> 8) & 255u) * inv);
-    const unsigned b = Div255((ink & 255u) * a + (background & 255u) * inv);
-    return 0xff000000u | r << 16 | g << 8 | b;
-}
-
 typedef struct {
     uint32_t *pixels;
     int stride, height, left, scale, width;
@@ -133,7 +108,7 @@ static void BlendPixel(Canvas *c, int x, int y, uint32_t ink)
     if (y < 0 || y >= c->height) return;
     if (x < 0 || x >= c->stride) return;
     uint32_t *row = c->pixels + (size_t)y * (size_t)c->stride;
-    row[x] = Blend(row[x], ink);
+    row[x] = KdcBlend(row[x], ink);
 }
 
 static void BlendDisc(Canvas *c, int cx, int cy, int r, uint32_t ink)

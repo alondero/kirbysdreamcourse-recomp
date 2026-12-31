@@ -53,7 +53,7 @@ Every pass may read the depth of the course, too. All of these uniforms are opti
 | Uniform | Meaning |
 | --- | --- |
 | `sampler2D DepthTexture` | One number per pixel, in the picture's rows. Larger is nearer. Below -1e30 is the sky; above 1e30 is the interface, which has no distance |
-| `int HasDepth` | 0 when the picture has no depth, as in software HD |
+| `int HasDepth` | 0 when the picture has no depth, as in software HD. **Toy Tilt Shift** then keeps everything in focus, because it cannot tell the interface from the course |
 | `float FocusDepth` | The depth of the player's ball |
 | `float DepthScale` | Times a difference of depths: 1 is half a picture's height of level ground in the original view |
 

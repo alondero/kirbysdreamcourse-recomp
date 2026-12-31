@@ -1,6 +1,6 @@
 #include "gpu_overlay.h"
 
-#include "gl_core_3_1.h"
+#include "gl_state.h"
 #include "hd_gpu.h"
 
 #include <stdbool.h>
@@ -22,6 +22,7 @@ static GLuint program, framebuffer, vao, picture;
 static GLint origin;
 static int held_width, held_height;
 static uint64_t held;
+static const uint32_t *held_from;       /* the corner of the picture that it was */
 static bool failed;
 
 static bool Init(void)
@@ -69,15 +70,14 @@ int KdcGpuOverlay(unsigned texture, unsigned depth, int frame_width, int frame_h
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, first);
         held_width = w;
         held_height = h;
-    } else if (!revision || revision != held) {
+    } else if (!revision || revision != held || first != held_from) {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, first);
     }
     held = revision;
+    held_from = first;
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 
-    GLint previous_vao;
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previous_vao);
-    const GLboolean dither = glIsEnabled(GL_DITHER), blend = glIsEnabled(GL_BLEND);
+    const KdcGlState before = KdcGlSave();
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, depth, 0);
@@ -94,11 +94,7 @@ int KdcGpuOverlay(unsigned texture, unsigned depth, int frame_width, int frame_h
     glUniform2i(origin, x, y);
     glBindVertexArray(vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
-    glUseProgram(0);
-    glBindVertexArray((GLuint)previous_vao);
-    if (dither) glEnable(GL_DITHER);
-    if (blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    KdcGlRestore(&before);
     glBindTexture(GL_TEXTURE_2D, texture);
     return glGetError() == GL_NO_ERROR;
 }
@@ -106,11 +102,12 @@ int KdcGpuOverlay(unsigned texture, unsigned depth, int frame_width, int frame_h
 int KdcGpuRead(unsigned texture, int width, int height, uint32_t *pixels)
 {
     if (!texture || !Init()) return 0;
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
-    glReadBuffer(GL_COLOR_ATTACHMENT0);
-    glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    GLint previous;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+    KdcGlReadPixels(0, width, height, pixels);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)previous);
     return glGetError() == GL_NO_ERROR;
 }

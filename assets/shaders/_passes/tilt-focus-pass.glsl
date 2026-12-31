@@ -32,9 +32,9 @@ void main() {
         float away = depth < -1.0e30 ? -4.0 : (depth - FocusDepth) * DepthScale;
         blur = sign(away) * smoothstep(0.26, 1.30, abs(away));
     } else {
-        /* Without depth: a sharp band across the middle, as a tilted lens makes. */
-        float away = vTexCoord.y * 2.0 - 1.0;
-        blur = sign(away) * smoothstep(0.42, 1.05, abs(away));
+        /* Without depth there is no telling the course from the interface: all is sharp. */
+        FragColor = vec4(c, 0.0);
+        return;
     }
     FragColor = vec4(c, 0.1 + 0.9 * (0.5 + 0.5 * blur));
 }

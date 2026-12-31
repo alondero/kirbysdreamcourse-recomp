@@ -383,6 +383,108 @@ static void Particles(void)
     }
 }
 
+static float FloatAt(unsigned texture, int x, int y)
+{
+    unsigned fbo;
+    float value;
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    glReadPixels(x, y, 1, 1, GL_RED, GL_FLOAT, &value);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+    return value;
+}
+
+/* The depth that a display shader reads: right after the light has read it too, and only when it
+ * was asked for and the picture was made. */
+static void Depth(void)
+{
+    View(0.3, 30 * KDC_CAMERA_PI / 180);
+    Course();
+    for (int mode = KDC_LIGHT_OFF; mode <= KDC_LIGHT_RICH; ++mode) {
+        Prepare(mode, mode != KDC_LIGHT_OFF);
+        Compose(other);
+        CHECK(!KdcOrbitGlDepth());
+        scene.want_depth = true;
+        Compose(picture);
+        CHECK(!memcmp(picture, other, sizeof(picture)));
+        const unsigned depth = KdcOrbitGlDepth();
+        CHECK(depth);
+        static const double spots[][3] = {{8, 6.5, 1}, {4.5, 10.5, 1}, {10, 10, 4}, {3, 14, 1}};
+        for (unsigned i = 0; i < 4; ++i) {
+            const KdcCameraPoint p = KdcCameraProject(&camera, spots[i][0], spots[i][1], spots[i][2], WIDTH, HEIGHT);
+            CHECK(fabs(FloatAt(depth, (int)p.x, (int)p.y) - p.depth) < 3);
+        }
+        CHECK(FloatAt(depth, 2, 2) < -1e30f);
+        /* A picture that fails leaves no old depth behind. */
+        scene.scale = 0;
+        CHECK(!KdcOrbitGlCompose(&scene) && !KdcOrbitGlDepth());
+    }
+}
+
+/* What the host's presenter set stays set. */
+static void State(void)
+{
+    View(0, 0);
+    Course();
+    Prepare(KDC_LIGHT_RICH, true);
+    CHECK(KdcOrbitGlBegin());
+    glViewport(3, 5, 70, 90);
+    glDepthMask(GL_FALSE);
+    glDepthFunc(GL_GREATER);
+    glEnable(GL_SCISSOR_TEST);
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_DST_ALPHA, GL_ONE);
+    CHECK(KdcOrbitGlCompose(&scene));
+    GLint view[4], func, blend[2], unit, fbo;
+    GLboolean mask;
+    glGetIntegerv(GL_VIEWPORT, view);
+    glGetIntegerv(GL_DEPTH_FUNC, &func);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &blend[0]);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend[1]);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &mask);
+    CHECK(view[0] == 3 && view[1] == 5 && view[2] == 70 && view[3] == 90 && !mask && func == GL_GREATER);
+    CHECK(blend[0] == GL_ONE && blend[1] == GL_DST_ALPHA && unit == GL_TEXTURE0 && !fbo);
+    CHECK(glIsEnabled(GL_SCISSOR_TEST) && glIsEnabled(GL_BLEND));
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+}
+
+/* Another grid with the same number is another grid. */
+static void Grids(void)
+{
+    static KdcCourseGrid second;
+    View(0, 0);
+    Course();
+    Prepare(KDC_LIGHT_RICH, true);
+    Compose(other);
+    second = grid;
+    for (unsigned y = 6; y < 8; ++y) for (unsigned i = 0; i < 5; ++i) second.cells[y * SIDE + 6][i] = 6;
+    second.top = 6;
+    scene.grid = &second;
+    Compose(picture);
+    CHECK(memcmp(picture, other, sizeof(picture)));
+}
+
+/* Every material is lit within reason: none turns black or white, or into no number at all. */
+static void Materials(void)
+{
+    View(0, 30 * KDC_CAMERA_PI / 180);
+    for (unsigned material = 0; material <= KDC_MATERIAL_CUP; ++material) {
+        Course();
+        for (unsigned y = 6; y < 9; ++y) for (unsigned x = 6; x < 9; ++x) Cell(x, y, 1, 1, 1, 1, (KdcMaterial)material);
+        Prepare(KDC_LIGHT_RICH, true);
+        Compose(picture);
+        const double luma = At(picture, 7.5, 7.5, 1);
+        fprintf(stderr, "material %u: %.1f\n", material, luma);
+        CHECK(luma > 90 && luma < 215);
+    }
+}
+
 int main(void)
 {
     OpenGlFixture(3, 3);
@@ -395,6 +497,10 @@ int main(void)
     Actor();
     Sky();
     Particles();
+    Depth();
+    State();
+    Grids();
+    Materials();
     CloseGlFixture();
     puts("diorama ok");
     return 0;

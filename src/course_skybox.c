@@ -36,7 +36,7 @@ void KdcSkyFromScenery(const uint8_t *texels, uint64_t revision, const uint32_t 
     Tone tones[32];
     double average[3] = {0}, total = 0;
     for (unsigned i = 0; i < 32; ++i) {
-        Unpack(i && texels ? colors[i] : backdrop, tones[i].rgb);
+        Unpack(i && texels && colors ? colors[i] : backdrop, tones[i].rgb);
         tones[i].light = Light(tones[i].rgb);
         tones[i].weight = texels ? counts[i] : i == 0;
         for (unsigned k = 0; k < 3; ++k) average[k] += tones[i].rgb[k] * tones[i].weight;
