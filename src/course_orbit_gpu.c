@@ -1434,17 +1434,46 @@ static unsigned Compose(const KdcOrbitGpuScene *scene)
     return glGetError() == GL_NO_ERROR ? texture[light ? kLitOutput : kColorOutput] : 0;
 }
 
+#ifndef GL_TIME_ELAPSED
+#define GL_TIME_ELAPSED 0x88BF      /* OpenGL 3.3, or ARB_timer_query */
+#endif
+
+/* For tools/benchmark_hd.py --gpu-time: the GPU's nanoseconds for each composed course, one a
+ * line, in KDC_ORBIT_GL_TIME. A result is read when its query is needed again, so that asking
+ * for it does not hold up the frame that is measured. Only for measuring: with a query open,
+ * Mesa's software renderer can return from glReadPixels before the picture is finished. */
+static bool TimeCourse(void)
+{
+    enum { kQueries = 8 };
+    static GLuint query[kQueries];
+    static unsigned next;
+    static FILE *file;
+    static bool asked;
+    if (!asked) {
+        const char *name = getenv("KDC_ORBIT_GL_TIME");
+        asked = true;
+        if (name && (file = fopen(name, "w"))) glGenQueries(kQueries, query);
+    }
+    if (!file) return false;
+    if (next >= kQueries) {
+        GLuint nanoseconds = 0;
+        glGetQueryObjectuiv(query[next % kQueries], GL_QUERY_RESULT, &nanoseconds);
+        fprintf(file, "%u\n", nanoseconds);
+        fflush(file);
+    }
+    glBeginQuery(GL_TIME_ELAPSED, query[next++ % kQueries]);
+    return true;
+}
+
 unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
 {
     wrote_depth = false;
     if (unavailable || !programs[kProgTerrain] || !scene || scene->scale < 1)
         return 0;
     const KdcGlState before = KdcGlSave();
+    const bool timed = TimeCourse();
     const unsigned made = Compose(scene);
-    /* For tools/benchmark_hd.py --gpu-finish: the GPU's work counts as this function's time. */
-    static int finish = -1;
-    if (finish < 0) finish = getenv("KDC_ORBIT_GL_FINISH") != NULL;
-    if (finish) glFinish();
+    if (timed) glEndQuery(GL_TIME_ELAPSED);
     KdcGlRestore(&before);
     glActiveTexture(GL_TEXTURE0);
     if (!made) return 0;

@@ -114,6 +114,14 @@ def paired_comparison(results):
     return comparison
 
 
+def orbit_gpu_ms(path, skip):
+    """The mean of KDC_ORBIT_GL_TIME after the first `skip` courses."""
+    samples = [int(line) / 1e6 for line in path.read_text().split()][skip:]
+    if not samples or not any(samples):
+        raise AssertionError(f'{path}: no GPU times; the driver may lack timer queries')
+    return statistics.fmean(samples)
+
+
 def frame_timings(path, orbit_entry=False):
     with path.open(newline='') as stream:
         rows = list(csv.DictReader(stream))
@@ -205,8 +213,8 @@ def main():
     parser.add_argument('--preset', choices=('classic', 'modern'), help='Play with a settings preset')
     parser.add_argument('--set', action='append', default=[], metavar='KEY=VALUE',
                         help='A line of kdc-settings.ini, e.g. lighting=rich; not with --preset or --ribbon')
-    parser.add_argument('--gpu-finish', action='store_true',
-                        help='Wait for the GPU after each composed course, so that its work is in the time')
+    parser.add_argument('--gpu-time', action='store_true',
+                        help='With --gpu-orbit: also report orbit-gpu, the GPU\'s own time for each course')
     parser.add_argument('--orbit-profile', action='store_true',
                         help='Diagnostic replay with KDC_ORBIT_PROFILE=1; keep separate from timings')
     parser.add_argument('--ribbon', action='store_true',
@@ -234,6 +242,8 @@ def main():
         parser.error('--gpu-hd and --gpu-orbit require --backend opengl')
     if args.shader and args.backend != 'opengl':
         parser.error('--shader requires --backend opengl')
+    if args.gpu_time and not args.gpu_orbit:
+        parser.error('--gpu-time requires --gpu-orbit')
     if args.set and (args.preset or args.ribbon):
         parser.error('--set replaces --preset and --ribbon')
     if any(not re.fullmatch(r'[a-z0-9_]+=[^\n]+', line) for line in args.set):
@@ -305,8 +315,6 @@ def main():
             env.update(RUNTIME_ENV)
             env['KDC_HD_GPU'] = str(int(args.gpu_hd and name == 'candidate'))
             env['KDC_ORBIT_GPU'] = str(int(args.gpu_orbit and name == 'candidate'))
-            if args.gpu_finish:
-                env['KDC_ORBIT_GL_FINISH'] = '1'
             if args.set:
                 (case / 'kdc-settings.ini').write_text(
                     '\n'.join(['version = 1', f'hd_textures = {"on" if hd else "off"}',
@@ -343,6 +351,8 @@ def main():
                 timed['KDC_COST_TRACE'] = str(case / 'cost.csv')
                 if args.backend == 'opengl':
                     timed['KDC_GPU_TRACE'] = str(case / 'gpu.csv')
+            if args.gpu_time and name == 'candidate':
+                timed['KDC_ORBIT_GL_TIME'] = str(case / 'orbit-gpu.txt')
             del timed['SNESRECOMP_SCREENSHOT'], timed['SNESRECOMP_SCREENSHOT_FRAME']
             if not args.no_captures and not warmup:
                 capture = dict(env, SNESRECOMP_RUN_FRAMES=str(capture_frames))
@@ -389,6 +399,9 @@ def main():
                 raise AssertionError(f'{case}: presentation trace is incomplete')
             stages['renderer-total'] = timing['distributions']['renderer_ms']['mean']
             stages.update(timing['orbit_entry'])
+            if args.gpu_time and name == 'candidate':
+                stages['orbit-gpu'] = orbit_gpu_ms(case / 'orbit-gpu.txt',
+                                                   max(0, args.profile_start - ORBIT_ENTRY_FRAME))
             renderer = re.search(r'^Renderer: (.+)$', log, re.MULTILINE)
             if not renderer:
                 renderer = re.search(r'renderer initialized: (.+)', log)

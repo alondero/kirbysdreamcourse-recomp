@@ -91,5 +91,6 @@ software renderer is far over every budget. Use `--hole normal:2:2` for a course
 python tools/benchmark_diorama.py --executable local/guarded-build/KirbyDreamCourseRecomp.exe
 ```
 
-It sets `KDC_ORBIT_GL_FINISH=1`, which makes each composed course wait for the GPU. Without that
-the times are the CPU's alone.
+The cost of a course is the CPU's time for composing it plus the GPU's own time, which
+`KDC_ORBIT_GL_TIME=file` writes in nanoseconds, one line a course, from timer queries. A display
+shader runs after the course: its CPU time is in `upload-present`, its GPU time is not measured.

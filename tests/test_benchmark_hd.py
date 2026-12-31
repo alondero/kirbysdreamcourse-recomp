@@ -20,6 +20,14 @@ class HdBenchmarkTest(unittest.TestCase):
         self.assertEqual(benchmark.run_order(builds, [0, 1], 1), forward[::-1])
         self.assertEqual(benchmark.run_order(builds, [0, 1], 2), forward)
 
+    def test_gpu_times_leave_out_the_way_into_the_orbit_view(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'gpu.txt'
+            path.write_text('90000000\n1000000\n3000000\n')
+            self.assertAlmostEqual(benchmark.orbit_gpu_ms(path, 1), 2)
+            path.write_text('0\n0\n')
+            self.assertRaises(AssertionError, benchmark.orbit_gpu_ms, path, 0)
+
     def test_summary_excludes_warmups_and_keeps_run_variation(self):
         results = [dict(warmup=warmup, build='candidate', hd=1, mean_ms={'compose': cost})
                    for warmup, cost in [(True, 100), (False, 2), (False, 4), (False, 6)]]
