@@ -27,6 +27,8 @@ extern int snes_frame_counter;
 
 static KdcHudSnapshot before, now;
 static bool hidden;
+static float shown_share = 1;           /* how much of it shows after it was hidden */
+static uint32_t drawn_at;
 static int widgets;
 static float last_power[2] = {-1, -1};
 static uint8_t map_material[KDC_HUD_MAP_CELLS];
@@ -120,9 +122,13 @@ static void Show(const KdcUi *ui)
     widgets = 0;
     const KdcSettings *settings = KdcSettingsCurrent();
     const bool shown = now.active && !hidden && settings->hud_style == KDC_HUD_MODERN && !KdcReplayBrowserOpen();
-    if (!shown) return;
+    const float passed = (float)(uint32_t)(ui->milliseconds - drawn_at) / 260;
+    drawn_at = ui->milliseconds;
+    shown_share = hidden ? 0 : fminf(1, shown_share + passed);
+    if (!shown || shown_share <= 0) return;
     static KdcHudSnapshot seen;
     KdcHudBetween(&before, &now, ui->alpha, &seen);
+    seen.opacity *= shown_share;
     char name[2][32];
     KdcHudStyle style;
     memset(&style, 0, sizeof(style));

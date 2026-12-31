@@ -19,6 +19,7 @@ typedef struct {
     const char *(*photo_why_not)(void);
     void (*replays)(void);
     const char *(*replays_why_not)(void);
+    void (*career)(void);
     void (*states)(void);
     void (*rewind)(void);
     void (*launcher)(void);

@@ -83,6 +83,9 @@ static KdcOrbitShake *shaking;
 static bool can_center, centered;
 static double centering;
 static KdcCourseEffects effects;
+static KdcOrbitDirector *director;
+static bool woken;                     /* the camera was at rest before the director */
+static double speed = 1, sun_turn;
 static unsigned effect_frame;
 static double focus_depth, focus_scale;
 
@@ -105,9 +108,27 @@ void KdcOrbitConfigureRibbon(bool enabled, KdcOrbitPrediction *predict)
 /* Something presents the course even with the camera at rest. */
 static bool AlwaysComposes(void)
 {
-    return high_refresh || ribbon || shaking || can_center || field_of_view > 0 || shot_camera ||
+    return director || high_refresh || ribbon || shaking || can_center || field_of_view > 0 || shot_camera ||
         effects.lighting || effects.contact_shadows || effects.sky || effects.particles ||
         effects.trail || effects.depth;
+}
+
+void KdcOrbitConfigureSpeed(double times) { speed = times; }
+void KdcOrbitTurnSun(double angle) { sun_turn = angle; }
+void KdcOrbitDirect(KdcOrbitDirector *direct)
+{
+    /* Back to rest, unless the player has turned the camera meanwhile. */
+    if (!direct && woken && camera.yaw == 0 && camera.tilt == 0 && camera.zoom == 1) KdcOrbitReset();
+    if (!direct) woken = false;
+    director = direct;
+}
+
+/* What the presented view has over the captured one. */
+static void Shake(KdcCourseCamera *view, double alpha);
+static void Present(KdcCourseCamera *view, int width, int height, double alpha)
+{
+    if (director) director(view, width, height, isfinite(alpha) && alpha < 1 ? fmax(0, alpha) - 1 : 0);
+    else Shake(view, alpha);
 }
 
 void KdcOrbitConfigureCamera(double fov, bool follow_shot)
@@ -348,8 +369,8 @@ void KdcOrbitDrag(double x, double y, int width, int height, int notches)
 {
     if (!(camera.zoom > 0) || (!x && !y && !notches)) return;
     rig.move = KDC_MOVE_NONE;              /* a hand on the camera takes over */
-    KdcCameraDrag(&camera, x, width, notches);
-    KdcCameraDragTilt(&camera, y, height);
+    KdcCameraDrag(&camera, x * speed, width, notches);
+    KdcCameraDragTilt(&camera, y * speed, height);
 }
 
 void KdcOrbitPinch(double ratio)
@@ -367,7 +388,7 @@ void KdcOrbitMove(KdcCameraMove move)
 void KdcOrbitTilt(int axis)
 {
     const double before = camera.tilt;
-    KdcCameraTilt(&camera, axis, 1.0 / 60.0988);
+    KdcCameraTilt(&camera, axis, speed / 60.0988);
     if (camera.tilt != before) rig.move = KDC_MOVE_NONE;
 }
 
@@ -448,7 +469,7 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
     const double seconds = 1.0 / 60.0988;
     bool was_active = camera.active;
     const KdcCourseCamera before = camera;
-    KdcCameraStep(&camera, horizontal, vertical, reset, seconds);
+    KdcCameraStep(&camera, horizontal, vertical, reset, seconds * speed);
     if (reset || camera.yaw != before.yaw || camera.zoom != before.zoom) rig.move = KDC_MOVE_NONE;
     if (KdcCameraRigStep(&rig, &camera, seconds)) KdcCameraReset(&camera);
     if (reset) current.valid = previous.valid = continuous = false;
@@ -2365,6 +2386,17 @@ static bool Ready(void)
         PPU_brightness(g_snes->ppu) == 15 && PPU_mosaicSize(g_snes->ppu) <= 1;
 }
 
+bool KdcOrbitWatch(unsigned frame, int width, int height)
+{
+    woken |= !camera.active;
+    if (!camera.active || !focus_ready) KdcOrbitInput(0, 0, false);
+    camera.active = true;
+    if (!Ready()) return false;
+    if (high_refresh && (!current.valid || current.width != width || current.height != height))
+        KdcOrbitCapture(frame, width, height);
+    return true;
+}
+
 /* The fade can be too short to enlarge a large map on few workers, and a
  * loaded state has none. Until the enlargement is complete, leave the PPU's
  * HD picture up: with the camera at rest it is the same view. The host offers
@@ -2471,12 +2503,12 @@ static void ReportPresentation(void)
 static void TakeTrajectory(KdcTrajectory *out)
 {
     out->count = 0;
-    if (!ribbon) return;
+    if (!ribbon && !director) return;
     unsigned kept = 0;
     bool aiming = false;
     for (unsigned i = 0; i < sprite_count; ++i)
         aiming |= sprite_buffer[i].motion_id >> 13 == GUIDE_MOTION >> 13;
-    if (!(prediction && prediction(out)) && (!aiming || !KdcTrajectoryFromGuide(g_ram, out))) {
+    if (!director && !(prediction && prediction(out)) && (!aiming || !KdcTrajectoryFromGuide(g_ram, out))) {
         out->count = 0;
         return;
     }
@@ -2776,7 +2808,7 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
 {
     const bool have_prepared = prepared_geometry_valid;
     prepared_geometry_valid = false;
-    if (!scale || scale > kKdcHdScale || !CanCompose(width, height) ||
+    if (!scale || (build_bands && scale > kKdcHdScale) || !CanCompose(width, height) ||
         (build_bands && !ReserveDepth(width, height, scale))) return false;
     *render = (Render){.pixels = dst, .pitch = pitch, .width = width, .height = height,
                        .depth = depth_buffer, .ppu = g_snes->ppu, .colors = KdcCosmeticsPalette(g_snes->ppu), .hd = KdcHdEnabled(), .scale = (int)scale,
@@ -2791,13 +2823,20 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     if (high_refresh) {
         if (!current.valid || current.width != width || current.height != height) return false;
         Interpolate(render, alpha);
+        if (director) {                /* captured before it, perhaps: no guide in its picture */
+            unsigned kept = 0;
+            for (unsigned i = 0; i < sprite_count; ++i)
+                if (sprite_buffer[i].motion_id >> 13 != GUIDE_MOTION >> 13) sprite_buffer[kept++] = sprite_buffer[i];
+            sprite_count = kept;
+            trajectory.count = 0;
+        }
         ReportDraw(alpha);
     } else {
         sprite_count = 0;
         KdcVisitOrbitSprites(render->ppu, g_ram, CollectSprite, NULL);
         TakeTrajectory(&trajectory);
     }
-    Shake(&render->camera, high_refresh ? alpha : 1);
+    Present(&render->camera, width, height, high_refresh ? alpha : 1);
     if (build_bands) render->camera.fov = 0;       /* the CPU draws in parallel projection */
     /* Select artwork after interpolation, so the view uses the camera of
      * this presentation while the animation metadata remains frame-latched. */
@@ -3373,6 +3412,11 @@ static void AddEffects(const Render *render, double alpha, KdcOrbitGpuScene *sce
     }
     scene->grid = render->grid;
     KdcLightFor(effects.lighting, effects.contact_shadows, sky.average, &scene->light);
+    if (sun_turn) {
+        const float x = scene->light.sun[0], y = scene->light.sun[1];
+        scene->light.sun[0] = (float)(x * cos(sun_turn) - y * sin(sun_turn));
+        scene->light.sun[1] = (float)(x * sin(sun_turn) + y * cos(sun_turn));
+    }
     if (effects.lighting == KDC_LIGHT_OFF) return;
     scene->casters = casters;
     scene->caster_count = FindCasters(render, casters);
@@ -3389,11 +3433,11 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
 {
     static KdcOrbitGpuPiece gpu_pieces[sizeof(sprite_buffer) / sizeof(sprite_buffer[0])];
     static uint32_t gpu_cells[16384];
-    if (scale <= 1 || scale > kKdcHdScale || !gpu_orbit_begin || !gpu_orbit_compose ||
+    if (scale <= 1 || scale > KDC_ORBIT_PHOTO_SCALE || !gpu_orbit_begin || !gpu_orbit_compose ||
         !CanCompose(width, height))
         return 0;
     const KdcOrbitGpuAtlas *atlas = gpu_orbit_begin();
-    if (!atlas) return 0;
+    if (!atlas || (scale > kKdcHdScale && !atlas->projects)) return 0;
     const double started = Milliseconds();
     Render render;
     KdcOrbitMesh projected = {0};
@@ -3493,7 +3537,7 @@ bool KdcOrbitProjectPoint(double x, double y, double z, int width, int height,
         alpha = fmax(0, alpha);
         BlendCameras(&cam, &previous.camera, &current.camera, alpha);
     }
-    Shake(&cam, alpha);
+    Present(&cam, width, height, alpha);
     if (!gpu_presents) cam.fov = 0;
     KdcCameraPoint p = KdcCameraProject(&cam, x, y, z, width, height);
     *screen_x = p.x;

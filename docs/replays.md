@@ -61,6 +61,13 @@ checkpoint loads, the live SRAM is written out, copied in memory and the
 save root switched to `saves/replay`; everything is restored when playback
 ends or is aborted.
 
+## Highlights
+
+A finished hole with something remarkable keeps it in its header. The browser shows a star
+in the row and the name below the list: HOLE-IN-ONE, ALBATROSS, EAGLE, 4x COMBO or COMEBACK.
+What each one means is in [Career statistics](career-stats.md#feats). Flag bits 16 to 20
+hold the feats and bits 21 to 24 the best combo. They do not affect playback.
+
 ## Verification and compatibility
 
 A `.kdcreplay` is checked in two stages:

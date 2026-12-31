@@ -13,7 +13,7 @@ device used last.
 
 | Tab | What is there |
 | --- | --- |
-| Quick actions | Resume, quick retry, photo mode, replays, save states and rewind, the full launcher, title, quit |
+| Quick actions | Resume, quick retry, [photo mode](photo-and-flyover.md), replays, [career](career-stats.md), save states and rewind, the full launcher, title, quit |
 | Live visuals | Shape of the picture, HUD, light, particles, camera, shaders |
 | Audio and feel | Volumes, rumble, shake |
 | Controls and assists | Aiming, camera and gameplay options |

@@ -26,6 +26,7 @@
 #include "replay_format.h"
 #include "casual_rules.h"
 #include "hole_retry.h"
+#include "career_stats.h"
 #include "kdc_config.h"
 #include "course_pack.h"
 #include "course_view.h"
@@ -1122,6 +1123,11 @@ static void RecordingFrameEnd(void)
     }
     if (hook_hole_end) {
         rec.completed = true;
+        int combo;
+        const unsigned feats = KdcCareerFeats(&combo);
+        if (feats)
+            rec.data.header.flags |= feats << KDC_REPLAY_FEAT_SHIFT |
+                                     (uint32_t)(combo < 15 ? combo : 15) << KDC_REPLAY_COMBO_SHIFT;
         ReadStrokesFallback();
         uint8_t mode = rec.data.header.mode;
         if (mode == KDC_REPLAY_MODE_PRACTICE_1P || mode == KDC_REPLAY_MODE_PRACTICE_2P ||

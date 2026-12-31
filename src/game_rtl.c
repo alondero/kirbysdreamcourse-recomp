@@ -71,7 +71,10 @@
 #include "host_haptics.h"
 #include "recovered_entries.h"
 #include "regional_scenes.h"
+#include "career_stats.h"
 #include "casual_rules.h"
+#include "course_flyover.h"
+#include "photo_mode.h"
 #include "kdc_config.h"
 #include "player_cosmetics.h"
 #include "hole_retry.h"
@@ -121,6 +124,8 @@ static void InitializeUsaHooks(void)
     KdcCoursePackInitialize();
     KdcRulesInitialize();
     KdcCharacterSelectInitialize();
+    KdcFlyoverInitialize();
+    KdcCareerInitialize();
     KdcDevInitialize();
     KdcPracticeInitialize();
     KdcHoleRetryInitialize();      /* before all that watch the aim: see MenuFrame there */
@@ -268,8 +273,11 @@ void GameDrawPpuFrame(void)
     }
     KdcPrepareHud(g_snes->ppu, g_ram, g_ws_extra, KdcHudEdges());
     const bool modern_hud = KdcModernHudFrame(g_snes->ppu, g_ram);
-    if (modern_hud) KdcHideHud(g_snes->ppu, g_ram);
-    KdcHideHudSprites(g_snes->ppu, modern_hud);
+    /* While the camera is not the player's, there is only the course. */
+    const bool no_hud = modern_hud || KdcFlyoverRunning() || KdcPhotoOpened();
+    KdcModernHudHide(KdcFlyoverRunning() || KdcPhotoOpened());
+    if (no_hud) KdcHideHud(g_snes->ppu, g_ram);
+    KdcHideHudSprites(g_snes->ppu, no_hud);
     KdcPrepareSelectSky(ppu, rom, rom_size);
     if (skip_raster) {
         /* Orbit HD with an interface pack overwrites 100% of g_hd_surface and
@@ -293,6 +301,7 @@ static void UsaStateLoaded(void)
     /* What the host still does for the frames that were left behind. A netplay rollback plays
      * the same moment again, and must not cut off its rumble or its aim. */
     if (!RtlIsRollbackLoad()) {
+        KdcFlyoverCancel();
         KdcHapticsReset();
         KdcAimInputReset();
         KdcShotPreviewReset();
@@ -302,6 +311,7 @@ static void UsaStateLoaded(void)
     /* A quick retry goes back within the same session, whose hole transitions stay fast:
      * KdcTransitionsReset would end that. None runs on a hole that can be retried. */
     if (KdcHoleRetryLoading()) return;
+    if (!RtlIsRollbackLoad()) KdcCareerStateLoaded();
     KdcDevStateLoaded();
     KdcPracticeStateLoaded();
     KdcTransitionsReset();
@@ -339,7 +349,7 @@ static bool GameFrameBegin(uint32_t *inputs)
     if (!KdcReplayFrameBegin(inputs, &handled_practice)) return false;
     if (!handled_practice) KdcHoleRetryFrameBegin(inputs);
     if (!handled_practice && !KdcPracticeFrame(inputs)) return false;
-    if (!handled_practice) KdcAimInputFrame(inputs);
+    if (!handled_practice && !KdcFlyoverInputs(inputs)) KdcAimInputFrame(inputs);
     KdcReplayRecordInput(*inputs);
     return true;
 }
@@ -350,6 +360,7 @@ static void GameFrameEnd(void)
     KdcHoleRetryFrameEnd();
     KdcShotPreviewFrameEnd(g_ram);
     KdcGameHapticsFrameEnd();
+    KdcCareerFrame(g_ram);
 }
 
 static bool GameSnapshotsAllowed(void)

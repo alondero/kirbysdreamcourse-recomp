@@ -59,6 +59,7 @@
 #include "practice.h"
 #include "replay.h"
 #include "replay_draw.h"
+#include "photo_mode.h"
 #include "editor_pointer_host.h"
 #include "editor_course.h"
 #include "editor_ui.h"
@@ -362,12 +363,14 @@ static void ApplySettings(void)
 #ifndef __ANDROID__
     depth = g_config.output_method == kOutputMethod_OpenGL && KdcHdScale() > 1 && OrbitGpuEnabled() &&
             snesrecomp_opengl_shader_uses_depth();
+    depth |= KdcPhotoWantsDepth();
 #endif
     KdcGameEffectsConfigure(depth);
     KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
     const bool orbit = KdcOrbitEnabled();
     KdcOrbitConfigureCamera(orbit ? KdcOrbitFieldOfView(KdcSettingsCurrent()->camera_perspective) : 0,
                             orbit && KdcSettingsCurrent()->camera_shot);
+    KdcOrbitConfigureSpeed(KdcSettingsCurrent()->camera_sensitivity / 100.0);
 }
 
 static void BeforePresentationFrame(void)
@@ -448,6 +451,7 @@ static int DrawFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
                      int width, int height, double alpha)
 {
     if (!KdcUseUsEnhancements()) return 0;
+    KdcPhotoDrawn(field, width, height, false);
     int drawn = KdcOrbitDraw(dst, pitch, field, width, height, alpha);
     if (!KdcPracticeVisible() && !KdcReplayOverlayVisible()) return drawn;
     if (!drawn) RtlWidescreenPresent(dst, pitch, field, width, height);
@@ -461,6 +465,7 @@ static int DrawFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
 static int DrawHdFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
                        int width, int height, double alpha, unsigned scale)
 {
+    KdcPhotoDrawn(field, width, height, false);
     int drawn = KdcOrbitDrawHd(dst, pitch, field, width, height, alpha, scale);
     if (!KdcPracticeVisible() && !KdcReplayOverlayVisible()) return drawn;
     /* The host supplies the already rendered HD PPU field when the orbit
@@ -583,7 +588,10 @@ static unsigned DrawGpuHdFrame(const uint8_t *field, int width, int height,
                                double alpha, unsigned scale)
 {
     if (!OrbitGpuEnabled() || snes_frame_counter < orbit_gpu_from || KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD) return 0;
+    KdcPhotoDrawn(field, width, height, true);     /* it draws at another size first */
     unsigned texture = KdcOrbitDrawHdGpu(field, width, height, alpha, scale), depth = 0;
+    texture = KdcPhotoLens(texture, texture && KdcPhotoWantsDepth() ? orbit_renderer->depth() : 0,
+                           width * (int)scale, height * (int)scale);
     if (texture && snesrecomp_opengl_shader_uses_depth()) {
         double focus, across;
         KdcOrbitFocus(&focus, &across);
@@ -592,6 +600,8 @@ static unsigned DrawGpuHdFrame(const uint8_t *field, int width, int height,
     }
     return GpuOverlays(texture, depth, width, height, alpha, scale);
 }
+
+unsigned KdcWindowOrbitDepth(void) { return orbit_renderer ? orbit_renderer->depth() : 0; }
 
 static unsigned DrawGpuHd(const struct PpuHdGpuFrame *frame, const uint8_t *native, const uint32_t *cpu)
 {
@@ -681,7 +691,7 @@ static const SnesDesktopHostGame kGameHost = {
         "PauseDimmed = p\nTurbo = Tab\nWindowBigger = Ctrl+Up\n"
         "WindowSmaller = Ctrl+Down\nVolumeUp = Keypad +\nVolumeDown = Keypad -\n"
         "DisplayPerf = f\nToggleRenderer = r\nSaveStateMenu = F11\nRewind = F12\n"
-        "Load = F1,F2,F3,F4,F5,F6,F7,F8,F9,F10\n"
+        "Load = F1,F2,F3,F4,F5,F6,F7,F8,,F10\n"
         "Save = Shift+F1,Shift+F2,Shift+F3,Shift+F4,Shift+F5,Shift+F6,Shift+F7,Shift+F8,Shift+F9,Shift+F10\n"
         "[Controller]\nSourceP1 = 1\nSourceP2 = 0\n"
         "[GamepadMap]\nEnableGamepad1 = true\nEnableGamepad2 = true\n"

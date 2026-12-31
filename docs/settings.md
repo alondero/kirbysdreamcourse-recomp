@@ -49,6 +49,7 @@ leaves the old file.
 | `orbit_camera` | `on`, `off` | [Turn and zoom the view](orbit-camera.md) |
 | `camera_perspective` | `off`, `25`, `30`, `35`, `40` | [Field of view](orbit-camera.md#controls) in degrees |
 | `camera_follows_shot` | `off`, `on` | Lean in as the ball rolls up to the cup |
+| `hole_flyover` | `off`, `on` | [A flight over the hole](photo-and-flyover.md#flyover) before its first shot |
 | `lighting` | `off`, `subtle`, `rich` | [Sun, shadows and materials](diorama.md#light) |
 | `contact_shadows` | `off`, `on` | [Darker corners](diorama.md#light) |
 | `sky_360` | `off`, `on` | [A sky all around](diorama.md#sky) instead of the wallpaper |

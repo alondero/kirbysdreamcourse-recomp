@@ -82,7 +82,7 @@ struct Ppu;
 bool KdcModernHudFrame(const struct Ppu *ppu, const uint8_t *ram);
 /* Over the window. Nothing when it is off, or when `hide` was asked for. */
 void KdcModernHudDraw(const KdcUi *ui);
-void KdcModernHudHide(bool hide);      /* photo mode, flyover */
+void KdcModernHudHide(bool hide);      /* photo mode, flyover; it fades back in */
 void KdcModernHudReset(void);
 /* How many parts the last KdcModernHudDraw showed, for tests. */
 int KdcModernHudWidgets(void);

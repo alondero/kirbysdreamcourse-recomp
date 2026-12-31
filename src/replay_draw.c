@@ -2,6 +2,7 @@
  * purple/gold/pink styling so the browser reads as the same family of UI.
  * Everything here is draw-only: no WRAM, no inputs, no state mutation. */
 #include "replay_draw.h"
+#include "career_stats.h"
 
 #include "course_geometry.h"
 #include "draw_blend.h"
@@ -234,6 +235,15 @@ static void FormatDate(uint64_t utc, char *out, size_t cap)
     snprintf(out, cap, "%02d-%02d-%02d", stamp.tm_year % 100, stamp.tm_mon + 1, stamp.tm_mday);
 }
 
+/* A hole with something remarkable; its name is below the list. */
+static void Star(Canvas *c, int x, int y)
+{
+    static const uint8_t rows[9] = {0x10, 0x10, 0x38, 0xfe, 0x7c, 0x38, 0x7c, 0x6c, 0x44};
+    for (int j = 0; j < 9; ++j)
+        for (int i = 0; i < 8; ++i)
+            if (rows[j] >> (7 - i) & 1) Fill(c, x + i, y + j, 1, 1, COL_GOLD);
+}
+
 static void DrawBrowser(Canvas *c)
 {
     Fill(c, 8, 8, 240, 208, COL_PANEL);
@@ -278,6 +288,7 @@ static void DrawBrowser(Canvas *c)
         Text(c, 14, y, line, color, 1);
         if (proof) Text(c, 206, y, "PROOF", COL_PINK, 1);
         else if (valid && !compatible) Text(c, 224, y, "!", COL_RED, 1);
+        else if (valid && (h.flags & KDC_REPLAY_FEAT_MASK)) Star(c, 226, y - 1);
     }
 
     int footer = 176;
@@ -287,6 +298,11 @@ static void DrawBrowser(Canvas *c)
         char error[96] = {0};
         KdcReplayEntryInfo((size_t)selected, &h, NULL, 0, &valid, &compatible,
                            &proof, &best, error, sizeof(error));
+        char feat[24] = "";
+        if (valid)
+            KdcStatsFeatText((h.flags & KDC_REPLAY_FEAT_MASK) >> KDC_REPLAY_FEAT_SHIFT,
+                             (int)((h.flags & KDC_REPLAY_COMBO_MASK) >> KDC_REPLAY_COMBO_SHIFT), feat, sizeof(feat));
+        if (feat[0] && compatible) Text(c, 14, 164, feat, COL_GOLD, 1);
         if (valid && !compatible && error[0]) {
             char line[32];
             snprintf(line, sizeof(line), "%.28s", error);

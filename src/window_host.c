@@ -11,7 +11,10 @@
 #include "hole_retry.h"
 #include "host_api.h"
 #include "host_main.h"
+#include "career_stats.h"
+#include "course_flyover.h"
 #include "ingame_overlay.h"
+#include "photo_mode.h"
 #include "kdc_config.h"
 #include "keybinds.h"
 #include "modern_hud.h"
@@ -150,7 +153,8 @@ static void SetWidescreen(bool on) { g_config.widescreen = on; g_config_dirty = 
 static int Volume(void) { return g_config.volume; }
 static bool Fullscreen(void) { return snesrecomp_get_fullscreen() != 0; }
 static void SetFullscreen(bool on) { snesrecomp_set_fullscreen(on ? 1 : 0); }
-static void Changed(void) { if (apply) apply(); }
+void KdcWindowApplySettings(void) { if (apply) apply(); }
+static void Changed(void) { KdcWindowApplySettings(); }
 static void Save(void)
 {
     if (!KdcSettingsSave(KdcSettingsSaved()))
@@ -239,6 +243,8 @@ static void Connect(void)
     const KdcOverlayGame game = {
         .retry = Retry, .retry_why_not = RetryWhyNot,
         .replays = Replays, .replays_why_not = ReplaysWhyNot,
+        .photo = KdcPhotoOpen, .photo_why_not = KdcPhotoWhyNot,
+        .career = KdcUseUsEnhancements() ? KdcCareerOpen : NULL,
         .states = States, .rewind = Rewind, .launcher = Launcher, .title = Title, .quit = Quit,
         .widescreen = Widescreen, .set_widescreen = SetWidescreen,
         .volume = Volume, .set_volume = snesrecomp_desktop_set_volume,
@@ -311,6 +317,11 @@ bool KdcWindowEvent(const void *sdl_event)
             !KdcReplayBrowserOpen() && !KdcNetplayGated() &&
             !KeyIsBound(event->key.scancode, event->key.key, event->key.mod))
             return KdcWindowOpenMenu();
+        if (event->key.scancode == SDL_SCANCODE_F9 && !(event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_SHIFT | SDL_KMOD_GUI)) &&
+            !event->key.repeat && !KdcPhotoWhyNot()) {
+            KdcPhotoOpen();
+            return true;
+        }
         return false;
     }
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
@@ -374,7 +385,7 @@ bool KdcWindowEvent(const void *sdl_event)
 
 /* ---- Test scripts ------------------------------------------------------------------------- */
 
-/* KDC_SCREEN_SCRIPT=<file>: "600 menu" opens the menu before frame 600; "+12 down" presses a
+/* KDC_SCREEN_SCRIPT=<file>: "600 menu" opens the menu before frame 600, "600 photo" photo mode; "+12 down" presses a
  * button 12 ticks after a screen opened, "+20 at 300 410" puts the pointer there, in thousandths
  * of the window, and "+21 click" clicks. For tests without anybody at the controls. */
 typedef struct { int at; bool after_open; char what[16]; float x, y; } ScriptLine;
@@ -422,9 +433,12 @@ static uint32_t ScriptAction(const char *what)
 void KdcWindowFrame(void)
 {
     if (!script_read) ReadScript();
+    KdcPhotoFrame(snes_frame_counter);
     for (int i = 0; i < script_lines; ++i)
-        if (!script[i].after_open && script[i].at == snes_frame_counter && !strcmp(script[i].what, "menu"))
-            (void)KdcWindowOpenMenu();
+        if (!script[i].after_open && script[i].at == snes_frame_counter) {
+            if (!strcmp(script[i].what, "menu")) (void)KdcWindowOpenMenu();
+            if (!strcmp(script[i].what, "photo")) KdcPhotoOpen();
+        }
 }
 
 /* ---- One tick of a screen ----------------------------------------------------------------- */
@@ -531,6 +545,9 @@ void KdcWindowScreenTick(uint32_t pads, uint32_t keys, uint32_t now)
 
 /* ---- The picture -------------------------------------------------------------------------- */
 
+static double picture_shape = 4.0 / 3;
+double KdcWindowPictureShape(void) { return picture_shape; }
+
 bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, double alpha,
                   SnesDesktopWindowLayer *out)
 {
@@ -543,6 +560,7 @@ bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, do
             if (id) KdcGlyphUse(FamilyOf(id));
         }
     }
+    if (picture->width > 0 && picture->height > 0) picture_shape = (double)picture->width / picture->height;
     KdcUiBox safe = {0, 0, (float)width, (float)height};
     int w = 0, h = 0;
     SDL_Rect area;
@@ -559,6 +577,7 @@ bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, do
     ui_height = (float)ui.height;
     float blur, dim;
     KdcModernHudDraw(&ui);
+    KdcFlyoverDraw(&ui);
     KdcScreensDraw(&ui, &blur, &dim);
     KdcUiPicture done;
     const bool any = KdcUiEnd(&done);

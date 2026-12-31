@@ -18,6 +18,12 @@ void KdcWindowScreenTick(uint32_t pads, uint32_t keys, uint32_t milliseconds);
 /* Once per simulated frame: test scripts, and files dropped since. */
 void KdcWindowFrame(void);
 
+void KdcWindowApplySettings(void);
+/* Width over height of the game's picture in the window. */
+double KdcWindowPictureShape(void);
+/* The depth of the course's last picture on the GPU, or 0. */
+unsigned KdcWindowOrbitDepth(void);
+
 /* Set by main.c: applies settings that changed while the game is frozen. */
 void KdcWindowOnChange(void (*apply)(void));
 

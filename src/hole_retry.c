@@ -1,5 +1,6 @@
 /* See hole_retry.h and docs/casual-rules.md. */
 #include "hole_retry.h"
+#include "career_stats.h"
 
 #include "common_rtl.h"
 #include "course_orbit.h"
@@ -244,6 +245,7 @@ static void Retry(void)
     KdcResetSprites(g_snes ? g_snes->ppu : NULL);
     retried = true;
     KdcReplayHoleRestarted();
+    KdcCareerHoleRestarted();
     fputs("Quick retry: hole started again\n", stderr);
 }
 
