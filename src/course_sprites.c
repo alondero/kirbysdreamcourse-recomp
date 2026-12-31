@@ -1,4 +1,5 @@
 #include "course_sprites.h"
+#include "ball_place.h"
 #include "course_view.h"
 #include "cpu_state.h"
 #include "decomp_scene_memory.h"
@@ -46,6 +47,8 @@ enum {
     TASK_SPARK_DOWN_RIGHT = 0x5b, TASK_REWARD_MARK = 0x5d, TASK_GOAL_STAR = 0x61,
     TASK_GOAL_STAR_TWIN = 0x62, TASK_TEE_MARKER = 0x6c, TASK_SCORE_NUMBER = 0x8c,
     TASK_SCORE_FLASH = 0x8d, TASK_LAST_BREATH = 0xbe,
+    TASK_RIDE_AWAY = 0x80, TASK_RIDE_FLAME = 0x86, TASK_RIDE_GLITTER = 0xbf,
+    TASK_READY_FIGURE = 0x68, TASK_READY_SIGN = 0x6b,
     TASK_BALL_STANCE = 0x1a,         /* draws the ball while the player aims */
     KIND_CUP = 8, KIND_GORDO = 0x80, KIND_GORDO_BOBS_LATE = 0x94, KIND_KRACKO = 0xac,
     LAYOUTS_GOAL_STAR = 0xc885, LAYOUTS_GOAL_STAR_TWIN = 0xc895, LAYOUTS_KRACKO = 0xccd3,
@@ -90,6 +93,7 @@ typedef struct DrawList {
 
 extern Snes *g_snes;
 static DrawList building, displayed;
+static bool begun;                  /* the queue was reset, and nothing has been made of the new one */
 typedef struct Request {
     int16_t world_x, world_y;
     int16_t camera_x, camera_y;
@@ -278,9 +282,9 @@ static OrbitAnchor ResolveAnchor(const CpuState *cpu, int x, int y)
         int bx = (int16_t)KdcReadWord(ram, BALL_SPRITE_X + player);
         int by = (int16_t)KdcReadWord(ram, BALL_SPRITE_Y + player);
         if (x == bx && y == by) {
-            result.x = Fixed(ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
-            result.y = Fixed(ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
-            result.z = Elevation(Fixed(ram, PLAYER_Z_FRACTION + player, PLAYER_Z_LEVEL + player));
+            double at[3];
+            KdcBallPlace(ram, player, at);
+            result.x = at[0]; result.y = at[1]; result.z = at[2];
             result.world = true; result.unresolved = false;
             result.motion_id = 0x100u + player;
             return result;
@@ -421,21 +425,10 @@ static OrbitAnchor SpecialEnemyAnchor(const CpuState *cpu, unsigned slot, int x,
     return anchor;
 }
 
-static OrbitAnchor CupStarAnchor(const CpuState *cpu, unsigned slot)
+/* The cell of the cup, which the registry entry LAST_FOE_OBJECT has once $82:8B7A marked it. */
+static OrbitAnchor CupAnchor(const CpuState *cpu, unsigned slot)
 {
     OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
-    if (slot >= 128 || (slot & 1) || (AbsoluteWord(cpu, LAYOUT_BANK) & 0xff) != 0x89) return anchor;
-    unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
-    unsigned table = AbsoluteWord(cpu, TASK_LAYOUTS + slot);
-    if ((type != TASK_GOAL_STAR && type != TASK_GOAL_STAR_TWIN) ||
-        AbsoluteWord(cpu, TASK_DRAW_PC + slot) != NEAR(TaskMotionDrawWorld) ||
-        (AbsoluteWord(cpu, TASK_DRAW_BANK + slot) & 0x7f) != 0 ||
-        (table != LAYOUTS_GOAL_STAR && table != LAYOUTS_GOAL_STAR_TWIN)) return anchor;
-    /* $84:D74E places the goal star from the corner origin of the cup task LAST_FOE_TASK
-     * and animates it in screen pixels; $84:D91B adds a short-lived twin.
-     * $82:8B05 pairs that task with registry entry LAST_FOE_OBJECT, which $82:8B7A
-     * marks as the cup. Keep the rise and bob as art displacement above
-     * the cell center. */
     unsigned cup = AbsoluteWord(cpu, LAST_FOE_TASK), i = AbsoluteWord(cpu, LAST_FOE_OBJECT);
     if (cup >= 128 || (cup & 1) || i >= 64 || (i & 1) ||
         AbsoluteWord(cpu, OBJECT_KIND + i) != KIND_CUP ||
@@ -454,17 +447,54 @@ static OrbitAnchor CupStarAnchor(const CpuState *cpu, unsigned slot)
     return anchor;
 }
 
+static OrbitAnchor CupStarAnchor(const CpuState *cpu, unsigned slot)
+{
+    OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
+    if (slot >= 128 || (slot & 1) || (AbsoluteWord(cpu, LAYOUT_BANK) & 0xff) != 0x89) return anchor;
+    unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
+    /* The star that carries the player off, with figure, sparks and flames, starts at the cup and
+     * flies in screen pixels: $84:A7D2. On the score card and the award stage it has no cup. */
+    if ((type >= TASK_RIDE_AWAY && type <= TASK_RIDE_FLAME) || type == TASK_RIDE_GLITTER) {
+        const unsigned scene = AbsoluteWord(cpu, CUP_SCENE_KIND);
+        return scene == 0 || scene == 2 ? CupAnchor(cpu, slot) : anchor;
+    }
+    unsigned table = AbsoluteWord(cpu, TASK_LAYOUTS + slot);
+    if ((type != TASK_GOAL_STAR && type != TASK_GOAL_STAR_TWIN) ||
+        AbsoluteWord(cpu, TASK_DRAW_PC + slot) != NEAR(TaskMotionDrawWorld) ||
+        (AbsoluteWord(cpu, TASK_DRAW_BANK + slot) & 0x7f) != 0 ||
+        (table != LAYOUTS_GOAL_STAR && table != LAYOUTS_GOAL_STAR_TWIN)) return anchor;
+    /* $84:D74E places the goal star from the corner origin of the cup task and animates it in
+     * screen pixels; $84:D91B adds a short-lived twin. Keep the rise and bob as art displacement
+     * above the cell center. */
+    return CupAnchor(cpu, slot);
+}
+
 static OrbitAnchor BallAnchor(const CpuState *cpu, unsigned player)
 {
     OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
     if (player > 2 || (player & 1)) return anchor;
-    anchor.x = Fixed(cpu->ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
-    anchor.y = Fixed(cpu->ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
-    anchor.z = Elevation(Fixed(cpu->ram, PLAYER_Z_FRACTION + player, PLAYER_Z_LEVEL + player));
+    double at[3];
+    KdcBallPlace(cpu->ram, player, at);
+    anchor.x = at[0]; anchor.y = at[1]; anchor.z = at[2];
     anchor.origin_x = (int16_t)AbsoluteWord(cpu, BALL_SPRITE_X + player);
     anchor.origin_y = (int16_t)AbsoluteWord(cpu, BALL_SPRITE_Y + player);
     anchor.world = true; anchor.unresolved = false;
     anchor.motion_id = 0x100u + player;
+    return anchor;
+}
+
+/* The player rides in on a star, $84:B6DB, in screen pixels with the camera at rest over the
+ * tee: figure, star, sparks and sign have their places around the ball that waits there. */
+static OrbitAnchor ArrivalAnchor(const CpuState *cpu, unsigned slot)
+{
+    OrbitAnchor anchor = {.source_pc = source_pc};
+    const unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
+    if (type < TASK_READY_FIGURE || type > TASK_READY_SIGN) return anchor;
+    anchor = BallAnchor(cpu, AbsoluteWord(cpu, TURN_PLAYER));
+    if (!anchor.world) return anchor;
+    anchor.origin_x = (int16_t)(32 * (anchor.x + anchor.y) + (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_X));
+    anchor.origin_y = (int16_t)((int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_Y) - 16 * (anchor.y - anchor.x + anchor.z));
+    anchor.motion_id = TaskMotion(slot);
     return anchor;
 }
 
@@ -790,6 +820,7 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
     if (address == NEAR(KdcSpriteQueueReset)) {
         building.count = 0;
         building.invalid = false;
+        begun = true;
         request_count = 0;
         pending_anchor_valid = false;
         return;
@@ -801,6 +832,7 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
         return;
     }
     if (address == NEAR(KdcSpriteQueueConsumeBuckets)) {
+        begun = false;
         for (unsigned i = 0; i < request_count; ++i)
             if (!requests[i].direct) Expand(cpu, &requests[i]);
         /* Each request needs only one presentation copy, even if the game
@@ -810,7 +842,9 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
     }
     if (address == NEAR(KdcHleOamUploadStart)) {
         /* Immediately before the fixed OAM_SHADOW -> OAM DMA, not at the end of
-         * a host frame, when the next simulation camera can be staged. */
+         * a host frame, when the next simulation camera can be staged. When a step takes
+         * more than a frame, OAM_SHADOW still has the sprites of the last one. */
+        if (begun && !building.count && !building.invalid) return;
         displayed = building;
         if (displayed.invalid && !reported_invalid) {
             fprintf(stderr, "Course sprite presentation list rejected: invalid layout or host capacity exceeded\n");
@@ -874,8 +908,11 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
             if (anchor.world) anchor.motion_id = TaskMotion(slot);
             SetPendingAnchor(anchor, x, y);
         } else {
-            SetPendingAnchor((OrbitAnchor){.source_pc = pc},
-                x + AbsoluteWord(cpu, SCREEN_LEFT), y + AbsoluteWord(cpu, SCREEN_TOP));
+            OrbitAnchor anchor = ArrivalAnchor(cpu, slot);
+            const unsigned ride = AbsoluteWord(cpu, TASK_TYPE + slot);
+            if (ride >= TASK_RIDE_AWAY && ride <= TASK_RIDE_FLAME) anchor = CupStarAnchor(cpu, slot);
+            if (!anchor.world) anchor = (OrbitAnchor){.source_pc = pc};
+            SetPendingAnchor(anchor, x + AbsoluteWord(cpu, SCREEN_LEFT), y + AbsoluteWord(cpu, SCREEN_TOP));
         }
         if (address == NEAR(KdcHleSpriteDrawWorldCull)) {
             x = (int16_t)(x - AbsoluteWord(cpu, SCREEN_LEFT));
@@ -933,10 +970,10 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
             OrbitAnchor anchor = ResolveAnchor(cpu, wx, wy);
             if (cpu->X == 4 || cpu->X == 6) {
                 unsigned player = cpu->X - 4;
-                anchor.x = Fixed(cpu->ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
-                anchor.y = Fixed(cpu->ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
-                anchor.z = Elevation(Fixed(cpu->ram, PLAYER_Z_FRACTION + player,
-                                           PLAYER_Z_LEVEL + player)) +
+                double at[3];
+                KdcBallPlace(cpu->ram, player, at);
+                anchor.x = at[0]; anchor.y = at[1];
+                anchor.z = at[2] +
                     ((int16_t)AbsoluteWord(cpu, BALL_SPRITE_Y + player) - wy) / 16.0;
                 anchor.world = true; anchor.unresolved = false;
                 anchor.ground = true;
@@ -1096,6 +1133,7 @@ void KdcResetSprites(Ppu *ppu)
     for (unsigned i = 0; i < 64; ++i) ++task_generation[i];
     memset(&building, 0, sizeof(building));
     memset(&displayed, 0, sizeof(displayed));
+    begun = false;
     request_count = 0;
     projection_count = projection_next = 0;
     memset(task_anchors, 0, sizeof(task_anchors));

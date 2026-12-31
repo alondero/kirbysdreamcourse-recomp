@@ -2,6 +2,7 @@
 #include "ball_art.h"
 #include "course_effects.h"
 #include "modern_hud.h"
+#include "portrait_art.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -123,10 +124,24 @@ static void PaintHole(KdcCanvas *c, KdcUiBox b, float unit, const void *context)
 typedef struct {
     float u, fade;
     KdcHudPlayer of;
-    int versus, character, stake;      /* stake: the shot being aimed costs a pip */
+    int versus, character, stake;      /* stake: the shot being aimed costs a tomato */
+    int portrait, pale, seat;
+    const uint8_t *rom;
+    size_t rom_size;
     uint32_t color;
     char name[32];
 } CardContext;
+
+/* What the original status bar would show, and more of his moods. */
+static int Portrait(const KdcHudSnapshot *hud, const KdcHudPlayer *of)
+{
+    if (of->won) return KDC_PORTRAIT_GLAD;
+    if (of->hurt) return KDC_PORTRAIT_SHOCKED;
+    if (of->ability) return (int)of->ability;
+    if (of->rolling) return KDC_PORTRAIT_ROLLS;
+    if (of->energy <= 1) return KDC_PORTRAIT_WORRIED;
+    return hud->panel && of->turn ? KDC_PORTRAIT_AIMS : KDC_PORTRAIT_SMILES;
+}
 
 static void PaintCard(KdcCanvas *c, KdcUiBox b, float unit, const void *context)
 {
@@ -138,10 +153,20 @@ static void PaintCard(KdcCanvas *c, KdcUiBox b, float unit, const void *context)
     char text[32];
     c->fade = p->fade;
     Glass(c, b, u, lit && p->versus ? color : KDC_UI_EDGE, lit && p->versus ? 2.6f : 1.4f);
-    KdcCanvasEllipse(c, cx, cy, r, r, 0, KdcCanvasMix(color, 0xff171230u, 0.45f), KdcCanvasMix(color, 0xff171230u, 0.75f));
-    const KdcBall ball = {p->character, p->color, p->of.won ? KDC_MOOD_HAPPY : p->of.hurt ? KDC_MOOD_HURT : KDC_MOOD_CALM, 0, 0};
-    KdcBallDraw(c, cx, cy + 1.5f * u, r * 0.76f, &ball);
-    if (p->of.ability) KdcAbilityDraw(c, cx + 20 * u, cy + 19 * u, 13 * u, p->of.ability, p->of.ability_spent);
+    const KdcImage *portrait = KdcPortrait(p->rom, p->rom_size, p->portrait, p->color, p->pale, p->seat);
+    if (portrait) {
+        /* The original picture in a frame of its own. */
+        const float half = 32 * u, edge = 3 * u, side = 2 * (half - edge);
+        KdcCanvasRect(c, cx - half, cy - half, 2 * half, 2 * half, 13 * u, KdcCanvasMix(color, 0xffffffffu, 0.35f),
+                      KdcCanvasMix(color, 0xff171230u, 0.25f));
+        KdcCanvasImage(c, portrait, cx - half + edge, cy - half + edge, side / (float)portrait->width,
+                       side / (float)portrait->height, 1);
+    } else {
+        KdcCanvasEllipse(c, cx, cy, r, r, 0, KdcCanvasMix(color, 0xff171230u, 0.45f), KdcCanvasMix(color, 0xff171230u, 0.75f));
+        const KdcBall ball = {p->character, p->color, p->of.won ? KDC_MOOD_HAPPY : p->of.hurt ? KDC_MOOD_HURT : KDC_MOOD_CALM, 0, 0};
+        KdcBallDraw(c, cx, cy + 1.5f * u, r * 0.76f, &ball);
+        if (p->of.ability) KdcAbilityDraw(c, cx + 20 * u, cy + 19 * u, 13 * u, p->of.ability, p->of.ability_spent);
+    }
 
     const float x = b.x + 80 * u, right = b.x + b.w - 14 * u;
     const float count = 62 * u;
@@ -156,17 +181,16 @@ static void PaintCard(KdcCanvas *c, KdcUiBox b, float unit, const void *context)
         const KdcBall life = {p->character, p->color, KDC_MOOD_CALM, 0, 0};
         KdcBallDraw(c, ix, iy, 9.5f * u, &life);
     }
-    /* Energy, as pips that never lie about how many there are. */
-    const float gap = 4 * u, all = p->versus ? 112 * u : 100 * u;
-    const float w = (all - gap * (float)(p->of.energy_max - 1)) / (float)p->of.energy_max, h = 11 * u, y = b.y + 45 * u;
-    const bool low = p->of.energy <= 1;
+    /* Energy, as the game counts it: a tomato each. */
+    const float all = p->versus ? 118 * u : 98 * u, w = all / (float)p->of.energy_max, y = b.y + 45 * u;
     for (int i = 0; i < p->of.energy_max; ++i) {
-        const float px = x + (float)i * (w + gap);
+        const float px = x + ((float)i + 0.5f) * w, size = fminf(12.5f * u, w * 0.54f);
         const bool full = i < p->of.energy, stake = p->stake && i == p->of.energy - 1;
-        KdcCanvasRect(c, px, y, w, h, h * 0.5f, full ? (low ? 0xffff8a7au : 0xffff8fb4u) : 0x50000000u,
-                      full ? (low ? 0xffe03a3au : 0xffe84f7cu) : 0x50000000u);
-        if (stake) KdcCanvasRect(c, px + 2 * u, y + 2 * u, w - 4 * u, h - 4 * u, h * 0.5f, 0xc0171230u, 0xc0171230u);
-        KdcCanvasFrame(c, px, y, w, h, h * 0.5f, fmaxf(1, u), full ? 0x50ffffffu : 0x30ffffffu);
+        if (!full || stake) KdcTomatoDraw(c, px, y + 5 * u, size, true);
+        if (!full) continue;
+        if (stake) c->fade = 1 - (1 - p->fade) * 0.55f;     /* the shot will cost it */
+        KdcTomatoDraw(c, px, y + 5 * u, size, false);
+        c->fade = p->fade;
     }
     if (p->versus && p->of.hole_stars) { /* won on this hole so far */
         snprintf(text, sizeof(text), "+%d", p->of.hole_stars);
@@ -399,6 +423,12 @@ void KdcHudPaint(const KdcUi *ui, const KdcHudSnapshot *hud, const KdcHudStyle *
         card.stake = hud->panel && hud->player[p].turn;
         card.character = style->character[p];
         card.color = style->color[p];
+        card.rom = style->rom;
+        card.rom_size = style->rom_size;
+        card.portrait = Portrait(hud, &hud->player[p]);
+        card.pale = hud->player[p].ability && hud->player[p].ability_spent && !hud->player[p].rolling &&
+                    card.portrait == (int)hud->player[p].ability;
+        card.seat = p;
         snprintf(card.name, sizeof(card.name), "%s", style->name[p]);
         KdcUiAdd(ui, l.box[KDC_HUD_CARD_1 + p], PaintCard, &card, sizeof(card));
     }

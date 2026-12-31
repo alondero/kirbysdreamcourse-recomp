@@ -3,9 +3,12 @@
 #include "game_effects.h"
 
 #include "common_rtl.h"
+#include "character_archetypes.h"
 #include "course_effects.h"
 #include "course_geometry.h"
 #include "course_orbit.h"
+#include "course_props.h"
+#include "ball_place.h"
 #include "course_view.h"
 #include "decomp_scene_memory.h"
 #include "decomp_shot_state.h"
@@ -53,13 +56,7 @@ static void Burst(KdcParticleKind kind, unsigned count, const double at[3], doub
 
 void KdcGameBall(unsigned seat, double at[3])
 {
-    const unsigned player = seat * 2;
-    at[0] = (int16_t)KdcReadWord(g_ram, PLAYER_X_FRACTION + 4 + player) +
-            KdcReadWord(g_ram, PLAYER_X_FRACTION + player) / 65536.0;
-    at[1] = (int16_t)KdcReadWord(g_ram, PLAYER_Y_FRACTION + 4 + player) +
-            KdcReadWord(g_ram, PLAYER_Y_FRACTION + player) / 65536.0;
-    at[2] = ((int16_t)KdcReadWord(g_ram, PLAYER_Z_LEVEL + player) * 65536.0 +
-             KdcReadWord(g_ram, PLAYER_Z_FRACTION + player)) / 23170.0;
+    KdcBallPlace(g_ram, seat * 2, at);
 }
 
 bool KdcProjectToPicture(double u, double v, double z, int width, int height,
@@ -240,5 +237,6 @@ void KdcGameEffectsFrameEnd(void)
         }
     }
     if (enabled) Rolling();
+    KdcPropsDress(KdcCharacterShown(g_ram, 0), KdcCharacterShown(g_ram, 2));
     KdcOrbitStepEffects();
 }

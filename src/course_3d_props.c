@@ -127,7 +127,7 @@ KdcBallLook KdcBallLookOf(const uint8_t *rom, size_t rom_size, const uint16_t *v
         for (unsigned n = 0; n < kPictures[i].count; ++n)
             if (Same(rom + RomOffset(kPictures[i].first) + n * BALL_BYTES, tiles, BALL_BYTES / 2))
                 return (KdcBallLook){(KdcBallPose)kPictures[i].pose, kPictures[i].asleep != 0,
-                                     kPictures[i].sunk, kPictures[i].size};
+                                     kPictures[i].sunk, kPictures[i].size, KDC_FORM_PLAIN};
     if (Round24(tiles, &look.size)) {
         look.pose = KDC_POSE_ROLLS;
         return look;
@@ -161,9 +161,8 @@ void KdcBallStep(KdcBallMotion *ball, const double at[3], const KdcBallLook *loo
     }
     /* A new hole, a loaded state, or a ball put back on its place. */
     if (!ball->valid || !(far < 60)) {
-        const double solid = look->pose != KDC_POSE_OTHER;
         *ball = (KdcBallMotion){.valid = true, .axis = {0, 0, 1}, .legs = look->pose == KDC_POSE_STANDS,
-                                .solid = solid, .size = look->size, .sunk = look->sunk, .asleep = look->asleep};
+                                .form = look->form, .left = look->form, .form_frames = 1000, .size = look->size, .sunk = look->sunk, .asleep = look->asleep};
         memcpy(ball->at, at, sizeof(ball->at));
         memcpy(ball->turn, upright, sizeof(ball->turn));
         return;
@@ -190,13 +189,33 @@ void KdcBallStep(KdcBallMotion *ball, const double at[3], const KdcBallLook *loo
         /* From rest it is drawn out, against something it is pressed flat. */
         ball->squash_speed += (was_still ? 0.07 : -0.08) * fmin(6, force);
     }
+    /* He changes with a jolt. */
+    ++ball->form_frames;
+    if (look->form != ball->form) {
+        ball->left = ball->form;
+        ball->form = look->form;
+        ball->form_frames = 0;
+        ball->spin = 0;
+        memcpy(ball->axis, up, sizeof(ball->axis));
+        ball->squash_speed += 0.20;
+    }
+    const double travelled = Length(way) / KDC_BALL_RADIUS;
+    switch (ball->form) {
+    case KDC_FORM_WHEEL: ball->spin += fmax(0.30, travelled); break;
+    case KDC_FORM_WHEEL_CRASH: ball->spin += 0.36; break;
+    case KDC_FORM_TORNADO: ball->spin += 0.62; break;
+    case KDC_FORM_UFO: ball->spin += 0.05; break;
+    case KDC_FORM_FREEZE: ball->spin += 0.045; break;
+    case KDC_FORM_TUMBLES: ball->spin += 0.30; break;
+    case KDC_FORM_DIZZY: ball->spin += 0.196; break;     /* once round in 32 frames, as the pictures */
+    default: break;
+    }
     /* A damped spring: about four frames down and two swings. */
     ball->squash_speed += -0.16 * ball->squash - 0.26 * ball->squash_speed;
     ball->squash = fmax(-0.42, fmin(0.32, ball->squash + ball->squash_speed));
     if (fabs(ball->squash) < 5e-4 && fabs(ball->squash_speed) < 5e-4) ball->squash = ball->squash_speed = 0;
 
     ball->legs = Towards(ball->legs, look->pose == KDC_POSE_STANDS, look->pose == KDC_POSE_STANDS ? 0.18 : 0.4);
-    ball->solid = fmax(0, fmin(1, ball->solid + (look->pose == KDC_POSE_OTHER ? -1.0 : 1.0) / 8));
     ball->sunk = Towards(ball->sunk, look->sunk, 0.3);
     ball->size = Towards(ball->size, look->size, 0.3);
     ball->asleep = look->asleep;
@@ -219,7 +238,7 @@ void KdcBallBlend(const KdcBallMotion *from, const KdcBallMotion *to, double alp
     if (Dot(from->axis, to->axis) > 0.99) out->squash = Towards(from->squash, to->squash, alpha);
     else out->squash = to->squash * alpha;
     out->legs = Towards(from->legs, to->legs, alpha);
-    out->solid = Towards(from->solid, to->solid, alpha);
+    out->spin = Towards(from->spin, to->spin, alpha);
     out->sunk = Towards(from->sunk, to->sunk, alpha);
     out->size = Towards(from->size, to->size, alpha);
 }
@@ -232,7 +251,8 @@ void KdcBallMatrix(const KdcBallMotion *ball, bool turn_only, double out[9])
         memcpy(out, turn, sizeof(turn));
         return;
     }
-    const double along = exp(ball->squash), aside = exp(-ball->squash / 2);
+    const double give = ball->form == KDC_FORM_STONE ? 0.25 : 1;   /* a stone hardly gives way */
+    const double along = exp(give * ball->squash), aside = exp(-give * ball->squash / 2);
     for (unsigned row = 0; row < 3; ++row)
         for (unsigned k = 0; k < 3; ++k) {
             out[row * 3 + k] = 0;
@@ -379,9 +399,341 @@ static void Star(Shapes *s)
         }
 }
 
+/* ---- Shapes of the forms */
+
+#define Count(list) (sizeof(list) / sizeof((list)[0]))
+
+/* Half an outline from below to the top, turned about z: how far out, how high, which colour and
+ * how bright. Two points in one place make an edge. */
+typedef struct Outline { double out, high; uint8_t color, bright; } Outline;
+typedef double (*Wave)(double turn, double high);
+
+static Point OnOutline(const Outline *line, unsigned lines, unsigned i, unsigned part, double turn, Wave wave)
+{
+    /* The direction is that of the two pieces that meet here, unless they make an edge. */
+    const Outline *a = &line[part], *b = &line[part + 1], *at = i ? b : a;
+    double out = b->out - a->out, high = b->high - a->high;
+    double length = fmax(hypot(out, high), 1e-9), n[2] = {high / length, -out / length};
+    const int other = i ? (int)part + 1 : (int)part - 1;
+    if (other >= 0 && other + 1 < (int)lines) {
+        const double o = line[other + 1].out - line[other].out, h = line[other + 1].high - line[other].high;
+        length = hypot(o, h);
+        if (length > 1e-9 && (h * n[0] - o * n[1]) / length > 0.5) {
+            n[0] += h / length;
+            n[1] -= o / length;
+        }
+    }
+    const double wide = at->out * (wave ? wave(turn, at->high) : 1);
+    return (Point){{wide * cos(turn), wide * sin(turn), at->high}, {n[0] * cos(turn), n[0] * sin(turn), n[1]}, at->bright, a->color};
+}
+
+static void Turned(Shapes *s, const Outline *line, unsigned lines, unsigned around, Wave wave)
+{
+    for (unsigned part = 0; part + 1 < lines; ++part) {
+        if (line[part].out == line[part + 1].out && line[part].high == line[part + 1].high) continue;
+        for (unsigned i = 0; i < around; ++i) {
+            Point p[4];
+            for (unsigned c = 0; c < 4; ++c)
+                p[c] = OnOutline(line, lines, c > 1, part, 2 * PI * (i + (c == 1 || c == 2)) / around, wave);
+            Quad(s, p);
+        }
+    }
+}
+
+static const Outline kRod[] = {{0, 0, 0, 255}, {0.7, 0.01, 0, 255}, {1, 0.04, 0, 255}, {1, 0.96, 0, 255}, {0.7, 0.99, 0, 255}, {0, 1, 0, 255}};
+static const Outline kSaucer[] = {
+    {0, -0.62, 2, 255}, {0.40, -0.58, 2, 255}, {0.40, -0.58, 0, 210}, {0.78, -0.34, 0, 225}, {0.95, -0.12, 0, 255},
+    {1.00, 0.00, 1, 255}, {0.97, 0.09, 1, 255}, {0.92, 0.14, 0, 255}, {0.72, 0.30, 0, 255}, {0.52, 0.42, 1, 255},
+    {0.47, 0.46, 1, 255}, {0.44, 0.44, 0, 255}, {0, 0.44, 0, 255}};
+/* A drop with a long point; its light goes out towards the tip. */
+static const Outline kFlame[] = {
+    {0, 0, 0, 255}, {0.38, 0.03, 0, 255}, {0.72, 0.11, 0, 255}, {0.92, 0.22, 0, 250}, {0.98, 0.33, 0, 235}, {0.90, 0.46, 0, 210},
+    {0.70, 0.60, 0, 180}, {0.46, 0.73, 0, 150}, {0.25, 0.85, 0, 120}, {0.09, 0.95, 0, 100}, {0, 1, 0, 90}};
+
+static double Hash(unsigned a, unsigned b)
+{
+    unsigned h = a * 374761393u + b * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return ((h ^ (h >> 16)) & 0xffff) / 65535.0;
+}
+
+/* Hewn: every facet has one direction. */
+static void Rock(Shapes *s)
+{
+    enum { AROUND = 14, UP = 9 };
+    for (unsigned j = 0; j < UP; ++j)
+        for (unsigned i = 0; i < AROUND; ++i) {
+            Point p[4];
+            for (unsigned c = 0; c < 4; ++c) {
+                const unsigned x = (i + (c == 1 || c == 2)) % AROUND, y = j + (c > 1);
+                const bool pole = y == 0 || y == UP;
+                const double turn = 2 * PI * (x + (y & 1) * 0.5 + (pole ? 0 : 0.5 * Hash(x, y + 50))) / AROUND;
+                p[c] = OnSphere(turn, PI * ((double)y / UP - 0.5));
+                const double out = 0.90 + (pole ? 0.06 : 0.16 * Hash(x + 7, y));
+                for (unsigned k = 0; k < 3; ++k) p[c].at[k] *= out;
+            }
+            for (unsigned half = 0; half < 2; ++half) {
+                Point t[3] = {p[0], p[1 + half], p[2 + half]};
+                double u[3], v[3];
+                for (unsigned k = 0; k < 3; ++k) { u[k] = t[1].at[k] - t[0].at[k]; v[k] = t[2].at[k] - t[0].at[k]; }
+                double n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+                if (Length(n) < 1e-9) continue;
+                if (Dot(n, t[0].at) < 0) for (unsigned k = 0; k < 3; ++k) n[k] = -n[k];
+                const uint8_t bright = (uint8_t)(214 + 41 * Hash(i * 2 + half, j + 90));
+                for (unsigned c = 0; c < 3; ++c) { memcpy(t[c].normal, n, sizeof(n)); t[c].bright = bright; }
+                Triangle(s, &t[0], &t[1], &t[2]);
+            }
+        }
+}
+
+/* A cone from a place on the ball outwards, in two colours. */
+static void Cone(Shapes *s, const double way[3], double from, double to, double wide)
+{
+    enum { AROUND = 8 };
+    const double aside[3] = {fabs(way[2]) < 0.9 ? 0 : 1, 0, fabs(way[2]) < 0.9 ? 1 : 0};
+    double u[3] = {way[1] * aside[2] - way[2] * aside[1], way[2] * aside[0] - way[0] * aside[2], way[0] * aside[1] - way[1] * aside[0]};
+    const double length = Length(u);
+    for (unsigned k = 0; k < 3; ++k) u[k] /= length;
+    const double v[3] = {way[1] * u[2] - way[2] * u[1], way[2] * u[0] - way[0] * u[2], way[0] * u[1] - way[1] * u[0]};
+    static const double kShare[3] = {0, 0.55, 1};
+    for (unsigned part = 0; part < 2; ++part)
+        for (unsigned i = 0; i < AROUND; ++i) {
+            Point p[4];
+            for (unsigned c = 0; c < 4; ++c) {
+                const double turn = 2 * PI * (i + (c == 1 || c == 2)) / AROUND, share = kShare[part + (c > 1)];
+                p[c] = (Point){.bright = 255, .color = (uint8_t)part};
+                for (unsigned k = 0; k < 3; ++k) {
+                    const double out = u[k] * cos(turn) + v[k] * sin(turn);
+                    p[c].at[k] = way[k] * (from + (to - from) * share) + out * wide * (1 - share);
+                    p[c].normal[k] = out + way[k] * wide / (to - from);
+                }
+            }
+            Quad(s, p);
+        }
+}
+
+/* All over the ball but not across the face, longer at the top and the back. */
+static void Spikes(Shapes *s)
+{
+    enum { SPIKES = 96 };
+    for (unsigned i = 0; i < SPIKES; ++i) {
+        const double z = 1 - 2 * (i + 0.5) / SPIKES, turn = i * 2.399963229728653, out = sqrt(1 - z * z);
+        const double way[3] = {out * cos(turn), out * sin(turn), z};
+        if (way[1] > 0.70 && z > -0.62 && z < 0.52) continue;
+        if (z < -0.86) continue;
+        Cone(s, way, 0.86, 1.72 + 0.28 * Hash(i, 3) + 0.22 * z - 0.12 * way[1], 0.135);
+    }
+}
+
+/* Eight panels between ribs, with a rim that swings up between them, and the same from inside. */
+static void Canopy(Shapes *s)
+{
+    enum { PANELS = 8, ACROSS = 8, UP = 10 };
+    for (unsigned inside = 0; inside < 2; ++inside)
+        for (unsigned panel = 0; panel < PANELS; ++panel)
+            for (unsigned i = 0; i < ACROSS; ++i)
+                for (unsigned j = 0; j < UP; ++j) {
+                    Point p[4];
+                    for (unsigned c = 0; c < 4; ++c) {
+                        const double share = (double)(i + (c == 1 || c == 2)) / ACROSS, up = (double)(j + (c > 1)) / UP;
+                        const double turn = 2 * PI * (panel + share) / PANELS, lift = PI / 2 * up;
+                        const double between = sin(PI * share), size = inside ? 0.97 : 1;
+                        const double out = cos(lift) * (1 - 0.055 * between * cos(lift)), high = sin(lift) + 0.11 * between * pow(cos(lift), 3);
+                        const double sign = inside ? -1 : 1;
+                        p[c] = (Point){{size * out * cos(turn), size * out * sin(turn), size * high},
+                                       {sign * cos(turn) * cos(lift), sign * sin(turn) * cos(lift), sign * (sin(lift) + 0.05)},
+                                       (uint8_t)(inside ? 150 : 255 - 36 * (1 - between) * (up < 0.98)), (uint8_t)(panel & 1)};
+                    }
+                    Quad(s, p);
+                }
+}
+
+/* A twisted funnel, open at the top; bands of two colours run up it. */
+static void Funnel(Shapes *s)
+{
+    enum { AROUND = 48, UP = 30 };
+    for (unsigned inside = 0; inside < 2; ++inside)
+        for (unsigned j = 0; j < UP; ++j)
+            for (unsigned i = 0; i < AROUND; ++i) {
+                Point p[4];
+                for (unsigned c = 0; c < 4; ++c) {
+                    const double turn = 2 * PI * (i + (c == 1 || c == 2)) / AROUND, up = (double)(j + (c > 1)) / UP;
+                    const double fold = sin(turn * 2 - up * 17), size = inside ? 0.92 : 1;
+                    const double out = (0.24 + 0.98 * pow(up, 1.35)) * (1 + 0.085 * fold) * size;
+                    const double middle[2] = {0.09 * sin(up * 7), 0.09 * cos(up * 7) - 0.09};
+                    const double sign = inside ? -1 : 1;
+                    p[c] = (Point){{out * cos(turn) + middle[0], out * sin(turn) + middle[1], 2 * up},
+                                   {sign * cos(turn), sign * sin(turn), sign * (-0.55 - 0.75 * cos(turn * 2 - up * 17))},
+                                   (uint8_t)(inside ? 120 : 255), 0};
+                }
+                const double band = sin((i + 0.5) / AROUND * 4 * PI - (j + 0.5) / UP * 17);
+                const uint8_t color = band > 0.62 ? 2 : band < -0.35 ? 1 : 0;
+                for (unsigned c = 0; c < 4; ++c) p[c].color = color;
+                Quad(s, p);
+            }
+}
+
+/* A round tyre about x, with a tread and a white ring on each side. */
+static void Tyre(Shapes *s)
+{
+    static const Outline kTyre[] = {
+        {0, -0.52, 1, 255}, {0.52, -0.52, 1, 255}, {0.58, -0.60, 1, 255}, {0.66, -0.62, 0, 255}, {0.80, -0.58, 0, 255}, {0.92, -0.46, 0, 255},
+        {0.98, -0.30, 0, 255}, {1, -0.13, 0, 255}, {1, -0.13, 1, 255}, {0.965, -0.10, 1, 235}, {0.965, 0.10, 1, 235}, {1, 0.13, 0, 255}, {1, 0.13, 0, 255},
+        {0.98, 0.30, 0, 255}, {0.92, 0.46, 0, 255}, {0.80, 0.58, 0, 255}, {0.66, 0.62, 1, 255}, {0.58, 0.60, 1, 255}, {0.52, 0.52, 1, 255}, {0, 0.52, 1, 255}};
+    const unsigned first = s->count;
+    Turned(s, kTyre, Count(kTyre), 48, NULL);
+    for (unsigned i = first; i < s->count; ++i) {
+        KdcPropVertex *v = &s->out[i];
+        const float x = v->x, y = v->y, z = v->z;
+        const int8_t n[3] = {v->normal[0], v->normal[1], v->normal[2]};
+        v->x = z; v->y = x; v->z = y;
+        v->normal[0] = n[2]; v->normal[1] = n[0]; v->normal[2] = n[1];
+    }
+}
+
+/* Six sides to a point, and a short one below. */
+static void Shard(Shapes *s)
+{
+    enum { SIDES = 6 };
+    for (unsigned i = 0; i < SIDES; ++i) {
+        const double a = 2 * PI * i / SIDES, b = 2 * PI * (i + 1) / SIDES, m = (a + b) / 2;
+        const double ring[2][3] = {{cos(a), sin(a), 0}, {cos(b), sin(b), 0}};
+        const uint8_t bright = (uint8_t)(i & 1 ? 255 : 226);
+        Point low[3] = {{{0, 0, -0.35}, {cos(m), sin(m), -1.6}, 200, 0}, {{0}, {cos(m), sin(m), -1.6}, 200, 0}, {{0}, {cos(m), sin(m), -1.6}, 200, 0}};
+        Point side[4], tip[3];
+        for (unsigned c = 0; c < 2; ++c) {
+            memcpy(low[c + 1].at, ring[c], sizeof(low[0].at));
+            side[c] = (Point){{0.98 * ring[c][0], 0.98 * ring[c][1], 0}, {cos(m), sin(m), 0.18}, bright, 0};
+            side[3 - c] = (Point){{0.82 * ring[c][0], 0.82 * ring[c][1], 0.62}, {cos(m), sin(m), 0.18}, bright, 0};
+            tip[c] = (Point){{0.82 * ring[c][0], 0.82 * ring[c][1], 0.62}, {cos(m), sin(m), 1.5}, 255, 0};
+        }
+        tip[2] = (Point){{0, 0, 1}, {cos(m), sin(m), 1.5}, 255, 0};
+        Triangle(s, &low[0], &low[1], &low[2]);
+        Quad(s, side);
+        Triangle(s, &tip[0], &tip[1], &tip[2]);
+    }
+}
+
+/* A block with round edges. */
+static void Cube(Shapes *s)
+{
+    enum { SIDE = 10 };
+    const double edge = 0.24;
+    for (unsigned face = 0; face < 6; ++face)
+        for (unsigned i = 0; i < SIDE; ++i)
+            for (unsigned j = 0; j < SIDE; ++j) {
+                Point p[4];
+                for (unsigned c = 0; c < 4; ++c) {
+                    const unsigned axis = face / 2;
+                    double at[3], core[3], way[3];
+                    at[axis] = face & 1 ? 1 : -1;
+                    /* Close together at the edges, where it bends. */
+                    at[(axis + 1) % 3] = sin(PI / 2 * (2.0 * (i + (c == 1 || c == 2)) / SIDE - 1));
+                    at[(axis + 2) % 3] = sin(PI / 2 * (2.0 * (j + (c > 1)) / SIDE - 1));
+                    for (unsigned k = 0; k < 3; ++k) {
+                        core[k] = fmax(edge - 1, fmin(1 - edge, at[k]));
+                        way[k] = at[k] - core[k];
+                    }
+                    const double length = Length(way);
+                    p[c] = (Point){.bright = 255};
+                    for (unsigned k = 0; k < 3; ++k) {
+                        p[c].at[k] = core[k] + edge * way[k] / length;
+                        p[c].normal[k] = way[k] / length;
+                    }
+                }
+                Quad(s, p);
+            }
+}
+
+typedef void (*Path)(double share, double at[3]);
+
+/* Four turns that get no narrower. */
+static void OnSpring(double t, double at[3])
+{
+    at[0] = 0.75 * cos(t * 8 * PI);
+    at[1] = 0.75 * sin(t * 8 * PI);
+    at[2] = t;
+}
+
+/* Up, and then round once and a half inwards. */
+static void OnCurl(double t, double at[3])
+{
+    const double stem = 0.24;
+    at[1] = 0;
+    if (t < stem) { at[0] = 0; at[2] = t / stem * 0.62; return; }
+    const double way = (t - stem) / (1 - stem), turn = way * 3.1 * PI, r = 0.44 * (1 - 0.72 * way);
+    at[0] = 0.44 - r * cos(turn) - 0.44 * 0.55 * way;
+    at[2] = 0.62 + r * sin(turn);
+}
+
+/* A round wire along a path. A path that is stretched when it is drawn stretches its wire too. */
+static void Tube(Shapes *s, Path path, unsigned steps, unsigned around, double thick, double thin)
+{
+    for (unsigned i = 0; i < steps; ++i) {
+        Point p[2][24];
+        for (unsigned end = 0; end < 2; ++end) {
+            const double t = (double)(i + end) / steps, thickness = thick + (thin - thick) * t;
+            double at[3], before[3], after[3], along[3];
+            path(t, at);
+            path(fmax(0, t - 1e-3), before);
+            path(fmin(1, t + 1e-3), after);
+            for (unsigned k = 0; k < 3; ++k) along[k] = after[k] - before[k];
+            const double length = Length(along);
+            for (unsigned k = 0; k < 3; ++k) along[k] /= length;
+            /* y is never along a path of these for long; it keeps the wire from twisting. */
+            double u[3] = {-along[2], 0, along[0]};
+            double wide = Length(u);
+            if (wide < 0.05) { u[0] = 1; u[2] = 0; wide = 1; }
+            for (unsigned k = 0; k < 3; ++k) u[k] /= wide;
+            const double v[3] = {along[1] * u[2] - along[2] * u[1], along[2] * u[0] - along[0] * u[2], along[0] * u[1] - along[1] * u[0]};
+            for (unsigned j = 0; j < around; ++j) {
+                const double a = 2 * PI * j / around;
+                Point *q = &p[end][j];
+                *q = (Point){.bright = 255};
+                for (unsigned k = 0; k < 3; ++k) {
+                    q->normal[k] = u[k] * cos(a) + v[k] * sin(a);
+                    q->at[k] = at[k] + thickness * q->normal[k];
+                }
+            }
+        }
+        for (unsigned j = 0; j < around; ++j) {
+            const Point q[4] = {p[0][j], p[0][(j + 1) % around], p[1][(j + 1) % around], p[1][j]};
+            Quad(s, q);
+        }
+    }
+}
+
+/* Cloth around a head: a strip that follows the ball's curve, with a hem. */
+static void Band(Shapes *s)
+{
+    static const Outline kBand[] = {{0.985, -0.17, 0, 200}, {1.045, -0.15, 0, 235}, {1.075, -0.02, 0, 255}, {1.02, 0.13, 0, 255}, {0.94, 0.17, 0, 215}};
+    Turned(s, kBand, Count(kBand), 64, NULL);
+}
+
+/* Lightning: a flat zigzag with some depth, from 0 to 1. */
+static void Bolt(Shapes *s)
+{
+    static const double kLine[7][3] = {     /* left, right and height */
+        {-0.30, 0.30, 0}, {-0.05, 0.50, 0.36}, {-0.50, 0.14, 0.34}, {-0.42, 0.10, 0.42}, {0.02, 0.36, 0.70}, {-0.26, 0.06, 0.68}, {0.06, 0.06, 1}};
+    const double depth = 0.10;
+    for (unsigned i = 0; i + 1 < 7; ++i) {
+        const double *a = kLine[i], *b = kLine[i + 1];
+        for (int side = -1; side <= 1; side += 2) {
+            const double y = side * depth;
+            const Point front[4] = {{{a[0], y, a[2]}, {0, side, 0}, 255, 0}, {{a[1], y, a[2]}, {0, side, 0}, 255, 0},
+                                    {{b[1], y, b[2]}, {0, side, 0}, 255, 0}, {{b[0], y, b[2]}, {0, side, 0}, 255, 0}};
+            Quad(s, front);
+            const unsigned k = side > 0;
+            const Point rim[4] = {{{a[k], -depth, a[2]}, {side, 0, 0}, 220, 0}, {{a[k], depth, a[2]}, {side, 0, 0}, 220, 0},
+                                  {{b[k], depth, b[2]}, {side, 0, 0}, 220, 0}, {{b[k], -depth, b[2]}, {side, 0, 0}, 220, 0}};
+            Quad(s, rim);
+        }
+    }
+}
+
 const KdcPropVertex *KdcShapeVertices(KdcShapeRange ranges[KDC_SHAPES], unsigned *count)
 {
-    enum { ROOM = 64000 };
+    enum { ROOM = 160000 };
     static KdcPropVertex vertices[ROOM];
     static KdcShapeRange made[KDC_SHAPES];
     static Shapes s;
@@ -397,6 +749,20 @@ const KdcPropVertex *KdcShapeVertices(KdcShapeRange ranges[KDC_SHAPES], unsigned
             case KDC_SHAPE_CUP_WELL: Well(&s, 2.3); break;
             case KDC_SHAPE_CUP_MOUTH: Round(&s, false); break;
             case KDC_SHAPE_RING: Ring(&s, 1, 0.05, 0.05, 0, 0, 0); break;
+            case KDC_SHAPE_ROCK: Rock(&s); break;
+            case KDC_SHAPE_SPIKES: Spikes(&s); break;
+            case KDC_SHAPE_CANOPY: Canopy(&s); break;
+            case KDC_SHAPE_ROD: Turned(&s, kRod, Count(kRod), 16, NULL); break;
+            case KDC_SHAPE_FUNNEL: Funnel(&s); break;
+            case KDC_SHAPE_SAUCER: Turned(&s, kSaucer, Count(kSaucer), 64, NULL); break;
+            case KDC_SHAPE_WHEEL: Tyre(&s); break;
+            case KDC_SHAPE_FLAME: Turned(&s, kFlame, Count(kFlame), 24, NULL); break;
+            case KDC_SHAPE_SHARD: Shard(&s); break;
+            case KDC_SHAPE_CUBE: Cube(&s); break;
+            case KDC_SHAPE_SPRING: Tube(&s, OnSpring, 72, 10, 0.24, 0.24); break;
+            case KDC_SHAPE_CURL: Tube(&s, OnCurl, 56, 12, 0.15, 0.08); break;
+            case KDC_SHAPE_BAND: Band(&s); break;
+            case KDC_SHAPE_BOLT: Bolt(&s); break;
             default: Round(&s, true); break;
             }
             made[i].count = s.count - made[i].first;

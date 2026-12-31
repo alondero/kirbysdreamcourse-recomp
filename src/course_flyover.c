@@ -31,7 +31,8 @@ bool KdcFlyoverOver(double frames, double skipped)
 void KdcFlyoverView(const KdcFlyoverPath *path, double frames, double skipped, KdcCourseCamera *view)
 {
     if (KdcFlyoverOver(frames, skipped)) return;
-    const double t = Ease(frames / KDC_FLYOVER_FRAMES);
+    /* Off quickly and in slowly: the player comes down on a star meanwhile, and lands as it ends. */
+    const double t = Ease(1 - pow(1 - Clamp(frames / KDC_FLYOVER_FRAMES, 0, 1), 1.9));
     double left = 1 - t;
     if (skipped > 0) left *= 1 - Ease(skipped / KDC_FLYOVER_SETTLE);
     /* All of it is a difference from the player's view, so that it ends there exactly. In the

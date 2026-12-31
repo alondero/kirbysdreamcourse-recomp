@@ -15,7 +15,8 @@ class ModernHudTest(RealGame):
 
     def test_reading_layout_and_motion(self):
         self.run_fixture('modern_hud_test', 'src/modern_hud_state.c', 'src/modern_hud_draw.c',
-                         'src/window_ui.c', 'src/editor_canvas.c', 'src/ball_art.c')
+                         'src/window_ui.c', 'src/editor_canvas.c', 'src/ball_art.c',
+                         'src/portrait_art.c', 'src/hd_scaler.c')
 
     def scenario(self, name, settings, **more):
         steps = json.loads((ROOT / 'scenarios' / f'{name}.json').read_text())

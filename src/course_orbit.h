@@ -82,6 +82,8 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
  * view is still ready, so the PPU's own HD tile composition would not be
  * shown. A declined draw clears it, so the next frame keeps its HD tiles. */
 bool KdcOrbitComposing(void);
+/* 0 to 1: how far the game has faded while this view shows. The host darkens the picture. */
+double KdcOrbitDarkness(void);
 /* True when the upcoming HD orbit composition is guaranteed to overwrite the
  * whole HD surface at width x height without reading the native PPU buffer. */
 bool KdcOrbitCanSkipNativeRaster(int width, int height);

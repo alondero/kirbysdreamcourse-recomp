@@ -29,6 +29,7 @@ typedef struct {
     bool active;                       /* false: the original screens have the stage */
     float opacity;                     /* follows the fades of the game */
     bool versus, open_cup;
+    bool leaving;                      /* the star flies off with a player: the original's bar goes too */
     int course, hole, shot, turn;      /* counted from 1; turn: 0 or 1 */
     KdcHudPlayer player[2];
     /* The shot panel: spin while it is chosen, then the power. */
@@ -73,6 +74,8 @@ typedef struct {
     const uint8_t *map_material;       /* KdcMaterial; 0xff for nothing */
     const float *map_height;
     uint64_t map_revision;
+    const uint8_t *rom;                /* the verified cartridge, for the portraits; may be NULL */
+    size_t rom_size;
     float last_power[2];               /* of the last shot, 0 to 1; negative: none */
 } KdcHudStyle;
 void KdcHudPaint(const KdcUi *ui, const KdcHudSnapshot *hud, const KdcHudStyle *style);

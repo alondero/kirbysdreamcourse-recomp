@@ -2,6 +2,7 @@
 #include "launcher_settings.h"
 #include "netplay.h"
 #include "practice.h"
+#include "replay.h"
 #include "dev_start.h"
 #include "cpu_state.h"
 #include "decomp_scene_memory.h"
@@ -11,6 +12,7 @@
 
 static bool session;
 static bool guarded_timing;
+static bool finished;               /* a hole is over and its score card is still to come */
 static unsigned remaining;
 
 static unsigned Word(const uint8_t *ram, unsigned address)
@@ -20,7 +22,7 @@ static unsigned Word(const uint8_t *ram, unsigned address)
 
 void KdcTransitionsReset(void)
 {
-    session = false;
+    session = finished = false;
     remaining = 0;
 }
 
@@ -33,23 +35,32 @@ static bool OrdinarySession(void)
 
 static void Observe(CpuState *cpu, uint32_t pc)
 {
+    if (KdcReplayIsPlaying()) return;  /* at the viewer's speed, and the session goes on after it */
     switch (pc & 0x7fffff) {
     case KDC_SITE(KdcFlowEnterTitle): /* Return to title. */
         KdcTransitionsReset();
         break;
     case KDC_SITE(KdcFlowNewGameReady): /* Ordinary new-game initialization has completed. */
         session = OrdinarySession();
+        finished = false;
         remaining = 0;
         break;
     case KDC_SITE(KdcFlowCourseSelect): /* After the last hole: the map is played, not shown. */
     case KDC_SITE(KdcFlowLoadHole): /* Stop before the next hole's loader. */
+        finished = false;
         remaining = 0;
         break;
-    case KDC_SITE(KdcFlowHoleFinished): /* End of hole, before tallying and progression. */
+    case KDC_SITE(KdcFlowHoleFinished):
+        /* What follows is the player's moment: the cheer, a hole in one, the ride on the star. Only
+         * the score card after it goes faster, and never the ceremony after the last hole. */
+        finished = Word(cpu->ram, HOLE) < 7;
         remaining = 0;
-        if (guarded_timing && session && OrdinarySession() && KdcFasterTransitionsEnabled() &&
-            !KdcNetplayGated() && Word(cpu->ram, HOLE) < 8)
+        break;
+    case KDC_SITE(KdcFlowScorecardColumn): /* The score card is up and counts. */
+        if (finished && guarded_timing && session && OrdinarySession() && KdcFasterTransitionsEnabled() &&
+            !KdcNetplayGated())
             remaining = 1800; /* Fail closed after 30 guest seconds, even at a prompt. */
+        finished = false;
         break;
     }
 }
@@ -69,6 +80,7 @@ void KdcTransitionsInitialize(void)
     }
     static const uint32_t sites[] = {AT(KdcFlowEnterTitle), AT(KdcFlowNewGameReady),
                                      AT(KdcFlowLoadHole), AT(KdcFlowHoleFinished),
+                                     AT(KdcFlowScorecardColumn),
                                      AT(KdcFlowCourseSelect)};
     for (unsigned i = 0; i < sizeof(sites) / sizeof(sites[0]); ++i) {
         if (!KdcFlowOn(sites[i], Observe)) {
@@ -86,5 +98,5 @@ void KdcTransitionsFrame(void)
 
 int KdcTransitionsSpeed(void)
 {
-    return remaining && KdcFasterTransitionsEnabled() && OrdinarySession() ? 3 : 1;
+    return remaining && KdcFasterTransitionsEnabled() && OrdinarySession() ? KDC_TRANSITION_SPEED : 1;
 }

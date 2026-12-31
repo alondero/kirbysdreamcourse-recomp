@@ -72,9 +72,17 @@ bool KdcHoleRetryInMenu(void) { return Enabled(); }
 
 void KdcHoleRetryPlayback(bool playing, bool in_menu)
 {
+    static bool kept_menu;
+    static unsigned kept_entry;
+    if (playing && !playback) {
+        kept_menu = menu_ours;
+        kept_entry = menu_entry;
+    }
+    /* The menu that was open is back, too. */
+    menu_ours = !playing && playback && kept_menu;
+    if (menu_ours) menu_entry = kept_entry;
     playback = playing;
     playback_menu = playing && in_menu;
-    menu_ours = false;
     requested = false;
 }
 
@@ -173,15 +181,16 @@ static void Observe(CpuState *cpu, uint32_t pc)
     case KDC_SITE(KdcFlowCourseSelect):
     case KDC_SITE(KdcFlowLoadHole):
     case KDC_SITE(KdcFlowHoleFinished):
-        KdcHoleRetryForget();
+        if (!playback) KdcHoleRetryForget();
         break;
     case KDC_SITE(KdcFlowHoleLoaded):
+        if (playback) break;
         KdcHoleRetryForget();
         wait_for_turn = true;
         break;
     case KDC_SITE(KdcFlowTurnBegin):
         if (wait_for_turn && !playback && Offered(ram)) copy_now = true;
-        wait_for_turn = false;
+        if (!playback) wait_for_turn = false;
         menu_ours = false;
         break;
     case MENU_TEXT_DRAWN & 0x7fffff:

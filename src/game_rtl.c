@@ -247,8 +247,8 @@ void GameDrawPpuFrame(void)
      * full buffer-supported budget here, including very wide displays. */
     PpuSetExtraSpace(ppu, g_ws_extra);
     KdcPlayerLook looks[2];
-    const unsigned characters[2] = {KdcCharacterOf(0), KdcCharacterOf(1)};
-    KdcCharacterLooks(KdcSettingsCurrent(), (KdcRules() & KDC_RULE_CHARACTERS) != 0, characters, looks);
+    const unsigned characters[2] = {KdcCharacterShown(g_ram, 0), KdcCharacterShown(g_ram, 1)};
+    KdcCharacterLooks(KdcSettingsCurrent(), (KdcRules() & KDC_RULE_CHARACTERS) != 0 && !(g_ram[DEMO_MODE] | g_ram[DEMO_MODE + 1]), characters, looks);
     KdcCosmeticsSet(looks);
     KdcCosmeticsApply(ppu);
     if (!usa || title_art == KDC_ROM_JAPAN)
@@ -319,12 +319,18 @@ static void UsaStateLoaded(void)
     /* A quick retry goes back within the same session, whose hole transitions stay fast:
      * KdcTransitionsReset would end that. None runs on a hole that can be retried. */
     if (KdcHoleRetryLoading()) return;
+    /* A replay sets the session aside and brings it back to the same frame. */
+    if (KdcReplayLoadingSnapshot()) {
+        KdcDevStateLoaded();
+        KdcPracticeStateLoaded();
+        return;
+    }
     if (!RtlIsRollbackLoad()) KdcCareerStateLoaded();
     KdcDevStateLoaded();
     KdcPracticeStateLoaded();
     KdcTransitionsReset();
     KdcHoleRetryForget();
-    if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
+    KdcReplayStateLoaded();
 }
 
 void GameSessionReset(void)

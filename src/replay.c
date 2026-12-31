@@ -329,6 +329,7 @@ static struct {
     unsigned digest_next;
     char message[256];
     bool pending_load;
+    bool leave;              /* back to the game at the next frame */
     /* SRAM isolation. */
     uint8_t *sram_backup;
     int sram_size;
@@ -343,6 +344,17 @@ static struct {
     uint32_t live_previous;
 } play;
 
+/* The game a replay interrupted, from the frame before it: watching never changes where the
+ * player is. Kept from the start of the first replay until the viewer is left. */
+static struct {
+    uint8_t *state;
+    size_t size;
+    int pack, pack_course;   /* -1: none */
+    bool held;
+    bool browser, over_title;
+    char path[1100];         /* the entry to choose again */
+} before;
+
 static bool snapshot_active, loading_snapshot;
 static bool manual_armed;
 
@@ -356,8 +368,7 @@ bool KdcReplayLoadingSnapshot(void) { return loading_snapshot; }
 bool KdcReplayIsRecording(void) { return rec.active; }
 bool KdcReplayIsPlaying(void)
 {
-    return play.state == PLAY_ACTIVE || play.state == PLAY_PAUSED ||
-           play.state == PLAY_STARTING;
+    return play.state != PLAY_NONE;
 }
 
 static void FreeRecording(void)
@@ -821,8 +832,54 @@ static void PlaybackStop(void)
     play.manual_still = false;
 }
 
+static void BrowserBackTo(const char *path, bool over_title);
+
+/* Before the first checkpoint, at a frame boundary. */
+static bool SetGameAside(void)
+{
+    if (before.state) return true;
+    snapshot_active = true;
+    const size_t capacity = RtlSaveSnapshotToMemory(NULL, 0);
+    before.state = capacity ? malloc(capacity) : NULL;
+    before.size = before.state ? RtlSaveSnapshotToMemory(before.state, capacity) : 0;
+    snapshot_active = false;
+    if (!before.size) {
+        free(before.state);
+        before.state = NULL;
+        return false;
+    }
+    KdcPracticeSetAside(true);
+    return true;
+}
+
+/* The end of the viewer, at a frame boundary: back to exactly where the player was. */
+static void TakeGameBack(void)
+{
+    const bool browser_was = before.browser, over_title = before.over_title;
+    if (before.state) {
+        KdcCoursePackClearActive();
+        if (before.pack >= 0) KdcCoursePackSelect((unsigned)before.pack, (unsigned)before.pack_course);
+        snapshot_active = loading_snapshot = true;
+        const bool ok = RtlLoadSnapshotFromMemory(before.state, before.size);
+        loading_snapshot = snapshot_active = false;
+        if (!ok) fputs("Replay: could not go back to the game before it\n", stderr);
+        KdcPracticeSetAside(false);
+        KdcOrbitReset();
+        KdcResetSprites(g_snes ? g_snes->ppu : NULL);
+        GhostCacheInvalidate();
+    }
+    PlaybackStop();
+    char path[sizeof(before.path)];
+    snprintf(path, sizeof(path), "%s", before.path);
+    free(before.state);
+    memset(&before, 0, sizeof(before));
+    fputs("Replay: back to the game before it\n", stderr);
+    if (browser_was) BrowserBackTo(path, over_title);
+}
+
 static bool PlaybackIsolateSram(void)
 {
+    if (play.sram_isolated) return true;  /* from the start once more */
     if (!g_sram || g_sram_size <= 0) return true; /* Nothing to protect. */
     uint8_t *copy = malloc((size_t)g_sram_size);
     if (!copy) return false;
@@ -845,6 +902,10 @@ static bool PlaybackIsolateSram(void)
 
 static bool PlaybackLoadCheckpoint(char *err, size_t err_cap)
 {
+    if (!SetGameAside()) {
+        snprintf(err, err_cap, "Could not set the running game aside for playback.");
+        return false;
+    }
     if (!PlaybackIsolateSram()) {
         snprintf(err, err_cap, "Could not isolate player SRAM for playback.");
         return false;
@@ -877,13 +938,26 @@ static bool PlaybackLoadCheckpoint(char *err, size_t err_cap)
     return true;
 }
 
-static bool StartPlayback(const char *path, char *err, size_t err_cap)
+static bool PreparePlayback(const char *path, char *err, size_t err_cap)
 {
     if (KdcNetplayGated()) {
         snprintf(err, err_cap, "Replays are disabled during netplay.");
         return false;
     }
     if (play.state != PLAY_NONE) PlaybackStop();
+    if (!before.held) {
+        before.held = true;
+        before.pack = before.pack_course = -1;
+        const KdcCoursePack *pack = KdcCoursePackActivePack();
+        for (unsigned i = 0; pack && i < KdcCoursePackCount(); ++i)
+            if (KdcCoursePackGet(i) == pack && KdcCoursePackActiveCourse()) {
+                before.pack = (int)i;
+                before.pack_course = (int)(KdcCoursePackActiveCourse() - pack->courses);
+            }
+    }
+    snprintf(before.path, sizeof(before.path), "%s", path);
+    /* Refused from here on: a viewer that was open closes at the next frame. */
+    play.leave = before.state != NULL;
     KdcReplayStatus status = KdcReplayLoadFile(path, &play.data, err, err_cap);
     if (status != KDC_REPLAY_OK) return false;
     char modset_buf[1024];
@@ -905,8 +979,8 @@ static bool StartPlayback(const char *path, char *err, size_t err_cap)
                 KdcCoursePackSelect((unsigned)pack_idx, play.data.header.course - 1u);
         }
     }
-    play.play_frame = 0;
-    play.digest_next = 1; /* digests[0] verified at checkpoint load. */
+    play.leave = false;
+    play.live_previous = 0xffffffu; /* what is held now is not for the player */
     play.speed = 2;
     play.slow_phase = 0;
     play.message[0] = '\0';
@@ -918,6 +992,13 @@ static bool StartPlayback(const char *path, char *err, size_t err_cap)
     play.pending_load = true;
     fprintf(stderr, "Replay: playing %s\n", path);
     return true;
+}
+
+static bool StartPlayback(const char *path, char *err, size_t err_cap)
+{
+    const bool ok = PreparePlayback(path, err, err_cap);
+    if (!ok && !before.state) memset(&before, 0, sizeof(before));
+    return ok;
 }
 
 static void PlaybackMismatch(const KdcReplayDigestEntry *want,
@@ -1024,6 +1105,10 @@ bool KdcReplayFrameBegin(uint32_t *inputs, bool *handled_practice)
     *handled_practice = false;
     if (KdcNetplayGated()) return true;
 
+    if (play.leave) {
+        play.leave = false;
+        TakeGameBack();
+    }
     /* Apply a pending playback start at the frame boundary. */
     if (play.pending_load) {
         char err[256] = {0};
@@ -1037,16 +1122,22 @@ bool KdcReplayFrameBegin(uint32_t *inputs, bool *handled_practice)
             KdcHoleRetryPlayback(true, flags & KDC_REPLAY_FLAG_RETRY_MENU);
             play.state = PLAY_ACTIVE;
             play.play_frame = 0;
+            play.digest_next = 1; /* digests[0] was verified with the checkpoint */
         } else {
             fprintf(stderr, "Replay: playback refused: %s\n", err);
-            snes_osd_push("Replay playback refused.", 3000);
-            PlaybackStop();
+            snes_osd_push("This replay can't be played here.", 3000);
+            TakeGameBack();
             if (cli_exit_on_end) {
                 fflush(stderr);
                 exit(1);
             }
         }
     }
+
+    /* What is held when the list or the viewer closes was meant for it, until it is let go. */
+    static uint32_t swallowed;
+    if (BrowserActive() || play.state != PLAY_NONE) swallowed = *inputs;
+    else *inputs &= ~(swallowed &= *inputs);
 
     if (BrowserActive()) {
         *handled_practice = true;
@@ -1063,7 +1154,8 @@ bool KdcReplayFrameBegin(uint32_t *inputs, bool *handled_practice)
         uint32_t pressed = live & ~play.live_previous;
         play.live_previous = live;
         bool ended = play.state == PLAY_FINISHED || play.state == PLAY_MISMATCH;
-        if ((pressed & SNES_PAD_A) && !ended)
+        if ((pressed & SNES_PAD_A) && ended) play.pending_load = true; /* once more */
+        else if (pressed & SNES_PAD_A)
             play.state = play.state == PLAY_ACTIVE ? PLAY_PAUSED : PLAY_ACTIVE;
         if ((pressed & SNES_PAD_X) && play.state == PLAY_PAUSED) {
             play.state = PLAY_ACTIVE;
@@ -1078,9 +1170,8 @@ bool KdcReplayFrameBegin(uint32_t *inputs, bool *handled_practice)
             snprintf(play.still_path, sizeof(play.still_path), "replay-still.png");
         }
         if (pressed & SNES_PAD_B) {
-            PlaybackStop();
-            snes_osd_push("Playback ended.", 1500);
-            return true;
+            play.leave = true;
+            return false;
         }
         *handled_practice = true;
         if (play.state == PLAY_PAUSED || ended) return false;
@@ -1110,6 +1201,7 @@ static bool RecordingArmed(void)
 
 static void RecordingFrameEnd(void)
 {
+    if (play.state != PLAY_NONE) return;  /* a recording goes on where the replay interrupted it */
     if (!rec.active) {
         if (hook_hole_start && RecordingArmed() && !KdcNetplayGated())
             (void)StartRecording();
@@ -1239,13 +1331,13 @@ void KdcReplayFrameEnd(void)
 
 /* ------------------------------------------------------------- host input -- */
 
-static void StartPlaybackOrToast(const char *path)
+static bool StartPlaybackOrToast(const char *path)
 {
     char err[256] = {0};
-    if (!StartPlayback(path, err, sizeof(err))) {
-        fprintf(stderr, "Replay: %s\n", err);
-        snes_osd_push(err, 3500);
-    }
+    if (StartPlayback(path, err, sizeof(err))) return true;
+    fprintf(stderr, "Replay: %s\n", err);
+    snes_osd_push(err, 3500);
+    return false;
 }
 
 void KdcReplayToggleRecord(void)
@@ -1589,6 +1681,15 @@ void KdcReplayOpenBrowser(bool over_title)
     browser.scroll = 0;
 }
 
+static void BrowserBackTo(const char *path, bool over_title)
+{
+    KdcReplayOpenBrowser(over_title);
+    browser.previous_input = 0xffffffu;  /* the button that stopped the replay is still down */
+    for (size_t i = 0; i < browser.count; ++i)
+        if (!strcmp(browser.entries[i].path, path)) browser.selected = (int)i;
+    if (browser.selected >= 11) browser.scroll = browser.selected - 10;
+}
+
 static void BrowserClose(void)
 {
     browser.open = false;
@@ -1827,8 +1928,13 @@ static bool BrowserConsumeInput(uint32_t *inputs)
         } else if (entry->valid && entry->compatible) {
             char path[1100];
             snprintf(path, sizeof(path), "%s", entry->path);
+            const bool first = !before.held;
+            const bool over_title = browser.over_title;
             BrowserClose();
-            StartPlaybackOrToast(path);
+            if (StartPlaybackOrToast(path) && first) {
+                before.browser = true;
+                before.over_title = over_title;
+            }
         } else {
             snprintf(browser.status, sizeof(browser.status), "%s",
                      entry->error[0] ? entry->error : "Replay is not compatible.");
@@ -1908,8 +2014,7 @@ void KdcReplayHostSample(void)
             snprintf(play.still_path, sizeof(play.still_path), "replay-still.png");
         }
         if (esc && !esc_was) {
-            PlaybackStop();
-            snes_osd_push("Playback ended.", 1500);
+            play.leave = true;
         }
         space_was = space;
         dot_was = dot;
@@ -1976,6 +2081,8 @@ void KdcReplayCaptureStillIfPending(const uint8_t *argb, size_t pitch,
 void KdcReplayShutdown(void)
 {
     PlaybackStop();
+    free(before.state);
+    memset(&before, 0, sizeof(before));
     if (rec.active) FreeRecording();
     GhostCacheInvalidate();
     free(browser.entries);

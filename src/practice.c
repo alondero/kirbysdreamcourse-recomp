@@ -694,6 +694,29 @@ void KdcPracticeReset(void)
     KdcCpuSelect(0);
 }
 
+void KdcPracticeSetAside(bool away)
+{
+    static KdcPracticeView kept;
+    static bool flags[7], playing;
+    static unsigned cpu;
+    bool *const live[] = {&ability_pending, &picker_reset, &choosing, &in_hole, &editor_from_title,
+                          &custom_2p_boot, &custom_2p_committed};
+    for (unsigned i = 0; i < sizeof(live) / sizeof(live[0]); ++i) {
+        if (away) flags[i] = *live[i];
+        else *live[i] = flags[i];
+    }
+    if (away) {
+        kept = view;
+        playing = kdc_editor_playing;
+        cpu = KdcCpuDifficulty();
+    } else {
+        view = kept;
+        kdc_editor_playing = playing;
+        KdcCpuSelect(cpu);
+    }
+    KdcDevSetAside(away);
+}
+
 void KdcPracticeStateLoaded(void)
 {
     /* The CPU planner's own rollbacks are not a change of session. */

@@ -228,6 +228,19 @@ void KdcDevInitialize(void)
 void KdcDevReset(void) { pending = target.enabled; }
 void KdcDevStateLoaded(void) { pending = 0; }
 
+void KdcDevSetAside(bool away)
+{
+    static DevStart kept_target;
+    static int kept_pending;
+    if (away) {
+        kept_target = target;
+        kept_pending = pending;
+    } else {
+        target = kept_target;
+        pending = kept_pending;
+    }
+}
+
 int KdcDevSelect(const char *selector)
 {
     DevStart next = {0};

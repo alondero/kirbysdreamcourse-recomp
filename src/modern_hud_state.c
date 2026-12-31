@@ -1,6 +1,7 @@
 /* What the modern HUD shows, read from work RAM. Nothing is written. docs/modern-hud.md. */
 #include "modern_hud.h"
 
+#include "ball_place.h"
 #include "course_view.h"
 #include "decomp_routines.h"
 #include "decomp_scene_memory.h"
@@ -10,7 +11,7 @@
 #include <string.h>
 
 enum {
-    PLAYERS = 2, TASKS = 64, TASK_SHOT_PANEL = 0x10, POWER_FULL = 0x3f, SPIN_MIDDLE = 6,
+    PLAYERS = 2, TASKS = 64, TASK_SHOT_PANEL = 0x10, TASK_RIDE_STAR = 0x80, POWER_FULL = 0x3f, SPIN_MIDDLE = 6,
     ROWS = 32, COLUMNS = 32, BAR_ROW = 21, BAR_ROWS = 6, STAR_ROW = 1, STAR_ROWS = 20,
     /* The status bar as decomp_status_numbers.c builds it, and its form for two players' events. */
     STATUS_BAR = 0xe2dc, EVENT_BAR = STATUS_BAR + 0x180,
@@ -41,11 +42,6 @@ KdcNativePanel KdcNativePanelOf(const uint16_t *map, const uint8_t *ram)
     }
     if (stray > STRAY_CELLS || other > OTHER_CELLS) return KDC_NATIVE_WINDOW;
     return bar ? KDC_NATIVE_STATUS : KDC_NATIVE_NONE;
-}
-
-static float Cells(const uint8_t *ram, unsigned fraction, unsigned whole)
-{
-    return (float)(Signed(ram, whole) + KdcReadWord(ram, fraction) / 65536.0);
 }
 
 static int Clamp(int v, int low, int high) { return v < low ? low : v > high ? high : v; }
@@ -81,11 +77,15 @@ void KdcHudCapture(const uint8_t *ram, bool course, KdcNativePanel native, int b
         of->ability_spent = KdcReadWord(ram, PLAYER_ABILITY_SPENT + at) != 0;
         of->turn = out->turn == p;
         of->rolling = of->turn && KdcReadWord(ram, SHOT_STARTED) == 2 && !KdcReadWord(ram, PLAYER_STOPPED + at);
-        of->x = Cells(ram, PLAYER_X_FRACTION + at, PLAYER_X_CELL + at);
-        of->y = Cells(ram, PLAYER_Y_FRACTION + at, PLAYER_Y_CELL + at);
+        double place[3];
+        KdcBallPlace(ram, at, place);
+        of->x = place[0];
+        of->y = place[1];
         of->present = !of->won;
     }
     out->shot = Clamp(Signed(ram, SHOT_NUMBER), 1, 99);
+    for (unsigned i = 0; i < 2 * TASKS; i += 2)
+        out->leaving |= KdcReadWord(ram, TASK_TYPE + i) == TASK_RIDE_STAR && KdcReadWord(ram, CUP_SCENE_STEP) != 0;
 
     const unsigned task = KdcReadWord(ram, SPIN_TASK);
     out->panel = task < 2 * TASKS && !(task & 1) && KdcReadWord(ram, TASK_TYPE + task) == TASK_SHOT_PANEL;

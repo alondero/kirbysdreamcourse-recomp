@@ -19,6 +19,9 @@ void KdcPropsReset(void);
 /* One frame of the game. `idle`: the way to the viewer, in radians, where a ball looks that waits. */
 void KdcPropsStep(const struct Ppu *ppu, const uint8_t *ram, const uint8_t *rom, size_t rom_size, double idle);
 
+/* Who the two balls are (character_archetypes.h), for what they wear. */
+void KdcPropsDress(unsigned first, unsigned second);
+
 typedef struct KdcPropsView {
     const struct Ppu *ppu;
     const uint8_t *ram, *rom;

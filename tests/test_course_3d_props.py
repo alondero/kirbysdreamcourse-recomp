@@ -45,7 +45,7 @@ def cube(edit=None, animated=True, name=b'BIN\0'):
 
 class Course3dPropsTest(NativeTest):
     def test_rolling_squash_pictures_and_shapes(self):
-        out = self.run_fixture('course_3d_props_test', 'src/course_3d_props.c', 'src/course_geometry.c')
+        out = self.run_fixture('course_3d_props_test', 'src/course_3d_props.c', 'src/ball_forms.c', 'src/course_geometry.c')
         self.assertIn('props ok', out.stdout)
 
     def test_ball_and_shapes_on_the_gpu(self):

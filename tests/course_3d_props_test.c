@@ -1,6 +1,8 @@
 /* The motion, the shapes and the pictures of src/course_3d_props.c, without a GPU or a ROM. */
+#include "ball_forms.h"
 #include "course_3d_props.h"
 #include "course_effects.h"
+#include "decomp_ability_names.h"
 #include "decomp_scene_memory.h"
 
 #include <assert.h>
@@ -9,7 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const KdcBallLook kRolls = {KDC_POSE_ROLLS, false, 0, 1}, kStands = {KDC_POSE_STANDS, false, 0, 1};
+static const KdcBallLook kRolls = {KDC_POSE_ROLLS, false, 0, 1, KDC_FORM_PLAIN},
+                         kStands = {KDC_POSE_STANDS, false, 0, 1, KDC_FORM_PLAIN};
 
 static double Unit(const KdcBallMotion *b)
 {
@@ -135,16 +138,18 @@ static void Standing(void)
     for (unsigned i = 0; i < 90; ++i) KdcBallStep(&ball, at, &kStands, heading);
     KdcBallMatrix(&ball, false, m);
     assert(fabs(m[8] - 1) < 1e-3 && fabs(m[1] - cos(heading)) < 1e-3 && fabs(m[4] - sin(heading)) < 1e-3);
-    assert(ball.legs > 0.99 && ball.solid == 1);
-    /* A transformation fades in, and a ball that is put elsewhere does not roll there. */
-    const KdcBallLook other = {.size = 1};
-    KdcBallStep(&ball, at, &other, 0);
-    assert(ball.solid < 1 && ball.solid > 0.5);
-    for (unsigned i = 0; i < 8; ++i) KdcBallStep(&ball, at, &other, 0);
-    assert(ball.solid == 0);
+    assert(ball.legs > 0.99);
+    /* A new form counts its frames from the change and gives him a jolt. */
+    KdcBallLook stone = kStands;
+    stone.form = KDC_FORM_STONE;
+    KdcBallStep(&ball, at, &stone, 0);
+    assert(ball.form == KDC_FORM_STONE && ball.left == KDC_FORM_PLAIN && ball.form_frames == 0 && ball.squash != 0);
+    for (unsigned i = 0; i < 8; ++i) KdcBallStep(&ball, at, &stone, 0);
+    assert(ball.form_frames == 8);
+    /* A ball that is put elsewhere does not roll there. */
     at[0] += 500;
     KdcBallStep(&ball, at, &kRolls, 0);
-    assert(ball.solid == 1 && ball.squash == 0 && ball.speed[0] == 0);
+    assert(ball.squash == 0 && ball.speed[0] == 0 && ball.form == KDC_FORM_PLAIN && ball.left == KDC_FORM_PLAIN);
 }
 
 static void Shapes(void)
@@ -228,6 +233,58 @@ static void Places(void)
     assert(fabs(surface[0] * slide[0] + surface[1] * slide[1]) < 1e-6 && surface[2] > 0);
 }
 
+/* Whatever the game shows, there is a solid for it. */
+static void Forms(void)
+{
+    static const KdcBallForm of[ABILITY_COUNT_ALL] = {
+        KDC_FORM_PLAIN, KDC_FORM_STONE, KDC_FORM_PARASOL, KDC_FORM_FIRE, KDC_FORM_NEEDLE, KDC_FORM_TORNADO,
+        KDC_FORM_WHEEL, KDC_FORM_SPARK, KDC_FORM_JUMP, KDC_FORM_FREEZE, KDC_FORM_UFO};
+    const KdcBallLook strange = {.size = 1};
+    for (unsigned ability = STONE; ability < ABILITY_COUNT_ALL; ++ability) {
+        /* First the dark ball behind the star, then the form, which stays while its picture does. */
+        assert(KdcBallFormOf(&kRolls, POSE_ACTIVATING, ability, false, KDC_FORM_PLAIN, 0) == KDC_FORM_PLAIN);
+        KdcBallForm form = KdcBallFormOf(&strange, POSE_ACTIVATING, ability, false, KDC_FORM_PLAIN, 20);
+        assert(form == of[ability]);
+        assert(KdcBallFormOf(&strange, POSE_ACTIVATING, ability, false, form, 5) == form);
+        assert(KdcBallFormOf(&strange, POSE_GETTING_UP, ability, false, form, 5) == form);
+        assert(KdcBallFormOf(&kRolls, POSE_ROLLING, ability, false, form, 5) == KDC_FORM_PLAIN);
+    }
+    assert(KdcBallFormOf(&kStands, POSE_READY, SPARK, false, KDC_FORM_SPARK, 9) == KDC_FORM_SPARK);
+    assert(KdcBallFormOf(&kStands, POSE_TIRED, NO_EFFECT, false, KDC_FORM_PLAIN, 0) == KDC_FORM_TIRED);
+    assert(KdcBallFormOf(&kStands, POSE_READY, NO_EFFECT, true, KDC_FORM_PLAIN, 0) == KDC_FORM_TIRED);
+    assert(KdcBallFormOf(&kRolls, POSE_ROLLING, NO_EFFECT, true, KDC_FORM_PLAIN, 0) == KDC_FORM_PLAIN);
+
+    uint32_t row[16], dark[16] = {0};
+    for (unsigned i = 0; i < 16; ++i) row[i] = 0xfff080a0u + i;
+    KdcShapeRange ranges[KDC_SHAPES];
+    unsigned corners, most = 0;
+    KdcShapeVertices(ranges, &corners);
+    for (unsigned form = 0; form < KDC_FORMS; ++form)
+        for (unsigned character = 0; character < 4; ++character)
+            for (unsigned black = 0; black < 2; ++black)
+                for (unsigned frame = 0; frame < 240; frame += 7) {
+                    KdcBallPart parts[KDC_BALL_PARTS];
+                    const KdcBallMotion ball = {.valid = true, .turn = {1, 0, 0, 0}, .axis = {0, 0, 1}, .legs = 1, .size = 1,
+                        .form = (KdcBallForm)form, .left = KDC_FORM_PARASOL, .frames = frame, .form_frames = frame, .spin = frame * 0.3};
+                    const unsigned count = KdcBallParts(&ball, black ? dark : row, character, 0, parts);
+                    assert(count && count < KDC_BALL_PARTS);        /* never cut short */
+                    if (count > most) most = count;
+                    bool faces = false;
+                    for (unsigned i = 0; i < count; ++i) {
+                        const KdcBallPart *p = &parts[i];
+                        assert(p->shape < KDC_SHAPES && ranges[p->shape].count && p->opacity >= 0 && p->opacity <= 1);
+                        assert(isfinite(Volume(p->axes)) && fabs(Volume(p->axes)) > 1e-7);
+                        for (unsigned k = 0; k < 3; ++k) assert(fabs(p->place[k]) < 6);
+                        faces |= p->face;
+                        /* The game blacks its palette out while he changes. */
+                        if (black && p->kind == KDC_PROP_SOLID)
+                            for (unsigned k = 0; k < 3; ++k) assert((p->colors[k] >> 8 & 255) < 40);
+                    }
+                    assert(!black || !faces);
+                }
+    printf("forms: at most %u parts, %u corners in all\n", most, corners);
+}
+
 int main(void)
 {
     Rolling();
@@ -236,6 +293,7 @@ int main(void)
     Shapes();
     Pictures();
     Places();
+    Forms();
     puts("props ok");
     return 0;
 }

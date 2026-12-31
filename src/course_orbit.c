@@ -4,6 +4,7 @@
 #include "course_orbit_raster.h"
 #include "course_camera.h"
 #include "course_geometry.h"
+#include "ball_place.h"
 #include "course_view.h"
 #include "course_sprites.h"
 #include "course_hud.h"
@@ -83,6 +84,17 @@ static KdcOrbitShake *shaking;
 /* The ball in the middle, while the mouse aims: 0 the original framing to 1. */
 static bool can_center, centered;
 static double centering;
+/* When the ball is suddenly elsewhere - a warp, the other player's turn, back after a fall - the
+ * view stays where it was, then flies there. */
+enum { GLIDE_WARP_WAIT = 38, GLIDE_FRAMES = 48 };
+typedef struct {
+    bool start, known;
+    unsigned frame, wait;              /* 0: no glide; a ball vanishes before it is elsewhere */
+    double from[4];                    /* pivot and look-ahead where it began */
+    double ball[2], shown[4];          /* last frame's ball and view */
+} Glide;
+static Glide glide;
+static void GlideStep(unsigned player);
 static KdcCourseEffects effects;
 static KdcOrbitDirector *director;
 static bool woken;                     /* the camera was at rest before the director */
@@ -341,6 +353,7 @@ void KdcOrbitReset(void)
     shot_close = false;
     shot_player = ~0u;
     map_id = ~0u;
+    glide = (Glide){0};
     focus_height = 0;
     focus_ready = false;
     focus_player = ~0u;
@@ -352,20 +365,15 @@ void KdcOrbitReset(void)
     current.valid = previous.valid = continuous = false;
 }
 
-/* Player ball U/V: signed integer cells with 16-bit fractions. */
-static double BallCoordinate(unsigned player, unsigned low)
+/* Where the ball is shown: axis 0 and 1 in cells, 2 in terrain steps. */
+static double BallCoordinate(unsigned player, unsigned axis)
 {
-    return (int16_t)KdcReadWord(g_ram, low + 4 + player) +
-           KdcReadWord(g_ram, low + player) / 65536.0;
+    double at[3];
+    KdcBallPlace(g_ram, player, at);
+    return at[axis];
 }
 
-/* Player ball height in elevation steps: a 16.16 value at $D8BE/$D8BA in
- * which one terrain step is $5A82 (23170) units, as in course_geometry.c. */
-static double BallHeight(unsigned player)
-{
-    return ((int16_t)KdcReadWord(g_ram, PLAYER_Z_LEVEL + player) * 65536.0 +
-            KdcReadWord(g_ram, PLAYER_Z_FRACTION + player)) / 23170.0;
-}
+static double BallHeight(unsigned player) { return BallCoordinate(player, 2); }
 
 void KdcOrbitDrag(double x, double y, int width, int height, int notches)
 {
@@ -431,8 +439,8 @@ static double ShotPitch(double x, double y, double z)
 static void FollowShot(unsigned player)
 {
     enum { REST_FRAMES = 40 };
-    const double x = BallCoordinate(player, PLAYER_X_FRACTION);
-    const double y = BallCoordinate(player, PLAYER_Y_FRACTION);
+    const double x = BallCoordinate(player, 0);
+    const double y = BallCoordinate(player, 1);
     const double speed = player == shot_player ? hypot(x - shot_x, y - shot_y) : 0;
     const double away = hypot(x - ((int16_t)KdcReadWord(g_ram, CUP_X_CELL) + KdcReadWord(g_ram, CUP_X_FRACTION) / 65536.0),
                               y - ((int16_t)KdcReadWord(g_ram, CUP_Y_CELL) + KdcReadWord(g_ram, CUP_Y_FRACTION) / 65536.0));
@@ -495,8 +503,8 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
     KdcCourseGeometry geometry;
     if (g_snes->cart && KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
             g_snes->cart->rom, g_snes->cart->romImageSize) &&
-        KdcCourseGeometrySample(&geometry, BallCoordinate(player, PLAYER_X_FRACTION),
-                                BallCoordinate(player, PLAYER_Y_FRACTION), &ground))
+        KdcCourseGeometrySample(&geometry, BallCoordinate(player, 0),
+                                BallCoordinate(player, 1), &ground))
         z = ground;
     else if (focus_ready && player == focus_player)
         z = focus_height;
@@ -507,6 +515,7 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
         focus_height += (z - focus_height) * (1 - exp(-seconds / 0.1));
     focus_ready = true;
     focus_player = player;
+    GlideStep(player);
 }
 
 static uint32_t Color(unsigned rgb15)
@@ -2310,6 +2319,50 @@ static void PreparePieces(Render *render)
     }
 }
 
+static void GlideStep(unsigned player)
+{
+    const double at[2] = {BallCoordinate(player, 0), BallCoordinate(player, 1)};
+    if (!focus_ready || !g_snes->ppu || PPU_forcedBlank(g_snes->ppu) || PPU_brightness(g_snes->ppu) != 15) {
+        glide.known = glide.start = false;     /* unseen: simply be there */
+        glide.frame = 0;
+    } else {
+        if (glide.frame && ++glide.frame > glide.wait + GLIDE_FRAMES) glide.frame = 0;
+        if (glide.known && hypot(at[0] - glide.ball[0], at[1] - glide.ball[1]) > 2) glide.start = true;
+    }
+    glide.ball[0] = at[0]; glide.ball[1] = at[1];
+}
+
+static void GlideApply(KdcCourseCamera *view)
+{
+    if (glide.start && glide.known) {
+        glide.start = false;
+        memcpy(glide.from, glide.shown, sizeof(glide.from));
+        glide.frame = 1;
+        glide.wait = KdcReadWord(g_ram, WARPING) ? GLIDE_WARP_WAIT : 0;
+    }
+    /* Pivot and look-ahead apart: in perspective only their sum is not the same view. */
+    double *const parts[4] = {&view->target_x, &view->target_y, &view->lead_x, &view->lead_y};
+    double t = glide.frame ? ((double)glide.frame - glide.wait) / GLIDE_FRAMES : 1;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    t = t * t * t * (t * (t * 6 - 15) + 10);
+    for (unsigned i = 0; i < 4; ++i) {
+        if (t < 1) *parts[i] = glide.from[i] + (*parts[i] - glide.from[i]) * t;
+        glide.shown[i] = *parts[i];
+    }
+    glide.known = true;
+}
+
+/* A star carries the player off from the cup, $84:A8CA. */
+static bool StarLeaves(void)
+{
+    enum { TASK_RIDE_AWAY = 0x80, SCENE_CUP = 0, SCENE_LAST_HOLE = 2 };
+    const unsigned scene = KdcReadWord(g_ram, CUP_SCENE_KIND);
+    if (scene != SCENE_CUP && scene != SCENE_LAST_HOLE) return false;
+    for (unsigned slot = 0; slot < 128; slot += 2)
+        if (KdcReadWord(g_ram, TASK_TYPE + slot) == TASK_RIDE_AWAY) return true;
+    return false;
+}
+
 static KdcCourseCamera ViewCamera(Render *render)
 {
     int width = render->width, height = render->height;
@@ -2318,6 +2371,21 @@ static KdcCourseCamera ViewCamera(Render *render)
     /* Visible SNES scanlines begin at one, while the output rows begin at
      * zero. Preserve that phase for terrain and billboard origins. */
     double cy = KdcCourseScroll(render->ppu->vScroll[0], KdcReadWord(g_ram, SCREEN_TOP)) + 113;
+    /* The game follows that star by scrolling up. That is height here, not a way across the
+     * ground, which would lead beyond the course and under it; and the star outruns the view. */
+    static bool leaving;
+    static double left_x, left_y;
+    double lift = 0;
+    static unsigned left_map;
+    /* The view stays up there after the star has gone, until the game's own comes back. */
+    if (leaving && (KdcReadWord(g_ram, MAP_ID) != left_map || cy >= left_y - 1)) leaving = StarLeaves();
+    if (leaving || StarLeaves()) {
+        if (!leaving) { leaving = true; left_x = cx; left_y = cy; left_map = KdcReadWord(g_ram, MAP_ID); }
+        const double most = 7;
+        lift = most * (1 - exp(-fmax(0, left_y - cy) / 16 / most));
+        cx = left_x;
+        cy = left_y;
+    }
     double horizontal = (cx - render->geometry.origin_x) / 32;
     double vertical = (cy - render->geometry.origin_y) / 16;
     /* The native view center, on the plane beneath the player. */
@@ -2350,8 +2418,8 @@ static KdcCourseCamera ViewCamera(Render *render)
      * where its screen-space intent no longer applies: from a quarter turn
      * onwards the player is centered. At 1x and the original angle this is
      * exactly the native framing. A camera that leans loses it likewise. */
-    double ball_x = BallCoordinate(focus_player, PLAYER_X_FRACTION);
-    double ball_y = BallCoordinate(focus_player, PLAYER_Y_FRACTION);
+    double ball_x = BallCoordinate(focus_player, 0);
+    double ball_y = BallCoordinate(focus_player, 1);
     if (field_of_view > 0 && gpu_presents) view.fov = field_of_view;
     if (shot_near > 0) {
         /* Closer, and a little lower where that shows the ball. */
@@ -2363,9 +2431,10 @@ static KdcCourseCamera ViewCamera(Render *render)
         (1 - centering * centering * (3 - 2 * centering));
     view.target_x = ball_x + pan_x;
     view.target_y = ball_y + pan_y;
-    view.target_z = focus_height;
+    view.target_z = focus_height + lift;
     view.lead_x = (center_x - ball_x) * lead;
     view.lead_y = (center_y - ball_y) * lead;
+    if (!panning) GlideApply(&view);
     /* The ground pivot keeps bounces from shaking the course, but zoomed
      * in a high ball would leave the frame. Shift the pivot height only as
      * far as needed to keep the ball and a 16-pixel sprite above it on
@@ -2375,17 +2444,37 @@ static KdcCourseCamera ViewCamera(Render *render)
     double top = 8 + 16 * view.zoom, bottom = height - 8.0;
     const double rise = 16 * KdcCameraScaleAt(&view, ball.depth, height) * fmax(0.25, KdcCameraLeanOf(&view).up);
     if (!panning && ball.y < top)
-        view.target_z += (top - ball.y) / rise;
+        /* Never past the ball itself: in perspective a ball near the eye is any number of
+         * pixels away. */
+        view.target_z += fmin((top - ball.y) / rise, fmax(0, BallHeight(focus_player) - focus_height));
     else if (!panning && ball.y > bottom)
-        view.target_z -= (ball.y - bottom) / rise;
+        view.target_z -= fmin((ball.y - bottom) / rise, fmax(0, focus_height - BallHeight(focus_player)));
     return view;
+}
+
+static bool NativeView(void)
+{
+    return camera.yaw == 0 && camera.zoom == 1 && camera.tilt == 0 && field_of_view == 0;
+}
+
+/* A fade darkens the view that is there: without this the other view would show for as long as
+ * it lasts. At rest both are the same, and an entry leaves the time to the enlargement. */
+static bool Lit(const Ppu *ppu)
+{
+    const int brightness = PPU_brightness(ppu);
+    return brightness == 15 || (brightness > 0 && (entry_presented || !NativeView()));
+}
+
+double KdcOrbitDarkness(void)
+{
+    return KdcOrbitComposing() ? 1 - PPU_brightness(g_snes->ppu) / 15.0 : 0;
 }
 
 static bool Ready(void)
 {
     return camera.active && focus_ready && g_snes && g_snes->ppu && g_snes->cart &&
         KdcHasCourseTerrain(g_snes->ppu, g_ram) && !PPU_forcedBlank(g_snes->ppu) &&
-        PPU_brightness(g_snes->ppu) == 15 && PPU_mosaicSize(g_snes->ppu) <= 1;
+        Lit(g_snes->ppu) && PPU_mosaicSize(g_snes->ppu) <= 1;
 }
 
 bool KdcOrbitWatch(unsigned frame, int width, int height)
@@ -2407,7 +2496,7 @@ bool KdcOrbitWatch(unsigned frame, int width, int height)
 static bool HoldingEntry(void)
 {
     return high_refresh && !entry_presented && KdcHdEnabled() && KdcTerrainEnlarging() &&
-        camera.yaw == 0 && camera.zoom == 1 && camera.tilt == 0 && field_of_view == 0;
+        NativeView();
 }
 
 static bool CanCompose(int width, int height)
@@ -2529,8 +2618,8 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
     if (player > 2 || (player & 1) ||
         !KdcCourseGeometryInit(&render.geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
                                g_snes->cart->romImageSize)) return false;
-    ball[0] = BallCoordinate(player, PLAYER_X_FRACTION);
-    ball[1] = BallCoordinate(player, PLAYER_Y_FRACTION);
+    ball[0] = BallCoordinate(player, 0);
+    ball[1] = BallCoordinate(player, 1);
     ball[2] = BallHeight(player);
     /* A camera that never moved is not kept up to date: the original view, about the ball. */
     const KdcCourseCamera moved = camera;
@@ -2543,7 +2632,11 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
     }
     const double framing = centering;
     if (center) centering = 1;
+    const Glide gliding = glide;
+    glide.known = glide.start = false; /* where it will be, not how it gets there */
+    glide.frame = 0;
     *view = ViewCamera(&render);
+    glide = gliding;
     centering = framing;
     camera = moved;
     focus_player = followed;
@@ -2567,8 +2660,8 @@ void KdcOrbitStepEffects(void)
     for (unsigned seat = 0; seat < 2; ++seat) {
         const unsigned player = seat * 2;
         if (seat && KdcReadWord(g_ram, TWO_PLAYER) != 1) break;
-        const double at[3] = {BallCoordinate(player, PLAYER_X_FRACTION),
-                              BallCoordinate(player, PLAYER_Y_FRACTION), BallHeight(player)};
+        const double at[3] = {BallCoordinate(player, 0),
+                              BallCoordinate(player, 1), BallHeight(player)};
         const double way = hypot(at[0] - last[seat][0], at[1] - last[seat][1]) + fabs(at[2] - last[seat][2]) * 0.4;
         const bool moving = KdcReadWord(g_ram, SHOT_STARTED) && way > 0.004;
         KdcTrailsStep(seat, at[0], at[1], at[2] + 0.45, KdcReadWord(g_ram, PLAYER_ABILITY + player),

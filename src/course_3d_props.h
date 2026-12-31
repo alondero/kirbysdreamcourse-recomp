@@ -18,16 +18,24 @@
 #define KDC_BALL_RADIUS 9.0
 
 typedef enum KdcBallPose {
-    KDC_POSE_OTHER,                 /* a transformation: the game's own picture stays */
+    KDC_POSE_OTHER,                 /* a transformation: `form` says which */
     KDC_POSE_STANDS,                /* upright, with feet */
     KDC_POSE_ROLLS                  /* a plain ball */
 } KdcBallPose;
+
+/* What a ball is: ball_forms.h puts each together. */
+typedef enum KdcBallForm {
+    KDC_FORM_PLAIN, KDC_FORM_STONE, KDC_FORM_PARASOL, KDC_FORM_FIRE, KDC_FORM_NEEDLE, KDC_FORM_TORNADO,
+    KDC_FORM_WHEEL, KDC_FORM_WHEEL_CRASH, KDC_FORM_JUMP, KDC_FORM_FREEZE, KDC_FORM_UFO, KDC_FORM_SPARK,
+    KDC_FORM_TIRED, KDC_FORM_FLAT, KDC_FORM_TUMBLES, KDC_FORM_DIZZY, KDC_FORM_ICE, KDC_FORM_RIDER, KDC_FORMS
+} KdcBallForm;
 
 typedef struct KdcBallLook {
     KdcBallPose pose;
     bool asleep;                    /* the eyes are closed */
     float sunk;                     /* radii below the surface, in water */
     float size;
+    KdcBallForm form;
 } KdcBallLook;
 /* What the picture of a player's ball in video memory shows. player: 0 or 2. */
 KdcBallLook KdcBallLookOf(const uint8_t *rom, size_t rom_size, const uint16_t *vram, unsigned player);
@@ -40,10 +48,12 @@ typedef struct KdcBallMotion {
     double axis[3];                 /* of the squash, on the course */
     double squash, squash_speed;    /* the logarithm of its length along that axis */
     double legs;                    /* 0 rolled up, 1 standing */
-    double solid;                   /* 1 this shape, 0 the game's own picture */
     double sunk, size;
     unsigned frames;                /* for blinking and breathing */
     bool asleep;
+    KdcBallForm form, left;         /* and the one before */
+    unsigned form_frames;           /* since it changed */
+    double spin;                    /* of a wheel, a tornado, a fall */
 } KdcBallMotion;
 
 /* One frame of the game. `heading` in radians: where it looks when it stands. */
@@ -57,7 +67,11 @@ void KdcBallMatrix(const KdcBallMotion *ball, bool turn_only, double out[9]);
 
 typedef enum KdcShape {
     KDC_SHAPE_SPHERE, KDC_SHAPE_STAR, KDC_SHAPE_CUP_RING, KDC_SHAPE_CUP_LIP, KDC_SHAPE_CUP_WELL,
-    KDC_SHAPE_CUP_MOUTH, KDC_SHAPE_RING, KDC_SHAPE_SHADOW, KDC_SHAPES
+    KDC_SHAPE_CUP_MOUTH, KDC_SHAPE_RING, KDC_SHAPE_SHADOW,
+    /* For the forms of the ball. Those that stand on something reach from 0 to 1 along z. */
+    KDC_SHAPE_ROCK, KDC_SHAPE_SPIKES, KDC_SHAPE_CANOPY, KDC_SHAPE_ROD, KDC_SHAPE_FUNNEL, KDC_SHAPE_SAUCER,
+    KDC_SHAPE_WHEEL, KDC_SHAPE_FLAME, KDC_SHAPE_SHARD, KDC_SHAPE_CUBE, KDC_SHAPE_SPRING, KDC_SHAPE_CURL,
+    KDC_SHAPE_BAND, KDC_SHAPE_BOLT, KDC_SHAPES
 } KdcShape;
 typedef struct KdcShapeRange { unsigned first, count; } KdcShapeRange;
 /* All of them in one list, made once; triangles of three corners. A shape spans about -1 to 1. */
@@ -88,7 +102,7 @@ typedef enum KdcPropKind {
 } KdcPropKind;
 typedef enum KdcPropSource { KDC_PROP_SHAPES, KDC_PROP_RAILS, KDC_PROP_PACK, KDC_PROP_SOURCES } KdcPropSource;
 
-enum { KDC_PROPS = 256, KDC_PROP_COLORS = 8 };
+enum { KDC_PROPS = 384, KDC_PROP_COLORS = 8 };
 typedef struct KdcProp {
     KdcPropKind kind;
     KdcPropSource source;

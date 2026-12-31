@@ -59,8 +59,8 @@ class RealGame(NativeTest):
         self.runs = 0
 
     def play(self, frames, *, hole=None, press=(), screen=(), settings=None, memory=None, gl=False,
-             size='1280x720', wide=False, env=None, shots=None, arguments=(), files=None, number=None):
-        """`press`: (frame, button[, frames]). `screen`: lines of KDC_SCREEN_SCRIPT. `memory`: the
+             size='1280x720', wide=False, env=None, shots=None, arguments=(), files=None, number=None, script=''):
+        """`press`: (frame, button[, frames]). `script`: lines of the host's own script before these. `screen`: lines of KDC_SCREEN_SCRIPT. `memory`: the
         frame, or a (first, last), whose work RAM is kept. `shots`: likewise for pictures."""
         if number is None:
             number = self.runs
@@ -106,9 +106,9 @@ class RealGame(NativeTest):
             around['SDL_VIDEODRIVER'] = 'dummy'
         if hole:
             command += ['--dev-hole', hole]
-        if press:
+        if press or script:
             events = [dict(frame=p[0], button=p[1], count=p[2] if len(p) > 2 else 2) for p in press]
-            (folder / 'input.txt').write_text(host_script(dict(events=events)))
+            (folder / 'input.txt').write_text(script + (host_script(dict(events=events)) if events else ''))
             command += ['--script', str(folder / 'input.txt')]
         if screen:
             (folder / 'screen.txt').write_text('\n'.join(screen) + '\n')

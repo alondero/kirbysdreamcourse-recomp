@@ -252,6 +252,37 @@ void KdcAbilityDraw(KdcCanvas *c, float x, float y, float radius, unsigned abili
     }
 }
 
+void KdcTomatoDraw(KdcCanvas *c, float x, float y, float radius, bool eaten)
+{
+    const Pen p = {c, x, y, radius, 1, 0, 0};
+    const uint32_t ink = 0xff2a1230u;
+    if (eaten) {
+        /* Two leaves on an empty place. */
+        for (int side = -1; side <= 1; side += 2) {
+            const float s = (float)side;
+            Oval(&p, 0.36f * s, 0.10f * s, 0.52f, 0.27f, -0.55f, 0x90203828u, 0x90203828u);
+            Oval(&p, 0.36f * s, 0.10f * s, 0.43f, 0.19f, -0.55f, 0xa86fae7cu, 0xa84a8a5cu);
+        }
+        return;
+    }
+    Oval(&p, 0, 0.12f, 1.0f, 0.88f, 0, ink, ink);
+    Oval(&p, 0, 0.12f, 0.88f, 0.76f, 0, 0xffff6a4eu, 0xffd81c34u);
+    Oval(&p, -0.42f, -0.16f, 0.26f, 0.15f, -0.6f, 0xe0ffffffu, 0x60ffffffu);
+    /* The M. */
+    static const float kLetter[5][2] = {{-0.34f, 0.54f}, {-0.28f, 0.06f}, {0, 0.36f}, {0.28f, 0.06f}, {0.34f, 0.54f}};
+    for (int i = 0; i < 4; ++i)
+        Stroke(&p, kLetter[i][0], kLetter[i][1], kLetter[i + 1][0], kLetter[i + 1][1], 0.17f, 0xffffffffu);
+    /* A crown of leaves. */
+    for (int pass = 0; pass < 2; ++pass) {
+        const float grow = pass ? 0 : 0.09f;
+        const uint32_t top = pass ? 0xff8ee060u : ink, low = pass ? 0xff35a848u : ink;
+        Stroke(&p, 0, -0.62f, 0.10f, -0.98f, 0.16f + 2 * grow, low);
+        Oval(&p, -0.36f, -0.55f, 0.40f + grow, 0.15f + grow, 0.34f, top, low);
+        Oval(&p, 0.36f, -0.55f, 0.40f + grow, 0.15f + grow, -0.34f, top, low);
+        Oval(&p, 0, -0.46f, 0.15f + grow, 0.30f + grow, 0, top, low);
+    }
+}
+
 void KdcStarDraw(KdcCanvas *c, float x, float y, float radius, uint32_t top, uint32_t bottom)
 {
     float px[10], py[10];

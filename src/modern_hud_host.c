@@ -22,11 +22,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern uint8_t g_ram[0x20000];
+
 extern Snes *g_snes;
 extern int snes_frame_counter;
 
 static KdcHudSnapshot before, now;
-static bool hidden;
+static bool hidden, left;                /* asked to hide; gone with the star */
 static float shown_share = 1;           /* how much of it shows after it was hidden */
 static uint32_t drawn_at;
 static int widgets;
@@ -93,6 +95,7 @@ bool KdcModernHudFrame(const Ppu *ppu, const uint8_t *ram)
                         (!KdcPracticeVisible() || KdcPracticeCurrentView()->active);
     const KdcNativePanel native = course ? KdcNativePanelOf(PpuRenderVram(ppu) + 0x3c00, ram) : KDC_NATIVE_WINDOW;
     KdcHudCapture(ram, course, native, PPU_brightness(ppu), &now);
+    left = now.active && (now.leaving || (left && KdcReadWord(ram, STAR_GONE)));
     if (!now.active) return false;
     static int hole = -1;
     if (hole != now.course * 8 + now.hole) {
@@ -109,7 +112,7 @@ bool KdcModernHudFrame(const Ppu *ppu, const uint8_t *ram)
 
 static void Name(int player, bool versus, char *out, size_t size)
 {
-    const unsigned who = KdcCharacterOf((unsigned)player);
+    const unsigned who = KdcCharacterShown(g_ram, (unsigned)player);
     if (!versus) snprintf(out, size, "%s", KdcCharacterName(who));
     else if (player && KdcCpuDifficulty()) {
         static const char *const levels[] = {"", "easy", "medium", "hard"};
@@ -125,7 +128,7 @@ static void Show(const KdcUi *ui)
     const bool shown = now.active && !hidden && settings->hud_style == KDC_HUD_MODERN && !KdcReplayBrowserOpen();
     const float passed = (float)(uint32_t)(ui->milliseconds - drawn_at) / 260;
     drawn_at = ui->milliseconds;
-    shown_share = hidden ? 0 : fminf(1, shown_share + passed);
+    shown_share = hidden ? 0 : fmaxf(0, fminf(1, shown_share + (left ? -passed : passed)));
     if (!shown || shown_share <= 0) return;
     static KdcHudSnapshot seen;
     KdcHudBetween(&before, &now, ui->alpha, &seen);
@@ -136,11 +139,15 @@ static void Show(const KdcUi *ui)
     style.numbers = settings->hud_numbers != 0;
     style.recording = KdcReplayIsRecording();
     style.scale = settings->hud_scale;
+    if (g_snes && g_snes->cart) {
+        style.rom = g_snes->cart->rom;
+        style.rom_size = g_snes->cart->romImageSize;
+    }
     for (int p = 0; p < 2; ++p) {
         Name(p, seen.versus, name[p], sizeof(name[p]));
         style.name[p] = name[p];
         style.color[p] = KdcCosmeticsAccent((unsigned)p);
-        style.character[p] = (int)KdcCharacterOf((unsigned)p);
+        style.character[p] = (int)KdcCharacterShown(g_ram, (unsigned)p);
         style.last_power[p] = last_power[p];
     }
     if (settings->minimap && map_w) {

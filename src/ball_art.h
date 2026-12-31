@@ -27,6 +27,9 @@ void KdcAbilityDraw(KdcCanvas *c, float x, float y, float radius, unsigned abili
 const char *KdcAbilityName(unsigned ability); /* "" for none */
 uint32_t KdcAbilityColor(unsigned ability);   /* 0xAARRGGBB, opaque */
 
+/* A tomato with an M, the energy of this game, or the leaves that an eaten one leaves behind. */
+void KdcTomatoDraw(KdcCanvas *c, float x, float y, float radius, bool eaten);
+
 /* A five-pointed star with rounded looks. */
 void KdcStarDraw(KdcCanvas *c, float x, float y, float radius, uint32_t top, uint32_t bottom);
 

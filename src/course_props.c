@@ -1,7 +1,10 @@
 /* Sprites and floors as solid shapes. See course_props.h. */
 #include "course_props.h"
 #include "course_orbit_raster.h"
+#include "ball_forms.h"
+#include "ball_place.h"
 #include "course_view.h"
+#include "decomp_ability_names.h"
 #include "decomp_scene_memory.h"
 #include "snes/ppu.h"
 
@@ -16,13 +19,21 @@ enum {
     TASKS = 64, SEATS = 2,
     TASK_FOE = 0x49, TASK_CUP = 0x4a, STAR_LEVEL = TASK_WORD_F, STAR_WITHOUT_OWNER = 2,
     BALL_TILE = 0x1c0, SHADOW_TILE = 0x188,     /* the second player's are 0x20 and more after these */
-    FOE_KINDS = 24,
+    FOE_KINDS = 24, TIRED_BELOW = 3,
+    /* The parts of an ability that the game draws beside the ball; its form has them. */
+    TASK_TORNADO_A = 0x21, TASK_TORNADO_B = 0x22, TASK_UFO = 0x31, TASK_UFO_LIGHT = 0x32,
+    TASK_PARASOL_OPENS = 0x33, TASK_PARASOL_LOOSE = 0x34,
+    /* A player who comes on his star, who leaves on it, and who loses a life. */
+    TASK_READY_FIGURE = 0x68, TASK_READY_STAR = 0x69, TASK_RIDE_STAR = 0x80, TASK_RIDE_FIGURE = 0x81,
+    TASK_LAST_BREATH = 0xbe,
 };
 static const double kMetric[3] = {KDC_CELL_LENGTH, KDC_CELL_LENGTH, KDC_STEP_LENGTH};
 
 static KdcBallMotion balls[SEATS][2];               /* the last frame and this one */
-static double ball_heading[SEATS];
-static struct { bool star; double turn, before; } tasks[TASKS];
+static double ball_heading[SEATS], view_heading;    /* where the viewer stands */
+static struct { unsigned pose, frames; } posed[SEATS];
+static unsigned characters[SEATS];
+static struct { bool star; double turn, before; unsigned type, age; } tasks[TASKS];
 static double cup_open[2], cup_speed;
 
 static KdcProp items[KDC_PROPS];
@@ -66,6 +77,12 @@ void KdcPropsSetPack(const KdcModelPack *wanted)
     props.sources[KDC_PROP_PACK].vertices = pack_vertices;
     props.sources[KDC_PROP_PACK].count = (unsigned)total;
     props.sources[KDC_PROP_PACK].revision = ++revision;
+}
+
+void KdcPropsDress(unsigned first, unsigned second)
+{
+    characters[0] = first;
+    characters[1] = second;
 }
 
 static KdcProp *Add(void)
@@ -132,31 +149,42 @@ void KdcPropsReset(void)
 {
     memset(balls, 0, sizeof(balls));
     memset(tasks, 0, sizeof(tasks));
+    memset(posed, 0, sizeof(posed));
     cup_open[0] = cup_open[1] = cup_speed = 0;
     props.count = actor_count = 0;
-}
-
-static double Fixed(const uint8_t *ram, unsigned low, unsigned high)
-{
-    return (int16_t)KdcReadWord(ram, high) + KdcReadWord(ram, low) / 65536.0;
 }
 
 void KdcPropsStep(const Ppu *ppu, const uint8_t *ram, const uint8_t *rom, size_t rom_size, double idle)
 {
     const unsigned turn_player = KdcReadWord(ram, TURN_PLAYER);
     const bool two = KdcReadWord(ram, TWO_PLAYER) == 1;
+    view_heading = idle;
     for (unsigned seat = 0; seat < SEATS; ++seat) {
         const unsigned player = seat * 2;
         KdcBallMotion *ball = balls[seat];
         if (seat && !two) { ball[0].valid = ball[1].valid = false; break; }
-        const double at[3] = {
-            Fixed(ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player) * KDC_CELL_LENGTH,
-            Fixed(ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player) * KDC_CELL_LENGTH,
-            Fixed(ram, PLAYER_Z_FRACTION + player, PLAYER_Z_LEVEL + player) * (65536 / 23170.0) * KDC_STEP_LENGTH};
-        const KdcBallLook look = KdcBallLookOf(rom, rom_size, PpuRenderVram(ppu), player);
+        double at[3];
+        KdcBallPlace(ram, player, at);
+        at[0] *= KDC_CELL_LENGTH; at[1] *= KDC_CELL_LENGTH; at[2] *= KDC_STEP_LENGTH;
+        KdcBallLook look = KdcBallLookOf(rom, rom_size, PpuRenderVram(ppu), player);
         /* While it is this player's turn it looks where the shot will go. */
         const bool aims = player == turn_player && !KdcReadWord(ram, SHOT_STARTED);
-        const double goal = aims ? KdcReadWord(ram, AIM_ANGLE) * PI / 180 : idle;
+        const unsigned pose = KdcReadWord(ram, PLAYER_POSE + player);
+        posed[seat].frames = pose == posed[seat].pose ? posed[seat].frames + 1 : 0;
+        posed[seat].pose = pose;
+        look.form = KdcBallFormOf(&look, pose, KdcReadWord(ram, PLAYER_ABILITY + player),
+                                  aims && KdcReadWord(ram, PLAYER_ENERGY + player) < TIRED_BELOW,
+                                  ball[1].valid ? ball[1].form : KDC_FORM_PLAIN, posed[seat].frames);
+        if (KdcBallFormUpright(look.form)) {
+            look.pose = KDC_POSE_STANDS;
+            look.size = 1;
+            look.sunk = 0;
+        }
+        double goal = aims ? KdcReadWord(ram, AIM_ANGLE) * PI / 180 : idle;
+        const double way[2] = {at[0] - ball[1].at[0], at[1] - ball[1].at[1]};
+        if (pose == POSE_TIRED) goal = idle;    /* he lets everybody see it */
+        if (look.form == KDC_FORM_WHEEL || look.form == KDC_FORM_FIRE)
+            goal = ball[1].valid && hypot(way[0], way[1]) > 0.1 ? atan2(way[1], way[0]) : ball_heading[seat];
         ball_heading[seat] = remainder(ball_heading[seat] + 0.3 * remainder(goal - ball_heading[seat], 2 * PI), 2 * PI);
         ball[0] = ball[1];
         KdcBallStep(&ball[1], at, &look, ball_heading[seat]);
@@ -171,6 +199,9 @@ void KdcPropsStep(const Ppu *ppu, const uint8_t *ram, const uint8_t *rom, size_t
         if (star) tasks[i].turn += (KdcReadWord(ram, TASK_CLONE_PARENT + slot) == 1 ? 1 : -1) * kSpin[level < 7 ? level : 6];
         else tasks[i].turn = tasks[i].before = 0;
         tasks[i].star = star;
+        const unsigned type = KdcReadWord(ram, TASK_TYPE + slot);
+        tasks[i].age = type == tasks[i].type ? tasks[i].age + 1 : 0;
+        tasks[i].type = type;
     }
     /* The cup springs open. */
     cup_open[0] = cup_open[1];
@@ -311,37 +342,43 @@ static void AddActor(double x, double y, double z, double radius, double height,
 
 /* ---- The ball ------------------------------------------------------------------------ */
 
-static KdcProp *AddPart(const double body[9], const double middle[3], const double place[3], const double size[3],
-                        const uint32_t colors[KDC_PROP_COLORS], uint32_t color, float opacity)
+/* What a ball is made of. `middle` is its centre in native pixels. */
+static void AddParts(const KdcBallMotion *ball, const double body[9], const double middle[3], const uint32_t row[16],
+                     unsigned seat, bool cue)
 {
-    KdcProp *p = Add();
-    if (!p) return NULL;
-    double axes[9], at[3];
-    Scaled(body, size[0] * KDC_BALL_RADIUS, size[1] * KDC_BALL_RADIUS, size[2] * KDC_BALL_RADIUS, axes);
-    for (unsigned row = 0; row < 3; ++row)
-        at[row] = (middle[row] + KDC_BALL_RADIUS * (body[row * 3] * place[0] + body[row * 3 + 1] * place[1] +
-                                                    body[row * 3 + 2] * place[2])) / kMetric[row];
-    Shaped(p, KDC_SHAPE_SPHERE);
-    memcpy(p->colors, colors, KDC_PROP_COLORS * sizeof(*colors));
-    p->colors[0] = color;
-    p->round = p->ramp = true;
-    p->gloss = 0.55f;
-    p->opacity = opacity;
-    KdcPropPlace(p, axes, at);
-    return p;
+    static KdcBallPart parts[KDC_BALL_PARTS];
+    const unsigned count = KdcBallParts(ball, row, characters[seat], seat, parts);
+    for (unsigned i = 0; i < count; ++i) {
+        const KdcBallPart *part = &parts[i];
+        KdcProp *p = Add();
+        if (!p) return;
+        double axes[9], at[3];
+        for (unsigned r = 0; r < 3; ++r) {
+            at[r] = middle[r];
+            for (unsigned k = 0; k < 3; ++k) {
+                axes[r * 3 + k] = 0;
+                for (unsigned m = 0; m < 3; ++m) axes[r * 3 + k] += KDC_BALL_RADIUS * body[r * 3 + m] * part->axes[m * 3 + k];
+                at[r] += KDC_BALL_RADIUS * body[r * 3 + k] * part->place[k];
+            }
+            at[r] /= kMetric[r];
+        }
+        Shaped(p, part->shape);
+        p->kind = part->kind;
+        memcpy(p->colors, part->colors, sizeof(p->colors));
+        p->opacity = part->opacity;
+        p->glow = part->glow;
+        p->gloss = part->gloss;
+        p->round = part->round;
+        p->ramp = part->ramp;
+        p->face = part->face;
+        p->asleep = part->asleep;
+        p->cue = cue && part->face;
+        KdcPropPlace(p, axes, at);
+    }
 }
 
 static void AddBall(const KdcPropsView *v, unsigned seat, const KdcOrbitSprite *sprite, const KdcBallMotion *ball)
 {
-    const uint32_t *row = v->obj_colors + 16 * (sprite->attributes >> 9 & 7);
-    /* The places that the ball's pictures give the shades of a Kirby. */
-    uint32_t colors[KDC_PROP_COLORS] = {row[5], row[4], row[3], row[6], Mixed(row[2], row[3]), row[1], row[2], row[7]};
-    uint32_t feet[KDC_PROP_COLORS];
-    for (unsigned i = 0; i < KDC_PROP_COLORS; ++i) colors[i] &= 0xffffff;
-    memcpy(feet, colors, sizeof(feet));
-    feet[1] = colors[6];
-    feet[2] = Mixed(colors[6], 0x200010);
-
     double body[9];
     KdcBallMatrix(ball, false, body);
     const double legs = ball->legs, breath = 1 + 0.014 * legs * sin(ball->frames * 0.055);
@@ -350,51 +387,57 @@ static void AddBall(const KdcPropsView *v, unsigned seat, const KdcOrbitSprite *
     /* However it is squashed, its lowest point stays on the ground. */
     const double low = KDC_BALL_RADIUS * sqrt(body[6] * body[6] + body[7] * body[7] + body[8] * body[8]);
     const double middle[3] = {sprite->x * kMetric[0], sprite->y * kMetric[1],
-        sprite->z * kMetric[2] + low + (0.13 * legs - ball->sunk) * KDC_BALL_RADIUS};
+        sprite->z * kMetric[2] + low + (KdcBallStands(ball->form) ? 0.13 * legs : 0) * KDC_BALL_RADIUS - ball->sunk * KDC_BALL_RADIUS};
     const unsigned first = props.count;
-    const float opacity = (float)ball->solid;
     /* Not for a ball that goes down in the cup or falls off the course. */
     double slope[9], ground;
-    const bool cue = opacity >= 1 && ball->sunk < 0.1 && OnGround(v->geometry, sprite->x, sprite->y, slope, &ground) &&
+    const bool cue = ball->sunk < 0.1 && OnGround(v->geometry, sprite->x, sprite->y, slope, &ground) &&
                      sprite->z > ground - 0.12;
-    const KdcModelBinding *model = KdcModelPackFind(pack, KDC_MODEL_BALL, seat);
+    /* A pack's ball is a round one; the abilities stay as they are. */
+    const KdcModelBinding *model = ball->form == KDC_FORM_PLAIN || ball->form == KDC_FORM_TIRED ?
+        KdcModelPackFind(pack, KDC_MODEL_BALL, seat) : NULL;
     KdcModelBinding facing = {0};
     if (model) {
         facing = *model;
         facing.turn += (float)PI;               /* a file looks along its z, a ball along its y */
     }
-    if (!model || !AddModel(&facing, body, middle, v->seconds, opacity, cue)) {
-        static const double kMiddle[3] = {0, 0, 0}, kWhole[3] = {1, 1, 1};
-        KdcProp *p = AddPart(body, middle, kMiddle, kWhole, colors, colors[0], opacity);
-        if (p) {
-            p->face = true;
-            const unsigned blink = (ball->frames + seat * 70) % 210;
-            p->asleep = ball->asleep || (legs > 0.5 && (blink < 7 || (blink > 13 && blink < 19)));
-            p->gloss = 0.8f;
-            p->cue = cue;
-        }
-        /* Feet stand under the ball, or lie close to it and roll along. Arms go in altogether. */
-        for (int side = -1; side <= 1; side += 2) {
-            const double foot[3] = {side * (0.44 + 0.06 * legs), 0.30 + 0.06 * legs, -0.72 - 0.20 * legs};
-            const double foot_size[3] = {0.25 + 0.10 * legs, 0.34 + 0.18 * legs, 0.22 + 0.05 * legs};
-            AddPart(body, middle, foot, foot_size, feet, colors[4], opacity);
-            if (legs < 0.05) continue;
-            const double wave = 0.05 * sin(ball->frames * 0.055 + side);
-            const double arm[3] = {side * (0.60 + 0.36 * legs), 0.16, -0.10 + wave};
-            const double arm_size[3] = {0.30, 0.25, 0.23};
-            AddPart(body, middle, arm, arm_size, colors, colors[0], opacity);
-        }
-    }
-    AddShade(v, sprite->x, sprite->y, sprite->z, 1.25 * KDC_BALL_RADIUS * ball->size, 0.62 * opacity);
+    if (!model || !AddModel(&facing, body, middle, v->seconds, 1, cue))
+        AddParts(ball, body, middle, v->obj_colors + 16 * (sprite->attributes >> 9 & 7), seat, cue);
+    AddShade(v, sprite->x, sprite->y, sprite->z, 1.25 * KDC_BALL_RADIUS * ball->size, 0.62);
     AddActor(sprite->x, sprite->y, sprite->z, KDC_BALL_RADIUS * ball->size, 0, first);
+}
+
+/* Somebody who is no ball for now: the task moves him across the picture, so his place is as far
+ * beside and above his anchor as it says, but not in the ground. */
+static void FigurePlace(const KdcOrbitSprite *s, double lowest, double out[3])
+{
+    const double aside = s->motion_x / KDC_CELL_LENGTH, right = view_heading + PI / 2;
+    out[0] = s->x + aside * cos(right);
+    out[1] = s->y + aside * sin(right);
+    out[2] = fmax(s->z - s->motion_y / 16, s->z + lowest / KDC_STEP_LENGTH);
+}
+
+static void AddFigure(const KdcPropsView *v, unsigned task, const KdcOrbitSprite *s, KdcBallForm form)
+{
+    const double age = tasks[task].age + v->alpha, nowhere[3] = {0, 0, 0};
+    KdcBallMotion as = {0};
+    KdcBallStep(&as, nowhere, &(KdcBallLook){KDC_POSE_STANDS, false, 0, 1, form}, view_heading);
+    as.frames = as.form_frames = (unsigned)age;
+    as.spin = form == KDC_FORM_DIZZY ? age * 2 * PI / 32 : 0;
+    double body[9], at[3];
+    KdcBallMatrix(&as, false, body);
+    FigurePlace(s, form == KDC_FORM_DIZZY ? -1e3 : KDC_BALL_RADIUS, at);
+    for (unsigned k = 0; k < 3; ++k) at[k] *= kMetric[k];
+    const unsigned first = props.count, seat = KdcReadWord(v->ram, TURN_PLAYER) == 2;
+    AddParts(&as, body, at, v->obj_colors + 16 * (s->attributes >> 9 & 7), seat, false);
+    AddActor(at[0] / kMetric[0], at[1] / kMetric[1], at[2] / kMetric[2] - 0.5, KDC_BALL_RADIUS, 0, first);
 }
 
 /* ---- Everything ---------------------------------------------------------------------- */
 
-static void AddStar(const KdcPropsView *v, const KdcOrbitSprite *s, unsigned task, const unsigned counts[16],
-                    const uint32_t *palette)
+/* A star's two most common light colours, the lighter one first. */
+static void StarColors(const unsigned counts[16], const uint32_t *palette, uint32_t out[KDC_PROP_COLORS])
 {
-    /* Its two most common light colours, the lighter one first. */
     uint32_t base = 0, shade = 0;
     unsigned most = 0, second = 0;
     for (unsigned i = 1; i < 16; ++i) {
@@ -411,6 +454,34 @@ static void AddStar(const KdcPropsView *v, const KdcOrbitSprite *s, unsigned tas
     if (!most) base = 0xffe060;
     if (!second) shade = Mixed(base, 0x804040);
     if (Brightness(shade) > Brightness(base)) { const uint32_t color = base; base = shade; shade = color; }
+    out[0] = base;
+    out[1] = shade;
+    out[2] = Mixed(shade, base >> 1 & 0x7f7f7f);
+}
+
+/* The big star that brings a player and takes him away. */
+static void AddRide(const KdcPropsView *v, unsigned task, const KdcOrbitSprite *s, const unsigned counts[16], const uint32_t *palette)
+{
+    KdcProp *p = Add();
+    if (!p) return;
+    const double age = tasks[task].age + v->alpha, turn = view_heading + 0.35 * sin(age * 0.05), size = 17;
+    const double tip = 0.10 * sin(age * 0.09), c = cos(turn), n = sin(turn);
+    /* Its flat side to the viewer, and it rocks. */
+    const double axes[9] = {-n * cos(tip) * size, c * size, n * sin(tip) * size, c * cos(tip) * size, n * size, -c * sin(tip) * size,
+                            sin(tip) * size, 0, cos(tip) * size};
+    double at[3];
+    FigurePlace(s, 0.75 * size, at);
+    Shaped(p, KDC_SHAPE_STAR);
+    StarColors(counts, palette, p->colors);
+    p->ramp = true;
+    p->glow = 0.12f;
+    p->gloss = 1;
+    KdcPropPlace(p, axes, at);
+}
+
+static void AddStar(const KdcPropsView *v, const KdcOrbitSprite *s, unsigned task, const unsigned counts[16],
+                    const uint32_t *palette)
+{
     const double turn = tasks[task].before + (tasks[task].turn - tasks[task].before) * v->alpha;
     const double c = cos(turn), n = sin(turn), size = 11.5;
     const double axes[9] = {c * size, -n * size, 0, n * size, c * size, 0, 0, 0, size};
@@ -423,9 +494,7 @@ static void AddStar(const KdcPropsView *v, const KdcOrbitSprite *s, unsigned tas
         KdcProp *p = Add();
         if (!p) return;
         Shaped(p, KDC_SHAPE_STAR);
-        p->colors[0] = base;
-        p->colors[1] = shade;
-        p->colors[2] = Mixed(shade, base >> 1 & 0x7f7f7f);
+        StarColors(counts, palette, p->colors);
         p->ramp = true;
         p->glow = 0.06f;
         p->gloss = 1;
@@ -563,13 +632,18 @@ unsigned KdcPropsTake(KdcOrbitSprite *sprites, unsigned count, const KdcPropsVie
     const KdcOrbitSprite *of_ball[SEATS] = {NULL}, *of_task[TASKS] = {NULL};
     static KdcOrbitSprite kept_ball[SEATS], kept_task[TASKS];
     unsigned counts[TASKS][16] = {{0}}, kept = 0;
-    enum { NOT_ONE, STAR, CUP, MODEL };
+    enum { NOT_ONE, STAR, CUP, MODEL, RIDER, RIDE, DIZZY, GONE };
     uint8_t part[TASKS] = {0};
     const KdcModelBinding *models[TASKS] = {NULL};
     for (unsigned i = 0; i < TASKS; ++i) {
         const unsigned type = KdcReadWord(view->ram, TASK_TYPE + 2 * i), kind = KdcReadWord(view->ram, FOE_KIND + 2 * i);
         if (tasks[i].star) part[i] = STAR;
         else if (type == TASK_CUP) part[i] = CUP;
+        else if (type == TASK_READY_FIGURE || type == TASK_RIDE_FIGURE) part[i] = RIDER;
+        else if (type == TASK_READY_STAR || type == TASK_RIDE_STAR) part[i] = RIDE;
+        else if (type == TASK_LAST_BREATH && !KdcReadWord(view->ram, TASK_CLONE_NUMBER + 2 * i)) part[i] = DIZZY;
+        else if (balls[0][1].valid && (type == TASK_TORNADO_A || type == TASK_TORNADO_B || type == TASK_UFO ||
+                 type == TASK_UFO_LIGHT || type == TASK_PARASOL_OPENS || type == TASK_PARASOL_LOOSE)) part[i] = GONE;
         else if (type == TASK_FOE ? kind < FOE_KINDS : type < 128) {
             models[i] = type == TASK_FOE ? KdcModelPackFind(pack, KDC_MODEL_FOE, kind) : KdcModelPackFind(pack, KDC_MODEL_TASK, type);
             if (models[i]) part[i] = MODEL;
@@ -579,18 +653,27 @@ unsigned KdcPropsTake(KdcOrbitSprite *sprites, unsigned count, const KdcPropsVie
         const KdcOrbitSprite *s = &sprites[i];
         const unsigned tile = s->attributes & 0x1ff;
         bool take = false;
-        if (s->world) {
-            for (unsigned seat = 0; seat < SEATS; ++seat) {
+        /* What the picture of a form has beside the ball is next to it in the ball's own tiles. */
+        for (unsigned seat = 0; seat < SEATS; ++seat) {
+            const KdcBallMotion *ball = &shown[seat];
+            const unsigned page = BALL_TILE + seat * 0x20;
+            enum { LINGERS = 40 };
+            take |= ball->valid && tile > page + 8 && tile < page + 0x20 &&
+                    (KdcBallFormHasParts(ball->form) || (KdcBallFormHasParts(ball->left) && ball->form_frames < LINGERS));
+        }
+        if (s->world && !take) {
+            const unsigned slot = (unsigned)(s->motion_id & 0xffffffffu) - 0x10000u;
+            const bool of_part = slot < 2 * TASKS && part[slot / 2];    /* figures borrow the ball's tiles */
+            for (unsigned seat = 0; seat < SEATS && !of_part; ++seat) {
                 const unsigned page = seat * 0x20;
                 const KdcBallMotion *ball = &shown[seat];
-                if (!ball->valid || !(ball->solid > 0)) continue;
+                if (!ball->valid) continue;
                 if (!s->ground && tile >= BALL_TILE + page && tile <= BALL_TILE + page + 8) {
                     if (!of_ball[seat]) { kept_ball[seat] = *s; of_ball[seat] = &kept_ball[seat]; }
-                    take = ball->solid >= 1;
-                } else if (s->ground && s->motion_id == 0x100u + 2 * seat) take = ball->solid >= 1;
+                    take = true;
+                } else if (s->motion_id == 0x100u + 2 * seat) take = true;
             }
-            const unsigned slot = (unsigned)(s->motion_id & 0xffffffffu) - 0x10000u;
-            if (slot < 2 * TASKS && part[slot / 2]) {
+            if (of_part) {
                 const unsigned task = slot / 2;
                 const bool cup = part[task] == CUP;
                 if (cup ? s->ground && cup_open[1] > 0 : part[task] == STAR || !s->ground) {
@@ -609,6 +692,10 @@ unsigned KdcPropsTake(KdcOrbitSprite *sprites, unsigned count, const KdcPropsVie
         const uint32_t *palette = view->obj_colors + 16 * (s->attributes >> 9 & 7);
         if (part[i] == STAR) AddStar(view, s, i, counts[i], palette);
         else if (part[i] == CUP) AddCup(view, s, counts[i], palette);
+        else if (part[i] == RIDE) AddRide(view, i, s, counts[i], palette);
+        else if (part[i] == RIDER) AddFigure(view, i, s, KDC_FORM_RIDER);
+        else if (part[i] == DIZZY) AddFigure(view, i, s, KDC_FORM_DIZZY);
+        else if (part[i] == GONE) continue;
         else {
             static const double kSame[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
             const double at[3] = {s->x * kMetric[0], s->y * kMetric[1], s->z * kMetric[2]};

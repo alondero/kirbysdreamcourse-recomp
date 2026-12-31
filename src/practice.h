@@ -31,6 +31,9 @@ void KdcPracticeLeave(void);
 /* L and R in the pickers copy and paste share codes. `pasted` returns true when a hole is open in
  * the editor, which then shows. */
 void KdcPracticeSetSharing(void (*copy)(const KdcPracticeView *view), bool (*pasted)(void));
+/* A replay plays a hole of its own: keeps this session, with its place and its opponent, and takes
+ * it back afterwards. */
+void KdcPracticeSetAside(bool away);
 bool KdcPracticeFrame(uint32_t *inputs);
 /* The host's pointer, keys and typed text, sampled once per frame. Positions
  * are logical composed-frame coordinates and hold their last value while

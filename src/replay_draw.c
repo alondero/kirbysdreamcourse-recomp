@@ -336,14 +336,12 @@ static void DrawPlaybackBar(Canvas *c)
     Fill(c, 0, y0, 256, 24, COL_BAR);
     Stroke(c, 0, y0, 256, 24, 0xFF5A5090u);
     const char *label = state == PLAYBACK_PAUSED ? "PAUS" :
-                        state == PLAYBACK_FINISHED ? "OK" :
+                        state == PLAYBACK_FINISHED ? "END" :
                         state == PLAYBACK_MISMATCH ? "ERR" : "PLAY";
     uint32_t color = state == PLAYBACK_MISMATCH ? COL_RED :
                      state == PLAYBACK_FINISHED ? COL_GREEN : COL_TEXT;
     Text(c, 4, y0 + 4, label, color, 1);
-    if (state == PLAYBACK_FINISHED)
-        Text(c, 40, y0 + 4, "VERIFIED", COL_GREEN, 1);
-    else if (state != PLAYBACK_MISMATCH)
+    if (state != PLAYBACK_FINISHED && state != PLAYBACK_MISMATCH)
         Text(c, 40, y0 + 4, SpeedLabel(KdcReplayPlaybackSpeedIndex()), COL_DIM, 1);
     char progress[24];
     snprintf(progress, sizeof(progress), "%05u/%05u", frame, total);

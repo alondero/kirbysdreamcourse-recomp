@@ -36,6 +36,8 @@ uint16_t KdcCharacterScale(uint16_t value, unsigned factor);
 
 /* Who plays, by the rules in force (casual_rules.h). */
 unsigned KdcCharacterOf(unsigned player);
+/* The same, but Kirby while recorded buttons play: the attract demos and the lessons. */
+unsigned KdcCharacterShown(const uint8_t *ram, unsigned player);
 /* At a point: `pc` says which. */
 void KdcCharacterTune(struct CpuState *cpu, uint32_t pc);
 /* The points are registered when the rule is first in force. */

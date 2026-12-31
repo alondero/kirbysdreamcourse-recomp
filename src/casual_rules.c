@@ -138,10 +138,10 @@ void KdcRulesTakeCharacters(void)
                                                                    (unsigned)KdcSettingsCurrent()->character[1]);
 }
 
-/* One player on a hole, or in the last battle. */
+/* One player on a hole, or in the last battle, and not a recorded demo: that one ends as it was recorded. */
 static bool Casual(const uint8_t *ram)
 {
-    return (KdcRules() & KDC_RULE_CASUAL) && !Word(ram, TWO_PLAYER);
+    return (KdcRules() & KDC_RULE_CASUAL) && !Word(ram, TWO_PLAYER) && !Word(ram, DEMO_MODE);
 }
 
 static void Observe(CpuState *cpu, uint32_t pc)
@@ -199,6 +199,7 @@ static void Observe(CpuState *cpu, uint32_t pc)
         if (Casual(ram)) KdcFlowRedirect(BATTLE_AGAIN);
         break;
     case KDC_SITE(FoeOfferAbility): {
+        if (Word(ram, DEMO_MODE)) return;
         const unsigned player = Word(ram, LIVE_PLAYER) & 2;
         const unsigned foe = cpu->X;
         const unsigned held = Word(ram, player == Word(ram, TURN_PLAYER) ? PAD_HELD : PAD_NOW + player);

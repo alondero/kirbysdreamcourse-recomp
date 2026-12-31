@@ -15,6 +15,7 @@
 #include "character_select.h"
 #include "community_host.h"
 #include "course_flyover.h"
+#include "course_orbit.h"
 #include "daily_host.h"
 #include "editor_ui.h"
 #include "share_host.h"
@@ -400,7 +401,7 @@ bool KdcWindowEvent(const void *sdl_event)
 /* ---- Test scripts ------------------------------------------------------------------------- */
 
 /* KDC_SCREEN_SCRIPT=<file>: "600 menu" opens the menu before frame 600, "600 photo" photo mode,
- * "600 daily" and "600 community" those; "600 drop <file>" drops a file; "+12 down" presses a
+ * "600 replays", "600 daily" and "600 community" those; "600 drop <file>" drops a file; "+12 down" presses a
  * button 12 ticks after a screen opened, "+20 at 300 410" puts the pointer there, in thousandths
  * of the window, and "+21 click" clicks. For tests without anybody at the controls. */
 typedef struct { int at; bool after_open; char what[16]; float x, y; char path[256]; } ScriptLine;
@@ -454,8 +455,10 @@ void KdcWindowFrame(void)
     KdcDailyReturn();
     for (int i = 0; i < script_lines; ++i)
         if (!script[i].after_open && script[i].at == snes_frame_counter) {
+            script[i].at = -1; /* once: a frozen game stays at its frame */
             if (!strcmp(script[i].what, "menu")) (void)KdcWindowOpenMenu();
             if (!strcmp(script[i].what, "photo")) KdcPhotoOpen();
+            if (!strcmp(script[i].what, "replays")) KdcReplayOpenBrowser(false);
             if (!strcmp(script[i].what, "daily") && !KdcDailyWhyNot()) KdcDailyOpen();
             if (!strcmp(script[i].what, "community") && !KdcCommunityWhyNot()) KdcCommunityOpen();
             if (!strcmp(script[i].what, "drop")) KdcShareFile(script[i].path);
@@ -591,7 +594,8 @@ static void MenuHints(const KdcUi *ui)
         if (state == PLAYBACK_ACTIVE || state == PLAYBACK_PAUSED) HINT(A, state == PLAYBACK_PAUSED ? "Go on" : "Pause");
         if (state == PLAYBACK_PAUSED) HINT(X, "Next frame");
         if (state == PLAYBACK_ACTIVE) { HINT(L, "Slower"); HINT(R, "Faster"); }
-        HINT(Y, "Picture"); HINT(B, "Stop");
+        if (state == PLAYBACK_FINISHED || state == PLAYBACK_MISMATCH) { HINT(A, "Watch again"); HINT(B, "Done"); }
+        else { HINT(Y, "Picture"); HINT(B, "Stop"); }
     } else if (view->screen >= KDC_EDITOR_BOARD) {
         KdcEditorUiHelpAt(&middle, &bottom);
         middle = ui->picture.x + ui->picture.w * middle;
@@ -651,6 +655,7 @@ bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, do
     MenuHints(&ui);
     KdcCharacterSelectOnline();
     KdcScreensDraw(&ui, &blur, &dim);
+    dim = (float)(1 - (1 - dim) * (1 - KdcOrbitDarkness()));
     KdcUiPicture done;
     const bool any = KdcUiEnd(&done);
     if (!done.pixels || (!any && blur <= 0 && dim <= 0 && !done.changed_count)) return false;
