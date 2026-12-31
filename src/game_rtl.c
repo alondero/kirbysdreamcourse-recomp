@@ -34,6 +34,7 @@
 
 #include "aim_modern_input.h"
 #include "audio_tempo.h"
+#include "game_audio.h"
 #include "game_rtl.h"
 #include "decomp_scene_memory.h"
 
@@ -281,6 +282,7 @@ static void UsaStateLoaded(void)
         KdcAimInputReset();
         KdcShotPreviewReset();
         KdcAudioTempoReset();
+        KdcGameAudioLoaded();
     }
     /* A quick retry goes back within the same session, whose hole transitions stay fast:
      * KdcTransitionsReset would end that. None runs on a hole that can be retried. */
@@ -311,6 +313,7 @@ void GameSessionReset(void)
     KdcHapticsReset();
     KdcAimInputReset();
     KdcAudioTempoReset();
+    KdcGameAudioLoaded();
 }
 
 static bool GameFrameBegin(uint32_t *inputs)

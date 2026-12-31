@@ -2,8 +2,10 @@
 
 Every run is headless and compares memory, saves, pictures and logs; see docs/gameplay-verification.md."""
 from concurrent.futures import ThreadPoolExecutor
+import array
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -13,6 +15,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tests.soundtrack import tone, write_flac, write_pack, write_wav  # noqa: E402
+
 ENERGY, LIVES, STROKES, GAME_OVER = 0xd7f0, 0xd7f4, 0x6a64, 0xece3
 PLAYER_ABILITY, BALL_U, BALL_V, HOLE = 0xd852, 0xd8ae, 0xd8b2, 0x6a5e
 TURN_PLAYER, FACE_HOLE_WON = 0x1803, 0x0c
@@ -353,6 +358,76 @@ class ModernFeelTest(unittest.TestCase):
                 settings = (data / 'kdc-settings.ini').read_text()
                 self.assertIn('hd_textures = on\n', settings)
                 self.assertNotIn('rumble = 25', settings)
+
+    # Sound
+
+    def test_soundtrack_follows_the_game_and_changes_nothing(self):
+        rate, folder = 48000, Path(self.temporary.name) / 'pack'
+        folder.mkdir()
+        write_flac(folder / 'title.flac', tone(441, 3 * rate, rate), rate)
+        write_wav(folder / 'menu.wav', tone(660, 3 * rate, rate), rate)
+        write_wav(folder / 'silence.wav', [0] * (2 * rate), rate)
+        write_pack(folder, {'title': 'title.flac', 'menu': 'menu.wav', 'course-map': 'silence.wav'})
+        log = {'audio_log': True}
+        plain, pack, quiet = self.play(
+            ('menu-to-hole', None, (), log),
+            ('menu-to-hole', None, (), {**log, 'soundtrack': str(folder)}),
+            ('menu-to-hole', 'separate_volumes = on\nmusic_volume = 0\n', (), log))
+        self.passed(plain, pack, quiet)
+        self.assertEqual(plain.state, pack.state)
+        self.assertEqual(plain.state, quiet.state)
+        # Two songs are not in the pack, and one of them is that of the hole.
+        lines = pack.lines('audio.jsonl')
+        songs = [(line['name'], line['from']) for line in lines if line['event'] == 'song']
+        self.assertEqual(songs, [('title', 'pack'), ('menu', 'pack'), ('course-map', 'pack'),
+                                 ('course-intro', 'game'), ('course-89', 'game')])
+        self.assertEqual([line['name'] for line in plain.lines('audio.jsonl') if line['event'] == 'song'],
+                         [name for name, _ in songs])
+        self.assertTrue(any(line['event'] == 'loop' and line['count'] == 2 for line in lines))
+        self.assertEqual([line['level'] for line in lines if line['event'] == 'volume'][-2:], [0, 255])
+        starts = [line['frame'] for line in lines if line['event'] == 'song'] + [3101]
+
+        def sound(run, start, end):
+            """The left side between two frames; the game makes 534 samples in one."""
+            samples = array.array('h', (run.directory / 'audio.raw').read_bytes())
+            return samples[start * 1068:end * 1068:2]
+
+        def strength(samples, hertz):
+            turn = 2 * math.pi * hertz / 32040
+            return 2 * math.hypot(sum(s * math.cos(turn * i) for i, s in enumerate(samples)),
+                                  sum(s * math.sin(turn * i) for i, s in enumerate(samples))) / len(samples)
+
+        for start, hertz in ((starts[0], 441), (starts[1], 660)):
+            self.assertGreater(strength(sound(pack, start + 60, start + 120), hertz), 9000)
+        self.assertLess(strength(sound(plain, starts[0] + 60, starts[0] + 120), 441), 900)
+        # Under a silent track stands exactly what the game gives without music: its effects.
+        # The echo of the song before needs a moment to die away.
+        start, end = starts[2] + 60, starts[3] - 10
+        effects = sound(quiet, start, end)
+        self.assertEqual(sound(pack, start, end), effects)
+        self.assertGreater(max(map(abs, effects)), 2000)
+        # And songs outside the pack are the original.
+        self.assertEqual(sound(pack, starts[4] + 60, 3000), sound(plain, starts[4] + 60, 3000))
+
+    def test_soundtrack_goes_on_after_a_loaded_state(self):
+        folder = Path(self.temporary.name) / 'reload'
+        folder.mkdir()
+        write_wav(folder / 'a.wav', tone(441, 48000, 48000), 48000)
+        write_pack(folder, {f'0x{song:02x}': 'a.wav' for song in range(0x84, 0x8d)})
+        log = {'audio_log': True}
+        plain, pack = self.play(('gordo-reload', None, (), log),
+                                ('gordo-reload', None, (), {**log, 'soundtrack': str(folder)}))
+        self.passed(plain, pack)
+        self.assertEqual(plain.state, pack.state)
+        songs = [line for line in pack.lines('audio.jsonl') if line['event'] in ('song', 'stop')]
+        self.assertEqual([line.get('from') for line in songs], ['pack'], songs)
+
+    def test_effects_come_from_the_side_of_the_ball(self):
+        run, = self.play(('hole-shot', 'spatial_effects = on\n', (), {'audio_log': True}))
+        self.passed(run)
+        places = [line['x'] for line in run.lines('audio.jsonl') if line['event'] == 'place']
+        self.assertTrue(places)
+        self.assertGreater(max(map(abs, places)), 0.1)
 
     # The original game
 

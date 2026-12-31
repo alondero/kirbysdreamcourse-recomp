@@ -8,6 +8,7 @@
 #include "course_effects.h"
 #include "kdc_config.h"
 #include "course_pack.h"
+#include "game_audio.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
 #include "rom_region.h"
@@ -39,6 +40,8 @@ typedef struct {
     bool pack_available, pack_selected;
     int pending_course_verified;
     char course_path_error[160];
+    bool soundtrack_ok;
+    char soundtrack_status[256];
     int pending_replays;
     const char *expected_rom_hash;
     const char *last_error;
@@ -111,6 +114,7 @@ static const char kPresetGroup[] = "Choose a preset";
 static const char kDisplayGroup[] = "Display and camera";
 static const char kDioramaGroup[] = "Course look";
 static const char kControlsGroup[] = "Controls and feel";
+static const char kSoundGroup[] = "Sound";
 static const char kGameplayGroup[] = "Gameplay";
 static const char kAssistGroup[] = "Gameplay assists";
 static const char kYourFilesGroup[] = "Requires your files";
@@ -166,6 +170,16 @@ static const struct Feature {
      "The original buttons keep working."},
     {"rumble", kControlsGroup, FIELD(rumble), "Controller rumble",
      "Feel shots, bounces, slams, splashes and the cup."},
+    {"volumes", kSoundGroup, FIELD(volumes), "Music and effect volumes",
+     "Set the music and the sound effects apart. Settings > Sound has the volume of both together."},
+    {"spatial-effects", kSoundGroup, FIELD(spatial_effects), "Effects from left to right",
+     "Hear bounces, hits and splashes from where the ball is in the picture."},
+#ifndef __ANDROID__
+    {"soundtrack", kSoundGroup, FIELD(soundtrack), "Your own soundtrack",
+     "Play your own music files in place of the original songs, with the original sound effects. "
+     "A pack is a folder with a pack.json, which says what plays where. "
+     "Songs that a pack leaves out keep the original music."},
+#endif
     {"faster-transitions", kGameplayGroup, FIELD(faster_transitions), "Faster hole transitions",
      "Run the results between holes at up to 3x speed, with the music at its own pitch. "
      "Confirm scorecards yourself. Gameplay retains its original speed."},
@@ -235,7 +249,8 @@ static const Choice kPresets[] = {{"classic", "Classic 1994", KDC_PRESET_CLASSIC
                                   {"custom", "Custom", KDC_PRESET_CUSTOM}};
 #define CHOICES(list) list, sizeof(list) / sizeof(list[0])
 
-/* The first choice of each list is its default. */
+/* The first choice of each list is its default. Without a list it is a number from 0 to
+ * `count`, which is also the default. */
 static const struct Setting {
     const char *feature, *id;
     size_t field;
@@ -265,6 +280,8 @@ static const struct Setting {
     {"modern-aim", "mouse", FIELD(mouse_aim), CHOICES(kMouse), "Mouse",
      "Slingshot: hold the left button, pull back and let go to choose the direction."},
     {"modern-aim", "wheel", FIELD(mouse_wheel), CHOICES(kWheel), "Mouse wheel", ""},
+    {"volumes", "music", FIELD(music_volume), NULL, 100, "Music, percent", ""},
+    {"volumes", "effects", FIELD(effects_volume), NULL, 100, "Effects, percent", ""},
     {"quick-retry", "key", FIELD(retry_key), CHOICES(kRetryKey), "Key",
      "A key that Settings > Hotkeys uses for something else does that instead."},
     {"replays", "auto-record", FIELD(auto_record), CHOICES(kOnOff), "Auto-record holes",
@@ -354,12 +371,18 @@ static const char *HdPackStatus(const KdcLauncherSettingsState *state)
     return "Pack verified.";
 }
 
+static void InspectSoundtrack(KdcLauncherSettingsState *state)
+{
+    state->soundtrack_ok = KdcGameAudioInspect(state->pending.soundtrack_path, state->soundtrack_status,
+                                               sizeof(state->soundtrack_status));
+}
+
 static int GetResourceCount(void *ctx, const char *package, const char *feature)
 {
     (void)ctx;
     if (Is(package, feature, "extra-courses")) return 1;
 #ifndef __ANDROID__
-    if (Is(package, feature, "regional-scenes")) return 1;
+    if (Is(package, feature, "regional-scenes") || Is(package, feature, "soundtrack")) return 1;
 #endif
     return IsHdPack(package, feature);
 }
@@ -398,6 +421,20 @@ static int GetResource(void *ctx, const char *package, const char *feature,
         out->verified = *path && !KdcValidateRomPath(path, state->expected_rom_hash);
         snprintf(out->status, sizeof(out->status), "%s", out->verified ? "ROM verified." :
                  (*path ? "ROM unavailable or invalid." : "Choose the ROM from the other region."));
+        return 1;
+    }
+    if (Is(package, feature, "soundtrack") && index == 0 && out) {
+        *out = (RecompLauncherCModResource){0};
+        snprintf(out->id, sizeof(out->id), "pack");
+        snprintf(out->label, sizeof(out->label), "Soundtrack pack");
+        snprintf(out->description, sizeof(out->description),
+                 "Choose the pack.json of a pack. Without a choice, the first pack in the "
+                 "soundtracks folder beside the game plays.");
+        snprintf(out->file_patterns, sizeof(out->file_patterns), "pack.json");
+        snprintf(out->file_description, sizeof(out->file_description), "Soundtrack packs");
+        snprintf(out->path, sizeof(out->path), "%s", state->pending.soundtrack_path);
+        out->verified = state->soundtrack_ok;
+        snprintf(out->status, sizeof(out->status), "%s", state->soundtrack_status);
         return 1;
     }
     if (!IsHdPack(package, feature) || index != 0 || !out) return 0;
@@ -450,6 +487,16 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
         state->last_error = *path ? KdcValidateRomPath(path, state->expected_rom_hash) : NULL;
         if (state->last_error) return 0;
         strcpy(destination, path);
+        return 1;
+    }
+    if (Is(package, feature, "soundtrack") && resource && !strcmp(resource, "pack") && path) {
+        if (strlen(path) >= sizeof(state->pending.soundtrack_path) || strpbrk(path, "\r\n")) {
+            state->last_error = "The soundtrack path cannot be saved.";
+            return 0;
+        }
+        strcpy(state->pending.soundtrack_path, path);
+        InspectSoundtrack(state);
+        state->last_error = NULL;
         return 1;
     }
     if (!IsHdPack(package, feature) || !resource || strcmp(resource, "pack") || !path) return 0;
@@ -518,6 +565,9 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
                  KdcHdPackOverridden() ? " KDC_HD_PACK overrides the file and pack toggle." : "");
         snprintf(out->status, sizeof(out->status), "%s", HdPackStatus(state));
         out->has_error = state->pack_error != NULL;
+    } else if (!strcmp(feature->id, "soundtrack")) {
+        snprintf(out->status, sizeof(out->status), "%s", state->soundtrack_status);
+        out->has_error = state->pending.soundtrack && !state->soundtrack_ok;
     } else if (!strcmp(feature->id, "preset")) {
         const KdcPreset preset = PendingPreset(state);
         for (unsigned i = 0; i < sizeof(kPresets) / sizeof(kPresets[0]); ++i)
@@ -568,6 +618,14 @@ static int GetOption(void *ctx, const char *package, const char *feature,
     snprintf(out->description, sizeof(out->description), "%s", setting->description);
     const int value = setting->field == FIELD(preset) ? (int)PendingPreset(state) :
         *Field((KdcSettings *)&state->pending, setting->field);
+    if (!setting->choices) {
+        out->type = RECOMP_MOD_OPTION_INTEGER;
+        out->max_value = setting->count;
+        out->step = 5;
+        snprintf(out->value, sizeof(out->value), "%d", value);
+        snprintf(out->default_value, sizeof(out->default_value), "%d", setting->count);
+        return 1;
+    }
     for (int i = 0; i < setting->count; ++i)
         if (setting->choices[i].number == value)
             snprintf(out->value, sizeof(out->value), "%s", setting->choices[i].value);
@@ -584,7 +642,7 @@ static int GetChoice(void *ctx, const char *package, const char *feature,
 {
     (void)ctx;
     const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
-    if (!setting || index < 0 || index >= setting->count || !out) return 0;
+    if (!setting || !setting->choices || index < 0 || index >= setting->count || !out) return 0;
     *out = (RecompLauncherCModChoice){0};
     snprintf(out->value, sizeof(out->value), "%s", setting->choices[index].value);
     snprintf(out->label, sizeof(out->label), "%s", setting->choices[index].label);
@@ -597,6 +655,13 @@ static int SetOption(void *ctx, const char *package, const char *feature,
     KdcLauncherSettingsState *state = ctx;
     const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
     if (!setting || !value) return 0;
+    if (!setting->choices) {
+        char *rest;
+        const long number = strtol(value, &rest, 10);
+        if (rest == value || *rest || number < 0 || number > setting->count) return 0;
+        *Field(&state->pending, setting->field) = (int)number;
+        return 1;
+    }
     for (int i = 0; i < setting->count; ++i) {
         if (strcmp(value, setting->choices[i].value)) continue;
         if (setting->field == FIELD(preset)) ApplyPreset(state, (KdcPreset)setting->choices[i].number);
@@ -842,6 +907,7 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
     state.pending_course_verified = ValidateCoursePackPath(&state, state.pending.course_pack);
 #ifndef __ANDROID__
     InspectHdPack(&state);
+    InspectSoundtrack(&state);
 #endif
     return &provider;
 }

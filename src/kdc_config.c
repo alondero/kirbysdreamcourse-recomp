@@ -46,6 +46,9 @@ static const Name kRetryKey[] = {{"backspace", KDC_RETRY_KEY_BACKSPACE}, {"r", K
 static const Name kRumble[] = {{"0", 0}, {"25", 25}, {"50", 50}, {"75", 75}, {"100", 100}, {NULL, 0}};
 static const Name kRegions[] = {{"default", 0}, {"usa", 1}, {"japan", 2}, {NULL, 0}};
 
+/* Not names at all: a whole number from 0 to 100. */
+static const Name kPercent[] = {{NULL, 0}};
+
 /* One line of the file. An option a preset decides has a value for each. */
 typedef struct {
     const char *section, *key;
@@ -94,12 +97,18 @@ static const Option kOptions[] = {
     {"play", "record_replays", FIELD(auto_record), kSwitch, 0, DECIDED(0, 1)},
     {"play", "practice_ghost", FIELD(practice_ghost), kSwitch, 0, DECIDED(0, 0)},
     {"play", "extra_courses", FIELD(extra_courses), kSwitch, 0, KEPT},
+    {"sound", "separate_volumes", FIELD(volumes), kSwitch, 0, KEPT},
+    {"sound", "music_volume", FIELD(music_volume), kPercent, 100, KEPT},
+    {"sound", "effects_volume", FIELD(effects_volume), kPercent, 100, KEPT},
+    {"sound", "spatial_effects", FIELD(spatial_effects), kSwitch, 0, DECIDED(0, 1)},
     {"assists", "casual_mode", FIELD(casual), kSwitch, 0, DECIDED(0, 0)},
     {"assists", "hold_to_keep_ability", FIELD(hold_ability), kSwitch, 0, DECIDED(0, 0)},
     {"assists", "true_physics_preview", FIELD(true_physics), kSwitch, 0, DECIDED(0, 0)},
     {"files", "course_pack", FIELD(course_pack), NULL, 0, KEPT},
     {"files", "interface_pack_enabled", FIELD(hd_pack), kSwitch, 1, KEPT},
     {"files", "interface_pack", FIELD(hd_pack_path), NULL, 0, KEPT},
+    {"files", "soundtrack_enabled", FIELD(soundtrack), kSwitch, 0, KEPT},
+    {"files", "soundtrack", FIELD(soundtrack_path), NULL, 0, KEPT},
     {"files", "regional_scenes", FIELD(regions), kSwitch, 0, KEPT},
     {"files", "title_screen", FIELD(region_title), kRegions, 0, KEPT},
     {"files", "idle_intro", FIELD(region_intro), kRegions, 0, KEPT},
@@ -118,6 +127,13 @@ static char *Text(KdcSettings *s, const Option *o) { return (char *)s + o->field
 
 static bool Lookup(const Name *names, const char *text, int *value)
 {
+    if (names == kPercent) {
+        char *rest;
+        const long number = strtol(text, &rest, 10);
+        if (rest == text || *rest || number < 0 || number > 100) return false;
+        *value = (int)number;
+        return true;
+    }
     for (; names->name; ++names)
         if (!strcmp(names->name, text)) { *value = names->value; return true; }
     return false;
@@ -125,6 +141,12 @@ static bool Lookup(const Name *names, const char *text, int *value)
 
 static const char *NameOf(const Name *names, int value)
 {
+    if (names == kPercent) {
+        static char text[4];
+        if (value < 0 || value > 100) return NULL;
+        snprintf(text, sizeof(text), "%u", (unsigned)value % 1000);
+        return text;
+    }
     for (; names->name; ++names)
         if (names->value == value) return names->name;
     return NULL;

@@ -12,4 +12,10 @@ bool KdcGameEffectsAny(void);
 /* After a live frame, before the view is captured. */
 void KdcGameEffectsFrameEnd(void);
 
+/* The ball of a seat, in cells and elevation steps. */
+void KdcGameBall(unsigned seat, double at[3]);
+/* Where such a point appears in the picture that is presented now, orbited or original. */
+bool KdcProjectToPicture(double u, double v, double z, int width, int height,
+                         double alpha, double *sx, double *sy);
+
 #endif

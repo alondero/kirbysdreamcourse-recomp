@@ -43,6 +43,11 @@ typedef struct {
     int sky;                    /* the 360-degree sky instead of the wallpaper */
     int particles;
     int trail;                  /* KDC_TRAIL_* */
+    /* Sound: docs/soundtracks.md. */
+    int volumes;                /* the two below count */
+    int music_volume, effects_volume; /* percent */
+    int spatial_effects;        /* effects come from where the ball is */
+    int soundtrack;             /* a pack in place of the original music */
     /* Camera and controls. */
     int orbit;
     int camera_perspective;     /* field of view in degrees; 0 for the original projection */
@@ -68,6 +73,7 @@ typedef struct {
     int regions, region_title, region_intro; /* KdcRomRegion */
     char course_pack[KDC_SETTINGS_PATH_MAX];
     char hd_pack_path[KDC_SETTINGS_PATH_MAX];
+    char soundtrack_path[KDC_SETTINGS_PATH_MAX]; /* empty: the first in the soundtracks folder */
     char companion_rom[KDC_SETTINGS_PATH_MAX];
 } KdcSettings;
 

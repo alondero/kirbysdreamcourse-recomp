@@ -40,6 +40,21 @@ catalog. These presentation shaders contain no Kirby game assets.
 **Diorama Crisp** and **Toy Tilt Shift**, in this repository's `assets/shaders/`, were
 written for this project and are public domain / CC0-1.0 as well.
 
+## Audio decoders for soundtrack packs
+
+`third_party/audio/` holds three single-file decoders, unchanged. `src/audio_decoder.c`
+compiles them.
+
+| File | Version | Source | SHA-256 |
+| --- | --- | --- | --- |
+| `stb_vorbis.c` | 1.25 | [nothings/stb](https://github.com/nothings/stb) at `21866938dc8288aec83f31bb02e655a0d3847cd7` | `97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764` |
+| `dr_flac.h` | 0.13.5 | [mackron/dr_libs](https://github.com/mackron/dr_libs) at `919d8d672b0db3cacf30658b01c5551588cfa8b5` | `63ad404f8ef7b46effd0ad467d3838252a5de5e777a823ecc6b779da11794183` |
+| `dr_wav.h` | 0.14.7 | the same | `dd42075999d2c820b1f8d1282cfef827db0dd34fdcbabe81e0c8924e1d5b7d2a` |
+
+stb_vorbis (Sean Barrett) is offered as public domain or MIT, and dr_flac and dr_wav (David
+Reid) as public domain or MIT-0; the public-domain choice is used. Each file ends with its
+license text. The project supplies no music: soundtrack packs are the player's own.
+
 ## Online multiplayer networking
 
 Kirby links [recomp-net](https://github.com/RetroPortingToolKit/recomp-net) at

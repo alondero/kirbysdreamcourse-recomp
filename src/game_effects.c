@@ -4,12 +4,16 @@
 
 #include "common_rtl.h"
 #include "course_effects.h"
+#include "course_geometry.h"
 #include "course_orbit.h"
 #include "course_view.h"
 #include "decomp_scene_memory.h"
 #include "decomp_shot_state.h"
 #include "host_haptics.h"
 #include "kdc_config.h"
+#include "snes/cart.h"
+#include "snes/ppu.h"
+#include "snes/snes.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -46,8 +50,7 @@ static void Burst(KdcParticleKind kind, unsigned count, const double at[3], doub
     spawned += count;
 }
 
-/* The ball of a seat, in cells and elevation steps. */
-static void Ball(unsigned seat, double at[3])
+void KdcGameBall(unsigned seat, double at[3])
 {
     const unsigned player = seat * 2;
     at[0] = (int16_t)KdcReadWord(g_ram, PLAYER_X_FRACTION + 4 + player) +
@@ -58,11 +61,31 @@ static void Ball(unsigned seat, double at[3])
              KdcReadWord(g_ram, PLAYER_Z_FRACTION + player)) / 23170.0;
 }
 
+bool KdcProjectToPicture(double u, double v, double z, int width, int height,
+                         double alpha, double *sx, double *sy)
+{
+    if (KdcOrbitComposing())
+        return KdcOrbitProjectPoint(u, v, z, width, height, alpha, sx, sy);
+    /* Native fallback: the original isometric projection minus live scroll. */
+    if (!g_snes || !g_snes->cart || !g_snes->ppu) return false;
+    KdcCourseGeometry geometry;
+    if (!KdcCourseGeometryInit(&geometry, g_ram, 0x20000, g_snes->cart->rom,
+                               g_snes->cart->romImageSize))
+        return false;
+    double px, py;
+    KdcCourseGeometryProject(&geometry, u, v, z, &px, &py);
+    double cx = KdcCourseScroll(g_snes->ppu->hScroll[0], KdcReadWord(g_ram, 0x86)) + 128;
+    double cy = KdcCourseScroll(g_snes->ppu->vScroll[0], KdcReadWord(g_ram, 0x88)) + 113;
+    *sx = px - cx + width / 2.0;
+    *sy = py - cy + 113;
+    return true;
+}
+
 static void Happened(KdcHapticEvent event, uint8_t seat, float intensity)
 {
     if (!enabled) return;
     double at[3];
-    Ball(seat, at);
+    KdcGameBall(seat, at);
     const double hard = 0.35 + 0.65 * intensity;
     const unsigned before = spawned;
     switch (event) {
@@ -158,7 +181,7 @@ static void Rolling(void)
     if (player > 2 || (player & 1)) return;
     static double last[3];
     double at[3];
-    Ball(player / 2, at);
+    KdcGameBall(player / 2, at);
     const double way = fabs(at[0] - last[0]) + fabs(at[1] - last[1]), fall = fabs(at[2] - last[2]);
     for (unsigned k = 0; k < 3; ++k) last[k] = at[k];
     if (way < 0.10 || way > 4 || fall > 0.5) return;
@@ -197,7 +220,7 @@ void KdcGameEffectsFrameEnd(void)
 {
     if (enabled && waiting) {
         double at[3];
-        Ball(launch_seat, at);
+        KdcGameBall(launch_seat, at);
         const double way = fabs(at[0] - launch_from[0]) + fabs(at[1] - launch_from[1]) +
                            fabs(at[2] - launch_from[2]);
         if (way > 4) waiting = false;  /* another hole or a loaded state, not a stroke */

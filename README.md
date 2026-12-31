@@ -300,7 +300,8 @@ The launcher includes:
   (widescreen, orbit camera, smooth presentation, HD textures, trajectory ribbon,
   screen shake), **Controls** (modern aiming, rumble), **Gameplay** (faster
   transitions, quick retry, extra courses, replays), assists (casual mode, hold to
-  keep ability, true physics preview) and **Requires your files**
+  keep ability, true physics preview), **Sound** (volumes of music and effects, effects
+  from left to right, [your own soundtrack](docs/soundtracks.md)) and **Requires your files**
   (HD interface pack, regional scenes).
 
 **Pixel shape** sets the shape of each pixel (4:3 TV, 8:7 square pixels or

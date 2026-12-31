@@ -1,0 +1,223 @@
+--- a/runner/src/common_rtl.c
++++ b/runner/src/common_rtl.c
+@@ -2497,6 +2497,17 @@
+   return s_render_output_rate;
+ }
+ 
++static RtlAudioMixer *s_audio_mixer;
++
++void RtlSetAudioMixer(RtlAudioMixer *mixer) {
++  s_audio_mixer = mixer;
++}
++
++void RtlMixHostAudio(int16 *audio_buffer, int samples, int channels) {
++  if (s_audio_mixer && channels == 2 && samples > 0)
++    s_audio_mixer(audio_buffer, samples, (int)(RtlAudioOutputRate() + 0.5));
++}
++
+ static void rtl_render_native(Dsp *dsp, int16 *out, int frames) {
+   if (frames <= 0) return;
+   uint32_t available = dsp_available(dsp);
+@@ -2619,6 +2630,7 @@
+    * one-shots share the final discontinuity smoothing. */
+   snes_mod_audio_mix(audio_buffer, samples,
+                       (uint32_t)(RtlAudioOutputRate() + 0.5), channels);
++  RtlMixHostAudio(audio_buffer, samples, channels);
+   for (int i = 0; i < samples && g_audio_recovery_remaining != 0; i++) {
+     uint32_t progressed = RTL_AUDIO_RECOVERY_RAMP -
+                           g_audio_recovery_remaining + 1;
+--- a/runner/src/common_rtl.h
++++ b/runner/src/common_rtl.h
+@@ -289,6 +289,13 @@
+ void RtlApuLock();
+ void RtlApuUnlock();
+ void RtlRenderAudio(int16 *audio_buffer, int samples, int channels);
++/* A game's own streaming sound, mixed over the finished stereo block on the
++ * audio thread, also while the emulated sound has run dry. The callback must
++ * not wait or allocate. Set and call both under RtlApuLock; NULL removes it. */
++typedef void RtlAudioMixer(int16 *stereo, int frames, int rate);
++void RtlSetAudioMixer(RtlAudioMixer *mixer);
++void RtlMixHostAudio(int16 *audio_buffer, int samples, int channels);
++double RtlAudioOutputRate(void);
+ /* Report the rate the host actually opened the audio device at, so the consumer
+  * can convert the SPC's native 32040 Hz onto it. MUST be called from host audio
+  * init (before the device is unpaused) by any host whose rate is configurable —
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -2680,6 +2680,9 @@
+          * resumes. Retain all native PCM; count the undelivered output just
+          * like any other underrun rather than hiding it from diagnostics. */
+         memset(g_audiobuffer, 0, g_frames_per_block * g_audio_channels * sizeof(int16));
++        RtlApuLock();
++        RtlMixHostAudio((int16 *)g_audiobuffer, g_frames_per_block, g_audio_channels);
++        RtlApuUnlock();
+         audio_trace_on_output_underflow(available, g_frames_per_block);
+       } else {
+         g_audio_primed = true;
+--- a/runner/src/snes/dsp.c
++++ b/runner/src/snes/dsp.c
+@@ -78,8 +78,18 @@
+   uint8_t ram[0x10000];
+   uint8_t voices;
+   bool suspended;
++  bool mixing;
++  uint8_t borrowed;     /* voices of the second group, as of their key-on */
++  DspVoiceMix mix;      /* levels asked for */
++  uint16_t level[4];    /* and as they glide: rest, borrowed, left, right */
+ } DspOutputFilter;
+ 
++static DspOutputFilter *active_filter(const Dsp *dsp) {
++  DspOutputFilter *filter = dsp->output_filter;
++  return filter && (filter->voices != 0xff || filter->mixing) &&
++         !filter->suspended ? filter : NULL;
++}
++
+ bool dsp_set_output_voices(Dsp *dsp, uint8_t voices) {
+   if (!dsp) return false;
+   DspOutputFilter *filter = dsp->output_filter;
+@@ -99,14 +109,75 @@
+   return true;
+ }
+ 
++static void mix_targets(const DspVoiceMix *mix, uint16_t target[4]) {
++  target[0] = mix->rest_level;
++  target[1] = mix->borrowed_level;
++  target[2] = mix->borrowed_left;
++  target[3] = mix->borrowed_right;
++}
++
++bool dsp_set_voice_mix(Dsp *dsp, const DspVoiceMix *mix) {
++  if (!dsp) return false;
++  DspOutputFilter *filter = dsp->output_filter;
++  if (!mix) {
++    if (filter) filter->mixing = false;
++    return true;
++  }
++  if (!filter) {
++    filter = calloc(1, sizeof(*filter));
++    if (!filter) return false;
++    dsp->output_filter = filter;
++    filter->voices = 0xff;
++  }
++  filter->mix = *mix;
++  if (!filter->mixing) {
++    if (filter->voices == 0xff) {
++      /* Go on from the echo that is sounding. */
++      filter->mirror = *dsp;
++      filter->mirror.output_filter = NULL;
++      memcpy(filter->ram, dsp->apu_ram, sizeof(filter->ram));
++      filter->mirror.apu_ram = filter->ram;
++    }
++    mix_targets(mix, filter->level);
++    filter->mixing = true;
++    dsp_voice_mix_loaded(dsp);
++  }
++  return true;
++}
++
++void dsp_voice_mix_loaded(Dsp *dsp) {
++  DspOutputFilter *filter = dsp ? dsp->output_filter : NULL;
++  if (filter && filter->mixing)
++    filter->borrowed = dsp->apu_ram[filter->mix.borrowed];
++}
++
++/* One sample of glide; true while voices are to be scaled. */
++static bool mix_step(const Dsp *dsp, DspOutputFilter *filter) {
++  enum { kGlide = DSP_MIX_UNITY / 256 };    /* 8 ms from silence to unity */
++  if (!filter->mixing) return false;
++  const uint8_t borrowed = dsp->apu_ram[filter->mix.borrowed];
++  for (unsigned i = 0; i < 8; ++i)
++    if (dsp->channel[i].keyOnDelay)
++      filter->borrowed = (uint8_t)((filter->borrowed & ~(1u << i)) | (borrowed & (1u << i)));
++  uint16_t target[4];
++  mix_targets(&filter->mix, target);
++  for (unsigned i = 0; i < 4; ++i) {
++    const int gap = (int)target[i] - filter->level[i];
++    filter->level[i] = (uint16_t)(filter->level[i] +
++        (gap > kGlide ? kGlide : gap < -kGlide ? -kGlide : gap));
++  }
++  return true;
++}
++
+ void dsp_suspend_output_filter(Dsp *dsp, bool suspended) {
+   DspOutputFilter *filter = dsp ? dsp->output_filter : NULL;
+   if (filter) filter->suspended = suspended;
+ }
+ 
+ static void output_voices(Dsp *dsp, int *left, int *right) {
+-  DspOutputFilter *filter = dsp->output_filter;
+-  if (!filter || filter->voices == 0xff || filter->suspended) return;
++  DspOutputFilter *filter = active_filter(dsp);
++  if (!filter) return;
++  const bool mixing = mix_step(dsp, filter);
+   Dsp *mirror = &filter->mirror;
+   /* FIR sample history follows firValues; preserve it while importing the
+    * canonical cursor, coefficients and complete current voice outputs. */
+@@ -115,8 +186,20 @@
+   for (unsigned i = 0; i < 8; ++i) {
+     DspChannel *channel = &mirror->channel[i];
+     if (!(filter->voices & (1u << i))) channel->sampleOut = 0;
+-    l += (channel->sampleOut * channel->volumeL) >> 6;
+-    r += (channel->sampleOut * channel->volumeR) >> 6;
++    const bool borrowed = mixing && (filter->borrowed & (1u << i));
++    if (mixing) {
++      const int level = filter->level[borrowed];
++      if (level != DSP_MIX_UNITY)
++        channel->sampleOut = (int16_t)(channel->sampleOut * level / DSP_MIX_UNITY);
++    }
++    int voice_l = (channel->sampleOut * channel->volumeL) >> 6;
++    int voice_r = (channel->sampleOut * channel->volumeR) >> 6;
++    if (borrowed) {
++      if (filter->level[2] != DSP_MIX_UNITY) voice_l = voice_l * filter->level[2] / DSP_MIX_UNITY;
++      if (filter->level[3] != DSP_MIX_UNITY) voice_r = voice_r * filter->level[3] / DSP_MIX_UNITY;
++    }
++    l += voice_l;
++    r += voice_r;
+     l = l < -32768 ? -32768 : l > 32767 ? 32767 : l;
+     r = r < -32768 ? -32768 : r > 32767 ? 32767 : r;
+   }
+@@ -148,6 +231,7 @@
+     uint8_t voices = filter->voices;
+     filter->voices = (uint8_t)~voices;
+     (void)dsp_set_output_voices(dsp, voices);
++    filter->borrowed = 0;
+   }
+   memset(dsp->ram, 0, sizeof(dsp->ram));
+   dsp->ram[0x7c] = 0xff; // set ENDx
+@@ -278,8 +362,7 @@
+   int routedL = totalL, routedR = totalR;
+   output_voices(dsp, &routedL, &routedR);
+   dsp_handleEcho(dsp, &totalL, &totalR, true);
+-  DspOutputFilter *filter = dsp->output_filter;
+-  if (filter && filter->voices != 0xff && !filter->suspended) { totalL = routedL; totalR = routedR; }
++  if (active_filter(dsp)) { totalL = routedL; totalR = routedR; }
+   if(dsp->mute) {
+     totalL = 0;
+     totalR = 0;
+--- a/runner/src/snes/dsp.h
++++ b/runner/src/snes/dsp.h
+@@ -127,6 +127,24 @@
+  * 0xff restores ordinary output (the default). Caller holds the APU lock.
+  * False means allocation failed; ordinary output remains available. */
+ bool dsp_set_output_voices(Dsp *dsp, uint8_t voices);
++/* Presentation only, like the mask above: a level for each of two groups of
++ * voices, at the DAC and in the echo they feed. A sound driver lets effects
++ * borrow voices from the music and keeps a mask of the borrowed ones in its
++ * RAM. A voice changes group when it is keyed on, so the tail of a note keeps
++ * the level it was played at. Levels glide over some milliseconds. */
++#define DSP_MIX_UNITY 4096
++typedef struct DspVoiceMix {
++  uint16_t borrowed;            /* address in sound RAM: bit v = voice v */
++  uint16_t rest_level;          /* the other voices; 0 to DSP_MIX_UNITY */
++  uint16_t borrowed_level;
++  uint16_t borrowed_left;       /* placement of the borrowed voices, up to */
++  uint16_t borrowed_right;      /* twice DSP_MIX_UNITY; their echo stays put */
++} DspVoiceMix;
++/* NULL returns to ordinary output. Caller holds the APU lock. False means
++ * allocation failed; ordinary output remains available. */
++bool dsp_set_voice_mix(Dsp *dsp, const DspVoiceMix *mix);
++/* After another state was loaded: take the groups from sound RAM as it is. */
++void dsp_voice_mix_loaded(Dsp *dsp);
+ /* Preserve the presentation echo during a discarded rollback replay. The
+  * canonical mixer still runs; its temporary output will be discarded. */
+ void dsp_suspend_output_filter(Dsp *dsp, bool suspended);

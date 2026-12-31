@@ -11,7 +11,7 @@ The code is `src/kdc_config.c`; the options and their preset values are its tabl
 | Preset | What it is |
 | --- | --- |
 | Classic 1994 | The original picture, controls and pacing |
-| Modern 2026 | Widescreen with the HUD at the edges, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, modern aiming, faster transitions, quick retry and automatic replays |
+| Modern 2026 | Widescreen with the HUD at the edges, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, effects from left to right, modern aiming, faster transitions, quick retry and automatic replays |
 | Custom | Anything else. Changing one option selects it |
 
 An installation without settings is asked once. Neither preset turns on a gameplay
@@ -61,6 +61,9 @@ leaves the old file.
 | `faster_transitions` | `off`, `on` | [Results between holes at up to 3x](faster-transitions.md) |
 | `quick_retry`, `retry_key` | `off`, `on`; `backspace`, `r`, `f12`, `none` | [Start a hole again](casual-rules.md#quick-retry) |
 | `record_replays`, `practice_ghost` | `off`, `on` | [Replays](replays.md) |
+| `separate_volumes`, `music_volume`, `effects_volume` | `off`, `on`; `0` to `100` | [Volumes of music and effects](soundtracks.md), percent |
+| `spatial_effects` | `off`, `on` | [Effects from left to right](soundtracks.md) |
+| `soundtrack_enabled`, `soundtrack` | `off`, `on`; a path | [Your own soundtrack](soundtracks.md) |
 | `casual_mode`, `hold_to_keep_ability` | `off`, `on` | [Assists](casual-rules.md) |
 | `true_physics_preview` | `off`, `on` | [Assist: the simulated shot](trajectory-ribbon.md#the-simulated-shot) |
 

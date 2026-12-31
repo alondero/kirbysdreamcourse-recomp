@@ -40,6 +40,7 @@
 #include "course_view.h"
 #include "portrait_layout.h"
 #include "course_camera_host.h"
+#include "game_audio.h"
 #include "game_effects.h"
 #include "game_haptics.h"
 #include "course_orbit.h"
@@ -316,6 +317,7 @@ static void Shutdown(void)
         fputs("Editor: the open course could not be saved\n", stderr);
     KdcReplayShutdown();
     KdcNetplayShutdown();
+    KdcGameAudioShutdown();
 }
 
 static void OnRomLoaded(const uint8_t *rom, size_t size)
@@ -386,6 +388,7 @@ static void BeforePresentationFrame(void)
 static void CapturePresentation(const uint8_t *field, unsigned frame)
 {
     (void)field;
+    if (snesrecomp_host_frame_is_live()) KdcGameAudioFrame();
     if (!KdcUseUsEnhancements()) return;
     const int width = snesrecomp_desktop_frame_width(), height = snesrecomp_desktop_frame_height();
     if (snesrecomp_host_frame_is_live()) {
@@ -658,6 +661,9 @@ int main(int argc, char **argv)
         char courses_dir[1024];
         if (snesrecomp_exe_dir_path("courses", courses_dir, sizeof(courses_dir)))
             (void)KdcCoursePacksSetDropinDir(courses_dir);
+        char music_dir[1024];
+        if (snesrecomp_exe_dir_path("soundtracks", music_dir, sizeof(music_dir)))
+            KdcGameAudioSetFolder(music_dir);
     }
 #endif
 #if defined(__linux__) && !defined(__ANDROID__)
