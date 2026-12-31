@@ -14,7 +14,7 @@
 
 enum {
     N = KDC_EDITOR_SIZE, HOLES = KDC_COURSE_HOLES, LEGACY_SLOTS = 9,
-    FILE_NUMBERS = 100,
+    FILE_NUMBERS = KDC_COURSE_FILE_NUMBERS,
     FILE_BYTES = 8 + KDC_COURSE_NAME + HOLES * (4 + KDC_EDITOR_HOLE_BYTES)
 };
 typedef struct { int number; char name[KDC_COURSE_NAME]; } Entry;
@@ -520,6 +520,53 @@ static bool BuildPatch(const uint8_t *rom, size_t rom_size, uint8_t **ips, size_
     free(*ips);
     *ips = NULL;
     return false;
+}
+
+bool KdcEditorCourseReadSaved(int number, uint8_t **bytes, size_t *size, char name[KDC_COURSE_NAME])
+{
+    char leaf[32];
+    if (number < 1 || number >= FILE_NUMBERS) return false;
+    CourseLeaf(number, leaf);
+    *bytes = ReadWhole(leaf, FILE_BYTES, size);
+    KdcHoleEditor *loaded = *bytes ? malloc(sizeof(holes)) : NULL;
+    const bool ok = loaded && DecodeCourse(*bytes, *size, loaded, name);
+    free(loaded);
+    if (ok) return true;
+    free(*bytes);
+    *bytes = NULL;
+    return false;
+}
+
+bool KdcEditorCourseBuild(const uint8_t *bytes, size_t size, const uint8_t *rom, size_t rom_size,
+                          uint8_t **ips, size_t *ips_size, char *message, size_t message_size)
+{
+    char name[KDC_COURSE_NAME];
+    KdcHoleEditor *loaded = calloc(HOLES, sizeof(*loaded));
+    unsigned include = 0;
+    bool ok = loaded && DecodeCourse(bytes, size, loaded, name);
+    if (!ok) snprintf(message, message_size, "That course file is damaged");
+    for (int i = 0; ok && i < HOLES; ++i) {
+        if (Untouched(&loaded[i])) continue;
+        const char *problem = CheckHole(&loaded[i]);
+        if (problem) snprintf(message, message_size, "Hole %d isn't finished: %s", i + 1, problem);
+        ok = !problem;
+        include |= 1u << i;
+    }
+    if (ok && !include) {
+        snprintf(message, message_size, "That course has no holes yet");
+        ok = false;
+    }
+    if (ok && rom) {
+        *ips = malloc(KDC_EDITOR_IPS_CAPACITY);
+        ok = *ips && KdcEditorExportBuildIps(loaded, include, name, rom, rom_size, *ips, KDC_EDITOR_IPS_CAPACITY,
+                                             ips_size, message, message_size);
+        if (!ok) {
+            free(*ips);
+            *ips = NULL;
+        }
+    }
+    free(loaded);
+    return ok;
 }
 
 /* Letters and digits of the name, with single dashes between. */
