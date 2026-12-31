@@ -302,3 +302,12 @@ bool KdcPackFind(const char *folder, const char *manifest, char *path, size_t si
 #endif
     return best[0] != '\0';
 }
+
+bool KdcReplaceFile(const char *from, const char *to)
+{
+#ifdef _WIN32
+    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    return rename(from, to) == 0;
+#endif
+}

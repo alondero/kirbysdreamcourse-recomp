@@ -1,6 +1,5 @@
 /* The career statistics, without the game. docs/career-stats.md. */
 #include "career_stats.h"
-#include "replace_file.h"
 
 #include "decomp_shot_state.h"
 #include "pack_reader.h"

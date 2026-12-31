@@ -30,5 +30,8 @@ enum { KDC_PACK_PATH_MAX = 1024, KDC_PACK_NAME_MAX = 240 };
 bool KdcPackFind(const char *folder, const char *manifest, char *path, size_t size);
 /* fopen for reading; `path` is UTF-8 on every system. */
 FILE *KdcOpenFile(const char *path);
+/* Puts a finished file in the place of an older one, which stays whole until then. The paths are
+ * those that fopen takes. */
+bool KdcReplaceFile(const char *from, const char *to);
 
 #endif
