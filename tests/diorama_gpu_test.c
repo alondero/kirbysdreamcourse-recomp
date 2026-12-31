@@ -199,8 +199,9 @@ static void Save(void)
     FILE *file = name ? fopen(name, "wb") : NULL;
     if (!file) return;
     fprintf(file, "P6 %d %d 255\n", WIDTH, HEIGHT);
-    for (unsigned i = 0; i < WIDTH * HEIGHT; ++i)
-        for (int shift = 16; shift >= 0; shift -= 8) fputc((picture[0][i] >> shift) & 255, file);
+    for (unsigned y = 0; y < HEIGHT; ++y)
+        for (unsigned x = 0; x < WIDTH; ++x)
+            for (int shift = 16; shift >= 0; shift -= 8) fputc((picture[y][x] >> shift) & 255, file);
     fclose(file);
 }
 

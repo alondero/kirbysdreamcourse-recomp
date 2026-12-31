@@ -80,3 +80,16 @@ the colour from the ability in use. The course hides it as it hides the ball.
   particles in front of and behind a block. It needs OpenGL, not a ROM. With
   `KDC_DIORAMA_PICTURE=file.ppm` the fixture saves a picture.
 - `tests/test_course_particles.py` covers life, repeatability, interpolation and trails.
+
+## Cost
+
+`tools/benchmark_diorama.py` measures what light, sky and a display shader add to a frame and
+compares it with the budgets of issues #247, #248 and #250. It needs a ROM and a real GPU; a
+software renderer is far over every budget. Use `--hole normal:2:2` for a course with water.
+
+```
+python tools/benchmark_diorama.py --executable local/guarded-build/KirbyDreamCourseRecomp.exe
+```
+
+It sets `KDC_ORBIT_GL_FINISH=1`, which makes each composed course wait for the GPU. Without that
+the times are the CPU's alone.

@@ -1441,6 +1441,10 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
         return 0;
     const KdcGlState before = KdcGlSave();
     const unsigned made = Compose(scene);
+    /* For tools/benchmark_hd.py --gpu-finish: the GPU's work counts as this function's time. */
+    static int finish = -1;
+    if (finish < 0) finish = getenv("KDC_ORBIT_GL_FINISH") != NULL;
+    if (finish) glFinish();
     KdcGlRestore(&before);
     glActiveTexture(GL_TEXTURE0);
     if (!made) return 0;

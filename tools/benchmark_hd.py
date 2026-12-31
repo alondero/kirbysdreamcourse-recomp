@@ -203,6 +203,10 @@ def main():
     parser.add_argument('--window-size', default='1536x896', help='Fixed output window size')
     parser.add_argument('--shader', help='A preset of assets/shaders, e.g. toy-tilt-shift')
     parser.add_argument('--preset', choices=('classic', 'modern'), help='Play with a settings preset')
+    parser.add_argument('--set', action='append', default=[], metavar='KEY=VALUE',
+                        help='A line of kdc-settings.ini, e.g. lighting=rich; not with --preset or --ribbon')
+    parser.add_argument('--gpu-finish', action='store_true',
+                        help='Wait for the GPU after each composed course, so that its work is in the time')
     parser.add_argument('--orbit-profile', action='store_true',
                         help='Diagnostic replay with KDC_ORBIT_PROFILE=1; keep separate from timings')
     parser.add_argument('--ribbon', action='store_true',
@@ -230,6 +234,10 @@ def main():
         parser.error('--gpu-hd and --gpu-orbit require --backend opengl')
     if args.shader and args.backend != 'opengl':
         parser.error('--shader requires --backend opengl')
+    if args.set and (args.preset or args.ribbon):
+        parser.error('--set replaces --preset and --ribbon')
+    if any(not re.fullmatch(r'[a-z0-9_]+=[^\n]+', line) for line in args.set):
+        parser.error('--set must be KEY=VALUE')
     if args.gpu_orbit and args.scenario != 'orbit':
         parser.error('--gpu-orbit requires --scenario orbit')
     if args.verify_presents and (not args.baseline or args.no_captures):
@@ -297,6 +305,12 @@ def main():
             env.update(RUNTIME_ENV)
             env['KDC_HD_GPU'] = str(int(args.gpu_hd and name == 'candidate'))
             env['KDC_ORBIT_GPU'] = str(int(args.gpu_orbit and name == 'candidate'))
+            if args.gpu_finish:
+                env['KDC_ORBIT_GL_FINISH'] = '1'
+            if args.set:
+                (case / 'kdc-settings.ini').write_text(
+                    '\n'.join(['version = 1', f'hd_textures = {"on" if hd else "off"}',
+                               *(line.replace('=', ' = ', 1) for line in args.set)]) + '\n')
             if args.threads is not None:
                 env['KDC_THREADS'] = str(args.threads)
             if args.ribbon:
