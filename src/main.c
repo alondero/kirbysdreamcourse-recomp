@@ -417,6 +417,12 @@ static int FrameSpeed(void)
     return replay > transitions ? replay : transitions;
 }
 
+/* Light, sky, particles and trails are drawn by the GPU course renderer alone. */
+static bool WantsOpenGl(void)
+{
+    return KdcHdEnabled() && KdcOrbitEnabled() && KdcGameEffectsAny();
+}
+
 static unsigned HdScale(void)
 {
     if (!KdcUseUsEnhancements()) return 0;
@@ -602,6 +608,7 @@ static const SnesDesktopHostGame kGameHost = {
     .on_reset            = KdcOrbitReset,
     .draw_frame          = DrawFrame,
     .hd_scale            = HdScale,
+    .wants_opengl        = WantsOpenGl,
     .draw_hd_frame       = DrawHdFrame,
 #ifndef __ANDROID__
     .begin_gpu_hd       = BeginGpuHd,

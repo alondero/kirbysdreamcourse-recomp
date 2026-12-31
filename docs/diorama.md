@@ -5,6 +5,11 @@ trails to the course view. They need HD textures, the orbit camera and OpenGL: t
 work is done by the GPU course renderer ([hd-performance.md](hd-performance.md)). With
 all of them off, its pictures are byte for byte what they were.
 
+The renderer **Auto**, the default, takes OpenGL when one of them is on and a graphics card offers
+OpenGL 3.3; otherwise it stays with SDL, which cannot draw them. A renderer chosen by hand is kept,
+so with Direct3D or Software they do not show. Turned on during play, they restart the game where it
+was. The log names the presenter: `renderer initialized: opengl`.
+
 Nothing here writes the game's memory. The course is read from the same copies as the
 view itself, and every movement follows the simulated frame, so the same frame always
 looks the same. While one of them is on, the course is always composed by the course

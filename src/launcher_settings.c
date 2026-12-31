@@ -155,7 +155,8 @@ static const struct Feature {
      "on screen bothers you."},
     {"lighting", kDioramaGroup, FIELD(lighting), "Diorama lighting",
      "A sun over the course: hills, blocks and actors cast shadows, water glitters and "
-     "spikes glow. Needs HD textures and OpenGL, like the rest of this group."},
+     "spikes glow. Needs HD textures, the orbit camera and OpenGL, like the rest of this "
+     "group. The renderer Auto uses OpenGL for them if the graphics card can."},
     {"contact-shadows", kDioramaGroup, FIELD(contact_shadows), "Contact shadows",
      "Darken corners and the feet of walls a little, where light does not reach."},
     {"sky", kDioramaGroup, FIELD(sky), "360-degree sky",
@@ -169,8 +170,8 @@ static const struct Feature {
      "Choose the colors of both Kirbys, on the course and in the portraits. "
      "Fire, ice and sparks keep their own. Only you see them in netplay."},
     {"characters", kPlayersGroup, FIELD(characters), "Characters",
-     "For fun: play as King Dedede, Meta Knight or Waddle Dee, whose balls fly, curve, bounce "
-     "and roll in their own ways. Progress is kept apart from your ordinary save. Replays say "
+     "For fun: let a ball fly, curve, bounce and roll in the manner of King Dedede, Meta "
+     "Knight or Waddle Dee. It still looks like Kirby. Progress is kept apart from your ordinary save. Replays say "
      "so, and both sides of a netplay game need the same. Applies from the title screen."},
     {"modern-aim", kControlsGroup, FIELD(modern_aim), "Modern aiming",
      "Point the left stick where the ball should go, seen from the current camera. "

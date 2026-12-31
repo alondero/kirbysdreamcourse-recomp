@@ -1,0 +1,112 @@
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -670,6 +670,18 @@
+     fprintf(stderr, "[video] Renderer '%s' is not available in this build; using Auto\n", want);
+   return 0;
+ }
++/* Auto takes OpenGL for what only it can draw. Once taken it stays for the
++ * session: turning those settings off is no reason to restart the game. */
++static bool AutoTakesOpenGL(void) {
++#ifdef __ANDROID__
++  return false;
++#else
++  static bool taken;
++  if (!taken && g_game && g_game->wants_opengl && g_game->wants_opengl())
++    taken = snesrecomp_opengl_available();
++  return taken;
++#endif
++}
+ /* Turn the choice into the presenter (OutputMethod) and, for the SDL
+  * presenter, the render driver hint SDL reads at renderer creation. */
+ static void RendererApply(int choice) {
+@@ -679,6 +691,8 @@
+   snprintf(g_config.renderer, sizeof(g_config.renderer), "%s", id);
+   if (!strcmp(id, "opengl"))        g_config.output_method = kOutputMethod_OpenGL;
+   else if (!strcmp(id, "software")) g_config.output_method = kOutputMethod_SDLSoftware;
++  else if (!strcmp(id, "auto") && AutoTakesOpenGL())
++    g_config.output_method = kOutputMethod_OpenGL;
+   else {
+     g_config.output_method = kOutputMethod_SDL;
+     if (strcmp(id, "auto")) {
+@@ -3677,6 +3691,7 @@
+         host_report_breadcrumb("in-game launcher: %s changed but the game could "
+                                "not be saved to restart; it applies next time "
+                                "the game starts", why);
++        g_config.output_method = before.output_method;  /* what is running */
+         ApplyLiveSettings(&before);
+       } else {
+         g_relaunch.pending = true;
+--- a/runner/src/desktop/host_main.h
++++ b/runner/src/desktop/host_main.h
+@@ -238,6 +238,10 @@
+    * A draw_frame composition is nearest-scaled. NULL or 1 keeps the native
+    * presentation, byte for byte. */
+   unsigned (*hd_scale)(void);
++  /* Whether what the player has turned on is drawn by the OpenGL presenter
++   * alone. The renderer choice "Auto" then takes OpenGL where a graphics card
++   * offers it; an explicit choice stands. NULL: Auto is SDL's own pick. */
++  bool (*wants_opengl)(void);
+   /* Optional composition directly at HD resolution. Width/height and field
+    * remain native; dst is width*scale by height*scale. Return 0 to use the
+    * ordinary draw_frame/PPU fallback. Guest state must remain unchanged. */
+--- a/runner/src/desktop/opengl.c
++++ b/runner/src/desktop/opengl.c
+@@ -565,9 +565,44 @@
+   &OpenGLRenderer_Reconfigure,
+ };
+ 
+-void OpenGLRenderer_Create(struct RendererFuncs *funcs) {
++static void RequestContext(void) {
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
++}
++
++bool snesrecomp_opengl_available(void) {
++  static int available = -1;
++  if (available >= 0) return available != 0;
++  available = 0;
++  RequestContext();
++  SDL_Window *window = snesrecomp_sdl_create_window(
++      "", 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
++  SDL_GLContext context = window ? SDL_GL_CreateContext(window) : NULL;
++  if (context) {
++    ogl_LoadFunctions();
++    const char *name = ogl_IsVersionGEQ(3, 3) ? (const char *)glGetString(GL_RENDERER) : NULL;
++    const char *software = getenv("SNESRECOMP_OPENGL_SOFTWARE");
++    available = name && ((software && !strcmp(software, "1")) ||
++                         (!strstr(name, "llvmpipe") && !strstr(name, "softpipe") &&
++                          !strstr(name, "Software Rasterizer") && !strstr(name, "GDI Generic") &&
++                          !strstr(name, "Microsoft Basic Render")));
++    fprintf(stderr, "[video] OpenGL: %s%s\n", name ? name : "older than 3.3",
++            available ? "" : "; not used by Auto");
++#if SNESRECOMP_SDL3
++    SDL_GL_DestroyContext(context);
++#else
++    SDL_GL_DeleteContext(context);
++#endif
++  } else {
++    fprintf(stderr, "[video] OpenGL is not available: %s\n", SDL_GetError());
++  }
++  if (window) SDL_DestroyWindow(window);
++  SDL_GL_ResetAttributes();
++  return available != 0;
++}
++
++void OpenGLRenderer_Create(struct RendererFuncs *funcs) {
++  RequestContext();
+   *funcs = kOpenGLRendererFuncs;
+ }
+--- a/runner/src/desktop/opengl.h
++++ b/runner/src/desktop/opengl.h
+@@ -24,6 +24,10 @@
+ bool snesrecomp_opengl_shader_uses_depth(void);
+ void snesrecomp_opengl_mark_interface(int x, int y, int w, int h);
+ void snesrecomp_opengl_set_vsync(int interval);
++/* Whether a graphics card offers what the presenter needs. SDL's video must
++ * be initialised. Software implementations do not count: they are far slower
++ * than SDL's renderer. SNESRECOMP_OPENGL_SOFTWARE=1 admits them for tests. */
++bool snesrecomp_opengl_available(void);
+ void snesrecomp_opengl_set_viewport(void (*compute)(int, int, int, int,
+                                                    SnesDisplayViewport *));
+ 
