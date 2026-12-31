@@ -1,7 +1,7 @@
 /* The modern HUD in the running game: when it shows, and for whom. docs/modern-hud.md. */
 #include "modern_hud.h"
 
-#include "character_archetypes.h"
+#include "character_select.h"
 #include "course_effects.h"
 #include "course_geometry.h"
 #include "course_view.h"
@@ -11,6 +11,7 @@
 #include "launcher_settings.h"
 #include "player_cosmetics.h"
 #include "practice.h"
+#include "regional_scenes.h"
 #include "replay.h"
 #include "snes/ppu.h"
 #include "snes/snes.h"
@@ -105,13 +106,12 @@ bool KdcModernHudFrame(const Ppu *ppu, const uint8_t *ram)
 
 static void Name(int player, bool versus, char *out, size_t size)
 {
-    static const char *const names[] = {"Kirby", "Korby", "Kurvy", "Kippy"};
     const unsigned who = KdcCharacterOf((unsigned)player);
-    if (!versus) snprintf(out, size, "%s", names[who & 3]);
+    if (!versus) snprintf(out, size, "%s", KdcCharacterName(who));
     else if (player && KdcCpuDifficulty()) {
         static const char *const levels[] = {"", "easy", "medium", "hard"};
         snprintf(out, size, "CPU %s", levels[KdcCpuDifficulty() & 3]);
-    } else if (who) snprintf(out, size, "P%d %s", player + 1, names[who & 3]);
+    } else if (who) snprintf(out, size, "P%d %s", player + 1, KdcCharacterName(who));
     else snprintf(out, size, "Player %d", player + 1);
 }
 

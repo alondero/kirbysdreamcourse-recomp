@@ -52,6 +52,7 @@
 #include "snes/ws_shadow.h"
 #include "course_view.h"
 #include "course_sprites.h"
+#include "character_select.h"
 #include "course_hud.h"
 #include "modern_hud.h"
 #include "launcher_settings.h"
@@ -118,7 +119,8 @@ static void InitializeUsaHooks(void)
         KdcCoursePackSetRom(g_snes->cart->rom, g_snes->cart->romImageSize);
     KdcCoursePacksSetEnabled(KdcExtraCoursesEnabled());
     KdcCoursePackInitialize();
-    KdcRulesInitialize();          /* before a developer start leaves the boot */
+    KdcRulesInitialize();
+    KdcCharacterSelectInitialize();
     KdcDevInitialize();
     KdcPracticeInitialize();
     KdcHoleRetryInitialize();      /* before all that watch the aim: see MenuFrame there */
@@ -231,8 +233,10 @@ void GameDrawPpuFrame(void)
     /* The pinned desktop host narrows the margin to uint8_t. Reapply the
      * full buffer-supported budget here, including very wide displays. */
     PpuSetExtraSpace(ppu, g_ws_extra);
-    static const KdcPlayerLook original[2];
-    KdcCosmeticsSet(KdcSettingsCurrent()->player_colors ? KdcSettingsCurrent()->look : original);
+    KdcPlayerLook looks[2];
+    const unsigned characters[2] = {KdcCharacterOf(0), KdcCharacterOf(1)};
+    KdcCharacterLooks(KdcSettingsCurrent(), (KdcRules() & KDC_RULE_CHARACTERS) != 0, characters, looks);
+    KdcCosmeticsSet(looks);
     KdcCosmeticsApply(ppu);
     if (!usa || title_art == KDC_ROM_JAPAN)
         KdcPrepareRegionalView(ppu, g_ram, g_ws_extra, title_art == KDC_ROM_JAPAN);

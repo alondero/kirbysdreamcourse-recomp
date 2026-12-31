@@ -17,6 +17,7 @@
 #include "modern_hud.h"
 #include "netplay.h"
 #include "practice.h"
+#include "regional_scenes.h"
 #include "replay.h"
 #include "rom_region.h"
 #include "snes_overlay_draw.h"

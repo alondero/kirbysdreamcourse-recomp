@@ -132,6 +132,17 @@ static unsigned Characters(const KdcSettings *s)
            ((unsigned)s->character[1] & mask) << (KDC_RULE_CHARACTER_SHIFT + KDC_RULE_CHARACTER_BITS);
 }
 
+bool KdcRulesCharactersOpen(void)
+{
+    return !playback && (active & KDC_RULE_CHARACTERS) && !KdcNetplayGated();
+}
+
+void KdcRulesTakeCharacters(void)
+{
+    if (KdcRulesCharactersOpen())
+        active = (active & ~KDC_RULE_CHARACTER_MASK) | Characters(KdcSettingsCurrent());
+}
+
 /* One player on a hole, or in the last battle. */
 static bool Casual(const uint8_t *ram)
 {
