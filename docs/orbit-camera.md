@@ -31,7 +31,8 @@ field of view of 25 to 40 degrees. The middle of the picture keeps its scale. Te
 sprites, ground marks, the shot guide and what a mouse points at all use the same
 projection. It needs HD textures on OpenGL; the CPU renderer keeps the parallel
 projection. **Lean in at the cup** (`camera_follows_shot`) comes up to 1.4 times closer and
-lower while a slow ball is within 2.5 cells of the open cup, and returns after the shot.
+lower while a slow ball is within 2.5 cells of the open cup, and returns after the shot. Where a
+wall or a hill would then hide the ball, it rises instead until the ball is in sight.
 
 The shared camera uses player one's configured gamepad seat, including in
 two-player games. Guest bindings take precedence over R3 and keypad shortcuts.

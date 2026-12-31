@@ -70,6 +70,23 @@ void KdcCameraSetPitch(KdcCourseCamera *camera, double pitch)
     if (fabs(camera->tilt) < 1e-9) camera->tilt = 0;
 }
 
+double KdcCameraClearPitch(const KdcCourseCamera *camera, double x, double y, double z,
+                           double pitch, KdcCameraGroundAt ground, void *context)
+{
+    enum { STEP = 4, FAR_AWAY = 1024 };    /* native pixels of depth; a course is no deeper */
+    const double margin = 2 * KDC_CAMERA_PI / 180;
+    const double c = cos(camera->yaw), s = sin(camera->yaw);
+    /* A line of sight rises by down / (16 up) steps for each pixel of depth towards the viewer. */
+    double steepest = 0;
+    for (int d = 2 * STEP; d <= FAR_AWAY; d += STEP) {
+        double height;
+        if (ground(context, x + (s + c) * d / 64, y + (s - c) * d / 64, &height))
+            steepest = fmax(steepest, 16 * (height - z) / d);
+    }
+    if (steepest > 0) pitch = fmax(pitch, atan(steepest / cos(KDC_CAMERA_PITCH)) + margin);
+    return fmax(KDC_CAMERA_PITCH_MIN, fmin(KDC_CAMERA_PITCH_MAX, pitch));
+}
+
 double KdcCameraSpringStep(KdcCameraSpring *spring, double value, double goal, double rate,
                            double seconds)
 {

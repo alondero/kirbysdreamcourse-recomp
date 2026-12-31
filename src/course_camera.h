@@ -41,6 +41,12 @@ KdcCameraLean KdcCameraLeanOf(const KdcCourseCamera *camera);
 double KdcCameraPitch(const KdcCourseCamera *camera);
 /* Sets the pitch in radians above the horizon, within the limits. */
 void KdcCameraSetPitch(KdcCourseCamera *camera, double pitch);
+/* The ground's height at a point; false over the void. */
+typedef bool (*KdcCameraGroundAt)(void *context, double x, double y, double *height);
+/* The lowest pitch, `pitch` or above and within the limits, from which the ground on this side of
+ * a point does not hide it at the camera's yaw. */
+double KdcCameraClearPitch(const KdcCourseCamera *camera, double x, double y, double z,
+                           double pitch, KdcCameraGroundAt ground, void *context);
 /* Perspective divides by w = 1 - K*depth. K is 0 in parallel projection. `height` is of the
  * picture that `camera` projects to, so the picture's middle keeps its scale. */
 double KdcCameraPerspective(const KdcCourseCamera *camera, int height);

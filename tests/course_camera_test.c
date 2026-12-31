@@ -136,9 +136,48 @@ static int Moves(void)
     return 0;
 }
 
+/* A wall two steps high with its near side 1.5 cells from the point at (0, 0), all around it. */
+static bool Yard(void *context, double x, double y, double *height)
+{
+    if (hypot(x, y) > 8) return false;
+    *height = hypot(x, y) > 1.5 ? *(double *)context : 0;
+    return true;
+}
+
+/* From the pitch it gives, no ground on this side of the point is drawn over it. */
+static int Sight(void)
+{
+    const double low = 20 * KDC_CAMERA_PI / 180;
+    for (int turn = 0; turn < 8; ++turn) {
+        KdcCourseCamera camera;
+        KdcCameraReset(&camera);
+        camera.yaw = turn * KDC_CAMERA_PI / 4;
+        double wall = 0;
+        CHECK(CLOSE(KdcCameraClearPitch(&camera, 0, 0, 0.5, low, Yard, &wall), low));
+        for (wall = 1; wall <= 9; wall += 2) {
+            const double pitch = KdcCameraClearPitch(&camera, 0, 0, 0.5, low, Yard, &wall);
+            CHECK(pitch >= low && pitch <= KDC_CAMERA_PITCH_MAX + 1e-9);
+            for (int lower = 0; lower < 2; ++lower) {
+                KdcCameraSetPitch(&camera, pitch - lower * 3 * KDC_CAMERA_PI / 180);
+                const KdcCameraPoint point = KdcCameraProject(&camera, 0, 0, 0.5, 256, 224);
+                bool hidden = false;
+                for (int i = 0; i < 6400; ++i) {
+                    const double a = i * KDC_CAMERA_PI / 3200;
+                    const KdcCameraPoint top = KdcCameraProject(&camera, 1.52 * cos(a), 1.52 * sin(a), wall, 256, 224);
+                    const KdcCameraPoint level = KdcCameraProject(&camera, 1.52 * cos(a), 1.52 * sin(a), 0.5, 256, 224);
+                    if (level.depth > point.depth && fabs(top.x - point.x) < 1 && top.y < point.y) hidden = true;
+                }
+                if (!lower) CHECK(!hidden);
+                else if (pitch > low + 0.1) CHECK(hidden);     /* and it is no higher than needed */
+            }
+        }
+    }
+    return 0;
+}
+
 int main(void)
 {
-    if (Identity() || RoundTrips(false) || RoundTrips(true) || Leaning() || Moves()) return 1;
+    if (Sight() || Identity() || RoundTrips(false) || RoundTrips(true) || Leaning() || Moves()) return 1;
     KdcCourseCamera camera;
     KdcCameraReset(&camera);
     CHECK(!camera.active && camera.zoom == 1);
