@@ -64,6 +64,7 @@
 #include "editor_ui.h"
 #include "regional_scenes.h"
 #include "netplay.h"
+#include "netplay_script.h"
 #include "widescreen.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -294,7 +295,6 @@ static int AllowRomPlugins(void)
 
 static int PrepareNetplay(int from_lobby, char *reason, size_t size)
 {
-    (void)from_lobby;
     if (!AllowRomPlugins()) {
         snprintf(reason, size, "Netplay requires the USA ROM with regional scene mixing disabled.");
         return 0;
@@ -303,7 +303,7 @@ static int PrepareNetplay(int from_lobby, char *reason, size_t size)
         snprintf(reason, size, "Netplay starts from the stock game boot, not a developer hole or course-pack start.");
         return 0;
     }
-    return KdcNetplayPrepare(reason, size);
+    return KdcNetplayPrepare(from_lobby != 0, reason, size);
 }
 
 static int NetplayReady(char *reason, size_t size)
@@ -600,7 +600,7 @@ static const SnesDesktopHostGame kGameHost = {
     .compute_viewport    = ComputeAndroidViewport,
 #endif
     .before_run_frame    = BeforePresentationFrame,
-    .netplay_local_pad   = KdcAimInputNetplay,
+    .netplay_local_pad   = KdcNetplayScriptPad,
     .end_sim_frame       = CapturePresentation,
     .presentation_hz     = PresentationHz,
     .frame_speed         = FrameSpeed,

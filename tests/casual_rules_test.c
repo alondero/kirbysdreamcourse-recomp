@@ -36,6 +36,8 @@ int g_sram_size = SRAM;
 
 const KdcSettings *KdcSettingsCurrent(void) { return &settings; }
 bool KdcNetplayGated(void) { return netplay; }
+static unsigned match[2];
+unsigned KdcNetplayCharacter(unsigned player) { return match[player]; }
 void snes_osd_push(const char *text, int ms) { (void)text; (void)ms; }
 const char *RtlSaveRoot(void) { return root; }
 void RtlSetSaveRoot(const char *path) { snprintf(root, sizeof(root), "%s", path); }
@@ -202,17 +204,27 @@ static void Characters(void)
     settings.character[0] = KDC_CHARACTER_KIRBY;
     settings.character[1] = (int)dee;
     Title(false);
+    /* The players of a match need not choose alike. */
     char identity[96];
     snprintf(identity, sizeof(identity), "%s", KdcRulesNetplayIdentity());
-    CHECK(strstr(identity, "characters=kirby,kippy"));
     settings.characters = 0;
-    CHECK(strcmp(identity, KdcRulesNetplayIdentity()));
+    CHECK(!strcmp(identity, KdcRulesNetplayIdentity()));
     Title(false);
     CHECK(!strcmp(root, "saves") && sram[0] == 0x11 && !(KdcRules() & KDC_RULE_CHARACTERS));
     settings.characters = 1;
     netplay = true;
     Title(false);
-    CHECK(!strcmp(root, "saves") && KdcCharacterOf(2) == dee);
+    CHECK(!strcmp(root, "saves") && !(KdcRules() & KDC_RULE_CHARACTERS));
+    /* What the match agreed on counts, with the rule on or off here. */
+    match[0] = KDC_CHARACTER_KURVY;
+    match[1] = KDC_CHARACTER_KORBY;
+    for (int on = 1; on >= 0; --on) {
+        settings.characters = on;
+        Title(false);
+        CHECK(!strcmp(root, "saves") && KdcCharacterOf(0) == KDC_CHARACTER_KURVY &&
+              KdcCharacterOf(2) == KDC_CHARACTER_KORBY);
+    }
+    match[0] = match[1] = KDC_CHARACTER_KIRBY;
     netplay = false;
     settings.characters = 0;
     Title(false);

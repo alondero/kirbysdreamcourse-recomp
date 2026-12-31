@@ -1,11 +1,14 @@
 #include "netplay.h"
 
+#include "netplay_match.h"
+
 #include <stdio.h>
 #include <string.h>
 
 #if defined(SNES_HAS_LOBBY_CLIENT)
 #include "common_rtl.h"
 #include "crc32.h"
+#include "desktop/sdl_compat.h"
 #include "game_rtl.h"
 #include "casual_rules.h"
 #include "mod_runtime.h"
@@ -20,15 +23,16 @@
 #define SNES_GAME_VERSION "dev"
 #endif
 
-static bool gated;
+static bool gated, show_refusal;
 
 bool KdcNetplayGated(void)
 {
     return gated;
 }
 
-int KdcNetplayPrepare(char *reason, size_t reason_cap)
+int KdcNetplayPrepare(bool from_launcher, char *reason, size_t reason_cap)
 {
+    show_refusal = from_launcher;
 #if defined(SNES_HAS_LOBBY_CLIENT)
 #if defined(KDC_EXPERIMENTAL_STATE)
     gated = true;
@@ -54,7 +58,7 @@ static uint32_t HashText(const char *text)
 static int CheckModset(const char *want, char *reason, uint32_t cap)
 {
     if (want && !strcmp(want, modset)) return 0;
-    snprintf(reason, cap, "Kirby netplay requires the same build, stock-course gate and enabled mod set on both peers.");
+    snprintf(reason, cap, "Both players need the same version of the game, rules and gameplay mods.");
     return 1;
 }
 #endif
@@ -74,7 +78,7 @@ int KdcNetplayReady(char *reason, size_t reason_cap)
     const char *mods = "";
 #endif
     int len = snprintf(modset, sizeof(modset),
-                       "kdc-netplay-v1;version=%s;revision=%s;stock-2p;no-practice;no-cpu;no-editor;no-course-packs;%s;mods=%s",
+                       "kdc-netplay-v2;version=%s;revision=%s;match-setup;no-practice;no-cpu;no-editor;%s;mods=%s",
                        SNES_GAME_VERSION, SNES_GAME_REVISION, KdcRulesNetplayIdentity(), mods);
     if (len < 0 || len >= (int)sizeof(modset)) {
         snprintf(reason, reason_cap, "The netplay compatibility identity is too large.");
@@ -83,6 +87,7 @@ int KdcNetplayReady(char *reason, size_t reason_cap)
     snes_netplay_rb_set_identity(HashText(SNES_GAME_REVISION), HashText(modset));
     snes_netplay_rb_set_modset(modset, CheckModset, NULL);
     snes_state_digest_set_extra(KdcGameDigestExtra);
+    KdcNetplayMatchPrepare(SNES_GAME_VERSION, SNES_GAME_REVISION, mods);
 
     /* Netplay boots from identical zeroed SRAM. Synchronized save-state files
      * still need a namespace that cannot overwrite either player's offline saves. */
@@ -106,6 +111,11 @@ void KdcNetplayShutdown(void)
 #if defined(SNES_HAS_LOBBY_CLIENT)
     if (gated) {
         snes_state_digest_set_extra(NULL);
+        /* The launcher opens again as a new process, which knows nothing of this one. */
+        if (show_refusal && *KdcNetplayMatchRefusal())
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "The match did not start",
+                                     KdcNetplayMatchRefusal(), NULL);
+        KdcNetplayMatchEnd();
         RtlSetQuickSaveRoot(NULL);
         RtlSetSaveRoot("saves");
     }

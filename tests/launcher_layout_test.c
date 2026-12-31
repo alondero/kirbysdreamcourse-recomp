@@ -3,6 +3,7 @@
 #include "game_audio.h"
 #include "launcher_settings.h"
 #include "recomp_launcher.h"
+#include "saved_course_stub.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -42,6 +43,7 @@ static const struct { const char *id, *group; } expected[] = {
     {"ball-trail", "Course look"},
     {"player-colors", "Players"},
     {"characters", "Players"},
+    {"netplay-course", "Netplay"},
     {"modern-aim", "Controls and feel"},
     {"rumble", "Controls and feel"},
     {"volumes", "Sound"},
@@ -100,5 +102,25 @@ int main(void)
     CHECK(!strcmp(choice.value, "auto") && !strcmp(choice.label, "Fit window"));
     CHECK(provider->feature_choice_get(provider->ctx, package_id, "widescreen", "aspect", 3, &choice));
     CHECK(!strcmp(choice.value, "32:9") && !strcmp(choice.label, "32:9"));
+
+    /* The course a host offers, which the waiting room changes through the same provider. */
+    static const char id[] = "netplay-course";
+    CHECK(provider->feature_enable(provider->ctx, package_id, id, 1));
+    CHECK(provider->feature_option_get(provider->ctx, package_id, id, 0, &option));
+    CHECK(option.type == RECOMP_MOD_OPTION_CHOICE && option.choice_count == 17 && !strcmp(option.value, "solo:1"));
+    CHECK(provider->feature_choice_get(provider->ctx, package_id, id, "course", 8, &choice));
+    CHECK(!strcmp(choice.value, "extra:1") && !strcmp(choice.label, "Extra solo game, course 1"));
+    CHECK(provider->feature_choice_get(provider->ctx, package_id, id, "course", 16, &choice));
+    CHECK(!strcmp(choice.value, "file:7") && !strcmp(choice.label, "Yours: Meadow"));
+    CHECK(!provider->feature_choice_get(provider->ctx, package_id, id, "course", 17, &choice));
+    CHECK(provider->feature_set_option(provider->ctx, package_id, id, "course", "file:7"));
+    /* What can't be offered is refused where it is chosen, with the reason. */
+    saved_course_broken = true;
+    CHECK(!provider->feature_set_option(provider->ctx, package_id, id, "course", "file:7"));
+    CHECK(strstr(provider->last_error(provider->ctx), "needs a tee"));
+    static const char *const wrong[] = {"file:8", "file:0", "file:700", "solo:9", "solo:", "solo:1x", "pack:12:1",
+                                        "pack:../../x", "", "file:../7"};
+    for (unsigned i = 0; i < sizeof(wrong) / sizeof(wrong[0]); ++i)
+        CHECK(!provider->feature_set_option(provider->ctx, package_id, id, "course", wrong[i]));
     return 0;
 }

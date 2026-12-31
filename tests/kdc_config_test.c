@@ -5,6 +5,7 @@
 #include "game_audio.h"
 #include "launcher_settings.h"
 #include "recomp_launcher.h"
+#include "saved_course_stub.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -121,7 +122,8 @@ static int Launcher(const char *rom, const char *hash)
             if (!strcmp(feature.id, "preset")) continue;
             const bool own = !strcmp(feature.id, "extra-courses") || !strcmp(feature.id, "regional-scenes") ||
                              !strcmp(feature.id, "hd-interface-pack") || !strcmp(feature.id, "soundtrack") ||
-                             !strcmp(feature.id, "volumes") || !strcmp(feature.id, "player-colors");
+                             !strcmp(feature.id, "volumes") || !strcmp(feature.id, "netplay-course") ||
+                             !strcmp(feature.id, "player-colors");
             CHECK(mods->feature_enable(mods->ctx, package, feature.id, !feature.enabled));
             if (strcmp(PresetShown(mods), own ? presets[p] : "custom")) {
                 fprintf(stderr, "toggling %s left the preset %s\n", feature.id, PresetShown(mods));

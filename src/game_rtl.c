@@ -73,6 +73,8 @@
 #include "kdc_config.h"
 #include "player_cosmetics.h"
 #include "hole_retry.h"
+#include "netplay.h"
+#include "netplay_match.h"
 #include "shot_preview.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,6 +121,7 @@ static void InitializeUsaHooks(void)
     KdcCoursePackInitialize();
     KdcRulesInitialize();          /* before a developer start leaves the boot */
     KdcDevInitialize();
+    KdcNetplayMatchInitialize();
     KdcPracticeInitialize();
     KdcHoleRetryInitialize();      /* before all that watch the aim: see MenuFrame there */
     KdcCpuInitialize();
@@ -194,6 +197,7 @@ void GameRunOneFrame(void)
     ConfigureRegionHooks();
     snes_beam_frame_driver_run_frame();
     if (KdcRegionalSeeking()) return;
+    if (KdcNetplayGated()) KdcNetplayMatchFrame();
     const bool usa = KdcUseUsEnhancements();
     if (usa && KdcCoursePackGeneration() != last_pack_gen) {
         last_pack_gen = KdcCoursePackGeneration();
@@ -361,6 +365,7 @@ static void GameHardwareReset(void)
 static uint32_t saved_beam_pc;
 static bool saved_beam_wai;
 static bool saved_beam_valid;
+static uint32_t saved_match[KDC_NETPLAY_MATCH_WORDS];
 #ifdef KDC_EXPERIMENTAL_RASTER_STATE
 static PpuRasterSnapshot saved_raster;
 #endif
@@ -426,6 +431,14 @@ static bool GameSnapshotPreflight(const void *data, size_t size)
     if (version != current_version)
         return false;
     size_t remaining = size - guest_size;
+    /* Only a network session adds its match, at the end. */
+    if (KdcNetplayGated()) {
+        uint32_t match[KDC_NETPLAY_MATCH_WORDS];
+        if (remaining < sizeof(match)) return false;
+        remaining -= sizeof(match);
+        memcpy(match, bytes + guest_size + remaining, sizeof(match));
+        if (!KdcNetplayMatchValid(match)) return false;
+    }
     size_t execution = RtlValidateExecutionState(bytes + guest_size, remaining);
     if (!execution)
         return false;
@@ -532,10 +545,19 @@ static void GameWriteHardwareExtra(struct SaveLoadInfo *sli)
     sli->func(sli, state, sizeof(state));
 }
 
+static void GameWriteMatch(struct SaveLoadInfo *sli)
+{
+    if (!KdcNetplayGated()) return;
+    uint32_t match[KDC_NETPLAY_MATCH_WORDS];
+    KdcNetplayMatchWrite(match);
+    sli->func(sli, match, sizeof(match));
+}
+
 static void GameWriteExtra(struct SaveLoadInfo *sli)
 {
     RtlSaveExecutionState(sli);
     GameWriteHardwareExtra(sli);
+    GameWriteMatch(sli);
 }
 
 /* Rollback's timing residue is local host bookkeeping and is deliberately not
@@ -544,6 +566,7 @@ static void GameWriteExtra(struct SaveLoadInfo *sli)
 static void GameWriteDigestExtra(struct SaveLoadInfo *sli)
 {
     GameWriteHardwareExtra(sli);
+    GameWriteMatch(sli);
 }
 
 static void GameSaveExtra(struct SaveLoadInfo *sli)
@@ -622,6 +645,13 @@ static void GameLoadExtra(struct SaveLoadInfo *sli, uint32_t version)
         RtlStateStreamFail(sli);
         return;
     }
+    if (KdcNetplayGated()) {
+        sli->func(sli, saved_match, sizeof(saved_match));
+        if (!KdcNetplayMatchValid(saved_match)) {
+            RtlStateStreamFail(sli);
+            return;
+        }
+    }
     saved_beam_pc = state[1];
     saved_beam_wai = state[2] != 0;
     saved_beam_valid = true;
@@ -635,6 +665,7 @@ static void GameStateLoaded(uint32_t version)
         UsaStateLoaded();
     }
     RtlApplyExecutionState();
+    if (saved_beam_valid && KdcNetplayGated()) KdcNetplayMatchRestore(saved_match);
 #ifdef KDC_EXPERIMENTAL_RASTER_STATE
     if (saved_beam_valid)
         ppu_rasterSnapshotRestore(&saved_raster);
