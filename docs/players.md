@@ -21,14 +21,15 @@ replays and netplay do not know of them.
 ## Characters
 
 `characters` changes how a ball plays, by who plays it: `player1_character` and `player2_character`.
-The computer opponent is player 2. The ball still looks like Kirby.
+The computer opponent is player 2. Korby, Kurvy and Kippy are made-up names for ways to play; all of
+them look like Kirby.
 
 | | Shot | Side spin | Lift | Friction | Bounce, up | Bounce, along | Hits a ball |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `kirby` | the original | | | | | | |
-| `dedede` | +12% | | | | −30% | | +30% |
-| `meta-knight` | | +25% | +10% | +15% | | | |
-| `waddle-dee` | | | | −22% | +25% | +2% | |
+| `korby` | +12% | | | | −30% | | +30% |
+| `kurvy` | | +25% | +10% | +15% | | | |
+| `kippy` | | | | −22% | +25% | +2% | |
 
 These are factors on numbers that the game has just worked out, rounded towards zero and held within
 16 bits, so the same shot always ends in the same place. The aiming guide, the simulated shot and the

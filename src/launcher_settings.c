@@ -170,8 +170,8 @@ static const struct Feature {
      "Choose the colors of both Kirbys, on the course and in the portraits. "
      "Fire, ice and sparks keep their own. Only you see them in netplay."},
     {"characters", kPlayersGroup, FIELD(characters), "Characters",
-     "For fun: let a ball fly, curve, bounce and roll in the manner of King Dedede, Meta "
-     "Knight or Waddle Dee. It still looks like Kirby. Progress is kept apart from your ordinary save. Replays say "
+     "For fun: play as Korby, Kurvy or Kippy, whose balls fly, curve, bounce and roll in "
+     "their own ways. They look like Kirby. Progress is kept apart from your ordinary save. Replays say "
      "so, and both sides of a netplay game need the same. Applies from the title screen."},
     {"modern-aim", kControlsGroup, FIELD(modern_aim), "Modern aiming",
      "Point the left stick where the ball should go, seen from the current camera. "
@@ -255,9 +255,9 @@ static const Choice kColors[] = {{"navy", "Meta Knight Navy", KDC_COLOR_NAVY},
                                  {"ice", "Ice Blue", KDC_COLOR_ICE}, {"coral", "Sunset Coral", KDC_COLOR_CORAL},
                                  {"custom", "Custom", KDC_COLOR_CUSTOM}};
 static const Choice kCharacters[] = {{"kirby", "Kirby", KDC_CHARACTER_KIRBY},
-                                     {"dedede", "King Dedede: strong, heavy", KDC_CHARACTER_DEDEDE},
-                                     {"meta-knight", "Meta Knight: curve, loft", KDC_CHARACTER_META_KNIGHT},
-                                     {"waddle-dee", "Waddle Dee: bouncy, fast", KDC_CHARACTER_WADDLE_DEE}};
+                                     {"korby", "Korby: strong, heavy", KDC_CHARACTER_KORBY},
+                                     {"kurvy", "Kurvy: curve, loft", KDC_CHARACTER_KURVY},
+                                     {"kippy", "Kippy: bouncy, fast", KDC_CHARACTER_KIPPY}};
 static const Choice kStick[] = {{"zoom", "Zooms", KDC_STICK_ZOOMS},
                                 {"tilt", "Raises and lowers", KDC_STICK_TILTS}};
 static const Choice kRetryKey[] = {{"backspace", "Backspace", KDC_RETRY_KEY_BACKSPACE},

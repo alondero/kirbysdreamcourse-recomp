@@ -46,9 +46,9 @@ static const Name kColors[] = {{"original", KDC_COLOR_ORIGINAL}, {"pink", KDC_CO
                                {"navy", KDC_COLOR_NAVY}, {"royal", KDC_COLOR_ROYAL}, {"mint", KDC_COLOR_MINT},
                                {"ice", KDC_COLOR_ICE}, {"coral", KDC_COLOR_CORAL},
                                {"custom", KDC_COLOR_CUSTOM}, {NULL, 0}};
-static const Name kCharacters[] = {{"kirby", KDC_CHARACTER_KIRBY}, {"dedede", KDC_CHARACTER_DEDEDE},
-                                   {"meta-knight", KDC_CHARACTER_META_KNIGHT},
-                                   {"waddle-dee", KDC_CHARACTER_WADDLE_DEE}, {NULL, 0}};
+static const Name kCharacters[] = {{"kirby", KDC_CHARACTER_KIRBY}, {"korby", KDC_CHARACTER_KORBY},
+                                   {"kurvy", KDC_CHARACTER_KURVY},
+                                   {"kippy", KDC_CHARACTER_KIPPY}, {NULL, 0}};
 static const Name kStick[] = {{"zoom", KDC_STICK_ZOOMS}, {"tilt", KDC_STICK_TILTS}, {NULL, 0}};
 static const Name kRetryKey[] = {{"backspace", KDC_RETRY_KEY_BACKSPACE}, {"r", KDC_RETRY_KEY_R},
                                  {"f12", KDC_RETRY_KEY_F12}, {"none", KDC_RETRY_KEY_NONE}, {NULL, 0}};
@@ -121,8 +121,8 @@ static const Option kOptions[] = {
     {"assists", "hold_to_keep_ability", FIELD(hold_ability), kSwitch, 0, DECIDED(0, 0)},
     {"assists", "true_physics_preview", FIELD(true_physics), kSwitch, 0, DECIDED(0, 0)},
     {"assists", "characters", FIELD(characters), kSwitch, 0, DECIDED(0, 0)},
-    {"assists", "player1_character", FIELD(character[0]), kCharacters, KDC_CHARACTER_DEDEDE,
-     DECIDED(KDC_CHARACTER_DEDEDE, KDC_CHARACTER_DEDEDE)},
+    {"assists", "player1_character", FIELD(character[0]), kCharacters, KDC_CHARACTER_KORBY,
+     DECIDED(KDC_CHARACTER_KORBY, KDC_CHARACTER_KORBY)},
     {"assists", "player2_character", FIELD(character[1]), kCharacters, KDC_CHARACTER_KIRBY,
      DECIDED(KDC_CHARACTER_KIRBY, KDC_CHARACTER_KIRBY)},
     {"files", "course_pack", FIELD(course_pack), NULL, 0, KEPT},

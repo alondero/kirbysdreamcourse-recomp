@@ -451,8 +451,8 @@ See [casual rules](docs/casual-rules.md).
 ### Colors and characters
 
 **Player colors** gives Kirby and the second player another color, one of eight or your own.
-**Characters** makes a ball play like King Dedede, Meta Knight or Waddle Dee, with a save of its
-own. See [colors and characters](docs/players.md).
+**Characters** offers three other ways to play, Korby, Kurvy and Kippy, with a save of their own.
+They look like Kirby. See [colors and characters](docs/players.md).
 
 ### Faster hole transitions
 

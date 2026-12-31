@@ -68,7 +68,7 @@ leaves the old file.
 | `soundtrack_enabled`, `soundtrack` | `off`, `on`; a path | [Your own soundtrack](soundtracks.md) |
 | `casual_mode`, `hold_to_keep_ability` | `off`, `on` | [Assists](casual-rules.md) |
 | `true_physics_preview` | `off`, `on` | [Assist: the simulated shot](trajectory-ribbon.md#the-simulated-shot) |
-| `characters`, `player1_character`, `player2_character` | `off`, `on`; `kirby`, `dedede`, `meta-knight`, `waddle-dee` | [Balls that play differently](players.md#characters) |
+| `characters`, `player1_character`, `player2_character` | `off`, `on`; `kirby`, `korby`, `kurvy`, `kippy` | [Balls that play differently](players.md#characters) |
 
 ## Older installations
 

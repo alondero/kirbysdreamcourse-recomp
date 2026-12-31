@@ -240,7 +240,7 @@ class ModernFeelTest(unittest.TestCase):
         and the simulated shot knows it."""
         base = 'trajectory_ribbon = on\ntrue_physics_preview = on\nrumble = 100\n'
         log = {'haptics_log': True, 'checks': []}
-        names = ('kirby', 'dedede', 'meta-knight', 'waddle-dee')
+        names = ('kirby', 'korby', 'kurvy', 'kippy')
         stock, *runs = self.play(('trajectory-rest', base, (), log),
                                  *(('trajectory-rest', base + self.WHO + name + '\n', (), log) for name in names),
                                  *(('trajectory-rest', base + self.WHO + name + '\n', ('--fallback',), log)
@@ -258,7 +258,7 @@ class ModernFeelTest(unittest.TestCase):
             self.assertEqual(run.save(), (run.directory / 'initial.srm').read_bytes())
             self.assertTrue((run.directory / 'saves/characters/save.srm').is_file())
         self.assertEqual(len(set(ends.values())), len(names), ends)
-        self.assertGreater(landings['waddle-dee'], landings['dedede'], landings)
+        self.assertGreater(landings['kippy'], landings['korby'], landings)
 
     # Casual rules
 

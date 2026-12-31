@@ -1,8 +1,8 @@
 #ifndef KDC_CHARACTER_ARCHETYPES_H
 #define KDC_CHARACTER_ARCHETYPES_H
 
-/* An optional rule for fun: a ball that plays like someone else of Kirby's world. Off by
- * default, with progress in a save of its own: docs/characters.md.
+/* An optional rule for fun: a ball that plays in a way of its own, under a made-up name. Off by
+ * default, with progress in a save of its own: docs/players.md.
  *
  * It scales numbers that the ball's physics have just read or worked out, at a few points of
  * the recovered routines: the strength of a shot, its spin and its lift, friction, bounces and
@@ -15,10 +15,10 @@
 struct CpuState;
 
 typedef enum {
-    KDC_CHARACTER_KIRBY,        /* the original */
-    KDC_CHARACTER_DEDEDE,       /* strong and heavy, hardly bounces */
-    KDC_CHARACTER_META_KNIGHT,  /* curves and lifts more, rolls less far */
-    KDC_CHARACTER_WADDLE_DEE,   /* bounces high and rolls on */
+    KDC_CHARACTER_KIRBY,  /* the original */
+    KDC_CHARACTER_KORBY,  /* strong and heavy, hardly bounces */
+    KDC_CHARACTER_KURVY,  /* curves and lifts more, rolls less far */
+    KDC_CHARACTER_KIPPY,  /* bounces high and rolls on */
     KDC_CHARACTER_COUNT
 } KdcCharacter;
 

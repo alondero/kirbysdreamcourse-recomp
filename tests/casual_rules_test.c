@@ -174,7 +174,7 @@ static void Saves(void)
 /* Characters keep their progress apart from both, and netplay has a save of its own. */
 static void Characters(void)
 {
-    const unsigned dee = KDC_CHARACTER_WADDLE_DEE;
+    const unsigned dee = KDC_CHARACTER_KIPPY;
     Title(false);
     memset(sram, 0x11, SRAM);
     settings.characters = 1;
@@ -204,7 +204,7 @@ static void Characters(void)
     Title(false);
     char identity[96];
     snprintf(identity, sizeof(identity), "%s", KdcRulesNetplayIdentity());
-    CHECK(strstr(identity, "characters=kirby,waddle-dee"));
+    CHECK(strstr(identity, "characters=kirby,kippy"));
     settings.characters = 0;
     CHECK(strcmp(identity, KdcRulesNetplayIdentity()));
     Title(false);

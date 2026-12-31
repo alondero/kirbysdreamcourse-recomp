@@ -10,7 +10,7 @@
  * Hold to keep ability: a player who holds L or R while hitting a foe keeps the ability
  * they carry. The foe still becomes a star.
  *
- * Characters: the balls play like others of Kirby's world (character_archetypes.h), with a save
+ * Characters: the balls play in ways of their own (character_archetypes.h), with a save
  * of its own too, saves/characters, or saves/casual-characters with both.
  *
  * The rules are fixed where they could split a run: casual mode and characters at the title

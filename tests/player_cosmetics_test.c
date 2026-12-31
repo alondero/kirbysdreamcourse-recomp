@@ -212,8 +212,8 @@ static void Characters(void)
                 CHECK(Read(KNOCK) == -4096 * t->knock / 256 && Read(KNOCK + 4) == 0);
             }
         }
-    CHECK(KdcCharacterTuningOf(KDC_CHARACTER_DEDEDE)->speed == 287);           /* 12% more */
-    CHECK(KdcCharacterTuningOf(KDC_CHARACTER_META_KNIGHT)->spin == 320);       /* 25% more */
+    CHECK(KdcCharacterTuningOf(KDC_CHARACTER_KORBY)->speed == 287);           /* 12% more */
+    CHECK(KdcCharacterTuningOf(KDC_CHARACTER_KURVY)->spin == 320);       /* 25% more */
 
     /* A replay has room for both characters. */
     const unsigned all = KDC_RULE_CHARACTER_MASK << KDC_REPLAY_CHARACTER_SHIFT;

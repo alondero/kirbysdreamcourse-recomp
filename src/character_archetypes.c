@@ -1,4 +1,4 @@
-/* See character_archetypes.h and docs/characters.md. */
+/* See character_archetypes.h and docs/players.md. */
 #include "character_archetypes.h"
 
 #include "casual_rules.h"
@@ -24,14 +24,14 @@ enum {
 };
 
 static const KdcCharacterTuning kTunings[KDC_CHARACTER_COUNT] = {
-    /*                            speed spin lift friction height along knock */
-    [KDC_CHARACTER_KIRBY]       = {256, 256, 256, 256, 256, 256, 256},
-    [KDC_CHARACTER_DEDEDE]      = {287, 256, 256, 256, 180, 256, 333},
-    [KDC_CHARACTER_META_KNIGHT] = {256, 320, 282, 294, 256, 256, 256},
-    [KDC_CHARACTER_WADDLE_DEE]  = {256, 256, 256, 200, 320, 260, 256},
+    /*                       speed spin lift friction height along knock */
+    [KDC_CHARACTER_KIRBY] = {256, 256, 256, 256, 256, 256, 256},
+    [KDC_CHARACTER_KORBY] = {287, 256, 256, 256, 180, 256, 333},
+    [KDC_CHARACTER_KURVY] = {256, 320, 282, 294, 256, 256, 256},
+    [KDC_CHARACTER_KIPPY] = {256, 256, 256, 200, 320, 260, 256},
 };
 static bool registered;
-static const char *const kIds[KDC_CHARACTER_COUNT] = {"kirby", "dedede", "meta-knight", "waddle-dee"};
+static const char *const kIds[KDC_CHARACTER_COUNT] = {"kirby", "korby", "kurvy", "kippy"};
 
 const KdcCharacterTuning *KdcCharacterTuningOf(unsigned character)
 {
