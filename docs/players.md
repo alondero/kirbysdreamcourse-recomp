@@ -37,8 +37,9 @@ plans of the computer use the same factors.
 
 Progress goes to a save of its own, `saves/characters` (`saves/casual-characters` together with
 [casual mode](casual-rules.md)), which starts as a copy of the ordinary one. The characters change at
-the title screen only. A [replay](replays.md) carries them. In netplay both sides must have chosen
-the same, or the game does not start.
+the title screen only. A [replay](replays.md) carries them. In netplay each player
+brings the character of player 1 in their own settings, and both games play that pair
+([netplay](netplay.md#characters)).
 
 ## Code and tests
 
