@@ -503,6 +503,7 @@ bool KdcPlayPointerSample(bool wanted, KdcPlayPointer *pointer)
 {
     static float wheel;            /* part of a notch, from a smooth wheel */
     static bool cursor;
+    static KdcPointerPress press;
     *pointer = (KdcPlayPointer){0};
     if (!g_window) return false;
     SDL_AtomicLock(&pending.lock);
@@ -517,7 +518,7 @@ bool KdcPlayPointerSample(bool wanted, KdcPlayPointer *pointer)
         snesrecomp_sdl_show_cursor(wanted || !(SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN));
         cursor = wanted;
     }
-    if (!wanted) { wheel = 0; return false; }
+    if (!wanted) { wheel = 0; press = (KdcPointerPress){0}; return false; }
     pointer->wheel = (int)wheel;
     wheel -= (float)pointer->wheel;
 
@@ -537,8 +538,9 @@ bool KdcPlayPointerSample(bool wanted, KdcPlayPointer *pointer)
     const int width = snesrecomp_desktop_frame_width(), height = snesrecomp_desktop_frame_height();
     SnesDisplayViewport viewport;
     Viewport(width, height, window_width, window_height, &viewport);
-    const bool inside = KdcEditorPointerFromViewport(x, y, width, height, &viewport, &pointer->x, &pointer->y);
-    pointer->present = inside && (pointer->buttons || SDL_GetMouseFocus() == g_window);
-    if (!inside) pointer->buttons = 0;     /* a click on the border is no shot */
+    const bool counts = KdcPointerFollow(&press, x, y, width, height, &viewport, pointer->buttons,
+                                         &pointer->x, &pointer->y);
+    pointer->buttons = press.held;
+    pointer->present = counts && (pointer->buttons || SDL_GetMouseFocus() == g_window);
     return true;
 }

@@ -193,6 +193,15 @@ static void Characters(void)
     KdcRulesPlayback(true, 0);
     CHECK(KdcCharacterOf(2) == KDC_CHARACTER_KIRBY);
     KdcRulesPlayback(false, 0);
+    /* A number that is no character never reaches the other flags. */
+    settings.character[0] = 0x7f;
+    settings.character[1] = -1;
+    Title(false);
+    CHECK(!(KdcRules() & ~(unsigned)(KDC_RULE_CASUAL | KDC_RULE_HOLD_ABILITY | KDC_RULE_CHARACTERS | KDC_RULE_CHARACTER_MASK)));
+    CHECK(!(KdcRules() & (KDC_RULE_CASUAL | KDC_RULE_HOLD_ABILITY)));
+    settings.character[0] = KDC_CHARACTER_KIRBY;
+    settings.character[1] = (int)dee;
+    Title(false);
     char identity[96];
     snprintf(identity, sizeof(identity), "%s", KdcRulesNetplayIdentity());
     CHECK(strstr(identity, "characters=kirby,waddle-dee"));

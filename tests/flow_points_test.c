@@ -83,6 +83,7 @@ int main(void)
     hooks = 0;
     const unsigned outside = KdcFlowInterpreterHooks();
     assert(KdcFlowOnInside(0x801004, First) && hooks == 1 && KdcFlowInterpreterHooks() == outside);
+    assert(KdcFlowOnInside(0x801004, First));       /* again: still once */
     assert(KdcFlowReach(&cpu, 0x801004) == 0);
     Expect("1");
 

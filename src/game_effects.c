@@ -74,8 +74,8 @@ bool KdcProjectToPicture(double u, double v, double z, int width, int height,
         return false;
     double px, py;
     KdcCourseGeometryProject(&geometry, u, v, z, &px, &py);
-    double cx = KdcCourseScroll(g_snes->ppu->hScroll[0], KdcReadWord(g_ram, 0x86)) + 128;
-    double cy = KdcCourseScroll(g_snes->ppu->vScroll[0], KdcReadWord(g_ram, 0x88)) + 113;
+    double cx = KdcCourseScroll(g_snes->ppu->hScroll[0], KdcReadWord(g_ram, SCREEN_LEFT)) + 128;
+    double cy = KdcCourseScroll(g_snes->ppu->vScroll[0], KdcReadWord(g_ram, SCREEN_TOP)) + 113;
     *sx = px - cx + width / 2.0;
     *sy = py - cy + 113;
     return true;
@@ -179,8 +179,8 @@ static void Rolling(void)
     if (!KdcReadWord(g_ram, SHOT_STARTED) || snes_frame_counter % 4) return;
     const unsigned player = KdcReadWord(g_ram, TURN_PLAYER);
     if (player > 2 || (player & 1)) return;
-    static double last[3];
-    double at[3];
+    static double places[2][3];
+    double *last = places[player / 2], at[3];
     KdcGameBall(player / 2, at);
     const double way = fabs(at[0] - last[0]) + fabs(at[1] - last[1]), fall = fabs(at[2] - last[2]);
     for (unsigned k = 0; k < 3; ++k) last[k] = at[k];

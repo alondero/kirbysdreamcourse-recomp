@@ -19,6 +19,19 @@ bool KdcEditorPointerFromViewport(float x, float y, int frame_width, int frame_h
     return true;
 }
 
+bool KdcPointerFollow(KdcPointerPress *press, float x, float y, int frame_width, int frame_height,
+                      const SnesDisplayViewport *viewport, unsigned down, float *frame_x, float *frame_y) {
+    const bool inside = KdcEditorPointerFromViewport(x, y, frame_width, frame_height, viewport, frame_x, frame_y);
+    if (inside) press->held |= down & ~press->down;
+    press->held &= down;
+    press->down = down;
+    if (inside) return true;
+    if (!press->held || !isfinite(x) || !isfinite(y) || viewport->width <= 0 || viewport->height <= 0) return false;
+    *frame_x = (x - viewport->x) * frame_width / viewport->width;
+    *frame_y = (y - viewport->y) * frame_height / viewport->height;
+    return true;
+}
+
 bool KdcEditorPointerFromWindow(float x, float y, int window_width, int window_height,
                                 int frame_width, int frame_height, int display_aspect,
                                 bool ignore_aspect, float *frame_x, float *frame_y) {

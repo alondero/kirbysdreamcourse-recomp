@@ -43,7 +43,8 @@ static bool gpu_presents;
 /* The close view of a ball that rolls up to the open cup: 0 away to 1. */
 static bool shot_camera;
 static double shot_near;
-static double shot_pitch;          /* what the lean-in adds to the player's pitch */
+static double shot_pitch;          /* that the camera leans in to */
+static bool shot_close;
 static unsigned shot_rest, shot_player;
 static double shot_x, shot_y;
 static unsigned map_id = ~0u;
@@ -314,6 +315,7 @@ void KdcOrbitReset(void)
     KdcCameraReset(&camera);
     rig = (KdcCameraRig){0};
     shot_near = shot_pitch = 0;
+    shot_close = false;
     shot_player = ~0u;
     map_id = ~0u;
     focus_height = 0;
@@ -380,15 +382,25 @@ static bool GroundAt(void *context, double x, double y, double *height)
     return KdcCourseGeometrySample(context, x, y, height);
 }
 
+/* Up to 1.4 times closer. */
+static double ShotZoom(double near) { return fmin(4, camera.zoom * (1 + 0.4 * near)); }
+
 /* A little lower than the player's camera, or as high as it takes to see the ball over the walls
  * and hills before it. */
 static double ShotPitch(double x, double y, double z)
 {
-    const double own = KdcCameraPitch(&camera), low = own - 7 * KDC_CAMERA_PI / 180;
+    enum { HEIGHT = 224 };
+    const double low = KdcCameraPitch(&camera) - 7 * KDC_CAMERA_PI / 180;
+    KdcCourseCamera view = camera;
+    view.zoom = ShotZoom(1);
+    view.target_x = x;
+    view.target_y = y;
+    view.target_z = focus_height;
+    if (field_of_view > 0 && gpu_presents) view.fov = field_of_view;
     KdcCourseGeometry geometry;
     if (!g_snes->cart || !KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
-            g_snes->cart->rom, g_snes->cart->romImageSize)) return low - own;
-    return KdcCameraClearPitch(&camera, x, y, z + 0.5, low, GroundAt, &geometry) - own;
+            g_snes->cart->rom, g_snes->cart->romImageSize)) return low;
+    return KdcCameraClearPitch(&view, x, y, z + 0.5, low, HEIGHT, GroundAt, &geometry);
 }
 
 /* The camera leans in while a rolling ball is about to reach the open cup, and holds until the
@@ -401,21 +413,21 @@ static void FollowShot(unsigned player)
     const double speed = player == shot_player ? hypot(x - shot_x, y - shot_y) : 0;
     const double away = hypot(x - ((int16_t)KdcReadWord(g_ram, CUP_X_CELL) + KdcReadWord(g_ram, CUP_X_FRACTION) / 65536.0),
                               y - ((int16_t)KdcReadWord(g_ram, CUP_Y_CELL) + KdcReadWord(g_ram, CUP_Y_FRACTION) / 65536.0));
-    static bool close;
-    if (player != shot_player) { close = false; shot_rest = 0; }
+    if (player != shot_player) { shot_close = false; shot_rest = 0; }
     shot_player = player;
     shot_x = x;
     shot_y = y;
     shot_rest = speed > 0.0005 ? 0 : shot_rest + 1;
     const bool open = KdcReadWord(g_ram, CUP_OPEN) != 0;
-    if (!shot_camera || !open || away > 3.5 || shot_rest > REST_FRAMES) close = false;
-    else if (away < 2.5 && speed > 0.0005 && speed < 0.075) close = true;
-    shot_near += ((close ? 1 : 0) - shot_near) * (close ? 0.045 : 0.08);
-    if (shot_near < 0.001 && !close) shot_near = 0;
-    if (close) {
-        /* A ball that rolls behind a hill changes the pitch at once; the picture follows gently. */
+    if (!shot_camera || !open || away > 3.5 || shot_rest > REST_FRAMES) shot_close = false;
+    else if (away < 2.5 && speed > 0.0005 && speed < 0.075) shot_close = true;
+    shot_near += ((shot_close ? 1 : 0) - shot_near) * (shot_close ? 0.045 : 0.08);
+    if (shot_near < 0.001 && !shot_close) shot_near = 0;
+    if (shot_near > 0) {
+        /* A ball that rolls behind a hill, and a player who turns the camera, change the pitch at
+         * once; the picture follows gently, also on the way back out. */
         const double pitch = ShotPitch(x, y, BallHeight(player));
-        shot_pitch = shot_near < 0.05 ? pitch : shot_pitch + (pitch - shot_pitch) * 0.08;
+        shot_pitch = shot_close && shot_near < 0.05 ? pitch : shot_pitch + (pitch - shot_pitch) * 0.08;
     }
 }
 
@@ -2249,10 +2261,10 @@ static KdcCourseCamera ViewCamera(Render *render)
     double ball_y = BallCoordinate(focus_player, PLAYER_Y_FRACTION);
     if (field_of_view > 0 && gpu_presents) view.fov = field_of_view;
     if (shot_near > 0) {
-        /* Up to 1.4 times closer, and a little lower where that shows the ball. */
+        /* Closer, and a little lower where that shows the ball. */
         const double near = shot_near * shot_near * (3 - 2 * shot_near);
-        view.zoom = fmin(4, view.zoom * (1 + 0.4 * near));
-        KdcCameraSetPitch(&view, KdcCameraPitch(&view) + shot_pitch * near);
+        view.zoom = ShotZoom(near);
+        KdcCameraSetPitch(&view, KdcCameraPitch(&view) + (shot_pitch - KdcCameraPitch(&view)) * near);
     }
     double lead = fmax(0, cos(view.yaw)) * fmin(1, view.zoom) * fmax(0, 1 - fabs(view.tilt) / 0.6) *
         (1 - centering * centering * (3 - 2 * centering));

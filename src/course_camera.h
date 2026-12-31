@@ -44,9 +44,10 @@ void KdcCameraSetPitch(KdcCourseCamera *camera, double pitch);
 /* The ground's height at a point; false over the void. */
 typedef bool (*KdcCameraGroundAt)(void *context, double x, double y, double *height);
 /* The lowest pitch, `pitch` or above and within the limits, from which the ground on this side of
- * a point does not hide it at the camera's yaw. */
+ * a point does not hide it: along the line from the point to the eye, for the camera's yaw,
+ * target and field of view in a picture of that height. */
 double KdcCameraClearPitch(const KdcCourseCamera *camera, double x, double y, double z,
-                           double pitch, KdcCameraGroundAt ground, void *context);
+                           double pitch, int height, KdcCameraGroundAt ground, void *context);
 /* Perspective divides by w = 1 - K*depth. K is 0 in parallel projection. `height` is of the
  * picture that `camera` projects to, so the picture's middle keeps its scale. */
 double KdcCameraPerspective(const KdcCourseCamera *camera, int height);

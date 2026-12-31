@@ -20,9 +20,19 @@ static void InterpretedReach(CpuState *cpu, uint32_t pc)
     if (next) interp_bridge_pre_opcode_redirect(next);
 }
 
+/* The same handler twice at one point would run twice. */
+static bool Registered(uint32_t pc, KdcFlowHandler handler)
+{
+    for (unsigned i = 0; i < handler_count; ++i)
+        if (handlers[i].pc == Key(pc) && handlers[i].handler == handler) return true;
+    return false;
+}
+
 bool KdcFlowOn(uint32_t pc, KdcFlowHandler handler)
 {
-    if (!handler || handler_count >= MAX_HANDLERS) return false;
+    if (!handler) return false;
+    if (Registered(pc, handler)) return true;
+    if (handler_count >= MAX_HANDLERS) return false;
     bool known = false;
     for (unsigned i = 0; i < handler_count; ++i) known |= handlers[i].pc == Key(pc);
     if (!known && !KdcRecoveredEntryActive(pc)) {
@@ -36,8 +46,11 @@ bool KdcFlowOn(uint32_t pc, KdcFlowHandler handler)
 
 bool KdcFlowOnInside(uint32_t pc, KdcFlowHandler handler)
 {
-    if (!handler || handler_count >= MAX_HANDLERS || KdcRecoveredEntryActive(pc) ||
-        !interp_bridge_add_pre_opcode_hook(pc, InterpretedReach)) return false;
+    /* interp_bridge keeps one hook for each point. Not one of interpreter_hooks: those are the
+     * points that recovered code should have reached itself, and the game does not start with any. */
+    if (!handler || KdcRecoveredEntryActive(pc)) return false;
+    if (Registered(pc, handler)) return true;
+    if (handler_count >= MAX_HANDLERS || !interp_bridge_add_pre_opcode_hook(pc, InterpretedReach)) return false;
     handlers[handler_count].pc = Key(pc);
     handlers[handler_count++].handler = handler;
     return true;

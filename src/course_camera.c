@@ -71,20 +71,37 @@ void KdcCameraSetPitch(KdcCourseCamera *camera, double pitch)
 }
 
 double KdcCameraClearPitch(const KdcCourseCamera *camera, double x, double y, double z,
-                           double pitch, KdcCameraGroundAt ground, void *context)
+                           double pitch, int height, KdcCameraGroundAt ground, void *context)
 {
-    enum { STEP = 4, FAR_AWAY = 1024 };    /* native pixels of depth; a course is no deeper */
-    const double margin = 2 * KDC_CAMERA_PI / 180;
-    const double c = cos(camera->yaw), s = sin(camera->yaw);
-    /* A line of sight rises by down / (16 up) steps for each pixel of depth towards the viewer. */
-    double steepest = 0;
-    for (int d = 2 * STEP; d <= FAR_AWAY; d += STEP) {
-        double height;
-        if (ground(context, x + (s + c) * d / 64, y + (s - c) * d / 64, &height))
-            steepest = fmax(steepest, 16 * (height - z) / d);
+    /* Native pixels along the ground, in steps that grow with the distance. */
+    enum { NEAR_BY = 8, FAR_AWAY = 1024, TRIES = 5 };
+    const double margin = 2 * KDC_CAMERA_PI / 180, low = pitch;
+    KdcCourseCamera view = *camera;
+    /* The eye rises with the pitch, and the line of sight nearly as much. */
+    for (int i = 0; i < TRIES; ++i) {
+        KdcCameraSetPitch(&view, pitch);
+        const KdcCameraPoint point = KdcCameraProject(&view, x, y, z, 0, height);
+        double qx, qy, qz;
+        if (!KdcCameraUnproject(&view, point.x, point.y, point.depth + 1, 0, height, &qx, &qy, &qz)) break;
+        const double along = 32 * sqrt(2) * hypot(qx - x, qy - y);
+        if (along < 1e-3) break;                    /* straight down */
+        const double k = KdcCameraPerspective(&view, height);
+        const double eye = k > 0 ? (1 / k - point.depth) * along : FAR_AWAY;
+        double steepest = -INFINITY;
+        for (double d = NEAR_BY; d <= FAR_AWAY && d < eye; d += fmax(1, d / 48)) {
+            const double t = d / along;
+            double top;
+            if (ground(context, x + (qx - x) * t, y + (qy - y) * t, &top))
+                steepest = fmax(steepest, 16 * (top - z) / d);
+        }
+        /* A line of sight rises by down / (16 up) steps for each pixel towards the viewer. */
+        const double short_by = atan(steepest / cos(KDC_CAMERA_PITCH)) + margin -
+            atan(16 * (qz - z) / along / cos(KDC_CAMERA_PITCH));
+        if (short_by < 1e-3) break;
+        pitch += short_by;
+        if (pitch >= KDC_CAMERA_PITCH_MAX) break;
     }
-    if (steepest > 0) pitch = fmax(pitch, atan(steepest / cos(KDC_CAMERA_PITCH)) + margin);
-    return fmax(KDC_CAMERA_PITCH_MIN, fmin(KDC_CAMERA_PITCH_MAX, pitch));
+    return fmax(KDC_CAMERA_PITCH_MIN, fmin(KDC_CAMERA_PITCH_MAX, fmax(low, pitch)));
 }
 
 double KdcCameraSpringStep(KdcCameraSpring *spring, double value, double goal, double rate,
@@ -125,7 +142,7 @@ bool KdcCameraRigStep(KdcCameraRig *rig, KdcCourseCamera *camera, double seconds
         zoom = rig->from_zoom;
         tilt = rig->from_tilt;
     } else if (rig->move == KDC_MOVE_PLAN) {
-        /* Square to the nearest axis of the screen, and far enough away for the hole. */
+        /* Down onto the course as it is turned, and far enough away for the hole. */
         yaw = camera->yaw;
         zoom = fmin(rig->from_zoom, 0.6);
         tilt = 80 * pi / 180 - KDC_CAMERA_PITCH;

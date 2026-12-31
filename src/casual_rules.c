@@ -127,8 +127,9 @@ bool KdcRulesSaveRoot(const char *root)
 
 static unsigned Characters(const KdcSettings *s)
 {
-    return KDC_RULE_CHARACTERS | (unsigned)s->character[0] << KDC_RULE_CHARACTER_SHIFT |
-           (unsigned)s->character[1] << (KDC_RULE_CHARACTER_SHIFT + KDC_RULE_CHARACTER_BITS);
+    const unsigned mask = (1u << KDC_RULE_CHARACTER_BITS) - 1;
+    return KDC_RULE_CHARACTERS | ((unsigned)s->character[0] & mask) << KDC_RULE_CHARACTER_SHIFT |
+           ((unsigned)s->character[1] & mask) << (KDC_RULE_CHARACTER_SHIFT + KDC_RULE_CHARACTER_BITS);
 }
 
 /* One player on a hole, or in the last battle. */

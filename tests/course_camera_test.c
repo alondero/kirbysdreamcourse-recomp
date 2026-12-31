@@ -144,6 +144,56 @@ static bool Yard(void *context, double x, double y, double *height)
     return true;
 }
 
+/* A wall whose height and distance change along it, beside open ground. */
+static bool Ridge(void *context, double x, double y, double *height)
+{
+    if (fabs(x) > 12 || fabs(y) > 12) return false;
+    const double top = *(double *)context + 0.8 * sin(3 * x) + 0.4 * y;
+    *height = hypot(x, y) > 1.2 + 0.3 * sin(5 * x) && x + y > -3 ? fmax(0, top) : 0;
+    return true;
+}
+
+/* Whether ground lies on the line from a point to the eye, walked in the camera's own picture. */
+static bool Hidden(const KdcCourseCamera *camera, double x, double y, double z, double wall)
+{
+    const KdcCameraPoint point = KdcCameraProject(camera, x, y, z, 256, 224);
+    for (double depth = point.depth + 4; depth < 1200; depth += 0.5) {
+        double wx, wy, wz, top;
+        if (!KdcCameraUnproject(camera, point.x, point.y, depth, 256, 224, &wx, &wy, &wz)) return false;
+        if (Ridge(&wall, wx, wy, &top) && top > wz) return true;
+    }
+    return false;
+}
+
+/* The same in perspective, where a ball beside the middle is seen along a line of its own. */
+static int SightInPerspective(void)
+{
+    const double low = 20 * KDC_CAMERA_PI / 180;
+    unsigned raised = 0, needed = 0;
+    for (unsigned i = 0; i < 8 * 3 * 3 * 4; ++i) {
+        KdcCourseCamera camera;
+        KdcCameraReset(&camera);
+        camera.yaw = (i & 7) * KDC_CAMERA_PI / 4 + 0.1;
+        camera.fov = (25 + 7.5 * (i / 8 % 3)) * KDC_CAMERA_PI / 180;
+        camera.zoom = 1.4;
+        camera.target_x = 1.5 * ((int)(i / 24 % 3) - 1);
+        camera.target_y = -camera.target_x * 0.7;
+        double wall = 1 + 2 * (i / 72);
+        const double pitch = KdcCameraClearPitch(&camera, 0, 0, 0.5, low, 224, Ridge, &wall);
+        CHECK(pitch >= low && pitch <= KDC_CAMERA_PITCH_MAX + 1e-9);
+        if (pitch > KDC_CAMERA_PITCH_MAX - 1e-6) continue;     /* as high as the camera goes */
+        KdcCameraSetPitch(&camera, pitch);
+        CHECK(!Hidden(&camera, 0, 0, 0.5, wall));
+        if (pitch < low + 0.1) continue;
+        ++raised;
+        KdcCameraSetPitch(&camera, pitch - 5 * KDC_CAMERA_PI / 180);
+        needed += Hidden(&camera, 0, 0, 0.5, wall);
+    }
+    /* No higher than needed, but for the eye that rises on the way. */
+    CHECK(raised > 200 && needed > raised * 3 / 4);
+    return 0;
+}
+
 /* From the pitch it gives, no ground on this side of the point is drawn over it. */
 static int Sight(void)
 {
@@ -153,9 +203,9 @@ static int Sight(void)
         KdcCameraReset(&camera);
         camera.yaw = turn * KDC_CAMERA_PI / 4;
         double wall = 0;
-        CHECK(CLOSE(KdcCameraClearPitch(&camera, 0, 0, 0.5, low, Yard, &wall), low));
+        CHECK(CLOSE(KdcCameraClearPitch(&camera, 0, 0, 0.5, low, 224, Yard, &wall), low));
         for (wall = 1; wall <= 9; wall += 2) {
-            const double pitch = KdcCameraClearPitch(&camera, 0, 0, 0.5, low, Yard, &wall);
+            const double pitch = KdcCameraClearPitch(&camera, 0, 0, 0.5, low, 224, Yard, &wall);
             CHECK(pitch >= low && pitch <= KDC_CAMERA_PITCH_MAX + 1e-9);
             for (int lower = 0; lower < 2; ++lower) {
                 KdcCameraSetPitch(&camera, pitch - lower * 3 * KDC_CAMERA_PI / 180);
@@ -177,7 +227,7 @@ static int Sight(void)
 
 int main(void)
 {
-    if (Sight() || Identity() || RoundTrips(false) || RoundTrips(true) || Leaning() || Moves()) return 1;
+    if (Sight() || SightInPerspective() || Identity() || RoundTrips(false) || RoundTrips(true) || Leaning() || Moves()) return 1;
     KdcCourseCamera camera;
     KdcCameraReset(&camera);
     CHECK(!camera.active && camera.zoom == 1);
