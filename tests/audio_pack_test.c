@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 enum { BLOCK = 256 };
 
@@ -78,8 +82,28 @@ static int Seek(const char *path)
     return 0;
 }
 
+#ifdef _WIN32
+/* main's own arguments are in the system's code page, which has no room for every name. */
+static char **Utf8Arguments(int *count)
+{
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), count);
+    char **out = wide ? calloc((size_t)*count + 1, sizeof(*out)) : NULL;
+    for (int i = 0; out && i < *count; ++i) {
+        const int size = WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, NULL, 0, NULL, NULL);
+        out[i] = malloc((size_t)size);
+        if (!out[i]) return NULL;
+        WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, out[i], size, NULL, NULL);
+    }
+    return out;
+}
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    argv = Utf8Arguments(&argc);
+    if (!argv) return 3;
+#endif
     if (argc == 3 && !strcmp(argv[1], "show")) return Show(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "seek")) return Seek(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "find")) {
