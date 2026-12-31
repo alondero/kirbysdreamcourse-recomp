@@ -1,8 +1,7 @@
 diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
-index d5bd60f..a97c98b 100644
 --- a/runner/src/desktop/host_main.c
 +++ b/runner/src/desktop/host_main.c
-@@ -1991,6 +1991,51 @@ static void OverlayNoteClosed(void) {
+@@ -1991,6 +1991,51 @@
    for (int i = 0; i < kSnesHostPadSeats; ++i) g_gamepad[i].analog_blocked = true;
    g_overlay_release_mask |= OverlayNavInputs();
  }
@@ -54,7 +53,7 @@ index d5bd60f..a97c98b 100644
  static uint32 OverlayFilterGuestInput(uint32 inputs) {
    g_overlay_release_mask &= inputs;   /* a released button drops out */
    return inputs & ~g_overlay_release_mask;
-@@ -2857,12 +2902,149 @@ static void SdlRenderer_BeginDraw(int width, int height, uint8 **pixels, int *pi
+@@ -2857,12 +2902,149 @@
    }
  }
  
@@ -204,7 +203,7 @@ index d5bd60f..a97c98b 100644
    SDL_RenderPresent(g_renderer);
  }
  
-@@ -2876,6 +3058,16 @@ static void SdlRenderer_Reconfigure(void) {
+@@ -2876,6 +3058,16 @@
      snesrecomp_sdl_set_texture_linear(g_texture, g_config.linear_filtering);
  }
  
@@ -221,7 +220,20 @@ index d5bd60f..a97c98b 100644
  static const struct RendererFuncs kSdlRendererFuncs = {
    &SdlRenderer_Init,
    &SdlRenderer_Destroy,
-@@ -3738,6 +3930,7 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+@@ -3092,7 +3284,11 @@
+     g_netplay_exit_requested = 0;
+   }
+   while (SDL_PollEvent(&event)) {
+-    if (HandleDeviceEvent(&event)) continue;
++    /* A screen that the title shows before the match. Escape still leaves the match. */
++    const bool leaves = event.type == SDL_QUIT ||
++        (event.type == SDL_KEYDOWN && SNESRECOMP_SDL_EVENT_KEY(event) == SDLK_ESCAPE);
++    const bool taken = !leaves && g_game->screen_open && g_game->screen_open() && TitleEvent(&event);
++    if (HandleDeviceEvent(&event) || taken) continue;
+     if (event.type == SDL_QUIT) {
+       *want_soft_exit = 2;
+       g_netplay_from_lobby = 0; /* Closing the window exits the application. */
+@@ -3738,6 +3934,7 @@
    g_snes_height = game->frame_height > 0 ? game->frame_height : 224;
  #ifndef __ANDROID__
    snesrecomp_opengl_set_viewport(game->compute_viewport);
@@ -229,7 +241,7 @@ index d5bd60f..a97c98b 100644
  #endif
    const char *build_version = game->build_version ? game->build_version : "dev";
  
-@@ -4575,7 +4768,8 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+@@ -4575,7 +4772,8 @@
  
      double event_profile_start = ProfileStart();
      while (SDL_PollEvent(&event)) {
@@ -239,7 +251,17 @@ index d5bd60f..a97c98b 100644
          continue;
        switch (event.type) {
        case SDL_MOUSEWHEEL:
-@@ -4922,18 +5116,34 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+@@ -4756,6 +4954,9 @@
+       } else {
+         /* Do not repay a transport stall as a wall-clock turbo burst. The
+          * network's explicit catch-up budget above owns peer catch-up. */
++        if (game->screen_tick && game->screen_open && game->screen_open())
++          game->screen_tick(g_pad_buttons | g_gamepad[0].axis_buttons | g_gamepad[1].axis_buttons << 12,
++                            g_input_state, SDL_GetTicks());
+         snes_host_clock_reset(&video_clock, MonotonicSeconds(), g_simulation_hz, presentation_hz);
+         SDL_Delay(1);
+       }
+@@ -4922,18 +5123,34 @@
          fprintf(stderr, "[ingame_launcher_selftest] opening the launcher at frame %ld\n",
                  launcher_frame);
          launcher_frame = -1;
@@ -275,7 +297,7 @@ index d5bd60f..a97c98b 100644
      if ((g_rewind_hotkey || PadGesturePressed(&g_rewind_gesture)) && !snes_rewind_is_open() &&
          !snes_savestate_menu_is_open()) {
        /* Consume the hotkey before the modal loop: that loop ends with a
-@@ -5566,6 +5776,46 @@ int snesrecomp_desktop_analog_input(int seat, SnesDesktopAnalogInput *out) {
+@@ -5566,6 +5783,46 @@
    return 1;
  }
  
@@ -322,7 +344,7 @@ index d5bd60f..a97c98b 100644
  int snesrecomp_desktop_rumble(int seat, uint16_t low, uint16_t high, uint16_t triggers, uint32_t ms) {
    if (seat < 0 || seat >= HostConfiguredSeats() || !g_config.enable_gamepad[seat] ||
        (ConfigHasPlayerSource(seat) && g_config.player_src[seat] != 2)) return 0;
-@@ -5597,6 +5847,11 @@ static void ApplyVolume(void) {
+@@ -5597,6 +5854,11 @@
  #endif
    g_sdl_audio_mixer_volume = (v * SNESRECOMP_SDL_MIX_MAXVOLUME + 50) / 100;
  }
@@ -335,7 +357,6 @@ index d5bd60f..a97c98b 100644
    g_config.volume = IntMin(IntMax(0, g_config.volume + volume_adjustment * 5), 100);
    ApplyVolume();
 diff --git a/runner/src/desktop/host_main.h b/runner/src/desktop/host_main.h
-index 86917ab..205ce6a 100644
 --- a/runner/src/desktop/host_main.h
 +++ b/runner/src/desktop/host_main.h
 @@ -39,6 +39,7 @@
@@ -346,7 +367,7 @@ index 86917ab..205ce6a 100644
  
  /* Compositor surfaces may be wider than the guest PPU's own line buffer. */
  enum { kSnesDesktopMaxFrameWidth = 1024 };
-@@ -267,8 +268,45 @@ typedef struct SnesDesktopHostGame {
+@@ -267,8 +268,45 @@
     * set once, with no input, when ordinary speed returns. */
    int (*fast_audio)(const int16_t *in, int frames, int queued, bool finish,
                      int16_t *out, int capacity);
@@ -393,7 +414,6 @@ index 86917ab..205ce6a 100644
  /* Rebind presentation, audio and rewind after a live cartridge change. */
  void snesrecomp_desktop_cart_changed(void);
 diff --git a/runner/src/desktop/opengl.c b/runner/src/desktop/opengl.c
-index ccbc290..4141922 100644
 --- a/runner/src/desktop/opengl.c
 +++ b/runner/src/desktop/opengl.c
 @@ -39,6 +39,8 @@
@@ -405,7 +425,7 @@ index ccbc290..4141922 100644
  
  #define CODE(...) #__VA_ARGS__
  
-@@ -419,8 +421,191 @@ void snesrecomp_opengl_mark_interface(int x, int y, int w, int h) {
+@@ -419,8 +421,191 @@
    glBindFramebuffer(GL_FRAMEBUFFER, previous);
  }
  
@@ -597,7 +617,7 @@ index ccbc290..4141922 100644
  static void SavePresented(const SnesDisplayViewport *v) {
    static const char *dir;
    static long from, to, last = -1;
-@@ -435,21 +620,9 @@ static void SavePresented(const SnesDisplayViewport *v) {
+@@ -435,21 +620,9 @@
    if (!dir || !dir[0] || snes_frame_counter < from || snes_frame_counter > to || snes_frame_counter == last)
      return;
    last = snes_frame_counter;
@@ -620,7 +640,7 @@ index ccbc290..4141922 100644
  }
  
  static void OpenGLRenderer_Present(GlTextureWithSize *frame) {
-@@ -491,7 +664,11 @@ static void OpenGLRenderer_Present(GlTextureWithSize *frame) {
+@@ -491,7 +664,11 @@
      glBindVertexArray(g_VAO);
    }
    g_scene_depth = 0;
@@ -633,7 +653,6 @@ index ccbc290..4141922 100644
    if (g_want_screenshot) {
      g_want_screenshot = false;
 diff --git a/runner/src/desktop/opengl.h b/runner/src/desktop/opengl.h
-index f77af44..050a8df 100644
 --- a/runner/src/desktop/opengl.h
 +++ b/runner/src/desktop/opengl.h
 @@ -1,6 +1,7 @@
@@ -644,7 +663,7 @@ index f77af44..050a8df 100644
  
  /* The shared desktop OpenGL presenter (desktop/opengl.c). util.h declares
   * OpenGLRenderer_Create itself; this header carries only the presentation
-@@ -31,6 +32,9 @@ bool snesrecomp_opengl_available(void);
+@@ -31,6 +32,9 @@
  void snesrecomp_opengl_set_viewport(void (*compute)(int, int, int, int,
                                                     SnesDisplayViewport *));
  
@@ -656,7 +675,6 @@ index f77af44..050a8df 100644
  void snesrecomp_opengl_present_external(unsigned texture);
 diff --git a/runner/src/desktop/window_layer.h b/runner/src/desktop/window_layer.h
 new file mode 100644
-index 0000000..b1633d9
 --- /dev/null
 +++ b/runner/src/desktop/window_layer.h
 @@ -0,0 +1,26 @@

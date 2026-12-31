@@ -50,6 +50,15 @@ This runs whole holes with the options off and on, native and with the interpret
 memory, saves, pictures, logs and replays. It needs the ROM and a build: `local/work-build`, or
 the executable that `KDC_MODERN_EXECUTABLE` names.
 
+## Netplay
+
+```sh
+KDC_TEST_NETPLAY=1 python -m unittest tests.test_netplay_loopback
+```
+
+Two games play matches against each other over a bad network ([netplay](netplay.md#tests)). Run it after a change
+to anything that a rollback snapshot must hold.
+
 ## Verify the affected path
 
 1. Start with the closest scenario. Choose a developer hole for a short route

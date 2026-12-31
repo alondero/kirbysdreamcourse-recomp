@@ -82,7 +82,7 @@ def synthetic_gdc_ips():
 class LauncherSettingsTest(NativeTest):
     def build_settings(self, directory, test, flags):
         ui = self.launcher_ui()
-        return self.build(directory, test, 'src/launcher_settings.c', 'src/kdc_config.c',
+        return self.build(directory, test, 'src/launcher_settings.c', 'src/netplay_courses.c', 'src/kdc_config.c',
                           'src/course_pack.c', 'src/hd_pack.c', ui / 'src/common/sha256.c', 'runner/sha256.c',
                           includes=[ui / 'src'], flags=flags)
 

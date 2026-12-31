@@ -58,11 +58,17 @@ bool KdcEditorCourseAddHole(const uint8_t *bytes, size_t size, char *message, si
 /* A course patch or another pack, to play: a copy goes to the packs. */
 bool KdcEditorCourseInstall(const uint8_t *ips, size_t size, const char *name,
                             char *message, size_t message_size);
-/* The patch of a saved course, as the editor would export it. Holes that are not finished
- * keep the original. `*ips` is malloc'ed. */
-bool KdcEditorCourseBuild(const uint8_t *course, size_t size, const uint8_t *rom, size_t rom_size,
-                          uint8_t **ips, size_t *ips_size, char *message, size_t message_size);
 /* The .kdchole bytes of a pack's hole; 0 for a hole of the game. */
 size_t KdcEditorCoursePackHole(const KdcCoursePack *pack, unsigned course, unsigned hole, uint8_t *bytes);
+
+/* Saved courses for a network match, read without opening them in the editor. `number` is that of
+ * course-NN.kdccourse. The caller frees the bytes. */
+enum { KDC_COURSE_FILE_NUMBERS = 100 };
+bool KdcEditorCourseReadSaved(int number, uint8_t **bytes, size_t *size, char name[KDC_COURSE_NAME]);
+/* Whether every hole of these bytes that has anything on it can be played, and at least one
+ * can. They may come from anyone. With a ROM it also builds the course's patch, which the
+ * caller frees. A failure leaves a sentence. */
+bool KdcEditorCourseBuild(const uint8_t *bytes, size_t size, const uint8_t *rom, size_t rom_size,
+                          uint8_t **ips, size_t *ips_size, char *message, size_t message_size);
 
 #endif

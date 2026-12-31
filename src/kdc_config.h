@@ -78,6 +78,7 @@ typedef struct {
     int auto_record;
     int practice_ghost;
     int extra_courses;
+    char netplay_course[KDC_SETTINGS_PATH_MAX]; /* what a host offers: netplay_courses.h */
     /* Assists: they change what a player can do, so replays carry them. */
     int casual;
     int hold_ability;

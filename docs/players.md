@@ -37,8 +37,8 @@ plans of the computer use the same factors.
 
 Progress goes to a save of its own, `saves/characters` (`saves/casual-characters` together with
 [casual mode](casual-rules.md)), which starts as a copy of the ordinary one. The characters change
-between the title and the first hole only. A [replay](replays.md) carries them. In netplay both sides must have chosen
-the same, or the game does not start.
+between the title and the first hole only. A [replay](replays.md) carries them. In netplay each player
+brings a character of their own, and both games play that pair ([netplay](netplay.md#characters)).
 
 ### Choosing on the screen
 
@@ -50,6 +50,7 @@ the player also chooses for the computer. A mouse or a finger works too.
 The choice is written to `player1_character` and `player2_character`, which are also what the screen
 starts with, so the launcher and the screen show the same. It is not asked in a replay, which brings
 its characters, nor for a developer start or [practice](practice.md), which use the last choice.
+Before an online match each player chooses their own character on it.
 
 Every character has a color of its own on the course and in the portraits (coral, mint, ice), and
 another one for player 2 when both play the same. The screen gives a color to one player only. With

@@ -12,6 +12,7 @@
 #include "host_api.h"
 #include "host_main.h"
 #include "career_stats.h"
+#include "character_select.h"
 #include "community_host.h"
 #include "course_flyover.h"
 #include "daily_host.h"
@@ -464,6 +465,7 @@ void KdcWindowFrame(void)
 
 void KdcWindowScreenTick(uint32_t pads, uint32_t keys, uint32_t now)
 {
+    if (!script_read) ReadScript();
     static const KdcScreen *was_open;
     static uint32_t was[2], repeat[2], before;
     const bool fresh = was_open != KdcScreenCurrent();
@@ -646,6 +648,7 @@ bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, do
     KdcModernHudDraw(&ui);
     KdcFlyoverDraw(&ui);
     MenuHints(&ui);
+    KdcCharacterSelectOnline();
     KdcScreensDraw(&ui, &blur, &dim);
     KdcUiPicture done;
     const bool any = KdcUiEnd(&done);

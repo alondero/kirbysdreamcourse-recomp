@@ -8,6 +8,8 @@
 #include "flow_points.h"
 #include "netplay.h"
 #include "window_host.h"
+#include "window_screens.h"
+#include "kdc_config.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,6 +39,28 @@ static void Observe(CpuState *cpu, uint32_t pc)
         .chosen = KdcRulesTakeCharacters,
     };
     KdcCharacterSelectOpen(&cast);
+}
+
+/* In either seat the player brings what they chose for player 1. */
+static void ChosenOnline(void)
+{
+    unsigned peer;
+    (void)KdcNetplayChooseCharacter((unsigned)KdcSettingsCurrent()->character[0]);
+    if (!KdcNetplayPeerCharacter(&peer)) KdcToast(KDC_TOAST_INFO, "Waiting for the other player");
+}
+
+void KdcCharacterSelectOnline(void)
+{
+    static bool shown;
+    const bool waits = KdcNetplayAwaitsCharacter();
+    if (waits && !KdcScreenCurrent()) {
+        const KdcCast cast = {.mode = KDC_CAST_ONLINE, .chosen = ChosenOnline};
+        KdcCharacterSelectOpen(&cast);
+        shown = true;
+    } else if (!waits && shown) {              /* the match ended before a choice */
+        if (KdcScreenCurrent() == &kKdcCharacterSelect) KdcScreenClose();
+        shown = false;
+    }
 }
 
 void KdcCharacterSelectInitialize(void)

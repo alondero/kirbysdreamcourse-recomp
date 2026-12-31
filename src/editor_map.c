@@ -163,6 +163,7 @@ static void ComposeBoard(Board *board)
     memset(board->tiles, 0, sizeof(board->tiles));
     for (int x = 0; x < p.width; ++x)
         for (int y = p.height-1; y >= 0; --y) {
+            if (!board->cells[y][x].terrain) continue;   /* a file can give it any height */
             int row = 2*(p.peak + x + p.height - 1 - y - board->cells[y][x].height);
             DrawCell((const KdcEditorCell (*)[N])board->cells, p, x, y, &board->tiles[row][4*(x + y)], MAX_COLUMNS);
         }

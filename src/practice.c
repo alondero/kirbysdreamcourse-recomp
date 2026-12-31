@@ -189,8 +189,9 @@ bool KdcPracticeSnapshotsAllowed(void)
 {
     /* The CPU's private planning snapshot is restored within the same frame.
      * Keep custom course packs (including --dev-hole pack:*) out of ordinary
-     * save-state slots and rewind buffers. */
-    return KdcCpuPlanning() ||
+     * save-state slots and rewind buffers. Those of a network match say whether
+     * its course is in use (netplay_match.h), and without them no rollback works. */
+    return KdcCpuPlanning() || KdcNetplayGated() ||
            (!view.screen && !view.active && !KdcCoursePackHasActive() &&
             !KdcDevUsesCoursePack());
 }
@@ -908,6 +909,8 @@ static bool EditorFrame(uint32_t held, uint32_t pressed)
 
 bool KdcPracticeFrame(uint32_t *inputs)
 {
+    /* What follows keeps state that a rollback does not restore. */
+    if (KdcNetplayGated()) return true;
     uint32_t held = *inputs & 0xffffff;
     /* Keyboard chords are editor commands, not simultaneous presses of the
      * SNES key physically underneath them (notably Ctrl+Z versus keyboard B). */

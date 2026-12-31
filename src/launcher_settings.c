@@ -12,6 +12,7 @@
 #include "game_audio.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
+#include "netplay_courses.h"
 #include "rom_region.h"
 #include "recomp_launcher.h"
 #include "common/sha256.h"
@@ -119,6 +120,7 @@ static const char kSoundGroup[] = "Sound";
 static const char kGameplayGroup[] = "Gameplay";
 static const char kAssistGroup[] = "Gameplay assists";
 static const char kPlayersGroup[] = "Players";
+static const char kNetplayGroup[] = "Netplay";
 static const char kYourFilesGroup[] = "Requires your files";
 
 #define FIELD(name) offsetof(KdcSettings, name)
@@ -178,8 +180,9 @@ static const struct Feature {
      "Fire, ice and sparks keep their own. Only you see them in netplay."},
     {"characters", kPlayersGroup, FIELD(characters), "Characters",
      "For fun: play as Korby, Kurvy or Kippy, whose balls fly, curve, bounce and roll in "
-     "their own ways. They look like Kirby. Progress is kept apart from your ordinary save. Replays say "
-     "so, and both sides of a netplay game need the same. Applies from the title screen."},
+     "their own ways. They look like Kirby. Progress is kept apart from your ordinary save, and replays "
+     "say so. In netplay each player brings the character of player 1. Applies from the title screen."},
+    {"netplay-course", kNetplayGroup, COMPOSITE, "Netplay course", NULL},
     {"modern-aim", kControlsGroup, FIELD(modern_aim), "Modern aiming",
      "Point the left stick where the ball should go, seen from the current camera. "
      "Hold L2 or Shift for fine steps. With the mouse: point to aim, left button to "
@@ -564,8 +567,24 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
     return 1;
 }
 
+static bool IsNetplayCourse(const char *package, const char *feature)
+{
+    return Is(package, feature, "netplay-course");
+}
+
+/* Position of the chosen netplay course among the choices, or -1 when it is gone. */
+static int NetplayCourseIndex(const KdcLauncherSettingsState *state, char *label, size_t size)
+{
+    char value[KDC_NETPLAY_COURSE_TEXT];
+    for (int i = 0; KdcNetplayCourseGet(i, value, label, size); ++i)
+        if (!strcmp(value, state->pending.netplay_course)) return i;
+    snprintf(label, size, "No longer there: choose another");
+    return -1;
+}
+
 static int FeatureEnabled(const KdcLauncherSettingsState *state, const struct Feature *feature)
 {
+    if (!strcmp(feature->id, "netplay-course")) return state->pending.netplay_course[0] != '\0';
     if (feature->enabled != COMPOSITE)
         return *Field((KdcSettings *)&state->pending, feature->enabled) != 0;
     if (!strcmp(feature->id, "widescreen")) return state->pending_widescreen;
@@ -611,6 +630,15 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
         if (out->has_error)
             snprintf(out->status, sizeof(out->status), "%s",
                      state->course_path_error[0] ? state->course_path_error : "IPS unavailable or invalid.");
+    } else if (!strcmp(feature->id, "netplay-course")) {
+        snprintf(out->description, sizeof(out->description),
+                 "As the host of an online match, start at once on a course of the solo game, one you made in "
+                 "the hole editor, or one of an IPS pack. Your own course is sent to the other player. "
+                 "A pack is not: both need the same file. Off, the match opens the game's own two-player menus.");
+        out->option_count = 1;
+        if (out->enabled) {
+            out->has_error = NetplayCourseIndex(state, out->status, sizeof(out->status)) < 0;
+        }
     } else if (!strcmp(feature->id, "hd-interface-pack")) {
         snprintf(out->description, sizeof(out->description),
                  "Use an external .pack file for HUD, menu and font art. "
@@ -643,6 +671,11 @@ static int EnableFeature(void *ctx, const char *package, const char *feature, in
             const struct Setting *strength = FindSetting(package, feature, 0, NULL);
             *value = strength && strength->field == found->enabled ? strength->choices[0].number : 1;
         }
+    } else if (!strcmp(found->id, "netplay-course")) {
+        char label[4];
+        if (!enabled) state->pending.netplay_course[0] = '\0';
+        else if (!state->pending.netplay_course[0])
+            (void)KdcNetplayCourseGet(0, state->pending.netplay_course, label, sizeof(label));
     } else if (!strcmp(found->id, "widescreen")) {
         state->pending_widescreen = enabled != 0;
     } else if (!strcmp(found->id, "preset")) {
@@ -663,6 +696,21 @@ static int GetOption(void *ctx, const char *package, const char *feature,
                      int index, RecompLauncherCModOption *out)
 {
     const KdcLauncherSettingsState *state = ctx;
+    if (IsNetplayCourse(package, feature) && index == 0 && out) {
+        *out = (RecompLauncherCModOption){0};
+        snprintf(out->id, sizeof(out->id), "course");
+        snprintf(out->label, sizeof(out->label), "Course");
+        snprintf(out->description, sizeof(out->description), "%s", "Counts when you are the host.");
+        snprintf(out->value, sizeof(out->value), "%.*s", KDC_NETPLAY_COURSE_TEXT - 1,
+                 state->pending.netplay_course);
+        out->type = RECOMP_MOD_OPTION_CHOICE;
+        out->choice_count = KdcNetplayCourseCount();
+        /* A course that is gone stays in the list, or its raw name would be shown. */
+        char label[128];
+        if (!out->value[0]) (void)KdcNetplayCourseGet(0, out->value, label, sizeof(label));
+        else if (NetplayCourseIndex(state, label, sizeof(label)) < 0) ++out->choice_count;
+        return 1;
+    }
     const struct Setting *setting = index < 0 ? NULL : FindSetting(package, feature, index, NULL);
     if (!setting || !out) return 0;
     *out = (RecompLauncherCModOption){0};
@@ -693,7 +741,16 @@ static int GetOption(void *ctx, const char *package, const char *feature,
 static int GetChoice(void *ctx, const char *package, const char *feature,
                      const char *option, int index, RecompLauncherCModChoice *out)
 {
-    (void)ctx;
+    const KdcLauncherSettingsState *state = ctx;
+    if (IsNetplayCourse(package, feature) && option && !strcmp(option, "course") && out) {
+        *out = (RecompLauncherCModChoice){0};
+        _Static_assert(sizeof(out->value) >= KDC_NETPLAY_COURSE_TEXT, "Netplay course value capacity");
+        if (KdcNetplayCourseGet(index, out->value, out->label, sizeof(out->label))) return 1;
+        if (index != KdcNetplayCourseCount()) return 0;
+        snprintf(out->value, sizeof(out->value), "%.*s", KDC_NETPLAY_COURSE_TEXT - 1,
+                 state->pending.netplay_course);
+        return NetplayCourseIndex(state, out->label, sizeof(out->label)) < 0;
+    }
     const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
     if (!setting || !setting->choices || index < 0 || index >= setting->count || !out) return 0;
     *out = (RecompLauncherCModChoice){0};
@@ -706,6 +763,17 @@ static int SetOption(void *ctx, const char *package, const char *feature,
                      const char *option, const char *value)
 {
     KdcLauncherSettingsState *state = ctx;
+    if (IsNetplayCourse(package, feature) && option && !strcmp(option, "course") && value) {
+        static char problem[160];
+        KdcCourseOffer offer;
+        uint8_t *file;
+        const bool ok = *value && KdcNetplayCourseOffer(value, &offer, &file, problem, sizeof(problem));
+        state->last_error = ok ? NULL : problem;
+        if (!ok) return 0;
+        free(file);
+        snprintf(state->pending.netplay_course, sizeof(state->pending.netplay_course), "%s", value);
+        return 1;
+    }
     const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
     if (!setting || !value) return 0;
     if (!setting->choices) {
@@ -937,6 +1005,7 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
         .package_count = Count,
         .package_get = GetPackage,
         .commit = Commit,
+        .commit_netplay = Commit,     /* edits made in the waiting room count */
         .last_error = LastError,
         .feature_count = FeatureCount,
         .feature_get = GetFeature,
@@ -957,6 +1026,7 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
         .expected_rom_hash = rom_sha256,
     };
     state.pending_replays = state.pending.auto_record || state.pending.practice_ghost;
+    KdcNetplayCoursesRefresh();
     state.pending_course_verified = ValidateCoursePackPath(&state, state.pending.course_pack);
 #ifndef __ANDROID__
     InspectHdPack(&state);

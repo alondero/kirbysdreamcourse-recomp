@@ -66,6 +66,7 @@ static bool active;
 static unsigned active_pack_index;
 static unsigned active_course_index;
 static uint32_t load_generation;
+static KdcCoursePack session_pack;
 
 static unsigned ReadWord(const uint8_t *b, size_t off)
 {
@@ -1123,11 +1124,36 @@ void KdcCoursePacksDescribeStatus(char *out, size_t out_size)
     }
 }
 
+static const KdcCoursePack *PackAt(unsigned index)
+{
+    if (index == KDC_PACK_SESSION) return session_pack.courses ? &session_pack : NULL;
+    return index < pack_count ? &packs[index] : NULL;
+}
+
+bool KdcCoursePackLoadSession(const uint8_t *ips, size_t ips_size, char *error_buf, size_t error_size)
+{
+    KdcCoursePack pack;
+    if (!KdcCoursePackReadCourse(ips, ips_size, &pack)) {
+        SetError(error_buf, error_size, "That course could not be read.");
+        return false;
+    }
+    KdcCoursePackUnloadSession();
+    session_pack = pack;
+    sha256_compute(ips, ips_size, session_pack.content_sha256);
+    return true;
+}
+
+void KdcCoursePackUnloadSession(void)
+{
+    if (active && active_pack_index == KDC_PACK_SESSION) KdcCoursePackClearActive();
+    KdcCoursePackRelease(&session_pack);
+}
+
 bool KdcCoursePackSelect(unsigned pack_index, unsigned course_index)
 {
     EnsureBuiltins();
-    if (pack_index >= pack_count || course_index >= packs[pack_index].course_count)
-        return false;
+    const KdcCoursePack *pack = PackAt(pack_index);
+    if (!pack || course_index >= pack->course_count) return false;
     active = true;
     active_pack_index = pack_index;
     active_course_index = course_index;
@@ -1145,18 +1171,19 @@ bool KdcCoursePackHasActive(void) { return active; }
 
 bool KdcCoursePackActiveIsExternal(void)
 {
-    return active && active_pack_index < pack_count && packs[active_pack_index].external;
+    const KdcCoursePack *pack = KdcCoursePackActivePack();
+    return pack && pack->external;
 }
 
 const KdcCoursePack *KdcCoursePackActivePack(void)
 {
-    return (active && active_pack_index < pack_count) ? &packs[active_pack_index] : NULL;
+    return active ? PackAt(active_pack_index) : NULL;
 }
 
 const KdcPackCourse *KdcCoursePackActiveCourse(void)
 {
-    if (!active || active_pack_index >= pack_count) return NULL;
-    const KdcCoursePack *p = &packs[active_pack_index];
+    const KdcCoursePack *p = KdcCoursePackActivePack();
+    if (!p) return NULL;
     return active_course_index < p->course_count ? &p->courses[active_course_index] : NULL;
 }
 

@@ -56,13 +56,7 @@ void KdcRulesPlayback(bool playing, unsigned rules)
 const char *KdcRulesNetplayIdentity(void)
 {
     /* Casual mode only concerns one player, and never applies to netplay. */
-    const KdcSettings *s = KdcSettingsCurrent();
-    const char *rules = s->hold_ability ? "rules=hold-ability" : "rules=original";
-    if (!s->characters) return rules;
-    static char text[80];
-    snprintf(text, sizeof(text), "%s;characters=%s,%s", rules, KdcCharacterId(s->character[0]),
-             KdcCharacterId(s->character[1]));
-    return text;
+    return KdcSettingsCurrent()->hold_ability ? "rules=hold-ability" : "rules=original";
 }
 
 bool KdcRulesKeepAbility(unsigned rules, unsigned held, unsigned current, unsigned offered)
@@ -125,11 +119,11 @@ bool KdcRulesSaveRoot(const char *root)
     return false;
 }
 
-static unsigned Characters(const KdcSettings *s)
+static unsigned Characters(unsigned first, unsigned second)
 {
     const unsigned mask = (1u << KDC_RULE_CHARACTER_BITS) - 1;
-    return KDC_RULE_CHARACTERS | ((unsigned)s->character[0] & mask) << KDC_RULE_CHARACTER_SHIFT |
-           ((unsigned)s->character[1] & mask) << (KDC_RULE_CHARACTER_SHIFT + KDC_RULE_CHARACTER_BITS);
+    return KDC_RULE_CHARACTERS | (first & mask) << KDC_RULE_CHARACTER_SHIFT |
+           (second & mask) << (KDC_RULE_CHARACTER_SHIFT + KDC_RULE_CHARACTER_BITS);
 }
 
 bool KdcRulesCharactersOpen(void)
@@ -140,7 +134,8 @@ bool KdcRulesCharactersOpen(void)
 void KdcRulesTakeCharacters(void)
 {
     if (KdcRulesCharactersOpen())
-        active = (active & ~KDC_RULE_CHARACTER_MASK) | Characters(KdcSettingsCurrent());
+        active = (active & ~KDC_RULE_CHARACTER_MASK) | Characters((unsigned)KdcSettingsCurrent()->character[0],
+                                                                   (unsigned)KdcSettingsCurrent()->character[1]);
 }
 
 /* One player on a hole, or in the last battle. */
@@ -166,7 +161,11 @@ static void Observe(CpuState *cpu, uint32_t pc)
         started = true;
         active &= ~(KDC_RULE_CASUAL | KDC_RULE_CHARACTERS | KDC_RULE_CHARACTER_MASK);
         if (apart & APART_CASUAL) active |= KDC_RULE_CASUAL;
-        if (netplay ? s->characters : (apart & APART_CHARACTERS) != 0) active |= Characters(s);
+        if (!netplay && apart & APART_CHARACTERS)
+            active |= Characters((unsigned)s->character[0], (unsigned)s->character[1]);
+        /* Each player brought a character of their own: netplay_setup.h. */
+        if (netplay && (KdcNetplayCharacter(0) || KdcNetplayCharacter(1)))
+            active |= Characters(KdcNetplayCharacter(0), KdcNetplayCharacter(1));
         if (active & KDC_RULE_CHARACTERS) KdcCharactersUse();
         break;
     }

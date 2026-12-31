@@ -27,6 +27,8 @@ typedef struct {
     void (*chosen)(void);                /* the settings hold the choice now */
 } KdcCast;
 void KdcCharacterSelectOpen(const KdcCast *cast);
+/* Each picture: the screen before a network match opens and closes with the wait for a choice. */
+void KdcCharacterSelectOnline(void);
 
 const char *KdcCharacterName(unsigned character);
 const char *KdcCharacterLine(unsigned character);

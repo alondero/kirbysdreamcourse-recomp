@@ -127,6 +127,7 @@ static const Option kOptions[] = {
     {"play", "record_replays", FIELD(auto_record), kSwitch, 0, DECIDED(0, 1)},
     {"play", "practice_ghost", FIELD(practice_ghost), kSwitch, 0, DECIDED(0, 0)},
     {"play", "extra_courses", FIELD(extra_courses), kSwitch, 0, KEPT},
+    {"play", "netplay_course", FIELD(netplay_course), NULL, 0, KEPT},
     {"sound", "separate_volumes", FIELD(volumes), kSwitch, 0, KEPT},
     {"sound", "music_volume", FIELD(music_volume), kPercent, 100, KEPT},
     {"sound", "effects_volume", FIELD(effects_volume), kPercent, 100, KEPT},

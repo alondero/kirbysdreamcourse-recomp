@@ -250,6 +250,14 @@ Utilities for NAT). If a network blocks a direct path, the game automatically
 relays traffic through the lobby's relay server (TURN, Traversal Using Relays
 around NAT), which adds some latency.
 
+### Courses and characters
+
+The host can start the match on a course of the solo game, on one made in the
+hole editor, or on one of an IPS pack: **Mods → Netplay → Netplay course**, also
+in the waiting room. A course from the editor is sent to the guest; for a pack
+both players need the same file. Each player brings their own character. See
+[netplay courses and characters](docs/netplay.md).
+
 ### On the same network (LAN / Direct IP)
 
 LAN play needs no account and no lobby server.
@@ -280,6 +288,9 @@ Address**. Online Netplay does the same job without router changes.
   run the same game version and be in the same mode (Online or LAN).
 - **The match refuses to start because the builds differ:** update both
   devices to the same release.
+- **The match refuses to start for another reason:** the game says which: a
+  missing pack, a course that isn't finished, or a different choice under
+  **Mods**.
 - **Sign-in fails:** select **Retry**. Android keeps waiting while you approve
   in the browser, as long as you return to the game within a few minutes.
 - **Connection details on desktop:** start the game with the environment

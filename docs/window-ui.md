@@ -20,7 +20,7 @@ device used last.
 
 What is not possible at the moment says why. Changes are saved when the menu closes.
 Gameplay options take effect where they did before, usually at the next title screen or
-hole. During an online match the menu does not stop the game.
+hole. The menu does not open during an online match.
 
 ## Drawing
 
