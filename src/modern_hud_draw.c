@@ -97,7 +97,7 @@ static void Glass(KdcCanvas *c, KdcUiBox b, float u, uint32_t edge, float thick)
     KdcCanvasFrame(c, b.x, b.y, b.w, b.h, r, fmaxf(1, thick * u), edge);
 }
 
-typedef struct { float u, fade; int course, hole, shot, versus; char who[32]; uint32_t color; } HoleContext;
+typedef struct { float u, fade; int course, hole, shot, versus, recording; char who[32]; uint32_t color; } HoleContext;
 
 static void PaintHole(KdcCanvas *c, KdcUiBox b, float unit, const void *context)
 {
@@ -116,6 +116,7 @@ static void PaintHole(KdcCanvas *c, KdcUiBox b, float unit, const void *context)
     KdcUiLabel(c, (KdcUiBox){x + 44 * u, b.y + 7 * u, b.w - 66 * u, 17 * u}, 14 * u, KDC_UI_LEFT, KDC_UI_INK_SOFT, text);
     snprintf(text, sizeof(text), "Shot %d", h->shot);
     KdcUiLabel(c, (KdcUiBox){x + 44 * u, b.y + 23 * u, b.w - 66 * u, 23 * u}, 21 * u, KDC_UI_LEFT, KDC_UI_INK, text);
+    if (h->recording) KdcCanvasRect(c, b.x + b.w - 20 * u, b.y + 11 * u, 9 * u, 9 * u, 4.5f * u, 0xffff5a5au, 0xffe03030u);
     c->fade = 0;
 }
 
@@ -384,6 +385,7 @@ void KdcHudPaint(const KdcUi *ui, const KdcHudSnapshot *hud, const KdcHudStyle *
     h.course = hud->course;
     h.hole = hud->hole;
     h.shot = hud->shot;
+    h.recording = style->recording;
     KdcUiAdd(ui, l.box[KDC_HUD_HOLE], PaintHole, &h, sizeof(h));
     for (int p = 0; p < (hud->versus ? 2 : 1); ++p) {
         CardContext card;

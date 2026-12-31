@@ -9,6 +9,7 @@
 #include "course_orbit.h"
 #include "course_view.h"
 #include "game_effects.h"
+#include "modern_hud.h"
 #include "replay.h"
 #include "replay_format.h"
 
@@ -370,7 +371,7 @@ static void DrawOverlay(Canvas *c, int width, int height)
 {
     (void)width;
     (void)height;
-    if (KdcReplayIsRecording()) {
+    if (KdcReplayIsRecording() && !KdcModernHudActive()) {   /* which has its own light */
         Fill(c, 256 - 56, 4, 52, 11, COL_BAR);
         Fill(c, 256 - 52, 7, 4, 4, COL_RED);
         Text(c, 256 - 44, 5, "REC", COL_RED, 1);

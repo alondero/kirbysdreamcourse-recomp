@@ -74,4 +74,8 @@ class ModernHudTest(RealGame):
         self.assertTrue(any(count for frame, count in seen.items() if frame < 7000))
         self.assertFalse(any(count for frame, count in seen.items() if 7500 <= frame))
         name = 'presented_008290.ppm'
-        self.assertEqual(stock.shot(name), modern.shot(name))
+        # All but the strip at the top, where the medal of the hole may still show.
+        (width, height, first), (*size, second) = stock.shot(name), modern.shot(name)
+        self.assertEqual([width, height], size)
+        strip = height // 10 * width * 3
+        self.assertTrue(first[strip:] == second[strip:], 'the scorecard differs')

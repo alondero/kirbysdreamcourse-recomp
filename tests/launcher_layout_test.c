@@ -24,6 +24,11 @@ bool KdcGameAudioInspect(const char *path, char *status, size_t size)
     return *path != 0;
 }
 
+bool KdcGameModelsInspect(const char *path, char *status, size_t size)
+{
+    return KdcGameAudioInspect(path, status, size);
+}
+
 static const char package_id[] = "kdc.presentation";
 static const char display[] = "Display and camera";
 static const char gameplay[] = "Gameplay";
@@ -43,6 +48,7 @@ static const struct { const char *id, *group; } expected[] = {
     {"sky", "Course look"},
     {"particles", "Course look"},
     {"ball-trail", "Course look"},
+    {"props-3d", "Course look"},
     {"smooth-edges", "Course look"},
     {"player-colors", "Players"},
     {"characters", "Players"},
@@ -62,6 +68,7 @@ static const struct { const char *id, *group; } expected[] = {
     {"extra-courses", gameplay},
 #ifndef __ANDROID__
     {"hd-interface-pack", your_files},
+    {"model-pack", your_files},
 #endif
     {"replays", gameplay},
     {"regional-scenes", your_files},

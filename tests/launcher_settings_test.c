@@ -44,6 +44,11 @@ bool KdcGameAudioInspect(const char *path, char *status, size_t size)
     return *path != 0;
 }
 
+bool KdcGameModelsInspect(const char *path, char *status, size_t size)
+{
+    return KdcGameAudioInspect(path, status, size);
+}
+
 static bool FindFeature(const RecompLauncherCModProvider *provider, const char *id,
                         RecompLauncherCModFeature *feature)
 {

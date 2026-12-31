@@ -1,0 +1,88 @@
+# Solid shapes and your own 3D models
+
+`props_3d` (**Solid shapes** in the launcher's group **Course look**) draws some things on the
+course as real shapes instead of flat pictures. It needs what the
+[diorama options](diorama.md) need, and the renderer `hw` ([hd-performance.md](hd-performance.md));
+the CPU renderer and the one for double precision keep the pictures. The classic preset has it
+off, the modern one on. It reads copies of the game's memory and writes nothing to it, so saves,
+replays and netplay stay as they are.
+
+| Thing | Shape |
+| --- | --- |
+| Ball | A smooth sphere with feet, arms and a face |
+| Star of a defeated foe | A star that turns as fast as the game's and floats a little |
+| Cup | A ring around a real hole, into which the ball goes down |
+| Bumpers | Rounded rails along the painted ones |
+| Warps | Rings of light that rise |
+
+Everything is made by arithmetic in `src/course_3d_props.c`. Colours come from the live palettes,
+so [the players' colours](players.md) and the game's colour cycles show on the shapes.
+
+## The ball
+
+- **Pose.** The picture in video memory is compared with those in the ROM: standing, rolling, in
+  water, near the cup. While a stroke is prepared the game draws smaller and smaller balls itself;
+  a round picture without ink counts as a ball of its size. Every other picture is a
+  transformation. The shape then fades out within 8 frames and the game's own picture stays.
+- **Rolling.** The ball turns by the distance it went, divided by its radius, about the axis
+  across its way. It goes on turning in flight.
+- **Squash.** A sudden change of speed presses it flat along the blow, and a stroke from rest
+  draws it out. A damped spring brings it back. Its volume stays the same, and at rest it is
+  exactly round.
+- **Face.** The eyes and the mouth are found in the game's own front picture and redrawn as smooth
+  shapes on the sphere. Before a shot the ball looks where the shot will go; it blinks and breathes.
+- **Hidden.** Behind a wall the ball shows as a clear outline.
+
+## Your own models
+
+No model comes with this project. A pack is a folder of your own files and one `manifest.json`:
+
+```json
+{
+  "format": 1,
+  "name": "My models",
+  "models": {
+    "ball:0": {"file": "round.glb", "scale": 0.4},
+    "foe:12": "foes/twelve.glb",
+    "star": {"file": "star.glb", "scale": 0.5, "turn": 90}
+  }
+}
+```
+
+Put the folder into `models/` beside the game, or choose its `manifest.json` in the launcher
+(**Your own 3D models**; `model_pack_enabled`, `model_pack`). Without a choice, the first pack of
+the folder by name is used. `KDC_MODEL_PACK=folder` uses a pack whatever these two settings are.
+
+| Key | Thing |
+| --- | --- |
+| `ball:0`, `ball:1` | The ball of player one, of player two |
+| `foe:0` to `foe:23` | A foe by its [kind](course-foes.md). Which enemy has which number is not listed yet |
+| `task:0` to `task:127` | Any other [actor](course-actors.md) by its task type |
+| `star` | The star of a defeated foe |
+
+`scale` is the size of one unit of the file in cells (1 without it) and `turn` an angle in degrees.
+A file has y up. A ball looks along z. The origin of a ball is its middle, that of a foe or actor its foot.
+
+A model is a binary glTF 2 file (`.glb`) with triangles, vertex colours and base colours, and
+perhaps one animation of places, turns and scales, which repeats. Textures, skins and morphs are
+not drawn. What a pack leaves out, or a file that is refused, looks as without the pack.
+
+Packs are untrusted files. `src/model_pack.c` checks every number before it uses it, and refuses
+
+- names that are absolute, go up, or lead out of the folder through a link;
+- files over 16 MiB, packs over 96 MiB or 64 models;
+- more than 196608 corners, 128 nodes or 65536 animation numbers in a file;
+- data outside the file itself, required extensions, sparse data and node matrices.
+
+## Files
+
+| File | What it holds |
+| --- | --- |
+| `src/course_3d_props.c` | Motion of a ball, the shapes, the face |
+| `src/course_props.c` | Which sprites and floors become shapes |
+| `src/model_pack.c` | Manifest and `.glb` files |
+| `src/game_models.c` | Which pack is in use |
+| `src/course_orbit_hw.c` | Drawing them |
+
+`tests/test_course_3d_props.py` measures the motion, reads made-up, broken and hostile packs, and
+draws a ball, a cup and a glow. It needs no ROM; the pictures need OpenGL.

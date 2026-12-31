@@ -5,6 +5,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 
 typedef enum { J_NULL, J_FALSE, J_TRUE, J_NUMBER, J_STRING, J_ARRAY, J_OBJECT } KdcJsonKind;
 typedef struct KdcJson {
@@ -23,5 +24,11 @@ long KdcJsonIndex(const KdcJson *object, const char *key, long most, long missin
 
 /* Whether `path` exists and leads into `folder` once every link is followed. */
 bool KdcPathInside(const char *folder, const char *path);
+
+enum { KDC_PACK_PATH_MAX = 1024, KDC_PACK_NAME_MAX = 240 };
+/* The first folder in `folder`, by name, that holds a file `manifest`. */
+bool KdcPackFind(const char *folder, const char *manifest, char *path, size_t size);
+/* fopen for reading; `path` is UTF-8 on every system. */
+FILE *KdcOpenFile(const char *path);
 
 #endif

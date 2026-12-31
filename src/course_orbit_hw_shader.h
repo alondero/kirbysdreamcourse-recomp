@@ -377,6 +377,111 @@ static const char kHwBodyFragment[] = KDC_GLSL(
     }
 );
 
+/* Solid shapes: course_3d_props.h. */
+static const char kHwPropVertex[] = KDC_GLSL(
+    layout(location = 0) in vec3 position;
+    layout(location = 1) in vec3 normal;
+    layout(location = 2) in vec4 paint;          /* a brightness and a place in `colors`, or a colour */
+    uniform mat4 place;
+    uniform mat3 turn;
+    out vec3 own;                                /* on the shape itself */
+    out vec3 facing;
+    out vec3 world;
+    out vec3 bright;
+    flat out int slot;
+    void main() {
+        vec4 at = place * vec4(position, 1.0);
+        gl_Position = project(at.xyz);
+        own = position;
+        facing = turn * normal;
+        world = at.xyz * vec3(45.254834, 45.254834, 18.475209);
+        bright = paint.rgb;
+        slot = paint.a > 0.9 ? 8 : int(paint.a * 255.0 + 0.5);
+    }
+);
+
+static const char kHwPropFragment[] = KDC_GLSL(
+    in vec3 own;
+    in vec3 facing;
+    in vec3 world;
+    in vec3 bright;
+    flat in int slot;
+    uniform mat3 turn;
+    uniform vec3 colors[8];
+    uniform vec4 eye;                            /* its place, or with w = 0 the way to it */
+    uniform vec3 lamp, lampColor, above, below;
+    uniform float opacity, glow, gloss, reaches;
+    uniform int kind, round_, ramp, face, cue;
+    uniform sampler2D faceTex;
+    layout(location = 0) out vec4 color;
+    /* Above 1 it nears white and never clips. */
+    vec3 lift(vec3 base, vec3 light) {
+        vec3 lit = base * min(light, vec3(1.0));
+        return lit + (1.0 - lit) * lit * max(light - 1.0, vec3(0.0)) * 1.4;
+    }
+    void main() {
+        vec3 base = slot == 8 ? bright : colors[slot] * bright;
+        if (kind == 1) {                         /* a glow, or with glow = 0 a shade */
+            float strength = bright.r * opacity;
+            color = vec4(colors[slot] * strength, strength * (1.0 - glow));
+            return;
+        }
+        vec3 n = normalize(round_ != 0 ? turn * own : facing);
+        vec3 view = normalize(eye.xyz - world * eye.w);
+        float toward = dot(n, view);
+        if (kind == 2) {                         /* inside the cup, only what faces the viewer */
+            if (toward < 0.0) discard;
+            float catches = max(0.0, dot(n, lamp)) * 0.5 * reaches;
+            color = vec4(lift(base, vec3(0.75) + lampColor * catches), 1.0);
+            return;
+        }
+        toward = max(toward, 0.0);
+        if (opacity < 1.0 && cue == 0 && dot(n, view) < 0.0) discard;
+
+        /* Light that wraps around, with the picture's own darker shades where it fades. */
+        float sunny = dot(n, lamp);
+        float wrapped = smoothstep(-0.55, 0.95, sunny) * mix(0.45, 1.0, reaches);
+        vec3 shaded = slot == 0 && ramp != 0 ? colors[1] : base * vec3(0.66, 0.60, 0.74);
+        vec3 deep = slot == 0 && ramp != 0 ? colors[2] : base * vec3(0.40, 0.34, 0.50);
+        vec3 body = mix(shaded, base, smoothstep(0.18, 0.72, wrapped));
+        body = mix(mix(shaded, deep, 0.55), body, smoothstep(0.0, 0.34, wrapped));
+        vec3 sky = mix(below, above, 0.5 + 0.5 * n.z);
+        vec3 light = mix(vec3(0.80), vec3(1.0), sky) + lampColor * max(0.0, sunny) * 0.55 * reaches;
+        /* Close to the ground less light arrives, and some of its colour comes back. */
+        light *= mix(0.80, 1.0, smoothstep(-0.95, 0.1, n.z));
+
+        float ink = 0.0;
+        float shine = 0.0;
+        if (face != 0 && own.y > 0.0) {
+            /* Around the front of the ball, not straight through it. */
+            float out_ = length(own.xz);
+            float bend = out_ > 0.001 ? asin(min(out_, 1.0)) / out_ : 1.0;
+            vec4 drawn = texture(faceTex, vec2(0.5, 0.5) + vec2(0.5, -0.5) * own.xz * bend);
+            float near_ = smoothstep(0.0, 0.25, own.y);
+            ink = (face == 2 ? drawn.a : drawn.r) * near_;
+            shine = face == 2 ? 0.0 : drawn.b * near_;
+            body = mix(body, mix(colors[2], colors[1], 0.35), drawn.g * near_ * 0.62);
+        }
+        vec3 lit = lift(body, light);
+        vec3 glint = normalize(lamp + view);
+        float spot = pow(max(0.0, dot(n, glint)), 46.0) * 0.55 + pow(max(0.0, dot(n, glint)), 9.0) * 0.16;
+        lit += (1.0 - lit) * spot * gloss * mix(0.25, 1.0, reaches);
+        float edge = pow(1.0 - toward, 3.2);
+        lit += (1.0 - lit) * edge * mix(0.22, 0.62, smoothstep(-0.4, 0.8, n.z)) * mix(vec3(1.0), above, 0.35) *
+               (0.45 + 0.55 * gloss);
+        lit = mix(lit, colors[5] + edge * 0.18, ink);
+        lit = mix(lit, vec3(0.98), shine);
+        lit += base * glow;
+        color = vec4(clamp(lit, 0.0, 1.0), opacity);
+        if (cue != 0) {
+            /* Behind something: a clear shape with a bright edge. */
+            if (dot(n, view) < 0.0) discard;
+            float line = smoothstep(0.35, 0.95, 1.0 - toward);
+            color = vec4(mix(base, vec3(1.0), 0.35 + 0.5 * line) * (1.0 - 0.9 * ink), (0.30 + 0.60 * line) * opacity);
+        }
+    }
+);
+
 static const char kHwScreenFragment[] = KDC_GLSL(
     layout(location = 0) out vec4 color;
     layout(location = 1) out float outDepth;

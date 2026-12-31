@@ -334,6 +334,106 @@ static void Actor(void)
     CHECK(fabs(At(picture, 5.0, 13, 1) - At(other, 5.0, 13, 1)) < 1);
 }
 
+static KdcProp Ball(double x, double y, double z)
+{
+    KdcShapeRange ranges[KDC_SHAPES];
+    unsigned count;
+    KdcShapeVertices(ranges, &count);
+    const double axes[9] = {18, 0, 0, 0, 18, 0, 0, 0, 18}, at[3] = {x, y, z};
+    KdcProp p = {.first = ranges[KDC_SHAPE_SPHERE].first, .count = ranges[KDC_SHAPE_SPHERE].count, .opacity = 1,
+                 .gloss = 0.5f, .reaches = 1, .round = true, .ramp = true, .colors = {0xff80c0, 0xd04080, 0x902050}};
+    KdcPropPlace(&p, axes, at);
+    return p;
+}
+
+/* docs/models.md: round shapes, what hides them, the way through the cup, and a glow. */
+static void Solids(void)
+{
+    KdcShapeRange ranges[KDC_SHAPES];
+    unsigned count;
+    const KdcPropVertex *shapes = KdcShapeVertices(ranges, &count);
+    View(0, 25 * KDC_CAMERA_PI / 180);
+    Course();
+    Prepare(KDC_LIGHT_RICH, false);
+    Compose(other);
+    KdcProp item = Ball(6, 13, 2.2);
+    KdcProps props = {.items = &item, .count = 1};
+    props.sources[KDC_PROP_SHAPES].vertices = shapes;
+    props.sources[KDC_PROP_SHAPES].count = count;
+    scene.props = &props;
+    Compose(picture);
+    /* Across the ball: light on the side of the sun, dark on the other, and smooth between. */
+    const KdcCameraPoint p = KdcCameraProject(&camera, 6, 13, 2.2, WIDTH, HEIGHT);
+    const double radius = 18 * KdcCameraScaleAt(&camera, p.depth, HEIGHT) * 0.98;
+    unsigned inside = 0, shades = 0, outside = 0;
+    double steepest = 0;
+    static bool seen[256];
+    for (int y = 0; y < HEIGHT; ++y)
+        for (int x = 0; x < WIDTH; ++x) {
+            const double away = hypot(x - p.x, y - p.y);
+            const bool changed = picture[y][x] != other[y][x];
+            if (away > radius * 1.1 + 2) { outside += changed; continue; }
+            if (away > radius * 0.9) continue;
+            inside += changed;
+            const unsigned luma = (unsigned)Luma(picture[y][x]);
+            if (!seen[luma]) { seen[luma] = true; ++shades; }
+            if (away < radius * 0.7) steepest = fmax(steepest, fabs(Luma(picture[y][x]) - Luma(picture[y][x + 1])));
+        }
+    fprintf(stderr, "ball: %u pixels of radius %.1f, %u shades, steepest %.1f, elsewhere %u\n", inside, radius, shades, steepest, outside);
+    CHECK(!outside && inside > 0.95 * KDC_CAMERA_PI * pow(radius * 0.9, 2) && shades > 40 && steepest < 12);
+
+    /* Behind the block: hidden, but with a cue it still shows, faintly. */
+    item = Ball(10, 11.7, 1.6);
+    Compose(picture);
+    const KdcCameraPoint behind = KdcCameraProject(&camera, 10, 11.7, 1.6, WIDTH, HEIGHT);
+    item = Ball(10, 8.3, 1.6);
+    Compose(picture);
+    const KdcCameraPoint before = KdcCameraProject(&camera, 10, 8.3, 1.6, WIDTH, HEIGHT);
+    const bool first_hidden = picture[(int)before.y][(int)before.x] == other[(int)before.y][(int)before.x];
+    item = first_hidden ? Ball(10, 8.3, 1.6) : Ball(10, 11.7, 1.6);
+    const KdcCameraPoint spot = first_hidden ? before : behind;
+    Compose(picture);
+    const uint32_t plain = other[(int)spot.y][(int)spot.x], hidden = picture[(int)spot.y][(int)spot.x];
+    item.cue = true;
+    Compose(picture);
+    const uint32_t cue = picture[(int)spot.y][(int)spot.x];
+    fprintf(stderr, "behind the block: ground %06x, hidden %06x, with a cue %06x\n", plain & 0xffffff, hidden & 0xffffff, cue & 0xffffff);
+    CHECK(hidden == plain && cue != plain && ((cue >> 16) & 255) > ((plain >> 16) & 255) + 20);
+
+    /* A cup: its floor shows below the ground, nothing past its mouth, and a ball goes down in it. */
+    KdcProp cup[2] = {{.kind = KDC_PROP_WELL, .first = ranges[KDC_SHAPE_CUP_WELL].first,
+                       .count = ranges[KDC_SHAPE_CUP_WELL].count, .opacity = 1, .colors = {0x4060ff}, .reaches = 1}, Ball(6, 13, 0.2)};
+    const double wide[9] = {24, 0, 0, 0, 24, 0, 0, 0, 24}, at[3] = {6, 13, 1.05};
+    KdcPropPlace(&cup[0], wide, at);
+    props.items = cup;
+    View(0, 25 * KDC_CAMERA_PI / 180);
+    KdcCameraSetPitch(&camera, 1.2);
+    Prepare(KDC_LIGHT_RICH, false);
+    Compose(other);
+    scene.props = &props;
+    Compose(picture);
+    const double floor_ = At(picture, 6, 13, 1.05), ground = At(other, 6, 13, 1.05);
+    fprintf(stderr, "cup: ground %.1f, down in it %.1f\n", ground, floor_);
+    CHECK(floor_ < ground * 0.75 && fabs(At(picture, 6, 13.8, 1) - At(other, 6, 13.8, 1)) < 0.5);
+    props.count = 2;
+    Compose(picture);
+    CHECK(At(picture, 6, 13, 0.2 + 18 / 18.475) > floor_ + 20);         /* its top, under the ground's height */
+
+    /* A glow adds light, and with nothing to draw the picture is as before. */
+    KdcProp ring = {.kind = KDC_PROP_GLOW, .first = ranges[KDC_SHAPE_SHADOW].first, .count = ranges[KDC_SHAPE_SHADOW].count,
+                    .opacity = 0.5f, .glow = 1, .colors = {0x8080ff}};
+    const double above[3] = {6, 13, 1.1};
+    KdcPropPlace(&ring, wide, above);
+    props.items = &ring;
+    props.count = 1;
+    Compose(picture);
+    CHECK(At(picture, 6, 13, 1.1) > ground + 20);
+    props.count = 0;
+    Compose(picture);
+    CHECK(!memcmp(picture, other, sizeof(picture)));
+    fputs("solids ok\n", stderr);
+}
+
 static void Sky(void)
 {
     static const uint8_t blue[256 * 256] = {0};
@@ -542,6 +642,7 @@ int main(int argc, char **argv)
     Light(30 * KDC_CAMERA_PI / 180);
     Water();
     Actor();
+    if (renderer == &renderers[1]) Solids();
     Sky();
     Particles();
     Depth();

@@ -63,6 +63,7 @@ void KdcHudArrange(const KdcHudSnapshot *hud, const KdcUi *ui, int scale_percent
 
 typedef struct {
     bool numbers;                      /* the power as a number too */
+    bool recording;                    /* a red light at the hole */
     int scale;                         /* percent */
     const char *name[2];
     uint32_t color[2];                 /* 0xRRGGBB */
@@ -84,6 +85,7 @@ bool KdcModernHudFrame(const struct Ppu *ppu, const uint8_t *ram);
 void KdcModernHudDraw(const KdcUi *ui);
 void KdcModernHudHide(bool hide);      /* photo mode, flyover; it fades back in */
 void KdcModernHudReset(void);
+bool KdcModernHudActive(void);         /* it has the stage, shown or hidden for a while */
 /* How many parts the last KdcModernHudDraw showed, for tests. */
 int KdcModernHudWidgets(void);
 

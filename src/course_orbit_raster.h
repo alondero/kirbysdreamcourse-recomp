@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "course_3d_props.h"
 #include "course_effects.h"
 #include "course_trajectory.h"
 
@@ -179,6 +180,7 @@ typedef struct KdcOrbitGpuScene {
     double yaw, pitch, target_x, target_y, seconds;
     const KdcParticleInstance *particles;
     unsigned particle_count;
+    const KdcProps *props;           /* solid shapes; only a renderer with `projects` draws them */
     bool want_depth;                 /* bodies and the interface write the depth texture as well */
 } KdcOrbitGpuScene;
 

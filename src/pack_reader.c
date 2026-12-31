@@ -5,6 +5,7 @@
 #include "pack_reader.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,6 +13,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <wchar.h>
+#else
+#include <dirent.h>
 #endif
 
 enum { JSON_DEPTH = 16 };
@@ -238,4 +241,64 @@ bool KdcPathInside(const char *folder, const char *path)
     free(outer);
     free(inner);
     return inside;
+}
+
+/* ---- Files --------------------------------------------------------------------------- */
+
+FILE *KdcOpenFile(const char *path)
+{
+#ifdef _WIN32
+    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof(*wide)) : NULL;
+    FILE *file = wide && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, size) ?
+        _wfopen(wide, L"rb") : NULL;
+    free(wide);
+    return file;
+#else
+    return fopen(path, "rb");
+#endif
+}
+
+/* Keeps the name that sorts first. */
+static void Consider(const char *folder, const char *manifest, const char *name, char *path, size_t size, char *best)
+{
+    if (name[0] == '.' || strlen(name) >= KDC_PACK_NAME_MAX || (best[0] && strcmp(name, best) >= 0)) return;
+    char file[KDC_PACK_PATH_MAX + KDC_PACK_NAME_MAX + 32];
+    snprintf(file, sizeof(file), "%s/%s/%s", folder, name, manifest);
+    FILE *source = KdcOpenFile(file);
+    if (!source) return;
+    fclose(source);
+    file[strlen(file) - strlen(manifest) - 1] = '\0';
+    if (strlen(file) >= size) return;
+    strcpy(path, file);
+    strcpy(best, name);
+}
+
+bool KdcPackFind(const char *folder, const char *manifest, char *path, size_t size)
+{
+    char best[KDC_PACK_NAME_MAX] = "";
+    if (strlen(folder) >= KDC_PACK_PATH_MAX) return false;
+#ifdef _WIN32
+    char pattern[KDC_PACK_PATH_MAX + 2];
+    wchar_t wide[KDC_PACK_PATH_MAX + 2];
+    snprintf(pattern, sizeof(pattern), "%s/*", folder);
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, pattern, -1, wide, KDC_PACK_PATH_MAX + 2)) return false;
+    WIN32_FIND_DATAW found;
+    HANDLE search = FindFirstFileW(wide, &found);
+    if (search == INVALID_HANDLE_VALUE) return false;
+    do {
+        char name[KDC_PACK_NAME_MAX];
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            WideCharToMultiByte(CP_UTF8, 0, found.cFileName, -1, name, sizeof(name), NULL, NULL))
+            Consider(folder, manifest, name, path, size, best);
+    } while (FindNextFileW(search, &found));
+    FindClose(search);
+#else
+    DIR *directory = opendir(folder);
+    if (!directory) return false;
+    for (struct dirent *entry; (entry = readdir(directory)) != NULL;)
+        Consider(folder, manifest, entry->d_name, path, size, best);
+    closedir(directory);
+#endif
+    return best[0] != '\0';
 }

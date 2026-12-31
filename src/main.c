@@ -42,6 +42,7 @@
 #include "course_camera_host.h"
 #include "game_audio.h"
 #include "game_effects.h"
+#include "game_models.h"
 #include "game_haptics.h"
 #include "course_orbit.h"
 #include "host_clock.h"
@@ -736,6 +737,9 @@ int main(int argc, char **argv)
         char music_dir[1024];
         if (snesrecomp_exe_dir_path("soundtracks", music_dir, sizeof(music_dir)))
             KdcGameAudioSetFolder(music_dir);
+        char models_dir[1024];
+        if (snesrecomp_exe_dir_path("models", models_dir, sizeof(models_dir)))
+            KdcGameModelsSetFolder(models_dir);
     }
 #endif
 #if defined(__linux__) && !defined(__ANDROID__)

@@ -133,6 +133,7 @@ static void Show(const KdcUi *ui)
     KdcHudStyle style;
     memset(&style, 0, sizeof(style));
     style.numbers = settings->hud_numbers != 0;
+    style.recording = KdcReplayIsRecording();
     style.scale = settings->hud_scale;
     for (int p = 0; p < 2; ++p) {
         Name(p, seen.versus, name[p], sizeof(name[p]));
@@ -180,5 +181,7 @@ void KdcModernHudDraw(const KdcUi *ui)
     Show(ui);
     Log();
 }
+
+bool KdcModernHudActive(void) { return now.active; }
 
 int KdcModernHudWidgets(void) { return widgets; }

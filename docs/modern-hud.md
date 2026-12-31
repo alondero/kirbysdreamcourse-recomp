@@ -53,6 +53,8 @@ and the display's safe area, and makes everything smaller until no part overlaps
 another and all together cover less than 18 percent of the picture. The meter moves
 above the cards where there is no room between them, as on a phone held upright.
 
+A red light beside the number of the hole shows that a [replay](replays.md) is being recorded.
+
 ## Code and tests
 
 `src/modern_hud_state.c` reads work RAM, `src/modern_hud_draw.c` lays out and paints,

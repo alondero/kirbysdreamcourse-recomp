@@ -43,7 +43,7 @@ static uint32_t AbilityColor(unsigned ability, uint32_t own, double phase)
     }
 }
 
-unsigned KdcTrailsDraw(int style, double alpha, double frame, const KdcCourseCamera *camera, int width,
+unsigned KdcTrailsDraw(int style, double clear, double alpha, double frame, const KdcCourseCamera *camera, int width,
                        int height, int scale, struct KdcTrajectorySegment *out, unsigned capacity)
 {
     if (style == KDC_TRAIL_OFF || !(camera->zoom > 0)) return 0;
@@ -67,7 +67,11 @@ unsigned KdcTrailsDraw(int style, double alpha, double frame, const KdcCourseCam
                 .color = (color & 0xffffffu) | (uint32_t)(255 * strength * (1 - old) * (1.15 - old) / 1.15) << 24,
             };
         }
-        count += KdcTrajectoryTrail(way, points, half, style == KDC_TRAIL_SUBTLE ? 0 : 0.5,
+        /* The ball itself is no place for a ribbon. */
+        unsigned first = 0;
+        while (first < points && hypot(hypot(way[first].x - way[0].x, way[first].y - way[0].y) * KDC_CELL_LENGTH,
+                                       (way[first].z - way[0].z) * KDC_STEP_LENGTH) < clear) ++first;
+        count += KdcTrajectoryTrail(way + first, points - first, half, style == KDC_TRAIL_SUBTLE ? 0 : 0.5,
                                     style == KDC_TRAIL_SUBTLE ? 0.4 : 1, camera, width, height, scale,
                                     out + count, capacity - count);
     }

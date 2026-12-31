@@ -1,0 +1,241 @@
+/* The motion, the shapes and the pictures of src/course_3d_props.c, without a GPU or a ROM. */
+#include "course_3d_props.h"
+#include "course_effects.h"
+#include "decomp_scene_memory.h"
+
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const KdcBallLook kRolls = {KDC_POSE_ROLLS, false, 0, 1}, kStands = {KDC_POSE_STANDS, false, 0, 1};
+
+static double Unit(const KdcBallMotion *b)
+{
+    return fabs(sqrt(b->turn[0] * b->turn[0] + b->turn[1] * b->turn[1] + b->turn[2] * b->turn[2] + b->turn[3] * b->turn[3]) - 1);
+}
+
+/* The angle between two attitudes. */
+static double Angle(const double a[4], const double b[4])
+{
+    return 2 * acos(fmin(1, fabs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3])));
+}
+
+static double Volume(const double m[9])
+{
+    return m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+}
+
+/* How long the shape is along a direction of the course. */
+static double Along(const KdcBallMotion *b, double x, double y, double z)
+{
+    double m[9], sum = 0;
+    KdcBallMatrix(b, false, m);
+    for (unsigned k = 0; k < 3; ++k) sum += pow(x * m[k] + y * m[3 + k] + z * m[6 + k], 2);
+    return sqrt(sum);
+}
+
+static void Rolling(void)
+{
+    KdcBallMotion ball = {0}, last;
+    double at[3] = {100, 100, 18};
+    KdcBallStep(&ball, at, &kRolls, 0.7);
+    unsigned steps = 0;
+    for (unsigned i = 0; i < 20000; ++i) {
+        const double way[2] = {3 * cos(i * 0.013), 3 * sin(i * 0.0071)};
+        last = ball;
+        at[0] += way[0];
+        at[1] += way[1];
+        KdcBallStep(&ball, at, &kRolls, 0.7);
+        assert(Unit(&ball) < 1e-6);
+        assert(fabs(Angle(last.turn, ball.turn) - hypot(way[0], way[1]) / KDC_BALL_RADIUS) < 1e-6);
+        ++steps;
+    }
+    /* The top of a ball that rolls towards +x goes towards +x. */
+    memset(&ball, 0, sizeof(ball));
+    double from[3] = {0, 0, 0}, to[3] = {1, 0, 0}, before[9], after[9];
+    KdcBallStep(&ball, from, &kRolls, 0);
+    KdcBallMatrix(&ball, true, before);
+    KdcBallStep(&ball, to, &kRolls, 0);
+    KdcBallMatrix(&ball, true, after);
+    assert(after[2] > before[2] + 0.05);       /* its own z, up at first */
+    /* In flight it goes on turning, and between two frames it is between them. */
+    last = ball;
+    double up[3] = {2, 0.5, 6};
+    KdcBallStep(&ball, up, &kRolls, 0);
+    assert(Angle(last.turn, ball.turn) > 0.1);
+    KdcBallMotion half;
+    KdcBallBlend(&last, &ball, 0.5, &half);
+    assert(Unit(&half) < 1e-6 && fabs(Angle(last.turn, half.turn) - Angle(last.turn, ball.turn) / 2) < 1e-6);
+    KdcBallBlend(&last, &ball, 1, &half);
+    assert(!memcmp(&half, &ball, sizeof(ball)));
+    printf("rolled %u frames\n", steps);
+}
+
+static void Squash(void)
+{
+    KdcBallMotion ball = {0};
+    double at[3] = {0, 0, 200}, fall = 0, flattest = 1;
+    KdcBallStep(&ball, at, &kRolls, 0);
+    while (at[2] > 0) {
+        fall += 0.3;
+        at[2] = fmax(0, at[2] - fall);
+        KdcBallStep(&ball, at, &kRolls, 0);
+    }
+    unsigned frames = 0;
+    for (; frames < 90; ++frames) {
+        double m[9];
+        KdcBallMatrix(&ball, false, m);
+        assert(fabs(Volume(m) - 1) < 1e-9);
+        flattest = fmin(flattest, Along(&ball, 0, 0, 1));
+        KdcBallStep(&ball, at, &kRolls, 0);
+    }
+    printf("landed: flattest %.3f\n", flattest);
+    assert(flattest < 0.85 && flattest > 0.5);
+    /* At rest it is exactly round. */
+    assert(ball.squash == 0 && Along(&ball, 0, 0, 1) - 1 < 1e-12 && fabs(Along(&ball, 1, 0, 0) - 1) < 1e-12);
+
+    /* A wall across x: flat along x, wide across it. */
+    for (unsigned i = 0; i < 80; ++i) { at[0] += 4; KdcBallStep(&ball, at, &kRolls, 0); }
+    assert(ball.squash == 0);
+    at[0] -= 4;
+    KdcBallStep(&ball, at, &kRolls, 0);
+    assert(Along(&ball, 1, 0, 0) < 0.97 && Along(&ball, 0, 1, 0) > 1.01 && fabs(Along(&ball, 0, 1, 0) - Along(&ball, 0, 0, 1)) < 1e-9);
+
+    /* Struck from rest it is drawn out along its way. */
+    memset(&ball, 0, sizeof(ball));
+    memset(at, 0, sizeof(at));
+    KdcBallStep(&ball, at, &kRolls, 0);
+    KdcBallStep(&ball, at, &kRolls, 0);
+    at[1] += 5;
+    KdcBallStep(&ball, at, &kRolls, 0);
+    assert(Along(&ball, 0, 1, 0) > 1.03);
+    /* No blow leaves the limits, and a slope is no blow. */
+    for (unsigned i = 0; i < 400; ++i) {
+        at[0] += i & 1 ? 50 : -50;
+        KdcBallStep(&ball, at, &kRolls, 0);
+        assert(ball.squash >= -0.42 && ball.squash <= 0.32 && Unit(&ball) < 1e-6);
+    }
+    memset(&ball, 0, sizeof(ball));
+    for (unsigned i = 0; i < 100; ++i) {
+        at[0] = 0.04 * i * i / 2;
+        KdcBallStep(&ball, at, &kRolls, 0);
+        assert(ball.squash == 0);
+    }
+}
+
+static void Standing(void)
+{
+    KdcBallMotion ball = {0};
+    double at[3] = {0, 0, 0}, m[9];
+    KdcBallStep(&ball, at, &kRolls, 0);
+    for (unsigned i = 0; i < 37; ++i) { at[0] += 2; at[1] += 1; KdcBallStep(&ball, at, &kRolls, 0); }
+    const double heading = 1.1;
+    for (unsigned i = 0; i < 90; ++i) KdcBallStep(&ball, at, &kStands, heading);
+    KdcBallMatrix(&ball, false, m);
+    assert(fabs(m[8] - 1) < 1e-3 && fabs(m[1] - cos(heading)) < 1e-3 && fabs(m[4] - sin(heading)) < 1e-3);
+    assert(ball.legs > 0.99 && ball.solid == 1);
+    /* A transformation fades in, and a ball that is put elsewhere does not roll there. */
+    const KdcBallLook other = {.size = 1};
+    KdcBallStep(&ball, at, &other, 0);
+    assert(ball.solid < 1 && ball.solid > 0.5);
+    for (unsigned i = 0; i < 8; ++i) KdcBallStep(&ball, at, &other, 0);
+    assert(ball.solid == 0);
+    at[0] += 500;
+    KdcBallStep(&ball, at, &kRolls, 0);
+    assert(ball.solid == 1 && ball.squash == 0 && ball.speed[0] == 0);
+}
+
+static void Shapes(void)
+{
+    KdcShapeRange ranges[KDC_SHAPES];
+    unsigned count, total = 0;
+    const KdcPropVertex *v = KdcShapeVertices(ranges, &count);
+    for (unsigned i = 0; i < KDC_SHAPES; ++i) {
+        assert(ranges[i].first == total && ranges[i].count && ranges[i].count % 3 == 0);
+        total += ranges[i].count;
+    }
+    assert(total == count);
+    for (unsigned i = 0; i < count; ++i) {
+        const double n = sqrt(v[i].normal[0] * v[i].normal[0] + v[i].normal[1] * v[i].normal[1] + v[i].normal[2] * v[i].normal[2]);
+        assert(isfinite(v[i].x) && fabs(n - 127) < 2 && fabsf(v[i].x) < 2.5f && fabsf(v[i].y) < 2.5f && fabsf(v[i].z) < 2.5f);
+    }
+    const KdcShapeRange ball = ranges[KDC_SHAPE_SPHERE];
+    for (unsigned i = ball.first; i < ball.first + ball.count; ++i)
+        assert(fabs(v[i].x * v[i].x + v[i].y * v[i].y + v[i].z * v[i].z - 1) < 1e-5);
+}
+
+static void Pixel(uint8_t tiles[0x120], unsigned x, unsigned y, unsigned index)
+{
+    uint8_t *t = tiles + (y / 8 * 3 + x / 8) * 32 + y % 8 * 2;
+    static const unsigned kPlane[4] = {0, 1, 16, 17};
+    for (unsigned p = 0; p < 4; ++p) {
+        t[kPlane[p]] &= (uint8_t)~(0x80 >> x % 8);
+        if (index >> p & 1) t[kPlane[p]] |= 0x80 >> x % 8;
+    }
+}
+
+static void Pictures(void)
+{
+    /* A made-up face: two eyes and a mouth. */
+    uint8_t tiles[0x120] = {0};
+    static uint8_t face[KDC_FACE_SIDE * KDC_FACE_SIDE * 4];
+    assert(!KdcFaceDecode(tiles, face));
+    for (unsigned y = 8; y < 12; ++y) { Pixel(tiles, 10, y, 1); Pixel(tiles, 13, y, 1); }
+    Pixel(tiles, 12, 15, 1);
+    assert(KdcFaceDecode(tiles, face));
+    double left = 0, right = 0, low = 0;
+    for (unsigned y = 0; y < KDC_FACE_SIDE; ++y)
+        for (unsigned x = 0; x < KDC_FACE_SIDE; ++x) {
+            const double ink = face[(y * KDC_FACE_SIDE + x) * 4] / 255.0;
+            if (y > KDC_FACE_SIDE * 9 / 16) low += ink;
+            else *(x < KDC_FACE_SIDE / 2 ? &left : &right) += ink;
+        }
+    fprintf(stderr, "face: left %.0f, right %.0f, below %.0f\n", left, right, low);
+    assert(left > 40 && right > 40 && fabs(left - right) < 0.05 * left && low > 10);
+
+    /* The balls that the game draws itself: by their size, and not with ink or as something long. */
+    static uint8_t rom[0x100000];
+    static uint16_t vram[0x8000];
+    memset(rom, 0x55, sizeof(rom));
+    for (unsigned radius = 3; radius <= 10; ++radius) {
+        memset(tiles, 0, sizeof(tiles));
+        for (unsigned y = 0; y < 24; ++y)
+            for (unsigned x = 0; x < 24; ++x)
+                if (hypot(x - 11.5, y - 11.5) < radius) Pixel(tiles, x, y, 5);
+        for (unsigned i = 0; i < 144; ++i) vram[0x7c00 + i] = (uint16_t)(tiles[2 * i] | tiles[2 * i + 1] << 8);
+        const KdcBallLook look = KdcBallLookOf(rom, sizeof(rom), vram, 0);
+        assert(look.pose == KDC_POSE_ROLLS && fabs(look.size - radius / 6.87) < 0.12);
+        assert(KdcBallLookOf(rom, sizeof(rom), vram, 2).pose == KDC_POSE_OTHER);
+    }
+    vram[0x7c40] = 0x00ff;
+    vram[0x7c48] = 0;                           /* a row of ink */
+    assert(KdcBallLookOf(rom, sizeof(rom), vram, 0).pose == KDC_POSE_OTHER);
+    assert(KdcBallLookOf(rom, 0x80000, vram, 0).pose == KDC_POSE_OTHER);
+    assert(KdcBallLookOf(NULL, 0, vram, 0).pose == KDC_POSE_OTHER);
+}
+
+static void Places(void)
+{
+    /* A stretched shape: directions stay upright on it. */
+    const double axes[9] = {4, 0, 0, 0, 1, 0, 0, 0, 2}, origin[3] = {3, 5, 7};
+    KdcProp prop = {0};
+    KdcPropPlace(&prop, axes, origin);
+    assert(fabs(prop.at[0] * KDC_CELL_LENGTH - 4) < 1e-5 && fabs(prop.at[10] * KDC_STEP_LENGTH - 2) < 1e-5);
+    assert(prop.at[3] == 3 && prop.at[7] == 5 && prop.at[11] == 7);
+    const double surface[3] = {prop.normal[0], prop.normal[4], prop.normal[8]}, slide[3] = {4, -1, 0};
+    assert(fabs(surface[0] * slide[0] + surface[1] * slide[1]) < 1e-6 && surface[2] > 0);
+}
+
+int main(void)
+{
+    Rolling();
+    Squash();
+    Standing();
+    Shapes();
+    Pictures();
+    Places();
+    puts("props ok");
+    return 0;
+}

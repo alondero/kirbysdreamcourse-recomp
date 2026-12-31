@@ -22,6 +22,7 @@ typedef struct KdcCourseEffects {
     bool sky;                      /* the 360-degree sky instead of the game's wallpaper */
     bool particles;
     int trail;                     /* KDC_TRAIL_* */
+    bool props;                    /* solid shapes: course_props.h */
     bool depth;                    /* a display shader wants the course's depth */
 } KdcCourseEffects;
 
@@ -121,7 +122,8 @@ void KdcTrailsReset(void);
 /* Where a ball is this frame, its ability, and whether it moves by itself. */
 void KdcTrailsStep(unsigned seat, double x, double y, double z, unsigned ability, bool moving,
                    uint32_t color);
-unsigned KdcTrailsDraw(int style, double alpha, double frame, const KdcCourseCamera *camera, int width,
+/* `clear`: native pixels from the ball where no ribbon is drawn. */
+unsigned KdcTrailsDraw(int style, double clear, double alpha, double frame, const KdcCourseCamera *camera, int width,
                        int height, int scale, struct KdcTrajectorySegment *out, unsigned capacity);
 
 #endif
