@@ -43,6 +43,7 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
     double sharpU, sharpV;
     layout(location = 0) out vec4 color;
     layout(location = 1) out float depth;
+    layout(location = 2) out vec4 surface;     /* normal and material, for the light */
 
     uint readWord(usampler2D data, uint index) {
         return texelFetch(data, ivec2(index & 1023u, index >> 10), 0).r;
@@ -128,7 +129,7 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
     dvec2 wallStripCoord(uint base, double u, double v, double lowerV) {
         double terrainFactor = double(max(1, textureSize(terrain, 0).x / max(1, textureSize(terrainMask, 0).x)));
         double wallFactor = double(max(1, textureSize(wallArt, 0).x / 128));
-        uint side = word(base + 7u) >> 8;
+        uint side = (word(base + 7u) >> 8) & 1u;
         dvec2 origin = dvec2(coefficient(base, 21u), coefficient(base, 22u));
         double ax = u / terrainFactor + double(terrainOrigin.x) - origin.x;
         double ay = v / terrainFactor + double(terrainOrigin.y) - origin.y;
@@ -267,6 +268,7 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         uint start = readWord(binData, bin), end = readWord(binData, bin + 1u);
         if (start == end) {
             depth = uintBitsToFloat(0xff7fffffu);
+            surface = vec4(0.0);
             gl_FragDepth = 0.0;
             color = vec4(0.0);
             return;
@@ -291,10 +293,13 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         depth = bestDepth;
         if (!covered) {
             gl_FragDepth = 0.0;
+            surface = vec4(0.0);
             color = vec4(0.0);
             return;
         }
         gl_FragDepth = mapDepth(bestDepth);
+        surface = vec4(vec3((uvec3(word(hit + 4u)) >> uvec3(8, 16, 24)) & 255u),
+                       float(word(hit + 7u) >> 16)) / 255.0;
         uvec3 fallback = rgb(word(hit + 5u));
         color = vec4(vec3(word(hit + 6u) == 0u ? fallback :
                               texturedColor(hit, p, hitLeft, fallback)) / 255.0, 1.0);
@@ -381,7 +386,8 @@ static const char kOrbitPieceCommon[] = KDC_GLSL(
     uniform ivec2 terrainOrigin;
     uniform int hasTerrainMask;
     flat in uint pieceBase;
-    out vec4 color;
+    layout(location = 0) out vec4 color;
+    layout(location = 1) out float outDepth;   /* drawn only for a display shader */
 
     uint readWord(usampler2D data, uint index) {
         return texelFetch(data, ivec2(index & 1023u, index >> 10), 0).r;
@@ -512,6 +518,8 @@ static const char kOrbitDecalFragment[] = KDC_GLSL(
 
 static const char kOrbitWorldBodyFragment[] = KDC_GLSL(
     uniform bool silhouettePass;
+    uniform int lit;
+    uniform vec2 rimStep;                      /* towards the sun, in source pixels */
     uint silhouetteColor(uint c) {
         uint r = (((c >> 16) & 255u) + 255u) >> 1;
         uint g = (((c >> 8) & 255u) + 255u) >> 1;
@@ -535,7 +543,20 @@ static const char kOrbitWorldBodyFragment[] = KDC_GLSL(
         double d = pcoeff(pieceBase, 6u) + (below >= 0.0lf ? pcoeff(pieceBase, 24u) * below : -pcoeff(pieceBase, 25u) * below) +
                    0.25lf + 4.0lf;
         gl_FragDepth = mapDepth(float(d));
+        outDepth = float(d);
         color = unpackBgra(c);
+        if (lit != 0 && !silhouettePass) {
+            vec3 tint = vec3(pcoeff(pieceBase, 17u), pcoeff(pieceBase, 18u), pcoeff(pieceBase, 19u));
+            float rim = float(pcoeff(pieceBase, 20u));
+            if (rim > 0.0) {
+                /* Light catches the edge that faces the sun. */
+                double rx = sxSrc + double(rimStep.x), ry = sySrc + double(rimStep.y);
+                double size = double(pword(pieceBase + 4u));   /* past it is another piece */
+                bool edge = rx >= 0.0lf && ry >= 0.0lf && rx < size && ry < size &&
+                            pieceColor(pieceBase, rx, ry) == 0u;
+                color.rgb = color.rgb * tint + (edge ? (1.0 - color.rgb) * vec3(1.0, 0.93, 0.78) * rim : vec3(0.0));
+            } else color.rgb *= tint;
+        }
     }
 );
 
@@ -550,6 +571,7 @@ static const char kOrbitScreenBodyFragment[] = KDC_GLSL(
         uint c = filtered(pieceBase, sxSrc, sySrc, pcoeff(pieceBase, 10u));
         if ((c >> 24) == 0u) discard;
         color = unpackBgra(c);
+        outDepth = 3.0e38;
     }
 );
 
@@ -574,8 +596,10 @@ static const char kOrbitRectVertex[] = KDC_GLSL(
 
 static const char kOrbitRectFragment[] = KDC_GLSL(
     uniform uint rectColor;
-    out vec4 color;
+    layout(location = 0) out vec4 color;
+    layout(location = 1) out float outDepth;
     void main() {
+        outDepth = 3.0e38;
         color = vec4(vec3((uvec3(rectColor) >> uvec3(16, 8, 0)) & 255u) / 255.0, 1.0);
     }
 );
@@ -655,9 +679,11 @@ static const char kOrbitHudVertex[] = KDC_GLSL(
 static const char kOrbitHudFragment[] = KDC_GLSL(
     uniform usampler2D hudMap, hudMask, spriteAtlas;
     uniform int scale, rowOffset, hudMode;
-    out vec4 color;
+    layout(location = 0) out vec4 color;
+    layout(location = 1) out float outDepth;
 
     void main() {
+        outDepth = 3.0e38;
         ivec2 p = ivec2(gl_FragCoord.xy);
         ivec2 cell = ivec2(p.x / scale, p.y / scale - rowOffset);
         if (hudMode == 1) {

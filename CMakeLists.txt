@@ -141,7 +141,8 @@ target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
     src/course_orbit_correspondence.c
     src/course_trajectory.c
     src/shot_preview.c
-    src/host_haptics.c src/game_haptics.c
+    src/host_haptics.c src/game_haptics.c src/game_effects.c
+    src/course_lighting.c src/course_skybox.c src/course_particles.c src/course_trails.c
     src/aim_steer.c src/aim_controller.c src/aim_modern_input.c
     src/course_sprite_view.c src/cpu_opponent.c src/cpu_plan.c src/cpu_preview.c src/cpu_seat.c src/cpu_label.c
     src/hd_scaler.c src/hd_tile_source.c src/hd_textures.c src/hd_pack.c src/course_checker.c
@@ -352,12 +353,16 @@ if(NOT ANDROID)
     add_executable(kdc_orbit_gpu_fixture EXCLUDE_FROM_ALL tests/course_orbit_render_test.c
         src/course_camera.c src/course_geometry.c src/course_sprite_view.c src/hd_tile_source.c
         src/hd_scaler.c src/course_checker.c src/course_terrain.c src/hd_image.c src/host_parallel.c
-        src/course_orbit.c src/course_orbit_correspondence.c src/course_trajectory.c src/course_hud.c src/course_orbit_gpu.c src/hd_gpu.c)
+        src/course_orbit.c src/course_orbit_correspondence.c src/course_trajectory.c src/course_hud.c src/course_orbit_gpu.c src/hd_gpu.c
+        src/course_lighting.c src/course_skybox.c src/course_particles.c src/course_trails.c)
     target_compile_definitions(kdc_orbit_gpu_fixture PRIVATE KDC_TEST_GPU_ORBIT=1)
     if(NOT WIN32)
         target_link_libraries(kdc_orbit_gpu_fixture PRIVATE Threads::Threads)
     endif()
-    foreach(fixture IN ITEMS kdc_hd_gpu_fixture kdc_orbit_gpu_fixture)
+    add_executable(kdc_diorama_gpu_fixture EXCLUDE_FROM_ALL tests/diorama_gpu_test.c
+        src/course_camera.c src/course_orbit_gpu.c src/course_lighting.c src/course_skybox.c
+        src/course_particles.c src/course_trails.c src/course_trajectory.c src/course_geometry.c)
+    foreach(fixture IN ITEMS kdc_hd_gpu_fixture kdc_orbit_gpu_fixture kdc_diorama_gpu_fixture)
         target_sources(${fixture} PRIVATE "${SNESRECOMP_ROOT}/third_party/gl_core/gl_core_3_1.c")
         target_include_directories(${fixture} PRIVATE src
             "${SNESRECOMP_ROOT}/runner/src" "${SNESRECOMP_ROOT}/third_party/gl_core")

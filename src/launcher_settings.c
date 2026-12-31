@@ -5,6 +5,7 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include "launcher_settings.h"
+#include "course_effects.h"
 #include "kdc_config.h"
 #include "course_pack.h"
 #include "hd_pack.h"
@@ -108,6 +109,7 @@ static int Count(void *ctx)
  * and saved state key features by id, so the order here is presentation only. */
 static const char kPresetGroup[] = "Choose a preset";
 static const char kDisplayGroup[] = "Display and camera";
+static const char kDioramaGroup[] = "Course look";
 static const char kControlsGroup[] = "Controls and feel";
 static const char kGameplayGroup[] = "Gameplay";
 static const char kAssistGroup[] = "Gameplay assists";
@@ -145,6 +147,18 @@ static const struct Feature {
     {"screen-shake", kDisplayGroup, FIELD(screen_shake), "Screen shake",
      "Nudge the camera on hard hits, slams and falls. Turn it off if motion "
      "on screen bothers you."},
+    {"lighting", kDioramaGroup, FIELD(lighting), "Diorama lighting",
+     "A sun over the course: hills, blocks and actors cast shadows, water glitters and "
+     "spikes glow. Needs HD textures and OpenGL, like the rest of this group."},
+    {"contact-shadows", kDioramaGroup, FIELD(contact_shadows), "Contact shadows",
+     "Darken corners and the feet of walls a little, where light does not reach."},
+    {"sky", kDioramaGroup, FIELD(sky), "360-degree sky",
+     "Clouds or stars all around the course, in the colors of the hole's own backdrop. "
+     "Off keeps the original wallpaper."},
+    {"particles", kDioramaGroup, FIELD(particles), "Particles",
+     "Dust, sparks, splashes and stars where things happen, and confetti at the cup."},
+    {"ball-trail", kDioramaGroup, FIELD(trail), "Ball trail",
+     "A ribbon behind a moving ball."},
     {"modern-aim", kControlsGroup, FIELD(modern_aim), "Modern aiming",
      "Point the left stick where the ball should go, seen from the current camera. "
      "Hold L2 or Shift for fine steps. With the mouse: point to aim, left button to "
@@ -206,6 +220,9 @@ static const Choice kWheel[] = {{"loft", "Changes loft", KDC_WHEEL_LOFT},
                                 {"zoom", "Zooms", KDC_WHEEL_ZOOM}};
 static const Choice kLens[] = {{"off", "Off (original)", 0}, {"25", "Gentle", 25},
                                {"30", "Standard", 30}, {"35", "Strong", 35}, {"40", "Very strong", 40}};
+static const Choice kLight[] = {{"rich", "Rich", KDC_LIGHT_RICH}, {"subtle", "Subtle", KDC_LIGHT_SUBTLE}};
+static const Choice kTrail[] = {{"vibrant", "Vibrant", KDC_TRAIL_VIBRANT}, {"subtle", "Subtle", KDC_TRAIL_SUBTLE},
+                                {"ability", "By ability", KDC_TRAIL_ABILITY}};
 static const Choice kStick[] = {{"zoom", "Zooms", KDC_STICK_ZOOMS},
                                 {"tilt", "Raises and lowers", KDC_STICK_TILTS}};
 static const Choice kRetryKey[] = {{"backspace", "Backspace", KDC_RETRY_KEY_BACKSPACE},
@@ -240,6 +257,9 @@ static const struct Setting {
      "Come closer while the ball rolls up to the open cup."},
     {"orbit", "right-stick", FIELD(right_stick), CHOICES(kStick), "Right stick up/down",
      "The left trigger switches to the other one while you hold it."},
+    {"lighting", "strength", FIELD(lighting), CHOICES(kLight), "Strength", ""},
+    {"ball-trail", "style", FIELD(trail), CHOICES(kTrail), "Style",
+     "By ability: the colors of fire, ice, sparks and so on while an ability is in use."},
     {"screen-shake", "strength", FIELD(screen_shake), CHOICES(kShake), "Strength", ""},
     {"rumble", "strength", FIELD(rumble), CHOICES(kRumble), "Strength", ""},
     {"modern-aim", "mouse", FIELD(mouse_aim), CHOICES(kMouse), "Mouse",

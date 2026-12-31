@@ -63,6 +63,7 @@
 #include "cpu_preview.h"
 #include "cpu_label.h"
 #include "flow_points.h"
+#include "game_effects.h"
 #include "game_haptics.h"
 #include "host_haptics.h"
 #include "recovered_entries.h"
@@ -120,6 +121,7 @@ static void InitializeUsaHooks(void)
     KdcCpuInitialize();
     KdcShotPreviewInitialize();
     KdcGameHapticsInitialize();
+    KdcGameEffectsInitialize();
     KdcAimInputInitialize();
     KdcTransitionsInitialize();
     KdcReplayInitialize();

@@ -1,0 +1,401 @@
+/* What the GPU makes of docs/diorama.md: a small course of plain colours, without a ROM. */
+#include "course_orbit_raster.h"
+#include "gl_fixture.h"
+
+#include <float.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { SCALE = 4, WIDTH = 256 * SCALE, HEIGHT = 224 * SCALE, SIDE = 16 };
+#define CHECK(condition) do { if (!(condition)) { \
+    fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); exit(1); } } while (0)
+
+static uint32_t picture[HEIGHT][WIDTH], other[HEIGHT][WIDTH];
+static KdcCourseGrid grid;
+static KdcOrbitFace faces[SIDE * SIDE * 16];
+static unsigned face_count;
+static KdcCourseCamera camera;
+static KdcOrbitGpuScene scene;
+
+static double Luma(uint32_t c) { return 0.299 * ((c >> 16) & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255); }
+
+/* The mean of a small square about a course position. */
+static double At(uint32_t (*image)[WIDTH], double x, double y, double z)
+{
+    const KdcCameraPoint p = KdcCameraProject(&camera, x, y, z, WIDTH, HEIGHT);
+    double sum = 0;
+    for (int dy = -2; dy <= 2; ++dy)
+        for (int dx = -2; dx <= 2; ++dx) {
+            const int px = (int)p.x + dx, py = (int)p.y + dy;
+            CHECK(px >= 0 && py >= 0 && px < WIDTH && py < HEIGHT);
+            sum += Luma(image[py][px]);
+        }
+    return sum / 25;
+}
+
+typedef struct Point { double x, y, z; } Point;
+
+/* The planes that ProjectFaces of course_orbit.c makes, for one plain triangle. */
+static void Triangle(Point a, Point b, Point c, const double normal[3], unsigned material, uint32_t color)
+{
+    KdcCourseCamera parallel = camera;
+    parallel.fov = 0;
+    const double k = KdcCameraPerspective(&camera, HEIGHT);
+    double pivot_x, pivot_y;
+    KdcCameraPivot(&camera, WIDTH, HEIGHT, &pivot_x, &pivot_y);
+    const Point corner[3] = {a, b, c};
+    KdcCameraPoint p[3];
+    for (unsigned i = 0; i < 3; ++i) {
+        p[i] = KdcCameraProject(&parallel, corner[i].x, corner[i].y, corner[i].z, WIDTH, HEIGHT);
+        const double q = 1 / (1 - k * p[i].depth);
+        p[i].x = pivot_x + (p[i].x - pivot_x) * q;
+        p[i].y = pivot_y + (p[i].y - pivot_y) * q;
+        p[i].depth *= q;
+    }
+    const double area = (p[2].x - p[0].x) * (p[1].y - p[0].y) - (p[2].y - p[0].y) * (p[1].x - p[0].x);
+    if (fabs(area) < 1e-6) return;
+    KdcOrbitFace *f = &faces[face_count];
+    *f = (KdcOrbitFace){.color = color, .material = material};
+    f->left = (int)fmax(0, floor(fmin(p[0].x, fmin(p[1].x, p[2].x))));
+    f->right = (int)fmin(WIDTH - 1, ceil(fmax(p[0].x, fmax(p[1].x, p[2].x))));
+    f->top = (int)fmax(0, floor(fmin(p[0].y, fmin(p[1].y, p[2].y))));
+    f->bottom = (int)fmin(HEIGHT - 1, ceil(fmax(p[0].y, fmax(p[1].y, p[2].y))));
+    if (f->left > f->right || f->top > f->bottom) return;
+    for (unsigned i = 0; i < 3; ++i) {
+        const KdcCameraPoint s = p[(i + 1) % 3], e = p[(i + 2) % 3];
+        const double wx = (e.y - s.y) / area, wy = -(e.x - s.x) / area;
+        f->weight[i][0] = wx;
+        f->weight[i][1] = wy;
+        f->weight[i][2] = (-s.x * (e.y - s.y) + s.y * (e.x - s.x)) / area + 0.5 * (wx + wy);
+        f->slope_sign[i] = wx > 0 ? 1 : wx < 0 ? -1 : 0;
+        f->inv_slope[i] = wx ? -1 / wx : 0;
+        for (unsigned n = 0; n < 3; ++n) f->depth[n] += p[i].depth * f->weight[i][n];
+        f->normal[i] = (float)normal[i];
+    }
+    ++face_count;
+}
+
+static void Face3(Point a, Point b, Point c, Point inside, unsigned material, uint32_t color)
+{
+    const double u[3] = {(b.x - a.x) * KDC_CELL_LENGTH, (b.y - a.y) * KDC_CELL_LENGTH, (b.z - a.z) * KDC_STEP_LENGTH};
+    const double v[3] = {(c.x - a.x) * KDC_CELL_LENGTH, (c.y - a.y) * KDC_CELL_LENGTH, (c.z - a.z) * KDC_STEP_LENGTH};
+    double n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+    double size = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (size < 1e-9) return;
+    if (n[0] * (a.x - inside.x) + n[1] * (a.y - inside.y) + n[2] * (a.z - inside.z) < 0) size = -size;
+    for (unsigned k = 0; k < 3; ++k) n[k] /= size;
+    Triangle(a, b, c, n, material, color);
+}
+
+/* Corners in the grid's order. */
+static const int kCorner[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+static const int kAcross[4][2] = {{3, 2}, {0, 3}, {1, 0}, {2, 1}};
+static const int kBeside[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+
+static void Build(void)
+{
+    face_count = 0;
+    for (unsigned y = 0; y < SIDE; ++y)
+        for (unsigned x = 0; x < SIDE; ++x) {
+            const float *cell = grid.cells[y * SIDE + x];
+            const Point middle = {x + 0.5, y + 0.5, cell[4]}, below = {x + 0.5, y + 0.5, -50};
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned n = (i + 1) & 3;
+                const Point a = {x + kCorner[i][0], y + kCorner[i][1], cell[i]};
+                const Point b = {x + kCorner[n][0], y + kCorner[n][1], cell[n]};
+                Face3(a, b, middle, below, (unsigned)cell[5], 0xff808080);
+                const int nx = (int)x + kBeside[i][0], ny = (int)y + kBeside[i][1];
+                /* The same two corners as the neighbour has them. */
+                double foot_a = 0, foot_b = 0;
+                if (nx >= 0 && ny >= 0 && nx < SIDE && ny < SIDE) {
+                    foot_a = grid.cells[ny * SIDE + nx][kAcross[i][0]];
+                    foot_b = grid.cells[ny * SIDE + nx][kAcross[i][1]];
+                }
+                if (foot_a >= a.z && foot_b >= b.z) continue;
+                const Point c = {a.x, a.y, foot_a}, d = {b.x, b.y, foot_b};
+                Face3(a, c, d, middle, KDC_MATERIAL_CLIFF, 0xff808080);
+                Face3(a, d, b, middle, KDC_MATERIAL_CLIFF, 0xff808080);
+            }
+        }
+}
+
+static void Cell(unsigned x, unsigned y, float a, float b, float c, float d, KdcMaterial material)
+{
+    float *cell = grid.cells[y * SIDE + x];
+    const float all[8] = {a, b, c, d, (a + b + c + d) / 4, (float)material, 1, 0};
+    memcpy(cell, all, sizeof(all));
+    grid.top = fmaxf(grid.top, fmaxf(fmaxf(a, b), fmaxf(c, d)));
+    ++grid.revision;
+}
+
+static void Prepare(int mode, bool contact)
+{
+    static KdcOrbitTexture none;
+    static uint32_t colors[128];
+    none.colors = colors;
+    Build();
+    scene = (KdcOrbitGpuScene){
+        .width = WIDTH, .height = HEIGHT, .scale = SCALE, .samples = 1, .faces = faces,
+        .face_count = face_count, .texture = &none, .backdrop = 0xff203050,
+        .perspective = KdcCameraPerspective(&camera, HEIGHT), .grid = &grid,
+        .yaw = camera.yaw, .pitch = KdcCameraPitch(&camera),
+    };
+    KdcCameraPivot(&camera, WIDTH, HEIGHT, &scene.pivot_x, &scene.pivot_y);
+    KdcLightFor(mode, contact, 0x6080c0, &scene.light);
+    KdcCourseCamera parallel = camera;
+    parallel.fov = 0;
+    double w[4][3];
+    for (unsigned k = 0; k < 4; ++k)
+        CHECK(KdcCameraUnproject(&parallel, k == 1, k == 2, k == 3, WIDTH, HEIGHT, &w[k][0], &w[k][1], &w[k][2]));
+    for (unsigned k = 0; k < 3; ++k) {
+        scene.world_origin[k] = (float)w[0][k];
+        for (unsigned axis = 0; axis < 3; ++axis) scene.to_world[axis * 3 + k] = (float)(w[axis + 1][k] - w[0][k]);
+    }
+}
+
+static void Compose(uint32_t (*out)[WIDTH])
+{
+    CHECK(KdcOrbitGlBegin());
+    const unsigned texture = KdcOrbitGlCompose(&scene);
+    CHECK(texture && glGetError() == GL_NO_ERROR);
+    CHECK(KdcOrbitGlReadback(texture, (uint8_t *)out, sizeof(out[0]), WIDTH, HEIGHT));
+}
+
+static void View(double yaw, double fov)
+{
+    KdcCameraReset(&camera);
+    camera.active = true;
+    camera.yaw = yaw;
+    camera.fov = fov;
+    camera.target_x = camera.target_y = 8;
+    camera.zoom = SCALE * 0.42;
+    camera.target_z = 1;
+}
+
+static void Course(void)
+{
+    memset(&grid, 0, sizeof(grid));
+    grid.width = grid.height = SIDE;
+    for (unsigned y = 0; y < SIDE; ++y)
+        for (unsigned x = 0; x < SIDE; ++x) Cell(x, y, 1, 1, 1, 1, KDC_MATERIAL_GRASS);
+    /* A ridge along y: up towards +x, then down. The sun is towards -x. */
+    for (unsigned y = 2; y < 6; ++y) {
+        Cell(5, y, 1, 2, 2, 1, KDC_MATERIAL_GRASS);
+        Cell(6, y, 2, 1, 1, 2, KDC_MATERIAL_GRASS);
+    }
+    /* A block with cliffs, and a pond. */
+    for (unsigned y = 9; y < 11; ++y)
+        for (unsigned x = 9; x < 11; ++x) Cell(x, y, 4, 4, 4, 4, KDC_MATERIAL_GRASS);
+    for (unsigned y = 9; y < 12; ++y)
+        for (unsigned x = 3; x < 6; ++x) Cell(x, y, 1, 1, 1, 1, KDC_MATERIAL_WATER);
+}
+
+/* KDC_DIORAMA_PICTURE names a PPM to look at. */
+static void Save(void)
+{
+    const char *name = getenv("KDC_DIORAMA_PICTURE");
+    FILE *file = name ? fopen(name, "wb") : NULL;
+    if (!file) return;
+    fprintf(file, "P6 %d %d 255\n", WIDTH, HEIGHT);
+    for (unsigned i = 0; i < WIDTH * HEIGHT; ++i)
+        for (int shift = 16; shift >= 0; shift -= 8) fputc((picture[0][i] >> shift) & 255, file);
+    fclose(file);
+}
+
+/* A slope towards the sun against one away from it, from above so that both are in full view. */
+static double Slopes(int mode, double *flat)
+{
+    View(0, 0);
+    KdcCameraSetPitch(&camera, 1.2);
+    Course();
+    Prepare(mode, false);
+    Compose(picture);
+    Save();
+    *flat = At(picture, 8, 6.5, 1);
+    const double sunny = At(picture, 5.5, 3.5, 1.5), shaded = At(picture, 6.5, 3.5, 1.5);
+    fprintf(stderr, "flat %.1f, towards the sun %.1f, away %.1f (%.2f)\n", *flat, sunny, shaded, sunny / shaded);
+    CHECK(sunny > *flat && shaded < *flat);
+    return sunny / shaded;
+}
+
+static void Slope(void)
+{
+    double flat;
+    const double rich = Slopes(KDC_LIGHT_RICH, &flat);
+    CHECK(fabs(flat - 128) <= 2);                                      /* open ground keeps its colour */
+    CHECK(rich >= 1.10 && rich <= 1.65);
+    const double subtle = Slopes(KDC_LIGHT_SUBTLE, &flat);
+    CHECK(subtle > 1.03 && subtle < rich);
+}
+
+static void Light(double fov)
+{
+    View(0, fov);
+    Course();
+    Prepare(KDC_LIGHT_OFF, false);
+    scene.grid = NULL;
+    Compose(other);
+    Prepare(KDC_LIGHT_OFF, false);
+    Compose(picture);
+    CHECK(!memcmp(picture, other, sizeof(picture)));                   /* off is exactly off */
+    CHECK(picture[HEIGHT / 2][WIDTH / 2] == 0xff808080);
+
+    Prepare(KDC_LIGHT_RICH, true);
+    Compose(picture);
+    /* The block's shadow falls to +x, and its foot is dark even where the sun comes in. */
+    const double shadow = At(picture, 11.6, 10, 1), open = At(picture, 14, 10, 1);
+    fprintf(stderr, "in the block's shadow %.1f, past it %.1f\n", shadow, open);
+    CHECK(shadow < open * 0.85);
+    Prepare(KDC_LIGHT_OFF, true);
+    Compose(picture);
+    /* The -y side of the block is in view. */
+    const double foot = At(picture, 10, 8.86, 1), away = At(picture, 10, 7.5, 1);
+    fprintf(stderr, "at the foot %.1f, away from it %.1f\n", foot, away);
+    CHECK(foot < away * 0.95 && fabs(away - 128) <= 2);
+}
+
+static void Water(void)
+{
+    View(0, 0);
+    Course();
+    Prepare(KDC_LIGHT_RICH, false);
+    scene.seconds = 2;
+    Compose(picture);
+    Compose(other);
+    CHECK(!memcmp(picture, other, sizeof(picture)));
+    scene.seconds = 2 + 15 / 60.0;
+    Compose(other);
+    unsigned moved = 0, elsewhere = 0;
+    for (double y = 8.1; y < 13; y += 0.1)
+        for (double x = 2.1; x < 7; x += 0.1) {
+            const KdcCameraPoint p = KdcCameraProject(&camera, x, y, 1, WIDTH, HEIGHT);
+            const bool changed = picture[(int)p.y][(int)p.x] != other[(int)p.y][(int)p.x];
+            if (x > 3.1 && x < 5.9 && y > 9.1 && y < 11.9) moved += changed;
+            else if (x < 2.9 || x > 6.1 || y < 8.9 || y > 12.1) elsewhere += changed;
+        }
+    fprintf(stderr, "water: %u of 784 places moved\n", moved);
+    CHECK(moved > 200 && !elsewhere);
+}
+
+static void Actor(void)
+{
+    View(0, 25 * KDC_CAMERA_PI / 180);
+    Course();
+    Prepare(KDC_LIGHT_RICH, false);
+    Compose(other);
+    const KdcOrbitCaster ball = {7.5f, 13.0f, 1.0f + 8 / 18.475f, 8, 0};
+    scene.casters = &ball;
+    scene.caster_count = 1;
+    Compose(picture);
+    /* The shadow of its centre: along the sun to the ground. */
+    const double t = 8 / scene.light.sun[2];
+    const double x = 7.5 - scene.light.sun[0] * t / KDC_CELL_LENGTH, y = 13 - scene.light.sun[1] * t / KDC_CELL_LENGTH;
+    CHECK(At(picture, x, y, 1) < 0.80 * At(other, x, y, 1));
+    CHECK(fabs(At(picture, 5.0, 13, 1) - At(other, 5.0, 13, 1)) < 1);
+}
+
+static void Sky(void)
+{
+    static const uint8_t blue[256 * 256] = {0};
+    uint32_t colors[32] = {0};
+    for (unsigned night = 0; night < 2; ++night) {
+        KdcSky sky;
+        KdcSkyFromScenery(blue, 1 + night, colors, night ? 0xff101028 : 0xff3050e0, &sky);
+        CHECK(sky.stars == (night != 0));
+        View(0, 25 * KDC_CAMERA_PI / 180);
+        KdcCameraSetPitch(&camera, 0.5);
+        Course();
+        Prepare(KDC_LIGHT_OFF, false);
+        scene.face_count = 0;
+        scene.sky = sky;
+        /* All the way around: every step is as small as its neighbours, the last one too. */
+        int worst = 0;
+        for (unsigned i = 0; i <= 1; ++i) {
+            scene.yaw = i * 2 * KDC_CAMERA_PI;
+            Compose(i ? other : picture);
+        }
+        unsigned colors_seen = 0;
+        static uint8_t seen[1 << 15];
+        memset(seen, 0, sizeof(seen));
+        for (unsigned y = 0; y < HEIGHT; ++y)
+            for (unsigned x = 0; x < WIDTH; ++x) {
+                for (unsigned shift = 0; shift < 24; shift += 8)
+                    worst = abs((int)((picture[y][x] >> shift) & 255) - (int)((other[y][x] >> shift) & 255)) > worst ?
+                        abs((int)((picture[y][x] >> shift) & 255) - (int)((other[y][x] >> shift) & 255)) : worst;
+                const uint32_t c = picture[y][x];
+                uint8_t *s = &seen[((c >> 19) & 31) << 10 | ((c >> 11) & 31) << 5 | ((c >> 3) & 31)];
+                colors_seen += !*s;
+                *s = 1;
+            }
+        fprintf(stderr, "%s: %d levels between 0 and 360 degrees, %u colours\n", night ? "night" : "day",
+                worst, colors_seen);
+        CHECK(worst < 4 && colors_seen > 20);
+        /* A turn past the seam moves the same picture sideways: compare with atan's mapping. */
+        const double turn = 0.05;
+        scene.yaw = 2 * KDC_CAMERA_PI - turn;
+        Compose(picture);
+        double off = 0;
+        unsigned places = 0;
+        for (unsigned y = 40; y < HEIGHT; y += 16)
+            for (unsigned x = 200; x < WIDTH - 200; x += 16) {
+                const double aspect = (double)WIDTH / HEIGHT;
+                const double angle = atan(((x + 0.5) / WIDTH - 0.5) * aspect * 0.75) + turn;
+                const int there = (int)((tan(angle) / (aspect * 0.75) + 0.5) * WIDTH);
+                off += fabs(Luma(picture[y][there]) - Luma(other[y][x]));
+                ++places;
+            }
+        CHECK(off / places < 3);
+    }
+}
+
+static void Particles(void)
+{
+    View(0, 0);
+    Course();
+    Prepare(KDC_LIGHT_OFF, false);
+    Compose(other);
+    const KdcCameraPoint front = KdcCameraProject(&camera, 8, 6.5, 1.6, WIDTH, HEIGHT);
+    /* Behind the block as the camera sees it: cells with less depth there. */
+    const KdcCameraPoint wall = KdcCameraProject(&camera, 10, 10, 2.5, WIDTH, HEIGHT);
+    KdcParticleInstance spots[2] = {
+        {(float)front.x, (float)front.y, 20, (float)front.depth + 6, 0, 1, 0.1f, 0xffffffff, KDC_PARTICLE_STAR},
+        {(float)wall.x, (float)wall.y, 20, (float)wall.depth - 200, 0, 1, 0.1f, 0xffffffff, KDC_PARTICLE_STAR},
+    };
+    scene.particles = spots;
+    scene.particle_count = 2;
+    Compose(picture);
+    CHECK(Luma(picture[(int)front.y][(int)front.x]) > Luma(other[(int)front.y][(int)front.x]) + 60);
+    CHECK(picture[(int)wall.y][(int)wall.x] == other[(int)wall.y][(int)wall.x]);
+    /* Every kind draws, and only within its square. */
+    for (unsigned kind = 0; kind < KDC_PARTICLE_KINDS; ++kind) {
+        scene.particle_count = 1;
+        spots[0].kind = kind;
+        Compose(picture);
+        unsigned inside = 0, outside = 0;
+        for (int y = 0; y < HEIGHT; ++y)
+            for (int x = 0; x < WIDTH; ++x) {
+                if (picture[y][x] == other[y][x]) continue;
+                if (fabs(x - front.x) <= 30 && fabs(y - front.y) <= 30) ++inside; else ++outside;
+            }
+        CHECK(inside > 40 && !outside);
+    }
+}
+
+int main(void)
+{
+    OpenGlFixture(3, 3);
+    KdcOrbitGlPrewarm(WIDTH, HEIGHT);
+    CHECK(KdcOrbitGlBegin());
+    Slope();
+    Light(0);
+    Light(30 * KDC_CAMERA_PI / 180);
+    Water();
+    Actor();
+    Sky();
+    Particles();
+    CloseGlFixture();
+    puts("diorama ok");
+    return 0;
+}

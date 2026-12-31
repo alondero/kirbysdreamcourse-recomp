@@ -40,6 +40,7 @@
 #include "course_view.h"
 #include "portrait_layout.h"
 #include "course_camera_host.h"
+#include "game_effects.h"
 #include "game_haptics.h"
 #include "course_orbit.h"
 #include "host_clock.h"
@@ -360,13 +361,14 @@ static void BeforePresentationFrame(void)
     const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
     KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
     KdcGameHapticsConfigure();
+    KdcGameEffectsConfigure();
     KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
     const bool orbit = KdcOrbitEnabled();
     KdcOrbitConfigureCamera(orbit ? KdcOrbitFieldOfView(KdcSettingsCurrent()->camera_perspective) : 0,
                             orbit && KdcSettingsCurrent()->camera_shot);
     if (orbit) KdcOrbitBeforeFrame(KdcSettingsCurrent()->right_stick == KDC_STICK_TILTS);
     else if (KdcHighRefreshEnabled() || ribbon || KdcSettingsCurrent()->screen_shake ||
-             KdcAimInputCenters())
+             KdcAimInputCenters() || KdcGameEffectsAny())
         KdcOrbitInput(0, 0, false);
     else KdcOrbitReset();
 }
@@ -387,6 +389,7 @@ static void CapturePresentation(const uint8_t *field, unsigned frame)
             (g_config.shader && *g_config.shader) || !OrbitGpuEnabled();
 #endif
         KdcOrbitPrewarm(width, height, cpu_depth);
+        KdcGameEffectsFrameEnd();
     }
     KdcOrbitCapture(frame, width, height);
 }

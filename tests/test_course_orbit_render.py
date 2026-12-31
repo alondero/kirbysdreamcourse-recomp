@@ -5,7 +5,7 @@ from tests.native import NativeTest
 SOURCES = [f'src/{name}.c' for name in (
     'course_camera', 'course_geometry', 'course_sprite_view', 'hd_tile_source', 'hd_scaler',
     'course_checker', 'course_terrain', 'hd_image', 'host_parallel', 'course_orbit_correspondence',
-    'course_trajectory')]
+    'course_trajectory', 'course_lighting', 'course_skybox', 'course_particles', 'course_trails')]
 RENDERER = ['src/course_orbit.c', 'src/course_hud.c']
 
 

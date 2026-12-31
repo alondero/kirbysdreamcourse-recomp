@@ -37,6 +37,12 @@ typedef struct {
     int fps;                    /* 0 display, or frames per second */
     int trajectory_ribbon;
     int screen_shake;           /* KDC_SHAKE_* */
+    /* The course as a diorama: docs/diorama.md. */
+    int lighting;               /* KDC_LIGHT_* of course_effects.h */
+    int contact_shadows;
+    int sky;                    /* the 360-degree sky instead of the wallpaper */
+    int particles;
+    int trail;                  /* KDC_TRAIL_* */
     /* Camera and controls. */
     int orbit;
     int camera_perspective;     /* field of view in degrees; 0 for the original projection */

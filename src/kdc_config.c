@@ -4,6 +4,7 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include "kdc_config.h"
+#include "course_effects.h"
 
 #include <errno.h>
 #include <stddef.h>
@@ -35,6 +36,10 @@ static const Name kMouse[] = {{"point", KDC_MOUSE_POINT}, {"slingshot", KDC_MOUS
                               {"off", KDC_MOUSE_OFF}, {NULL, 0}};
 static const Name kWheel[] = {{"loft", KDC_WHEEL_LOFT}, {"zoom", KDC_WHEEL_ZOOM}, {NULL, 0}};
 static const Name kLens[] = {{"off", 0}, {"25", 25}, {"30", 30}, {"35", 35}, {"40", 40}, {NULL, 0}};
+static const Name kLight[] = {{"off", KDC_LIGHT_OFF}, {"subtle", KDC_LIGHT_SUBTLE}, {"rich", KDC_LIGHT_RICH},
+                              {NULL, 0}};
+static const Name kTrail[] = {{"off", KDC_TRAIL_OFF}, {"subtle", KDC_TRAIL_SUBTLE},
+                              {"vibrant", KDC_TRAIL_VIBRANT}, {"ability", KDC_TRAIL_ABILITY}, {NULL, 0}};
 static const Name kStick[] = {{"zoom", KDC_STICK_ZOOMS}, {"tilt", KDC_STICK_TILTS}, {NULL, 0}};
 static const Name kRetryKey[] = {{"backspace", KDC_RETRY_KEY_BACKSPACE}, {"r", KDC_RETRY_KEY_R},
                                  {"f12", KDC_RETRY_KEY_F12}, {"none", KDC_RETRY_KEY_NONE}, {NULL, 0}};
@@ -67,6 +72,11 @@ static const Option kOptions[] = {
     {"picture", "trajectory_ribbon", FIELD(trajectory_ribbon), kSwitch, 0, DECIDED(0, 1)},
     {"picture", "screen_shake", FIELD(screen_shake), kShake, KDC_SHAKE_OFF,
      DECIDED(KDC_SHAKE_OFF, KDC_SHAKE_STANDARD)},
+    {"diorama", "lighting", FIELD(lighting), kLight, KDC_LIGHT_OFF, DECIDED(KDC_LIGHT_OFF, KDC_LIGHT_RICH)},
+    {"diorama", "contact_shadows", FIELD(contact_shadows), kSwitch, 0, DECIDED(0, 1)},
+    {"diorama", "sky_360", FIELD(sky), kSwitch, 0, DECIDED(0, 1)},
+    {"diorama", "particles", FIELD(particles), kSwitch, 0, DECIDED(0, 1)},
+    {"diorama", "ball_trail", FIELD(trail), kTrail, KDC_TRAIL_OFF, DECIDED(KDC_TRAIL_OFF, KDC_TRAIL_VIBRANT)},
     {"controls", "orbit_camera", FIELD(orbit), kSwitch, 1, DECIDED(0, 1)},
     {"controls", "camera_perspective", FIELD(camera_perspective), kLens, 0, DECIDED(0, 25)},
     {"controls", "camera_follows_shot", FIELD(camera_shot), kSwitch, 0, DECIDED(0, 1)},

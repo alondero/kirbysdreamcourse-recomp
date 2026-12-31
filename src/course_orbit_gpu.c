@@ -2,9 +2,11 @@
 
 #include "gl_core_3_1.h"
 #include "course_orbit_gpu_shader.h"
+#include "course_orbit_fx_shader.h"
 #include "snes/ppu.h"
 
 #include <float.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +44,10 @@ enum {
     kDepthOutput,
     kTerrainOwner,
     kWallArt,
+    kSurfaceOutput,
+    kLitOutput,
+    kGrid,
+    kParticles,
     kTextureCount
 };
 
@@ -54,6 +60,9 @@ enum {
     kProgTrajectory,
     kProgRect,
     kProgHud,
+    kProgLight,
+    kProgSky,
+    kProgParticle,
     kProgCount
 };
 
@@ -69,7 +78,7 @@ enum {
 _Static_assert(sizeof(KdcTrajectorySegment) == KDC_TRAJECTORY_WORDS * sizeof(uint32_t),
                "the shader reads a segment as packed words");
 
-static GLuint programs[kProgCount], fbo, hw_depth_rbo, vao, texture[kTextureCount];
+static GLuint programs[kProgCount], fbo, lit_fbo, hw_depth_rbo, vao, texture[kTextureCount];
 /* Second ring slot for per-frame dynamic textures to avoid CPU-GPU sync stalls
  * when uploading frame N while frame N-1 is still in flight on the GPU. */
 static GLuint ring_tex[kRingSlots][kTextureCount];
@@ -85,6 +94,7 @@ static struct {
 } u_bg;
 static struct {
     GLint output_size, base_instance, terrain_origin, has_terrain_mask, silhouette, perspective, pivot;
+    GLint lit, rim_step;
 } u_decal, u_world_body, u_screen_body;
 static struct {
     GLint output_size;
@@ -96,7 +106,21 @@ static struct {
     GLint output_size, y_range, scale, row_offset, hud_mode;
 } u_hud;
 
-static int output_w, output_h;
+static struct {
+    GLint to_world, world_origin, sun, sun_color, sky_color, ground_color, view, pivot, grid_size;
+    GLint perspective, grid_top, contrast, contact, time, casters, caster_heights, caster_count;
+} u_light;
+static struct {
+    GLint output_size, travel, yaw, pitch, time, stars, near_color, far_color, patch_color, cloud_color,
+        haze_color;
+} u_sky;
+static struct {
+    GLint output_size;
+} u_particle;
+
+static int output_w, output_h, surface_w, surface_h;
+static uint64_t grid_revision;
+static bool wrote_depth;
 static int terrain_w, terrain_h, mask_w, mask_h, owner_w, owner_h, wall_w, wall_h;
 static int hud_w, hud_h;
 static uint64_t terrain_revision = UINT64_MAX;
@@ -120,8 +144,8 @@ static struct {
 static uint64_t scenery_use_clock;
 static GLuint active_scenery_tex;
 
-static uint32_t *faces_buf, *bins_buf, *pieces_buf, *cells_buf, *rects_buf, *trajectory_buf;
-static unsigned face_rows, bin_rows, piece_rows, cell_rows, rect_rows, trajectory_rows;
+static uint32_t *faces_buf, *bins_buf, *pieces_buf, *cells_buf, *rects_buf, *trajectory_buf, *particles_buf;
+static unsigned face_rows, bin_rows, piece_rows, cell_rows, rect_rows, trajectory_rows, particle_rows;
 static uint32_t bin_counts[kMaxBins];
 
 /* Persistent 32x32 HD tile atlas + per-frame 8x8 scratch slots. */
@@ -136,7 +160,7 @@ static bool IsRingUnit(unsigned unit)
 {
     return unit == kFaces || unit == kBins || unit == kPalette ||
            unit == kPieces || unit == kPieceCells || unit == kRects || unit == kTrajectory ||
-           unit == kHudMap || unit == kHudMask;
+           unit == kHudMap || unit == kHudMask || unit == kParticles;
 }
 
 static GLuint UnitTex(unsigned unit)
@@ -230,6 +254,12 @@ static bool Init(void)
                                       kOrbitRectFragment, NULL, NULL);
     programs[kProgHud] = LinkProgram(header_330, kOrbitHudVertex,
                                      kOrbitHudFragment, NULL, NULL);
+    programs[kProgLight] = LinkProgram(header_330, kOrbitFullscreenVertex,
+                                       kOrbitLightFragment, NULL, NULL);
+    programs[kProgSky] = LinkProgram(header_330, kOrbitBgVertex,
+                                     kOrbitSkyFragment, NULL, NULL);
+    programs[kProgParticle] = LinkProgram(header_330, kOrbitParticleVertex,
+                                          kOrbitDepthHelper, kOrbitParticleFragment, NULL);
     for (unsigned i = 0; i < kProgCount; ++i)
         if (!programs[i]) return false;
 
@@ -277,6 +307,8 @@ static bool Init(void)
         u_world_body.terrain_origin = glGetUniformLocation(programs[kProgWorldBody], "terrainOrigin");
         u_world_body.has_terrain_mask = glGetUniformLocation(programs[kProgWorldBody], "hasTerrainMask");
         u_world_body.silhouette = glGetUniformLocation(programs[kProgWorldBody], "silhouettePass");
+        u_world_body.lit = glGetUniformLocation(programs[kProgWorldBody], "lit");
+        u_world_body.rim_step = glGetUniformLocation(programs[kProgWorldBody], "rimStep");
         SetSamplers(programs[kProgScreenBody], n, u, 4);
         u_screen_body.output_size = glGetUniformLocation(programs[kProgScreenBody], "outputSize");
         u_screen_body.base_instance = glGetUniformLocation(programs[kProgScreenBody], "baseInstance");
@@ -306,10 +338,46 @@ static bool Init(void)
         u_hud.row_offset = glGetUniformLocation(programs[kProgHud], "rowOffset");
         u_hud.hud_mode = glGetUniformLocation(programs[kProgHud], "hudMode");
     }
+    {
+        const GLuint prog = programs[kProgLight];
+        const char *n[] = {"colorTex", "depthTex", "surfaceTex", "gridTex"};
+        const unsigned u[] = {kColorOutput, kDepthOutput, kSurfaceOutput, kGrid};
+        SetSamplers(prog, n, u, 4);
+        const struct { GLint *at; const char *name; } uniforms[] = {
+            {&u_light.to_world, "toWorld"}, {&u_light.world_origin, "worldOrigin"},
+            {&u_light.sun, "sun"}, {&u_light.sun_color, "sunColor"}, {&u_light.sky_color, "skyColor"},
+            {&u_light.ground_color, "groundColor"}, {&u_light.view, "view"}, {&u_light.pivot, "pivot"},
+            {&u_light.grid_size, "gridSize"}, {&u_light.perspective, "perspective"},
+            {&u_light.grid_top, "gridTop"}, {&u_light.contrast, "contrast"},
+            {&u_light.contact, "contact"}, {&u_light.time, "time"}, {&u_light.casters, "casters"},
+            {&u_light.caster_heights, "casterHeights"}, {&u_light.caster_count, "casterCount"},
+        };
+        for (unsigned i = 0; i < sizeof(uniforms) / sizeof(uniforms[0]); ++i)
+            *uniforms[i].at = glGetUniformLocation(prog, uniforms[i].name);
+    }
+    {
+        const GLuint prog = programs[kProgSky];
+        const struct { GLint *at; const char *name; } uniforms[] = {
+            {&u_sky.output_size, "outputSize"}, {&u_sky.travel, "travel"}, {&u_sky.yaw, "yaw"},
+            {&u_sky.pitch, "pitch"}, {&u_sky.time, "time"}, {&u_sky.stars, "stars"},
+            {&u_sky.near_color, "nearColor"}, {&u_sky.far_color, "farColor"},
+            {&u_sky.patch_color, "patchColor"}, {&u_sky.cloud_color, "cloudColor"},
+            {&u_sky.haze_color, "hazeColor"},
+        };
+        for (unsigned i = 0; i < sizeof(uniforms) / sizeof(uniforms[0]); ++i)
+            *uniforms[i].at = glGetUniformLocation(prog, uniforms[i].name);
+    }
+    {
+        const char *n[] = {"particleData"};
+        const unsigned u[] = {kParticles};
+        SetSamplers(programs[kProgParticle], n, u, 1);
+        u_particle.output_size = glGetUniformLocation(programs[kProgParticle], "outputSize");
+    }
     glUseProgram(0);
 
     glGenVertexArrays(1, &vao);
     glGenFramebuffers(1, &fbo);
+    glGenFramebuffers(1, &lit_fbo);
     glGenRenderbuffers(1, &hw_depth_rbo);
     glGenTextures(kTextureCount, texture);
     for (unsigned i = 0; i < kTextureCount; ++i) {
@@ -345,6 +413,8 @@ static bool Init(void)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 1, 1, 0, GL_RED, GL_FLOAT, &zero_float);
     Bind(kWallArt);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8UI, 1, 1, 0, GL_RED_INTEGER, GL_UNSIGNED_BYTE, &zero8);
+    Bind(kGrid);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, KDC_GRID_CELLS, 2, 0, GL_RGBA, GL_FLOAT, NULL);
     active_scenery_tex = texture[kScenery];
     glActiveTexture(GL_TEXTURE0);
     return glGetError() == GL_NO_ERROR;
@@ -459,6 +529,9 @@ void KdcOrbitGlPrewarm(int width, int height)
     glUniform1i(u_hud.row_offset, 0);
     glUniform1i(u_hud.hud_mode, 0);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glUseProgram(programs[kProgSky]);
+    glUniform2f(u_sky.output_size, 16, 16);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
     glUseProgram(0);
     glBindVertexArray((GLuint)prev_vao);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -541,7 +614,9 @@ static void PackFace(uint32_t *dst, const KdcOrbitFace *face)
         dst[4] |= ((unsigned)face->slope_sign[edge] & 3u) << (edge * 2);
     dst[5] = face->color;
     dst[6] = face->textured;
-    dst[7] = face->texture_mode | face->wall_side << 8;
+    dst[7] = face->texture_mode | face->wall_side << 8 | face->material << 16;
+    for (unsigned k = 0; k < 3; ++k)
+        dst[4] |= (uint32_t)(face->normal[k] * 127.0f + 127.5f) << (8 + 8 * k);
     const double coefficient[] = {
         face->weight[0][1], face->weight[1][1], face->weight[2][1],
         face->weight[0][2], face->weight[1][2], face->weight[2][2],
@@ -642,6 +717,8 @@ static void PackPiece(uint32_t *dst, const KdcOrbitGpuPiece *p, bool is_decal)
         coeff[8] = p->top;
         coeff[9] = inv_scale;
         coeff[10] = inv_scale / p->samples;
+        for (unsigned k = 0; k < 3; ++k) coeff[17 + k] = p->tint[k];
+        coeff[20] = p->rim;
         coeff[24] = p->down;
         coeff[25] = p->up;
     }
@@ -883,6 +960,9 @@ static bool BindOutput(int width, int height)
 {
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     if (width == output_w && height == output_h) return true;
+    /* Attachments of two sizes would clip each other: EnsureLight attaches this one again. */
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, 0, 0);
+    surface_w = surface_h = 0;
     Bind(kColorOutput);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
@@ -905,6 +985,128 @@ static bool BindOutput(int width, int height)
     return true;
 }
 
+/* The normals and materials of the terrain pass, and the picture that the light makes of it. */
+static bool EnsureLight(int width, int height)
+{
+    if (width == surface_w && height == surface_h) return true;
+    Bind(kSurfaceOutput);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D,
+                           texture[kSurfaceOutput], 0);
+    const bool first = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    Bind(kLitOutput);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glBindFramebuffer(GL_FRAMEBUFFER, lit_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           texture[kLitOutput], 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D,
+                           texture[kDepthOutput], 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, hw_depth_rbo);
+    if (!first || glGetError() != GL_NO_ERROR ||
+        glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return false;
+    surface_w = width;
+    surface_h = height;
+    return true;
+}
+
+static bool UploadGrid(const KdcCourseGrid *grid)
+{
+    if (grid->revision == grid_revision) return true;
+    static float texels[2][KDC_GRID_CELLS][4];
+    for (unsigned i = 0; i < KDC_GRID_CELLS; ++i) {
+        memcpy(texels[0][i], grid->cells[i], sizeof(texels[0][i]));
+        memcpy(texels[1][i], grid->cells[i] + 4, sizeof(texels[1][i]));
+    }
+    Bind(kGrid);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, KDC_GRID_CELLS, 2, GL_RGBA, GL_FLOAT, texels);
+    if (glGetError() != GL_NO_ERROR) return false;
+    grid_revision = grid->revision;
+    return true;
+}
+
+static bool HasLight(const KdcOrbitGpuScene *scene)
+{
+    return scene->grid && (scene->light.mode != KDC_LIGHT_OFF || scene->light.contact_shadows);
+}
+
+/* Light the course as far as it is drawn: terrain and what lies on it. */
+static void DrawLight(const KdcOrbitGpuScene *scene)
+{
+    const KdcLight *light = &scene->light;
+    static const unsigned inputs[] = {kColorOutput, kDepthOutput, kSurfaceOutput, kGrid};
+    for (unsigned i = 0; i < 4; ++i) Bind(inputs[i]);
+    glBindFramebuffer(GL_FRAMEBUFFER, lit_fbo);
+    glDrawBuffer(GL_COLOR_ATTACHMENT0);
+    glDisable(GL_DEPTH_TEST);
+    glUseProgram(programs[kProgLight]);
+    glUniformMatrix3fv(u_light.to_world, 1, GL_FALSE, scene->to_world);
+    glUniform3fv(u_light.world_origin, 1, scene->world_origin);
+    glUniform3fv(u_light.sun, 1, light->sun);
+    glUniform3fv(u_light.sun_color, 1, light->sun_color);
+    glUniform3fv(u_light.sky_color, 1, light->sky_color);
+    glUniform3fv(u_light.ground_color, 1, light->ground_color);
+    /* Towards the viewer: the way that only the depth grows. */
+    float view[3], length = 0;
+    for (unsigned k = 0; k < 3; ++k) {
+        view[k] = scene->to_world[6 + k] * (float)(k < 2 ? KDC_CELL_LENGTH : KDC_STEP_LENGTH);
+        length += view[k] * view[k];
+    }
+    length = sqrtf(length);
+    glUniform3f(u_light.view, view[0] / length, view[1] / length, view[2] / length);
+    glUniform2f(u_light.pivot, (float)scene->pivot_x, (float)scene->pivot_y);
+    glUniform2i(u_light.grid_size, (GLint)scene->grid->width, (GLint)scene->grid->height);
+    glUniform1f(u_light.perspective, (float)scene->perspective);
+    glUniform1f(u_light.grid_top, scene->grid->top);
+    glUniform1f(u_light.contrast, light->contrast);
+    glUniform1f(u_light.contact, light->contact_shadows ? 1.0f : 0.0f);
+    glUniform1f(u_light.time, (float)scene->seconds);
+    float at[KDC_ORBIT_CASTERS][4], heights[KDC_ORBIT_CASTERS];
+    const unsigned count = scene->caster_count < KDC_ORBIT_CASTERS ? scene->caster_count : KDC_ORBIT_CASTERS;
+    for (unsigned i = 0; i < count; ++i) {
+        memcpy(at[i], &scene->casters[i].x, sizeof(at[i]));
+        heights[i] = scene->casters[i].height;
+    }
+    if (count) {
+        glUniform4fv(u_light.casters, (GLsizei)count, at[0]);
+        glUniform1fv(u_light.caster_heights, (GLsizei)count, heights);
+    }
+    glUniform1i(u_light.caster_count, (GLint)count);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    /* These are attached to a framebuffer that is drawn to again. */
+    for (unsigned i = 0; i < 3; ++i) {
+        glActiveTexture(GL_TEXTURE0 + inputs[i]);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+}
+
+static void DrawSky(const KdcOrbitGpuScene *scene)
+{
+    const KdcSky *sky = &scene->sky;
+    glUseProgram(programs[kProgSky]);
+    glUniform2f(u_sky.output_size, (float)scene->width, (float)scene->height);
+    glUniform2f(u_sky.travel, (float)scene->target_x, (float)scene->target_y);
+    glUniform1f(u_sky.yaw, (float)scene->yaw);
+    glUniform1f(u_sky.pitch, (float)scene->pitch);
+    glUniform1f(u_sky.time, (float)scene->seconds);
+    glUniform1i(u_sky.stars, sky->stars);
+    glUniform3fv(u_sky.near_color, 1, sky->near_color);
+    glUniform3fv(u_sky.far_color, 1, sky->far_color);
+    glUniform3fv(u_sky.patch_color, 1, sky->patch_color);
+    glUniform3fv(u_sky.cloud_color, 1, sky->cloud_color);
+    glUniform3fv(u_sky.haze_color, 1, sky->haze_color);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+/* What is drawn from here on writes its depth as well, or only its colour. */
+static void DrawWithDepth(const KdcOrbitGpuScene *scene, bool depth)
+{
+    const GLenum both[] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    glDrawBuffers(scene->want_depth && depth ? 2 : 1, both);
+}
+
+unsigned KdcOrbitGlDepth(void) { return wrote_depth ? texture[kDepthOutput] : 0; }
+
 static void DrawHudMap(int width, int height, int scale, int native_w,
                        const uint32_t *map, const uint8_t *mask,
                        int y0, int y1, int mode, bool blend)
@@ -923,6 +1125,7 @@ static void DrawHudMap(int width, int height, int scale, int native_w,
     }
     if (blend) {
         glEnable(GL_BLEND);
+        glDisablei(GL_BLEND, 1);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     } else {
         glDisable(GL_BLEND);
@@ -993,6 +1196,17 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
         UploadWords(kTrajectory, trajectory_buf, words);
     }
 
+    if (scene->particle_count) {
+        _Static_assert(sizeof(KdcParticleInstance) == KDC_PARTICLE_WORDS * sizeof(uint32_t),
+                       "the shader reads a particle as packed words");
+        const size_t words = (size_t)scene->particle_count * KDC_PARTICLE_WORDS;
+        if (!ResizeWords(&particles_buf, &particle_rows, WordRows(words), kParticles)) return 0;
+        memcpy(particles_buf, scene->particles, words * sizeof(uint32_t));
+        UploadWords(kParticles, particles_buf, words);
+    }
+
+    const bool light = HasLight(scene);
+    if (light && !UploadGrid(scene->grid)) return 0;
     if (!UploadTerrain(scene->texture) || !UploadTerrainMask(scene) ||
         !UploadTerrainOwner(scene) || !UploadWallArt(scene) || !UploadScenery(scene) ||
         !EnsureHudTextures(native_w, native_h)) {
@@ -1005,7 +1219,12 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
     glActiveTexture(GL_TEXTURE0 + kScenery);
     glBindTexture(GL_TEXTURE_2D, active_scenery_tex);
 
-    if (!BindOutput(width, height)) {
+    bool ready = BindOutput(width, height);
+    if (ready && light) {
+        ready = EnsureLight(width, height);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    }
+    if (!ready) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glActiveTexture(GL_TEXTURE0);
         return 0;
@@ -1028,8 +1247,8 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
 
     /* Pass 1: Exact binned terrain resolving Color, raw R32F Depth and
      * bijective GL_DEPTH_COMPONENT32F (0.0 where uncovered). */
-    const GLenum mrt[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
-    glDrawBuffers(2, mrt);
+    const GLenum mrt[] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2 };
+    glDrawBuffers(light ? 3 : 2, mrt);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_ALWAYS);
     glDepthMask(GL_TRUE);
@@ -1048,17 +1267,21 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
     /* Pass 2: Background / Scenery where depth == 0.0 (Early-Z skips terrain). */
     glDepthFunc(GL_EQUAL);
     glDepthMask(GL_FALSE);
-    glUseProgram(programs[kProgBg]);
-    if (scene->has_scenery && scene->scenery_colors)
-        glUniform1uiv(u_bg.colors, 32, scene->scenery_colors);
-    glUniform1ui(u_bg.backdrop, scene->backdrop);
-    glUniform1i(u_bg.scale, scale);
-    glUniform1i(u_bg.extra, (native_w - 256) / 2);
-    glUniform1i(u_bg.hscroll, (GLint)scene->scenery_hscroll);
-    glUniform1i(u_bg.vscroll, (GLint)scene->scenery_vscroll);
-    glUniform1i(u_bg.has_scenery, scene->has_scenery && scene->scenery_texels ? 1 : 0);
-    glUniform1i(u_bg.scenery_hd, scene->scenery_hd ? 1 : 0);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (scene->sky.enabled) {
+        DrawSky(scene);
+    } else {
+        glUseProgram(programs[kProgBg]);
+        if (scene->has_scenery && scene->scenery_colors)
+            glUniform1uiv(u_bg.colors, 32, scene->scenery_colors);
+        glUniform1ui(u_bg.backdrop, scene->backdrop);
+        glUniform1i(u_bg.scale, scale);
+        glUniform1i(u_bg.extra, (native_w - 256) / 2);
+        glUniform1i(u_bg.hscroll, (GLint)scene->scenery_hscroll);
+        glUniform1i(u_bg.vscroll, (GLint)scene->scenery_vscroll);
+        glUniform1i(u_bg.has_scenery, scene->has_scenery && scene->scenery_texels ? 1 : 0);
+        glUniform1i(u_bg.scenery_hd, scene->scenery_hd ? 1 : 0);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
 
     /* Pass 3: Ground Decals (read raw R32F depthTex, write Color only). */
     glDisable(GL_DEPTH_TEST);
@@ -1075,8 +1298,12 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 
+    /* Pass 3b: light. Everything after it is drawn onto the lit picture. */
+    if (light) DrawLight(scene);
+
     /* Pass 4: World Upright Bodies (hardware GL_GEQUAL depth test + write). */
     if (scene->body_count) {
+        DrawWithDepth(scene, true);
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_GEQUAL);
         glDepthMask(GL_TRUE);
@@ -1086,7 +1313,27 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
         glUniform2i(u_world_body.terrain_origin, scene->terrain_left, scene->terrain_top);
         glUniform1i(u_world_body.has_terrain_mask, scene->terrain_mask != NULL ? 1 : 0);
         glUniform1i(u_world_body.silhouette, 0);
+        const bool lit = light && scene->light.mode != KDC_LIGHT_OFF;
+        glUniform1i(u_world_body.lit, lit);
+        if (lit) {
+            /* A step towards the sun on the screen: the inverse of to_world is not at hand, but the
+             * sun's place relative to the picture's axes is enough. */
+            const float *m = scene->to_world, *sun = scene->light.sun;
+            float right = 0, down = 0, rights = 0, downs = 0;
+            for (unsigned k = 0; k < 3; ++k) {
+                const float metric = (float)(k < 2 ? KDC_CELL_LENGTH : KDC_STEP_LENGTH);
+                right += m[k] * metric * sun[k];
+                down += m[3 + k] * metric * sun[k];
+                rights += m[k] * metric * m[k] * metric;
+                downs += m[3 + k] * metric * m[3 + k] * metric;
+            }
+            right /= sqrtf(rights);
+            down /= sqrtf(downs);
+            const float size = fmaxf(0.2f, sqrtf(right * right + down * down));
+            glUniform2f(u_world_body.rim_step, 1.1f * right / size, 1.1f * down / size);
+        }
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)scene->body_count);
+        DrawWithDepth(scene, false);
 
         /* Pass 4b: bright checker pixels only where a verified player piece
          * lost the resolved depth test. GL_LESS is strict, so visible pixels
@@ -1102,7 +1349,18 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
         glUniform1i(u_world_body.silhouette, 0);
     }
 
-    /* Pass 4c: the aiming guide, blended where nothing is nearer. */
+    /* Pass 4c: particles, then the aiming guide, blended where nothing is nearer. */
+    if (scene->particle_count) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_GEQUAL);
+        glDepthMask(GL_FALSE);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+        glUseProgram(programs[kProgParticle]);
+        glUniform2f(u_particle.output_size, (float)width, (float)height);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)scene->particle_count);
+        glDisable(GL_BLEND);
+    }
     if (scene->trajectory_count) {
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_GEQUAL);
@@ -1118,6 +1376,7 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
     /* Pass 5: HUD & Screen Sprites (no depth test). */
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
+    DrawWithDepth(scene, true);
 
     if (scene->hd_hud) {
         if (scene->window_rect_count) {
@@ -1134,6 +1393,7 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
 
     if (scene->screen_count) {
         glEnable(GL_BLEND);
+        glDisablei(GL_BLEND, 1);
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
         glUseProgram(programs[kProgScreenBody]);
         glUniform2i(u_screen_body.output_size, width, height);
@@ -1164,20 +1424,22 @@ unsigned KdcOrbitGlCompose(const KdcOrbitGpuScene *scene)
     if (prev_scissor) glEnable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture[kColorOutput]);
+    const GLuint made = texture[light ? kLitOutput : kColorOutput];
+    glBindTexture(GL_TEXTURE_2D, made);
+    wrote_depth = scene->want_depth;
 
     if (glGetError() != GL_NO_ERROR) return 0;
     if (!reported) {
         fprintf(stderr, "GPU orbit composition active\n");
         reported = true;
     }
-    return texture[kColorOutput];
+    return made;
 }
 
 bool KdcOrbitGlReadback(unsigned tex, uint8_t *pixels, size_t pitch, int width, int height)
 {
     if (!tex || !pixels || pitch < (size_t)width * 4) return false;
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, tex == texture[kLitOutput] ? lit_fbo : fbo);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glPixelStorei(GL_PACK_ROW_LENGTH, (GLint)(pitch / sizeof(uint32_t)));
     glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, pixels);

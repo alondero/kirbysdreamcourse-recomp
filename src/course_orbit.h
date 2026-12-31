@@ -37,6 +37,14 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
  * middle instead. When possible, the course is always drawn here. */
 void KdcOrbitConfigureCentering(bool possible, bool now);
 
+/* What docs/diorama.md adds to the course. All but the trails need the GPU. */
+struct KdcCourseEffects;
+void KdcOrbitConfigureEffects(const struct KdcCourseEffects *effects);
+/* Once after every live simulated frame, before KdcOrbitCapture. */
+void KdcOrbitStepEffects(void);
+/* The viewing depth of the ball in the last composed frame, for a display shader's focus. */
+double KdcOrbitFocusDepth(void);
+
 /* Shake the presented course: `shake` tells by how many native pixels, `ahead` frames after
  * the last one (zero or less). The interface stays still. NULL for none. */
 typedef void KdcOrbitShake(double ahead, double *x, double *y);

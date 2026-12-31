@@ -11,7 +11,7 @@ The code is `src/kdc_config.c`; the options and their preset values are its tabl
 | Preset | What it is |
 | --- | --- |
 | Classic 1994 | The original picture, controls and pacing |
-| Modern 2026 | Widescreen with the HUD at the edges, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, screen shake, rumble, modern aiming, faster transitions, quick retry and automatic replays |
+| Modern 2026 | Widescreen with the HUD at the edges, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, modern aiming, faster transitions, quick retry and automatic replays |
 | Custom | Anything else. Changing one option selects it |
 
 An installation without settings is asked once. Neither preset turns on a gameplay
@@ -48,6 +48,11 @@ leaves the old file.
 | `orbit_camera` | `on`, `off` | [Turn and zoom the view](orbit-camera.md) |
 | `camera_perspective` | `off`, `25`, `30`, `35`, `40` | [Field of view](orbit-camera.md#controls) in degrees |
 | `camera_follows_shot` | `off`, `on` | Lean in as the ball rolls up to the cup |
+| `lighting` | `off`, `subtle`, `rich` | [Sun, shadows and materials](diorama.md#light) |
+| `contact_shadows` | `off`, `on` | [Darker corners](diorama.md#light) |
+| `sky_360` | `off`, `on` | [A sky all around](diorama.md#sky) instead of the wallpaper |
+| `particles` | `off`, `on` | [Dust, sparks and confetti](diorama.md#particles) |
+| `ball_trail` | `off`, `subtle`, `vibrant`, `ability` | [Trail behind a moving ball](diorama.md#trails) |
 | `right_stick` | `zoom`, `tilt` | What its up and down do |
 | `modern_aim` | `off`, `on` | [Aim with the stick and the mouse](modern-aiming.md) |
 | `mouse_aim` | `point`, `slingshot`, `off` | What the mouse does while aiming |
