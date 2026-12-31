@@ -10,7 +10,7 @@ point the shot on the screen, whatever the camera does. The original buttons wor
 | Mouse, `mouse_aim = point` | The shot goes to the pointer. The left button confirms once the aim has arrived |
 | Mouse, `mouse_aim = slingshot` | Hold the left button, pull back and let go |
 | Left button, later | Confirms the spin and stops the power meter |
-| Right button | Drag: turn the camera (with `orbit_camera`). Click: back, while choosing spin |
+| Right button | Drag: turn and tilt the camera (with `orbit_camera`). Double-click: the original view. Click: back, while choosing spin |
 | Wheel | Loft, or zoom with `mouse_wheel = zoom`; side spin while choosing spin |
 | Middle button | The original view |
 

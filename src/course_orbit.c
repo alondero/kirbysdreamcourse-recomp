@@ -787,19 +787,32 @@ static bool CenterVisible(const KdcTerrain *terrain, unsigned cell)
 /* A cell whose own artwork the original view never shows is one plain
  * colour. Its centre in the image belongs to whatever covers it, often a
  * cliff, so take the colour of the nearest visible square of the same
- * checker parity instead. */
+ * checker parity instead. The line around the course crosses some centres; there
+ * the artwork beside the centre is another colour. */
+static bool CenterShowsGround(const KdcTerrain *terrain, unsigned cell)
+{
+    if (!CenterVisible(terrain, cell)) return false;
+    static const int beside[4][2] = {{-12, 0}, {12, 0}, {0, -6}, {0, 6}};
+    const double u = mesh.centers[cell][0], v = mesh.centers[cell][1];
+    const uint32_t color = SourceColor(terrain, u, v, false);
+    unsigned same = 0;
+    for (unsigned i = 0; i < 4; ++i)
+        same += SourceColor(terrain, u + beside[i][0], v + beside[i][1], false) == color;
+    return same >= 2;
+}
+
 static void ColorCells(const KdcTerrain *terrain)
 {
     const unsigned width = mesh.width, count = width * mesh.height;
     for (unsigned cell = 0; cell < count; ++cell) {
         mesh.color_cell[cell] = cell;
-        if (mesh.centers[cell][2] == -FLT_MAX || CenterVisible(terrain, cell)) continue;
+        if (mesh.centers[cell][2] == -FLT_MAX || CenterShowsGround(terrain, cell)) continue;
         unsigned best = ~0u;
         for (unsigned other = 0; other < count; ++other) {
             const int dx = (int)(other % width) - (int)(cell % width);
             const int dy = (int)(other / width) - (int)(cell / width);
             const unsigned distance = (unsigned)(dx * dx + dy * dy);
-            if (((dx + dy) & 1) || distance >= best || !CenterVisible(terrain, other)) continue;
+            if (((dx + dy) & 1) || distance >= best || !CenterShowsGround(terrain, other)) continue;
             best = distance;
             mesh.color_cell[cell] = other;
         }

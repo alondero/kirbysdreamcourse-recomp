@@ -344,7 +344,7 @@ if(NOT ANDROID)
     snesrecomp_target_shader_presets(KirbyDreamCourseRecomp)
 endif()
 if(NOT ANDROID)
-    target_sources(KirbyDreamCourseRecomp PRIVATE src/hd_gpu.c src/course_orbit_gpu.c)
+    target_sources(KirbyDreamCourseRecomp PRIVATE src/hd_gpu.c src/course_orbit_gpu.c src/gpu_overlay.c)
     add_executable(kdc_hd_gpu_fixture EXCLUDE_FROM_ALL tests/hd_tiles_test.c src/hd_gpu.c
         "${SNESRECOMP_ROOT}/runner/src/snes/ws_shadow.c"
         "${SNESRECOMP_ROOT}/runner/src/snes/ppu_legacy.c")

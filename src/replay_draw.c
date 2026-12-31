@@ -47,7 +47,7 @@ enum {
     PLAYBACK_MISMATCH = 5,
 };
 
-#define COL_PANEL   0xE81828C8u
+#define COL_PANEL   0xFF1828C8u
 #define COL_BORDER  0xFFFFD24Du
 #define COL_TEXT    0xFFF8F0FFu
 #define COL_DIM     0xFFB0A0C8u
@@ -69,6 +69,14 @@ static uint32_t Blend(uint32_t background, uint32_t ink)
     const unsigned a = ink >> 24;
     if (a == 255u) return ink;
     if (!a) return background;
+    const unsigned under = background >> 24;
+    if (under != 255u) {                   /* a layer that is laid over the picture later */
+        const unsigned left = Div255(under * (255u - a)), sum = a + left;
+        uint32_t out = sum << 24;
+        for (unsigned shift = 0; shift < 24; shift += 8)
+            out |= (((ink >> shift & 255u) * a + (background >> shift & 255u) * left) / sum) << shift;
+        return out;
+    }
     const unsigned inv = 255u - a;
     const unsigned r = Div255(((ink >> 16) & 255u) * a + ((background >> 16) & 255u) * inv);
     const unsigned g = Div255(((ink >> 8) & 255u) * a + ((background >> 8) & 255u) * inv);

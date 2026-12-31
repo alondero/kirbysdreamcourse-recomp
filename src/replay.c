@@ -2030,6 +2030,13 @@ bool KdcReplayEntryInfo(size_t index, KdcReplayHeader *out, char *filename, size
 }
 
 
+bool KdcReplayStillDue(void) { return play.still_pending && play.play_frame >= play.still_frame; }
+
+bool KdcReplayOnlyRecording(void)
+{
+    return rec.active && !browser.open && play.state == PLAY_NONE && !KdcReplayGhostVisible();
+}
+
 bool KdcReplayOverlayVisible(void)
 {
     if (KdcNetplayGated()) return false;

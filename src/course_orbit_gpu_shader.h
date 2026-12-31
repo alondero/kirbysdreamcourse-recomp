@@ -95,7 +95,22 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         return sourceDepth + coefficient(base, 20u) >= double(owner);
     }
     uvec3 indexColor(uint base, uint index, ivec2 pos, uvec3 fallback, double sourceDepth) {
-        if (index == 0u || !ownedTexel(base, pos, sourceDepth)) return fallback;
+        if (index == 0u || !ownedTexel(base, pos, sourceDepth)) {
+            /* Perspective magnifies the rounding at a surface's border: a texel just past it
+             * takes the colour of the nearest one that still shows this surface. */
+            if (perspective > 0.0)
+                for (int reach = 1; reach <= 2; ++reach)
+                    for (int k = 0; k < 4; ++k) {
+                        ivec2 q = pos + reach * ivec2(k == 0 ? -1 : k == 1 ? 1 : 0,
+                                                      k == 2 ? -1 : k == 3 ? 1 : 0);
+                        if (any(lessThan(q, ivec2(0))) ||
+                            any(greaterThanEqual(q, textureSize(terrain, 0)))) continue;
+                        uint other = texelFetch(terrain, q, 0).r;
+                        if (other != 0u && ownedTexel(base, q, sourceDepth))
+                            return rgb(texelFetch(palette, ivec2(other, 0), 0).r);
+                    }
+            return fallback;
+        }
         return rgb(texelFetch(palette, ivec2(index, 0), 0).r);
     }
     uvec3 nearest(uint base, double u, double v, uvec3 fallback, double sourceDepth) {
@@ -165,6 +180,17 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
         return textureMode == 2u ? fallback : nearest(base, u, v, fallback, sourceDepth);
     }
 
+    /* Whether a point between pixel centres is on the triangle: past its edge the texture is
+     * another surface's. */
+    bool onFace(uint base, dvec2 q) {
+        uint signs = word(base + 4u);
+        for (uint k = 0u; k < 3u; ++k) {
+            double term = coefficient(base, k) * q.y + coefficient(base, k + 3u);
+            if (((signs >> (2u * k)) & 3u) != 0u) term -= q.x / coefficient(base, k + 6u);
+            if (term < 0.0lf) return false;
+        }
+        return true;
+    }
     uvec3 texturedColor(uint base, ivec2 p, int left, uvec3 fallback) {
         uint textureMode = word(base + 7u) & 255u;
         double u = along(base, 12u, p, left), v = along(base, 15u, p, left);
@@ -195,6 +221,7 @@ static const char kOrbitTerrainFragment[] = KDC_GLSL(
                 for (int k = 0; k < count; ++k) {
                     double dx = (k + 0.5lf) / count - 0.5lf;
                     double dy = (j + 0.5lf) / count - 0.5lf;
+                    if (perspective > 0.0 && !onFace(base, dvec2(p) + dvec2(dx, dy))) dx = dy = 0.0lf;
                     precise double a = u + dx * du.x + dy * du.y;
                     precise double b = v + dx * dv.x + dy * dv.y;
                     total += sampleNearest(base, a, b, fallback, textureMode, wallBottom,

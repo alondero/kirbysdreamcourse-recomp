@@ -68,7 +68,7 @@ static const Option kOptions[] = {
     {"picture", "screen_shake", FIELD(screen_shake), kShake, KDC_SHAKE_OFF,
      DECIDED(KDC_SHAKE_OFF, KDC_SHAKE_STANDARD)},
     {"controls", "orbit_camera", FIELD(orbit), kSwitch, 1, DECIDED(0, 1)},
-    {"controls", "camera_perspective", FIELD(camera_perspective), kLens, 0, DECIDED(0, 30)},
+    {"controls", "camera_perspective", FIELD(camera_perspective), kLens, 0, DECIDED(0, 25)},
     {"controls", "camera_follows_shot", FIELD(camera_shot), kSwitch, 0, DECIDED(0, 1)},
     {"controls", "right_stick", FIELD(right_stick), kStick, KDC_STICK_ZOOMS,
      DECIDED(KDC_STICK_ZOOMS, KDC_STICK_ZOOMS)},

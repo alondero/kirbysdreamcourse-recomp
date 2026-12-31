@@ -49,6 +49,8 @@
 #include "hd_textures.h"
 #ifndef __ANDROID__
 #include "hd_gpu.h"
+#include "gpu_overlay.h"
+#include "snes/ppu_hd_gpu.h"
 #include "course_orbit_raster.h"
 #endif
 #include "practice.h"
@@ -382,7 +384,7 @@ static void CapturePresentation(const uint8_t *field, unsigned frame)
         bool cpu_depth = true;
 #ifndef __ANDROID__
         cpu_depth = g_config.output_method != kOutputMethod_OpenGL ||
-            (g_config.shader && *g_config.shader) || KdcPracticeVisible() || !OrbitGpuEnabled();
+            (g_config.shader && *g_config.shader) || !OrbitGpuEnabled();
 #endif
         KdcOrbitPrewarm(width, height, cpu_depth);
     }
@@ -440,15 +442,61 @@ static int DrawHdFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
 }
 
 #ifndef __ANDROID__
+/* KDC_ORBIT_GPU: 0 never; a number above 1 from that frame on, for tests on a slow GPU. */
+static int orbit_gpu_from;
 static int OrbitGpuEnabled(void)
 {
     static int orbit_gpu = -1;
     if (orbit_gpu < 0) {
         const char *orbit = getenv("KDC_ORBIT_GPU");
         orbit_gpu = !orbit || strcmp(orbit, "0") != 0;
+        orbit_gpu_from = orbit && orbit_gpu ? atoi(orbit) : 0;
         if (orbit_gpu) KdcOrbitSetGpuCompositor(KdcOrbitGlBegin, KdcOrbitGlCompose);
     }
     return orbit_gpu;
+}
+
+/* The practice panels, ghosts and replay marks of DrawHdFrame, for a frame that is on the GPU. */
+static unsigned GpuOverlays(unsigned texture, unsigned depth, int width, int height, double alpha,
+                            unsigned scale)
+{
+    if (!texture || (!KdcPracticeVisible() && !KdcReplayOverlayVisible())) return texture;
+    static uint32_t *layer;
+    static size_t room;
+    const int w = width * (int)scale, h = height * (int)scale;
+    const size_t bytes = (size_t)w * h * sizeof(*layer), pitch = (size_t)w * sizeof(*layer);
+    if (bytes > room) {
+        uint32_t *grown = realloc(layer, bytes);
+        if (!grown) return 0;
+        layer = grown;
+        room = bytes;
+    }
+    const bool still = KdcReplayStillDue();
+    if (!KdcPracticeVisible() && KdcReplayOnlyRecording() && !still) {
+        /* The usual case: a small badge that never changes. */
+        enum { BADGE_WIDTH = 60, BADGE_HEIGHT = 20 };
+        static int drawn_width, drawn_scale;
+        static uint64_t revision;
+        const int x = ((width - 256) / 2 + 256 - BADGE_WIDTH) * (int)scale;
+        if (drawn_width != w || drawn_scale != (int)scale) ++revision;
+        drawn_width = w;
+        drawn_scale = (int)scale;
+        memset(layer, 0, pitch * BADGE_HEIGHT * scale);
+        KdcReplayDrawOverlayHd((uint8_t *)layer, pitch, width, height, scale);
+        return KdcGpuOverlay(texture, depth, w, h, layer, x, 0, BADGE_WIDTH * (int)scale,
+                             BADGE_HEIGHT * (int)scale, revision) ? texture : 0;
+    }
+    memset(layer, 0, bytes);
+    if (KdcPracticeVisible()) KdcPracticeDrawHd((uint8_t *)layer, pitch, width, height, scale);
+    KdcReplayDrawGhostHd((uint8_t *)layer, pitch, width, height, alpha, scale);
+    if (still) {
+        if (!KdcGpuOverlay(texture, depth, w, h, layer, 0, 0, w, h, 0) ||
+            !KdcGpuRead(texture, w, h, layer)) return 0;
+        KdcReplayCaptureStillIfPending((uint8_t *)layer, pitch, width, height, scale);
+        memset(layer, 0, bytes);
+    }
+    KdcReplayDrawOverlayHd((uint8_t *)layer, pitch, width, height, scale);
+    return KdcGpuOverlay(texture, depth, w, h, layer, 0, 0, w, h, 0) ? texture : 0;
 }
 
 static struct PpuHdGpuFrame *BeginGpuHd(unsigned width, unsigned height, unsigned scale)
@@ -460,17 +508,21 @@ static struct PpuHdGpuFrame *BeginGpuHd(unsigned width, unsigned height, unsigne
         normal_gpu = !normal || strcmp(normal, "0") != 0;
         if (OrbitGpuEnabled()) KdcOrbitGlPrewarm((int)(width * scale), (int)(height * scale));
     }
-    if (!normal_gpu || KdcPracticeVisible() || KdcReplayOverlayVisible())
-        return NULL;
+    if (!normal_gpu || KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD) return NULL;
     return KdcHdGpuBegin(width, height, scale);
 }
 
 static unsigned DrawGpuHdFrame(const uint8_t *field, int width, int height,
                                double alpha, unsigned scale)
 {
-    if (!OrbitGpuEnabled() || KdcPracticeVisible() || KdcReplayOverlayVisible())
-        return 0;
-    return KdcOrbitDrawHdGpu(field, width, height, alpha, scale);
+    if (!OrbitGpuEnabled() || snes_frame_counter < orbit_gpu_from || KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD) return 0;
+    return GpuOverlays(KdcOrbitDrawHdGpu(field, width, height, alpha, scale), 0, width, height, alpha, scale);
+}
+
+static unsigned DrawGpuHd(const struct PpuHdGpuFrame *frame, const uint8_t *native, const uint32_t *cpu)
+{
+    const unsigned width = frame->width, height = frame->height, scale = frame->scale;
+    return GpuOverlays(KdcHdGpuDraw(frame, native, cpu), 0, (int)width, (int)height, 1, scale);
 }
 #endif
 
@@ -532,7 +584,7 @@ static const SnesDesktopHostGame kGameHost = {
     .draw_hd_frame       = DrawHdFrame,
 #ifndef __ANDROID__
     .begin_gpu_hd       = BeginGpuHd,
-    .draw_gpu_hd        = KdcHdGpuDraw,
+    .draw_gpu_hd        = DrawGpuHd,
     .draw_gpu_hd_frame  = DrawGpuHdFrame,
 #endif
     /* Match SNES sprite evaluation by default; users may override this in
