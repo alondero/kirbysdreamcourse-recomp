@@ -9,6 +9,7 @@
 #include "course_hud.h"
 #include "course_terrain.h"
 #include "course_effects.h"
+#include "course_props.h"
 #include "course_trajectory.h"
 #include "decomp_scene_memory.h"
 #include "hd_textures.h"
@@ -107,7 +108,7 @@ static bool AlwaysComposes(void)
 {
     return high_refresh || ribbon || shaking || can_center || field_of_view > 0 || shot_camera ||
         effects.lighting || effects.contact_shadows || effects.sky || effects.particles ||
-        effects.trail || effects.depth;
+        effects.trail || effects.depth || effects.props;
 }
 
 void KdcOrbitConfigureCamera(double fov, bool follow_shot)
@@ -124,6 +125,7 @@ void KdcOrbitConfigureEffects(const KdcCourseEffects *wanted)
     effects = *wanted;
     if (!effects.particles) KdcParticlesReset();
     if (!effects.trail) KdcTrailsReset();
+    if (!effects.props) KdcPropsReset();
     if (AlwaysComposes() != composed_before) KdcOrbitReset();
 }
 
@@ -2520,6 +2522,9 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
 void KdcOrbitStepEffects(void)
 {
     ++effect_frame;
+    if (effects.props && Ready())
+        /* Where the viewer stands: down the screen. */
+        KdcPropsStep(g_snes->ppu, g_ram, g_snes->cart->rom, g_snes->cart->romImageSize, -0.7853981633974483 - camera.yaw);
     if ((!effects.particles && !effects.trail) || !Ready()) return;
     KdcCourseGeometry geometry;
     if (!KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
@@ -2861,9 +2866,20 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     render->trajectory = trajectory_segments;
     if (effects.trail) {
         const double within = high_refresh && isfinite(alpha) && alpha < 1 ? fmax(0, alpha) : 1;
-        render->trajectory_count = KdcTrailsDraw(effects.trail, continuous || within == 1 ? within : 1,
+        render->trajectory_count = KdcTrailsDraw(effects.trail,
+            mesh_out && effects.props ? 1.2 * KDC_BALL_RADIUS : 0, continuous || within == 1 ? within : 1,
             effect_frame + within - 1, &render->camera, render->width, render->height, render->scale,
             trajectory_segments, KDC_TRAJECTORY_SEGMENTS / 4);
+    }
+    if (mesh_out && effects.props) {
+        /* Solid shapes: only the GPU's rasterizer draws them. */
+        const double within = high_refresh && isfinite(alpha) && alpha < 1 ? fmax(0, alpha) : 1;
+        for (unsigned i = 0; i < 128; ++i) render->obj_colors[i] = Color(render->colors[128 + i]);
+        sprite_count = KdcPropsTake(sprite_buffer, sprite_count, &(KdcPropsView){
+            .ppu = render->ppu, .ram = g_ram, .rom = g_snes->cart->rom, .rom_size = g_snes->cart->romImageSize,
+            .vram = render->vram, .obj_colors = render->obj_colors, .terrain = render->terrain,
+            .geometry = &render->geometry, .alpha = continuous || within == 1 ? within : 1,
+            .seconds = (effect_frame + within - 1) / 60.0});
     }
     const double before_ribbon = Milliseconds();
     if (trajectory.count)
@@ -3376,6 +3392,7 @@ static void AddEffects(const Render *render, double alpha, KdcOrbitGpuScene *sce
     if (effects.lighting == KDC_LIGHT_OFF) return;
     scene->casters = casters;
     scene->caster_count = FindCasters(render, casters);
+    if (scene->props) scene->caster_count = KdcPropsLight(render->grid, &scene->light, casters, scene->caster_count);
     for (unsigned i = 0; i < render->body_count; ++i) {
         const KdcOrbitSprite *s = render->bodies[i].sprite;
         const double reaches = KdcLightReaches(render->grid, &scene->light, s->x, s->y, s->z + 0.5);
@@ -3454,6 +3471,7 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
         .piece_cells = gpu_cells, .piece_cell_count = cell_cursor,
         .trajectory = render.trajectory, .trajectory_count = render.trajectory_count,
         .hd_hud = render.hd_hud,
+        .props = atlas->projects && effects.props ? KdcPropsList() : NULL,
         .perspective = KdcCameraPerspective(&render.camera, render.height),
     };
     KdcCameraPivot(&render.camera, render.width, render.height, &scene.pivot_x, &scene.pivot_y);

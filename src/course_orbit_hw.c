@@ -34,6 +34,7 @@ enum {
 enum {
     UNIT_TERRAIN, UNIT_PALETTE, UNIT_OWNER, UNIT_WALL, UNIT_MASK, UNIT_MINIFIED, UNIT_CELLS, UNIT_GRID,
     UNIT_DEPTH, UNIT_SURFACE, UNIT_ATLAS, UNIT_DATA, UNIT_PIECE_CELLS, UNIT_SCENERY, UNIT_HUD, UNIT_HUD_MASK,
+    UNIT_FACE = UNIT_SURFACE,        /* the passes of the shapes do not read the surface */
 };
 static const struct { const char *name; GLint unit; } kSamplers[] = {
     {"terrain", UNIT_TERRAIN}, {"palette", UNIT_PALETTE}, {"terrainOwner", UNIT_OWNER},
@@ -42,7 +43,7 @@ static const struct { const char *name; GLint unit; } kSamplers[] = {
     {"surfaceTex", UNIT_SURFACE}, {"spriteAtlas", UNIT_ATLAS}, {"pieceData", UNIT_DATA},
     {"rectData", UNIT_DATA}, {"segmentData", UNIT_DATA}, {"particleData", UNIT_DATA},
     {"pieceCells", UNIT_PIECE_CELLS}, {"sceneryTex", UNIT_SCENERY}, {"hudMap", UNIT_HUD},
-    {"hudMask", UNIT_HUD_MASK},
+    {"hudMask", UNIT_HUD_MASK}, {"faceTex", UNIT_FACE},
 };
 
 enum { UNIFORMS = 48 };
@@ -52,7 +53,7 @@ typedef struct Program {
     struct { const char *name; GLint at; } uniform[UNIFORMS];
 } Program;
 static Program surface_pass, course_pass, minify_pass, sky_pass, scenery_pass, decal_pass, body_pass,
-    particle_pass, ribbon_pass, rect_pass, screen_pass, hud_pass, depth_pass;
+    particle_pass, ribbon_pass, rect_pass, screen_pass, hud_pass, depth_pass, prop_pass;
 
 /* A texture and what it was last filled from. */
 typedef struct Image {
@@ -72,6 +73,9 @@ static GLuint minify_frame, empty_vao, course_vao, course_buffer;
 static uint64_t course_revision;
 static const void *course_from;
 static size_t course_room;
+static struct { GLuint vao, buffer; const void *from; uint64_t revision; size_t room; } prop_shapes[KDC_PROP_SOURCES];
+static GLuint face_image;
+static const void *face_from;
 
 /* The picture. With smooth edges the course is drawn into `edges`, whose pixels hold several
  * samples, and then resolved into `picture`. */
@@ -220,6 +224,7 @@ static bool Init(void)
         !Link(&ribbon_pass, PARTS(kOrbitTrajectoryVertex), PARTS(kHwDepth, kOrbitTrajectoryFragment)) ||
         !Link(&rect_pass, PARTS(kOrbitRectVertex), PARTS(kOrbitRectFragment)) ||
         !Link(&hud_pass, PARTS(kOrbitHudVertex), PARTS(kOrbitHudFragment)) ||
+        !Link(&prop_pass, PARTS(kHwProject, kHwPropVertex), PARTS(kHwPropFragment)) ||
         !Link(&depth_pass, PARTS(full), PARTS(kHwDepth, kHwDepthFragment)))
         return false;
     glUseProgram(0);
@@ -240,8 +245,21 @@ static bool Init(void)
                    offsetof(KdcOrbitVertex, wall_side) == offsetof(KdcOrbitVertex, cell) + 3,
                    "the vertex shader reads these together");
     for (GLuint i = 0; i < 5; ++i) glEnableVertexAttribArray(i);
+    for (unsigned i = 0; i < KDC_PROP_SOURCES; ++i) {
+        glGenVertexArrays(1, &prop_shapes[i].vao);
+        glGenBuffers(1, &prop_shapes[i].buffer);
+        glBindVertexArray(prop_shapes[i].vao);
+        glBindBuffer(GL_ARRAY_BUFFER, prop_shapes[i].buffer);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(KdcPropVertex), (void *)offsetof(KdcPropVertex, x));
+        glVertexAttribPointer(1, 3, GL_BYTE, GL_TRUE, sizeof(KdcPropVertex), (void *)offsetof(KdcPropVertex, normal));
+        glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(KdcPropVertex), (void *)offsetof(KdcPropVertex, color));
+        for (GLuint k = 0; k < 3; ++k) glEnableVertexAttribArray(k);
+    }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
+    glGenTextures(1, &face_image);
+    Use(0, face_image);
+    Filter(GL_TEXTURE_2D, GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR);
 
     GLuint frames[7];
     glGenFramebuffers(7, frames);
@@ -436,6 +454,30 @@ static void UploadCourse(const KdcOrbitMesh *mesh)
     course_revision = mesh->revision;
 }
 
+static void UploadProps(const KdcProps *props)
+{
+    for (unsigned i = 0; i < KDC_PROP_SOURCES; ++i) {
+        const size_t size = (size_t)props->sources[i].count * sizeof(KdcPropVertex);
+        if (!size || (prop_shapes[i].from == props->sources[i].vertices &&
+                      prop_shapes[i].revision == props->sources[i].revision)) continue;
+        glBindBuffer(GL_ARRAY_BUFFER, prop_shapes[i].buffer);
+        if (size > prop_shapes[i].room) {
+            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)size, props->sources[i].vertices, GL_STATIC_DRAW);
+            prop_shapes[i].room = size;
+        } else glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)size, props->sources[i].vertices);
+        prop_shapes[i].from = props->sources[i].vertices;
+        prop_shapes[i].revision = props->sources[i].revision;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    if (props->face && face_from != props->face) {
+        Use(UNIT_FACE, face_image);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, KDC_FACE_SIDE, KDC_FACE_SIDE, 0, GL_RGBA, GL_UNSIGNED_BYTE, props->face);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        Use(UNIT_FACE, 0);
+        face_from = props->face;
+    }
+}
+
 /* Room for `count` words in this frame's texture. They are sent by SendWords. */
 static uint32_t *Words(struct Data *data, size_t count)
 {
@@ -575,12 +617,13 @@ static bool EnsureTargets(int width, int height)
     picture_width = 0;
     Storage(picture, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, width, height);
     Storage(surface, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, width, height);
-    Storage(depth_image, GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, width, height);
+    /* The stencil marks the mouth of the cup. */
+    Storage(depth_image, GL_DEPTH32F_STENCIL8, GL_DEPTH_STENCIL, GL_FLOAT_32_UNSIGNED_INT_24_8_REV, width, height);
     Attach(picture_frame, GL_COLOR_ATTACHMENT0, picture);
-    Attach(picture_frame, GL_DEPTH_ATTACHMENT, depth_image);
+    Attach(picture_frame, GL_DEPTH_STENCIL_ATTACHMENT, depth_image);
     Attach(plain_frame, GL_COLOR_ATTACHMENT0, picture);
     Attach(surface_frame, GL_COLOR_ATTACHMENT0, surface);
-    Attach(surface_frame, GL_DEPTH_ATTACHMENT, depth_image);
+    Attach(surface_frame, GL_DEPTH_STENCIL_ATTACHMENT, depth_image);
     if (!Complete(picture_frame) || !Complete(plain_frame) || !Complete(surface_frame)) return false;
     if (float_target) {
         Storage(depth_result, GL_R32F, GL_RED, GL_FLOAT, width, height);
@@ -593,11 +636,11 @@ static bool EnsureTargets(int width, int height)
         glBindRenderbuffer(GL_RENDERBUFFER, edge_color);
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, width, height);
         glBindRenderbuffer(GL_RENDERBUFFER, edge_depth);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT32F, width, height);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH32F_STENCIL8, width, height);
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
         glBindFramebuffer(GL_FRAMEBUFFER, edges_frame);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, edge_color);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, edge_depth);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, edge_depth);
         glBindFramebuffer(GL_FRAMEBUFFER, edges_plain_frame);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, edge_color);
         if (!Complete(edges_frame) || !Complete(edges_plain_frame)) return false;
@@ -841,10 +884,156 @@ static void DrawBodies(const KdcOrbitGpuScene *scene)
     glDepthFunc(GL_GEQUAL);
 }
 
+/* ---- Solid shapes */
+
+/* The place of the viewer on the course, in native pixels, or only the way to it. */
+static bool Eye(const KdcOrbitGpuScene *scene, float eye[4])
+{
+    const float (*a)[3] = scene->mesh.axes, *o = scene->mesh.origin;
+    /* The screen's own axes in cells and steps: the columns of the inverse. */
+    const float c0[3] = {a[1][1] * a[2][2] - a[2][1] * a[1][2], a[2][1] * a[0][2] - a[0][1] * a[2][2],
+                         a[0][1] * a[1][2] - a[1][1] * a[0][2]};
+    const float size = a[0][0] * c0[0] + a[1][0] * c0[1] + a[2][0] * c0[2];
+    if (fabsf(size) < 1e-12f) return false;
+    const float inverse[3][3] = {      /* row: course axis; column: right, down, near */
+        {c0[0] / size, (a[2][0] * a[1][2] - a[1][0] * a[2][2]) / size, (a[1][0] * a[2][1] - a[2][0] * a[1][1]) / size},
+        {c0[1] / size, (a[0][0] * a[2][2] - a[2][0] * a[0][2]) / size, (a[2][0] * a[0][1] - a[0][0] * a[2][1]) / size},
+        {c0[2] / size, (a[1][0] * a[0][2] - a[0][0] * a[1][2]) / size, (a[0][0] * a[1][1] - a[1][0] * a[0][1]) / size}};
+    const float k = (float)scene->perspective;
+    for (unsigned row = 0; row < 3; ++row) {
+        const float metric = (float)(row < 2 ? KDC_CELL_LENGTH : KDC_STEP_LENGTH), *m = inverse[row];
+        eye[row] = metric * (k > 0 ? m[2] / k - (m[0] * o[0] + m[1] * o[1] + m[2] * o[2]) : m[2]);
+    }
+    eye[3] = k > 0;
+    return true;
+}
+
+static void SetProps(const KdcOrbitGpuScene *scene)
+{
+    Program *p = &prop_pass;
+    SetCamera(p, scene);
+    float eye[4] = {0, 0, 1, 0};
+    Eye(scene, eye);
+    glUniform4fv(At(p, "eye"), 1, eye);
+    /* Without the course's light, a lamp in the same place. */
+    KdcLight light = scene->light;
+    const bool own = light.mode == KDC_LIGHT_OFF;
+    if (own) KdcLightFor(KDC_LIGHT_RICH, false, 0x808080, &light);
+    float above[3], below[3], lamp[3];
+    for (unsigned k = 0; k < 3; ++k) {
+        lamp[k] = light.sun_color[k] / 0.42f;
+        above[k] = light.sky_color[k] / 0.58f;
+        below[k] = light.ground_color[k] / 0.58f;
+    }
+    glUniform3fv(At(p, "lamp"), 1, light.sun);
+    glUniform3fv(At(p, "lampColor"), 1, lamp);
+    glUniform3fv(At(p, "above"), 1, above);
+    glUniform3fv(At(p, "below"), 1, below);
+    Use(UNIT_FACE, face_image);
+}
+
+static void DrawProp(const KdcProps *props, const KdcProp *prop, bool cue)
+{
+    Program *p = &prop_pass;
+    if (prop->first >= props->sources[prop->source].count ||
+        prop->count > props->sources[prop->source].count - prop->first) return;
+    float place[16] = {0}, turn[9], colors[KDC_PROP_COLORS][3];
+    for (unsigned row = 0; row < 3; ++row)
+        for (unsigned k = 0; k < 4; ++k) place[k * 4 + row] = prop->at[row * 4 + k];
+    place[15] = 1;
+    for (unsigned row = 0; row < 3; ++row)
+        for (unsigned k = 0; k < 3; ++k) turn[k * 3 + row] = prop->normal[row * 3 + k];
+    for (unsigned i = 0; i < KDC_PROP_COLORS; ++i)
+        for (unsigned k = 0; k < 3; ++k) colors[i][k] = (float)(prop->colors[i] >> (16 - 8 * k) & 255) / 255;
+    glUniformMatrix4fv(At(p, "place"), 1, GL_FALSE, place);
+    glUniformMatrix3fv(At(p, "turn"), 1, GL_FALSE, turn);
+    glUniform3fv(At(p, "colors"), KDC_PROP_COLORS, colors[0]);
+    glUniform1f(At(p, "opacity"), prop->opacity);
+    glUniform1f(At(p, "glow"), prop->glow);
+    glUniform1f(At(p, "gloss"), prop->gloss);
+    glUniform1f(At(p, "reaches"), prop->reaches);
+    glUniform1i(At(p, "kind"), (GLint)prop->kind);
+    glUniform1i(At(p, "round_"), prop->round);
+    glUniform1i(At(p, "ramp"), prop->ramp);
+    glUniform1i(At(p, "face"), prop->face && props->face ? prop->asleep ? 2 : 1 : 0);
+    glUniform1i(At(p, "cue"), cue);
+    glBindVertexArray(prop_shapes[prop->source].vao);
+    glDrawArrays(GL_TRIANGLES, (GLint)prop->first, (GLsizei)prop->count);
+}
+
+static void DrawSolids(const KdcOrbitGpuScene *scene)
+{
+    const KdcProps *props = scene->props;
+    SetProps(scene);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_GEQUAL);
+    /* A well is below the ground. Its mouth is marked where nothing hides it, and there the well
+     * replaces the ground and its depth, so that a ball can go down into it. */
+    bool any = false;
+    for (unsigned i = 0; i < props->count; ++i) {
+        const KdcProp *prop = &props->items[i];
+        if (prop->kind != KDC_PROP_WELL) continue;
+        KdcShapeRange ranges[KDC_SHAPES];
+        unsigned count;
+        KdcShapeVertices(ranges, &count);
+        KdcProp mouth = *prop;
+        mouth.first = ranges[KDC_SHAPE_CUP_MOUTH].first;
+        mouth.count = ranges[KDC_SHAPE_CUP_MOUTH].count;
+        mouth.kind = KDC_PROP_SOLID;
+        if (!any) {
+            const GLint zero = 0;
+            glStencilMask(255);
+            glClearBufferiv(GL_STENCIL, 0, &zero);
+        }
+        any = true;
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_ALWAYS, 1, 255);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+        glDepthMask(GL_FALSE);
+        DrawProp(props, &mouth, false);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glDepthMask(GL_TRUE);
+        glStencilFunc(GL_EQUAL, 1, 255);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+        glDepthFunc(GL_ALWAYS);
+        DrawProp(props, prop, false);
+        glDepthFunc(GL_GEQUAL);
+        glDisable(GL_STENCIL_TEST);
+    }
+    for (unsigned i = 0; i < props->count; ++i)
+        if (props->items[i].kind == KDC_PROP_SOLID && props->items[i].opacity >= 1) DrawProp(props, &props->items[i], false);
+    Use(UNIT_FACE, 0);
+    glBindVertexArray(empty_vao);
+    glDepthMask(GL_FALSE);
+}
+
+/* Glows and shades, shapes that are coming or going, and what the course hides. */
+static void DrawVeils(const KdcOrbitGpuScene *scene)
+{
+    const KdcProps *props = scene->props;
+    SetProps(scene);
+    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    for (unsigned i = 0; i < props->count; ++i)
+        if (props->items[i].kind == KDC_PROP_GLOW) DrawProp(props, &props->items[i], false);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    for (unsigned i = 0; i < props->count; ++i) {
+        const KdcProp *prop = &props->items[i];
+        if (prop->kind == KDC_PROP_SOLID && prop->opacity > 0 && prop->opacity < 1) DrawProp(props, prop, false);
+    }
+    glDepthFunc(GL_LESS);
+    for (unsigned i = 0; i < props->count; ++i)
+        if (props->items[i].cue && props->items[i].opacity > 0) DrawProp(props, &props->items[i], true);
+    glDepthFunc(GL_GEQUAL);
+    Use(UNIT_FACE, 0);
+    glBindVertexArray(empty_vao);
+}
+
 static void DrawBlended(const KdcOrbitGpuScene *scene)
 {
     glDepthMask(GL_FALSE);
     glEnable(GL_BLEND);
+    if (scene->props && scene->props->count) DrawVeils(scene);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     if (scene->particle_count) {
         glUseProgram(particle_pass.id);
@@ -933,6 +1122,7 @@ static bool Compose(const KdcOrbitGpuScene *scene)
     if (!EnsureTargets(scene->width, scene->height) || (HasLight(scene) && !UploadGrid(scene->grid)) ||
         !UploadTerrain(scene) || !UploadScenery(scene) || !UploadPieces(scene) || !UploadRects(scene)) return false;
     UploadCourse(&scene->mesh);
+    if (scene->props) UploadProps(scene->props);
     UploadAtlas();
     glDisable(GL_DITHER);
     glDisable(GL_CULL_FACE);
@@ -984,6 +1174,7 @@ static bool Compose(const KdcOrbitGpuScene *scene)
         glBindFramebuffer(GL_FRAMEBUFFER, whole);
     }
     glDepthFunc(GL_GEQUAL);
+    if (scene->props && scene->props->count) DrawSolids(scene);
     if (scene->body_count) DrawBodies(scene);
     DrawBlended(scene);
     const bool depth = scene->want_depth && float_target;

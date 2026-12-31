@@ -45,6 +45,7 @@ typedef struct {
     int sky;                    /* the 360-degree sky instead of the wallpaper */
     int particles;
     int trail;                  /* KDC_TRAIL_* */
+    int props_3d;               /* a solid ball, stars, cup, bumpers and warps: docs/models.md */
     int smooth_edges;           /* samples in each pixel: 0, 2 or 4 */
     /* Sound: docs/soundtracks.md. */
     int volumes;                /* the two below count */
@@ -78,10 +79,12 @@ typedef struct {
     int character[2];           /* KDC_CHARACTER_* */
     /* Files the player supplies. */
     int hd_pack;
+    int models;                 /* a pack of models in place of the built-in shapes */
     int regions, region_title, region_intro; /* KdcRomRegion */
     char course_pack[KDC_SETTINGS_PATH_MAX];
     char hd_pack_path[KDC_SETTINGS_PATH_MAX];
     char soundtrack_path[KDC_SETTINGS_PATH_MAX]; /* empty: the first in the soundtracks folder */
+    char model_pack_path[KDC_SETTINGS_PATH_MAX]; /* empty: the first in the models folder */
     char companion_rom[KDC_SETTINGS_PATH_MAX];
 } KdcSettings;
 

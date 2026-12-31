@@ -84,14 +84,16 @@ static void Trails(void)
 {
     static KdcTrajectorySegment segments[256];
     KdcTrailsReset();
-    assert(KdcTrailsDraw(KDC_TRAIL_VIBRANT, 1, 0, &camera, 256, 224, 1, segments, 256) == 0);
+    assert(KdcTrailsDraw(KDC_TRAIL_VIBRANT, 0, 1, 0, &camera, 256, 224, 1, segments, 256) == 0);
     for (unsigned i = 0; i < 40; ++i) KdcTrailsStep(0, 2 + i * 0.08, 4, 2, 0, true, 0xffff80c0);
-    assert(KdcTrailsDraw(KDC_TRAIL_OFF, 1, 40, &camera, 256, 224, 1, segments, 256) == 0);
-    const unsigned drawn = KdcTrailsDraw(KDC_TRAIL_VIBRANT, 1, 40, &camera, 256, 224, 1, segments, 256);
+    assert(KdcTrailsDraw(KDC_TRAIL_OFF, 0, 1, 40, &camera, 256, 224, 1, segments, 256) == 0);
+    const unsigned drawn = KdcTrailsDraw(KDC_TRAIL_VIBRANT, 0, 1, 40, &camera, 256, 224, 1, segments, 256);
     assert(drawn > 8 && drawn <= 256);
+    const unsigned clear = KdcTrailsDraw(KDC_TRAIL_VIBRANT, 12, 1, 40, &camera, 256, 224, 1, segments, 256);
+    assert(clear > 4 && clear < drawn);
     /* It ends behind the ball once the ball stops. */
     for (unsigned i = 0; i < KDC_TRAIL_FRAMES + 2; ++i) KdcTrailsStep(0, 5.12, 4, 2, 0, false, 0xffff80c0);
-    assert(KdcTrailsDraw(KDC_TRAIL_VIBRANT, 1, 70, &camera, 256, 224, 1, segments, 256) == 0);
+    assert(KdcTrailsDraw(KDC_TRAIL_VIBRANT, 0, 1, 70, &camera, 256, 224, 1, segments, 256) == 0);
 }
 
 int main(void)

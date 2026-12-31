@@ -9,6 +9,7 @@
 #include "course_view.h"
 #include "decomp_scene_memory.h"
 #include "decomp_shot_state.h"
+#include "game_models.h"
 #include "host_haptics.h"
 #include "kdc_config.h"
 #include "snes/cart.h"
@@ -197,13 +198,15 @@ void KdcGameEffectsInitialize(void) { KdcHapticsSetObserver(Happened); }
 bool KdcGameEffectsAny(void)
 {
     const KdcSettings *s = KdcSettingsCurrent();
-    return s->lighting || s->contact_shadows || s->sky || s->particles || s->trail || wants_depth;
+    return s->lighting || s->contact_shadows || s->sky || s->particles || s->trail || s->props_3d ||
+        wants_depth;
 }
 
 void KdcGameEffectsConfigure(bool depth)
 {
     wants_depth = depth;
     const KdcSettings *settings = KdcSettingsCurrent();
+    KdcGameModelsFollow(settings);
     enabled = settings->particles != 0;
     if (!enabled) waiting = false;
     KdcOrbitConfigureEffects(&(KdcCourseEffects){
@@ -212,6 +215,7 @@ void KdcGameEffectsConfigure(bool depth)
         .sky = settings->sky,
         .particles = enabled,
         .trail = settings->trail,
+        .props = settings->props_3d,
         .depth = depth,
     });
 }

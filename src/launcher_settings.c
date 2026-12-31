@@ -10,6 +10,7 @@
 #include "kdc_config.h"
 #include "course_pack.h"
 #include "game_audio.h"
+#include "game_models.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
 #include "rom_region.h"
@@ -43,6 +44,8 @@ typedef struct {
     char course_path_error[160];
     bool soundtrack_ok;
     char soundtrack_status[256];
+    bool models_ok;
+    char models_status[256];
     int pending_replays;
     const char *expected_rom_hash;
     const char *last_error;
@@ -166,6 +169,9 @@ static const struct Feature {
      "Dust, sparks, splashes and stars where things happen, and confetti at the cup."},
     {"ball-trail", kDioramaGroup, FIELD(trail), "Ball trail",
      "A ribbon behind a moving ball."},
+    {"props-3d", kDioramaGroup, FIELD(props_3d), "Solid shapes",
+     "Kirby as a round ball that really rolls, squashes and looks around, with solid stars, "
+     "cup and bumpers and glowing warps. Needs what the diorama lighting needs."},
     {"smooth-edges", kDioramaGroup, FIELD(smooth_edges), "Smooth edges",
      "Draw the steps along the course's edges as clean lines (multisample antialiasing)."},
     {"player-colors", kPlayersGroup, FIELD(player_colors), "Kirby's colors",
@@ -210,6 +216,9 @@ static const struct Feature {
     {"extra-courses", kGameplayGroup, FIELD(extra_courses), "Extra 2P courses", NULL},
 #ifndef __ANDROID__
     {"hd-interface-pack", kYourFilesGroup, FIELD(hd_pack), "HD interface pack", NULL},
+    {"model-pack", kYourFilesGroup, FIELD(models), "Your own 3D models",
+     "Use your own models for Kirby, foes and stars. A pack is a folder with a manifest.json "
+     "and .glb files. What it leaves out looks as without it. Needs Solid shapes."},
 #endif
     {"replays", kGameplayGroup, COMPOSITE, "Replays",
      "Record hole runs and best shots, browse and share them, and "
@@ -412,12 +421,19 @@ static void InspectSoundtrack(KdcLauncherSettingsState *state)
                                                sizeof(state->soundtrack_status));
 }
 
+static void InspectModels(KdcLauncherSettingsState *state)
+{
+    state->models_ok = KdcGameModelsInspect(state->pending.model_pack_path, state->models_status,
+                                            sizeof(state->models_status));
+}
+
 static int GetResourceCount(void *ctx, const char *package, const char *feature)
 {
     (void)ctx;
     if (Is(package, feature, "extra-courses")) return 1;
 #ifndef __ANDROID__
-    if (Is(package, feature, "regional-scenes") || Is(package, feature, "soundtrack")) return 1;
+    if (Is(package, feature, "regional-scenes") || Is(package, feature, "soundtrack") ||
+        Is(package, feature, "model-pack")) return 1;
 #endif
     return IsHdPack(package, feature);
 }
@@ -470,6 +486,20 @@ static int GetResource(void *ctx, const char *package, const char *feature,
         snprintf(out->path, sizeof(out->path), "%s", state->pending.soundtrack_path);
         out->verified = state->soundtrack_ok;
         snprintf(out->status, sizeof(out->status), "%s", state->soundtrack_status);
+        return 1;
+    }
+    if (Is(package, feature, "model-pack") && index == 0 && out) {
+        *out = (RecompLauncherCModResource){0};
+        snprintf(out->id, sizeof(out->id), "pack");
+        snprintf(out->label, sizeof(out->label), "Model pack");
+        snprintf(out->description, sizeof(out->description),
+                 "Choose the manifest.json of a pack. Without a choice, the first pack in the "
+                 "models folder beside the game is used.");
+        snprintf(out->file_patterns, sizeof(out->file_patterns), "manifest.json");
+        snprintf(out->file_description, sizeof(out->file_description), "Model packs");
+        snprintf(out->path, sizeof(out->path), "%s", state->pending.model_pack_path);
+        out->verified = state->models_ok;
+        snprintf(out->status, sizeof(out->status), "%s", state->models_status);
         return 1;
     }
     if (!IsHdPack(package, feature) || index != 0 || !out) return 0;
@@ -531,6 +561,16 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
         }
         strcpy(state->pending.soundtrack_path, path);
         InspectSoundtrack(state);
+        state->last_error = NULL;
+        return 1;
+    }
+    if (Is(package, feature, "model-pack") && resource && !strcmp(resource, "pack") && path) {
+        if (strlen(path) >= sizeof(state->pending.model_pack_path) || strpbrk(path, "\r\n")) {
+            state->last_error = "The model pack path cannot be saved.";
+            return 0;
+        }
+        strcpy(state->pending.model_pack_path, path);
+        InspectModels(state);
         state->last_error = NULL;
         return 1;
     }
@@ -603,6 +643,9 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
     } else if (!strcmp(feature->id, "soundtrack")) {
         snprintf(out->status, sizeof(out->status), "%s", state->soundtrack_status);
         out->has_error = state->pending.soundtrack && !state->soundtrack_ok;
+    } else if (!strcmp(feature->id, "model-pack")) {
+        snprintf(out->status, sizeof(out->status), "%s", state->models_status);
+        out->has_error = state->pending.models && !state->models_ok;
     } else if (!strcmp(feature->id, "preset")) {
         const KdcPreset preset = PendingPreset(state);
         for (unsigned i = 0; i < sizeof(kPresets) / sizeof(kPresets[0]); ++i)
@@ -943,6 +986,7 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
 #ifndef __ANDROID__
     InspectHdPack(&state);
     InspectSoundtrack(&state);
+    InspectModels(&state);
 #endif
     return &provider;
 }

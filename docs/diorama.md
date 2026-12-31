@@ -84,6 +84,11 @@ the colour from the ability in use. The course hides it as it hides the ball.
 (multisample antialiasing). It changes the edges of surfaces and nothing inside them. The
 earlier renderer for double precision ([hd-performance.md](hd-performance.md)) does not have it.
 
+## Solid shapes
+
+`props_3d` draws the ball, stars, the cup, bumpers and warps as real shapes, and `model_pack` takes
+your own models: [models.md](models.md).
+
 ## Tests
 
 - `tests/test_orbit_hw_gpu.py` compares the course renderer with the CPU's, scene by scene, on

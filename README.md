@@ -303,7 +303,7 @@ The launcher includes:
   keep ability, true physics preview), **Players** ([colors and
   characters](docs/players.md)), **Sound** (volumes of music and effects, effects
   from left to right, [your own soundtrack](docs/soundtracks.md)) and **Requires your files**
-  (HD interface pack, regional scenes).
+  (HD interface pack, [3D models](docs/models.md), regional scenes).
 
 **Pixel shape** sets the shape of each pixel (4:3 TV, 8:7 square pixels or
 1:1 square frame). It does not show more of the course; **Mods → Widescreen**

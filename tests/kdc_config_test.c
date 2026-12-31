@@ -25,6 +25,11 @@ bool KdcGameAudioInspect(const char *path, char *status, size_t size)
     return *path != 0;
 }
 
+bool KdcGameModelsInspect(const char *path, char *status, size_t size)
+{
+    return KdcGameAudioInspect(path, status, size);
+}
+
 static const char package[] = "kdc.presentation";
 
 /* What the game was before it had a settings file. */
@@ -37,6 +42,7 @@ static int CheckDefaults(const KdcSettings *s)
     CHECK(!s->casual && !s->hold_ability && !s->true_physics);
     CHECK(!s->volumes && s->music_volume == 100 && s->effects_volume == 100);
     CHECK(!s->spatial_effects && !s->soundtrack && !s->soundtrack_path[0]);
+    CHECK(!s->props_3d && !s->models && !s->model_pack_path[0]);
     CHECK(!s->player_colors && s->look[0].color == KDC_COLOR_NAVY && s->look[1].color == KDC_COLOR_ORIGINAL);
     CHECK(!s->characters && !s->character[1]);
     CHECK(s->hd_pack && !strcmp(s->hd_pack_path, "kdc-hd-ui.pack"));
@@ -121,6 +127,7 @@ static int Launcher(const char *rom, const char *hash)
             if (!strcmp(feature.id, "preset")) continue;
             const bool own = !strcmp(feature.id, "extra-courses") || !strcmp(feature.id, "regional-scenes") ||
                              !strcmp(feature.id, "hd-interface-pack") || !strcmp(feature.id, "soundtrack") ||
+                             !strcmp(feature.id, "model-pack") ||
                              !strcmp(feature.id, "volumes") || !strcmp(feature.id, "player-colors");
             CHECK(mods->feature_enable(mods->ctx, package, feature.id, !feature.enabled));
             if (strcmp(PresetShown(mods), own ? presets[p] : "custom")) {
