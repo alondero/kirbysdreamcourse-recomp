@@ -12,7 +12,11 @@
 #include "host_api.h"
 #include "host_main.h"
 #include "career_stats.h"
+#include "community_host.h"
 #include "course_flyover.h"
+#include "daily_host.h"
+#include "editor_ui.h"
+#include "share_host.h"
 #include "ingame_overlay.h"
 #include "photo_mode.h"
 #include "kdc_config.h"
@@ -245,6 +249,10 @@ static void Connect(void)
         .replays = Replays, .replays_why_not = ReplaysWhyNot,
         .photo = KdcPhotoOpen, .photo_why_not = KdcPhotoWhyNot,
         .career = KdcUseUsEnhancements() ? KdcCareerOpen : NULL,
+        .daily = KdcUseUsEnhancements() ? KdcDailyOpen : NULL, .daily_why_not = KdcDailyWhyNot,
+#ifndef __ANDROID__                    /* no curl there */
+        .community = KdcUseUsEnhancements() ? KdcCommunityOpen : NULL, .community_why_not = KdcCommunityWhyNot,
+#endif
         .states = States, .rewind = Rewind, .launcher = Launcher, .title = Title, .quit = Quit,
         .widescreen = Widescreen, .set_widescreen = SetWidescreen,
         .volume = Volume, .set_volume = snesrecomp_desktop_set_volume,
@@ -377,6 +385,10 @@ bool KdcWindowEvent(const void *sdl_event)
         if (!open) return false;
         wheel += event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event->wheel.y : event->wheel.y;
         return true;
+    case SDL_EVENT_DROP_FILE:              /* the editor has its own way with them */
+        if (KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD && !open) return false;
+        KdcShareFile(event->drop.data);
+        return true;
     case SDL_EVENT_FINGER_DOWN: ++fingers; return false;
     case SDL_EVENT_FINGER_UP: case SDL_EVENT_FINGER_CANCELED: if (fingers) --fingers; return false;
     default: return false;
@@ -385,10 +397,11 @@ bool KdcWindowEvent(const void *sdl_event)
 
 /* ---- Test scripts ------------------------------------------------------------------------- */
 
-/* KDC_SCREEN_SCRIPT=<file>: "600 menu" opens the menu before frame 600, "600 photo" photo mode; "+12 down" presses a
+/* KDC_SCREEN_SCRIPT=<file>: "600 menu" opens the menu before frame 600, "600 photo" photo mode,
+ * "600 daily" and "600 community" those; "600 drop <file>" drops a file; "+12 down" presses a
  * button 12 ticks after a screen opened, "+20 at 300 410" puts the pointer there, in thousandths
  * of the window, and "+21 click" clicks. For tests without anybody at the controls. */
-typedef struct { int at; bool after_open; char what[16]; float x, y; } ScriptLine;
+typedef struct { int at; bool after_open; char what[16]; float x, y; char path[256]; } ScriptLine;
 static ScriptLine *script;
 static int script_lines, open_ticks;
 static bool script_read;
@@ -399,7 +412,7 @@ static void ReadScript(void)
     const char *path = getenv("KDC_SCREEN_SCRIPT");
     FILE *file = path && *path ? fopen(path, "r") : NULL;
     if (path && *path && !file) fprintf(stderr, "Screen script: cannot read %s\n", path);
-    char line[160];
+    char line[400];
     while (file && fgets(line, sizeof(line), file)) {
         ScriptLine entry = {0};
         const char *text = line;
@@ -410,6 +423,7 @@ static void ReadScript(void)
             fprintf(stderr, "Screen script: what is \"%s\"?\n", text);
             continue;
         }
+        if (!strcmp(entry.what, "drop")) (void)sscanf(strstr(text, "drop") + 4, " %255[^\n]", entry.path);
         ScriptLine *grown = realloc(script, (size_t)(script_lines + 1) * sizeof(*script));
         if (!grown) break;
         script = grown;
@@ -434,10 +448,15 @@ void KdcWindowFrame(void)
 {
     if (!script_read) ReadScript();
     KdcPhotoFrame(snes_frame_counter);
+    KdcCommunityPoll();
+    KdcDailyReturn();
     for (int i = 0; i < script_lines; ++i)
         if (!script[i].after_open && script[i].at == snes_frame_counter) {
             if (!strcmp(script[i].what, "menu")) (void)KdcWindowOpenMenu();
             if (!strcmp(script[i].what, "photo")) KdcPhotoOpen();
+            if (!strcmp(script[i].what, "daily") && !KdcDailyWhyNot()) KdcDailyOpen();
+            if (!strcmp(script[i].what, "community") && !KdcCommunityWhyNot()) KdcCommunityOpen();
+            if (!strcmp(script[i].what, "drop")) KdcShareFile(script[i].path);
         }
 }
 
@@ -548,6 +567,54 @@ void KdcWindowScreenTick(uint32_t pads, uint32_t keys, uint32_t now)
 static double picture_shape = 4.0 / 3;
 double KdcWindowPictureShape(void) { return picture_shape; }
 
+/* The buttons of the menus that the game's own picture holds. */
+static void MenuHints(const KdcUi *ui)
+{
+    enum { B = KDC_GLYPH_SNES, Y, SELECT, START, UP, RIGHT = B + 7, A, X, L, R };
+    const KdcPracticeView *view = KdcPracticeCurrentView();
+    KdcHint hints[9] = {{0, NULL}};
+    int count = 0, action;
+    float middle = ui->safe.x + ui->safe.w / 2, bottom = ui->safe.y + ui->safe.h - 10 * ui->unit;
+    #define HINT(button, text) (hints[count++] = (KdcHint){(KdcGlyph)(button), (text)})
+    if (!KdcUseUsEnhancements() || KdcScreenCurrent()) return;
+    if (KdcReplayBrowserConfirming(&action)) {
+        HINT(A, "Replace"); HINT(B, "Keep");
+    } else if (KdcReplayBrowserOpen()) {
+        if (KdcReplayBrowserImporting()) { HINT(A, "Import"); HINT(B, "Back"); }
+        else { HINT(A, "Play"); HINT(X, "Export"); HINT(Y, "Use as proof"); HINT(L, "Import"); HINT(B, "Close"); }
+    } else if (KdcReplayIsPlaying()) {
+        bottom = ui->picture.y + ui->picture.h * (224 - 27) / 224;
+        const int state = KdcReplayPlaybackState();
+        if (state == PLAYBACK_ACTIVE || state == PLAYBACK_PAUSED) HINT(A, state == PLAYBACK_PAUSED ? "Go on" : "Pause");
+        if (state == PLAYBACK_PAUSED) HINT(X, "Next frame");
+        if (state == PLAYBACK_ACTIVE) { HINT(L, "Slower"); HINT(R, "Faster"); }
+        HINT(Y, "Picture"); HINT(B, "Stop");
+    } else if (view->screen >= KDC_EDITOR_BOARD) {
+        KdcEditorUiHelpAt(&middle, &bottom);
+        middle = ui->picture.x + ui->picture.w * middle;
+        bottom = ui->picture.y + ui->picture.h * bottom;
+        switch (KdcEditorUiHelp()) {
+        case KDC_EDITOR_HELP_TYPING: HINT(UP, "Letter"); HINT(RIGHT, "Next"); HINT(B, "Delete"); HINT(A, "Done"); break;
+        case KDC_EDITOR_HELP_DRAWER: HINT(A, "Choose"); HINT(R, "Page"); HINT(B, "Close"); break;
+        case KDC_EDITOR_HELP_CONTROLS: HINT(A, "Use"); HINT(X, "Turn"); HINT(R, "Tab"); HINT(B, "Board"); break;
+        case KDC_EDITOR_HELP_BOARD:
+            HINT(A, "Place"); HINT(B, "Erase"); HINT(X, "Turn"); HINT(R, "Part"); HINT(Y, "Shelf"); HINT(SELECT, "Menu"); HINT(START, "Play");
+            break;
+        default: break;
+        }
+    } else if (view->screen == 1) {
+        HINT(A, "Choose"); HINT(SELECT, "Replays"); HINT(Y, KdcReplaysPracticeGhostEnabled() ? "Ghost on" : "Ghost off");
+        if (view->mode >= 4) HINT(L, "Copy code");
+        HINT(R, "Paste code"); HINT(B, "Back");
+    } else if (view->screen == 2) {
+        HINT(A, "Choose"); HINT(X, "Record"); HINT(Y, "Ghost"); HINT(SELECT, "Replays"); HINT(B, "Back");
+    } else if (view->screen == 3) {
+        HINT(A, "Choose"); HINT(L, "Copy code"); HINT(R, "Paste code"); HINT(B, view->active ? "Exit" : "Back");
+    }
+    #undef HINT
+    if (count) KdcUiHintBar(ui, middle, bottom, hints);
+}
+
 bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, double alpha,
                   SnesDesktopWindowLayer *out)
 {
@@ -578,6 +645,7 @@ bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, do
     float blur, dim;
     KdcModernHudDraw(&ui);
     KdcFlyoverDraw(&ui);
+    MenuHints(&ui);
     KdcScreensDraw(&ui, &blur, &dim);
     KdcUiPicture done;
     const bool any = KdcUiEnd(&done);

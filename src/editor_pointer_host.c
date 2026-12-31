@@ -16,6 +16,7 @@
 #include "launcher_settings.h"
 #include "portrait_layout.h"
 #include "practice.h"
+#include "share_host.h"
 
 /* What arrived since the last sample. SDL may deliver events and dialog
  * results from another thread. */
@@ -407,6 +408,10 @@ void KdcEditorPointerSample(void)
     static bool ready;
     if (!ready) {
         KdcEditorHost host = {.text_input = TextInput};
+#if SNESRECOMP_SDL3
+        host.copy_text = KdcShareCopyText;
+        host.paste_text = KdcSharePasteText;
+#endif
 #if SNESRECOMP_SDL3
         host.open_file = OpenFile;
 #endif

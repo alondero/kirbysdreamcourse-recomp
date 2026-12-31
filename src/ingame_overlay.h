@@ -20,6 +20,10 @@ typedef struct {
     void (*replays)(void);
     const char *(*replays_why_not)(void);
     void (*career)(void);
+    void (*daily)(void);
+    const char *(*daily_why_not)(void);
+    void (*community)(void);
+    const char *(*community_why_not)(void);
     void (*states)(void);
     void (*rewind)(void);
     void (*launcher)(void);

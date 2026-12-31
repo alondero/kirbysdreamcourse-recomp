@@ -60,6 +60,7 @@
 #include "replay.h"
 #include "replay_draw.h"
 #include "photo_mode.h"
+#include "share_host.h"
 #include "editor_pointer_host.h"
 #include "editor_course.h"
 #include "editor_ui.h"
@@ -744,6 +745,8 @@ int main(int argc, char **argv)
     if (dev) return dev < 0 ? 2 : 0;
     if (!KdcSettingsParseArgs(&argc, argv)) return 2;
     if (!KdcParseRegionalArgs(&argc, argv)) return 2;
+    const int share = KdcShareParseArgs(&argc, argv);
+    if (share) return share < 0 ? 2 : 0;
     int replay_args = KdcReplayParseArgs(&argc, argv);
     if (replay_args) return replay_args < 0 ? 2 : 0;
     int result = snesrecomp_desktop_main(&kGameHost, argc, argv);

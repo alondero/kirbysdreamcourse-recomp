@@ -186,3 +186,23 @@ void KdcUiHints(const KdcUi *ui, KdcUiBox box, float size, const KdcHint *hints)
         x -= 20 * u;
     }
 }
+
+void KdcUiHintBar(const KdcUi *ui, float middle, float bottom, const KdcHint *hints)
+{
+    const float u = ui->unit, room = ui->safe.w - 60 * u;
+    float size = 24 * u, w = 0;
+    for (int pass = 0; pass < 2; ++pass) {      /* smaller letters when the window is narrow */
+        w = 0;
+        for (int i = 0; hints[i].word; ++i)
+            w += KdcGlyphDraw(NULL, 0, 0, size, KdcGlyphFamily(), hints[i].glyph) + 9 * u +
+                 KdcCanvasTextWidth(hints[i].word, size * 0.72f) + (i ? 20 * u : 0);
+        if (w <= room) break;
+        size *= room / w * 0.94f;
+    }
+    if (w <= 0) return;
+    const float least = ui->safe.x + 22 * u, most = ui->safe.x + ui->safe.w - w - 22 * u;
+    const KdcUiBox b = {fmaxf(least, fminf(most, middle - w / 2)), bottom - 38 * u, w + 1, 38 * u};
+    KdcUiPanel(ui, (KdcUiBox){b.x - 16 * u, b.y, b.w + 32 * u, b.h}, 19 * u, KDC_UI_GLASS | 0xe8000000u,
+               KDC_UI_GLASS_2 | 0xe8000000u, KDC_UI_EDGE);
+    KdcUiHints(ui, b, size, hints);
+}

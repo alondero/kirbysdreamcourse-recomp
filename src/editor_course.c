@@ -655,44 +655,117 @@ static bool AdoptCourse(const KdcHoleEditor loaded[HOLES], const char *title,
     return true;
 }
 
+/* A pack's hole as a cropped one, and its .kdchole bytes. 0 when it is not one of ours. */
+static size_t PackHole(const KdcCoursePack *pack, const KdcPackHole *source, KdcHoleEditor *target,
+                       uint8_t encoded[KDC_EDITOR_HOLE_BYTES])
+{
+    static uint8_t planes[4][KDC_EDITOR_MAX_CELLS];
+    uint8_t *plane[4] = {planes[0], planes[1], planes[2], planes[3]};
+    unsigned width, height;
+    if (!KdcCoursePackHoleCells(pack, source, &width, &height, plane, KDC_EDITOR_MAX_CELLS) || width > N || height > N)
+        return 0;
+    memset(target->cells, 0, sizeof(target->cells));
+    for (unsigned y = 0; y < height; ++y)
+        for (unsigned x = 0; x < width; ++x) {
+            const unsigned at = y * width + x;
+            target->cells[y][x] = (KdcEditorCell){planes[0][at], planes[2][at], planes[1][at], planes[3][at]};
+        }
+    target->origin_x = target->origin_y = 0;
+    target->min_width = (int)width;
+    target->min_height = (int)height;
+    /* Round-trip through the hole format, which rejects unknown values. */
+    const size_t length = KdcEditorEncodeHole(target, encoded);
+    return KdcEditorDecodeHole(encoded, length, target) ? 0 : length;
+}
+
 static bool ImportPack(const uint8_t *bytes, size_t size, char *message, size_t message_size)
 {
     KdcCoursePack pack;
     if (!KdcCoursePackReadCourse(bytes, size, &pack)) return false;
-    static uint8_t planes[4][KDC_EDITOR_MAX_CELLS];
-    uint8_t *plane[4] = {planes[0], planes[1], planes[2], planes[3]};
+    static uint8_t encoded[KDC_EDITOR_HOLE_BYTES];
     KdcHoleEditor *loaded = calloc(HOLES, sizeof(*loaded));
     bool ok = loaded != NULL;
     for (int i = 0; i < HOLES && ok; ++i) {
         const KdcPackHole *source = &pack.courses[0].holes[i];
         ClearHole(&loaded[i]);
         if (!source->external) continue;
-        unsigned width, height;
-        ok = KdcCoursePackHoleCells(&pack, source, &width, &height, plane, KDC_EDITOR_MAX_CELLS) &&
-            width <= N && height <= N;
-        if (!ok) break;
-        /* Round-trip through the hole format, which rejects unknown values. */
-        static uint8_t encoded[KDC_EDITOR_HOLE_BYTES];
-        KdcHoleEditor *target = &loaded[i];
-        memset(target->cells, 0, sizeof(target->cells));
-        for (unsigned y = 0; y < height; ++y)
-            for (unsigned x = 0; x < width; ++x) {
-                unsigned at = y * width + x;
-                target->cells[y][x] = (KdcEditorCell){planes[0][at], planes[2][at],
-                                                      planes[1][at], planes[3][at]};
-            }
-        target->origin_x = target->origin_y = 0;
-        target->min_width = (int)width;
-        target->min_height = (int)height;
-        size_t length = KdcEditorEncodeHole(target, encoded);
-        ok = !KdcEditorDecodeHole(encoded, length, target);
-        if (ok) KdcEditorCenter(target);
+        ok = PackHole(&pack, source, &loaded[i], encoded) != 0;
+        if (ok) KdcEditorCenter(&loaded[i]);
     }
     if (ok) ok = AdoptCourse(loaded, pack.name, message, message_size);
     else snprintf(message, message_size, "That course could not be opened");
     free(loaded);
     KdcCoursePackRelease(&pack);
     return ok;
+}
+
+bool KdcEditorCourseInstall(const uint8_t *bytes, size_t size, const char *name,
+                            char *message, size_t message_size)
+{
+    const char *leaf = name ? name : "course.ips";
+    for (const char *c = leaf; *c; ++c) if (*c == '/' || *c == '\\') leaf = c + 1;
+    char error[160] = "";
+    size_t length = strlen(leaf);
+    if (length < 5 || !SameLeaf(leaf + length - 4, ".ips")) {
+        snprintf(message, message_size, "The file's name has to end in .ips");
+        return false;
+    }
+    if (!KdcCoursePackValidateIpsMemory(bytes, size, error, sizeof(error))) {
+        snprintf(message, message_size, "%s", error);
+        return false;
+    }
+    if (!AddPack(bytes, size, leaf, false, message, message_size)) return false;
+    snprintf(message, message_size, "Added! Find it in Practice and 2P More Courses");
+    return true;
+}
+
+bool KdcEditorCourseAddHole(const uint8_t *bytes, size_t size, char *message, size_t message_size)
+{
+    KdcHoleEditor *loaded = calloc(1, sizeof(*loaded));
+    const char *error = loaded ? KdcEditorDecodeHole(bytes, size, loaded) : "Not enough memory";
+    free(loaded);
+    snprintf(message, message_size, "%s", error ? error : "There's no room for another course");
+    if (error) return false;
+    KdcEditorCourseStart();
+    int to = hole;
+    for (int i = 0; i < HOLES && KdcEditorCourseHoleState(to) != KDC_HOLE_EMPTY; ++i) to = i;
+    if (KdcEditorCourseHoleState(to) == KDC_HOLE_EMPTY) KdcEditorCourseGo(to);
+    else if (!KdcEditorCourseNew()) return false;
+    if (!KdcEditorCourseImport(bytes, size, NULL, message, message_size)) return false;
+    if (!KdcEditorCourseSave()) {
+        snprintf(message, message_size, "The hole couldn't be saved. Check the free space");
+        return false;
+    }
+    snprintf(message, message_size, "It is hole %d of %s in the hole editor", hole + 1, KdcEditorCourseName(current));
+    return true;
+}
+
+bool KdcEditorCourseBuild(const uint8_t *course, size_t size, const uint8_t *rom, size_t rom_size,
+                          uint8_t **ips, size_t *ips_size, char *message, size_t message_size)
+{
+    char title[KDC_COURSE_NAME];
+    KdcHoleEditor *loaded = calloc(HOLES, sizeof(*loaded));
+    *ips = loaded ? malloc(KDC_EDITOR_IPS_CAPACITY) : NULL;
+    bool ok = false;
+    if (!*ips) snprintf(message, message_size, "Not enough memory");
+    else if (!DecodeCourse(course, size, loaded, title)) snprintf(message, message_size, "That course file is damaged");
+    else {
+        unsigned include = 0;
+        for (int i = 0; i < HOLES; ++i) if (!Untouched(&loaded[i]) && !CheckHole(&loaded[i])) include |= 1u << i;
+        if (!include) snprintf(message, message_size, "That course has no finished hole");
+        else ok = KdcEditorExportBuildIps(loaded, include, title, rom, rom_size, *ips, KDC_EDITOR_IPS_CAPACITY,
+                                          ips_size, message, message_size);
+    }
+    free(loaded);
+    if (!ok) { free(*ips); *ips = NULL; }
+    return ok;
+}
+
+size_t KdcEditorCoursePackHole(const KdcCoursePack *pack, unsigned course, unsigned index, uint8_t *bytes)
+{
+    static KdcHoleEditor target;
+    if (!pack || course >= pack->course_count || index >= HOLES || !pack->courses[course].holes[index].external) return 0;
+    return PackHole(pack, &pack->courses[course].holes[index], &target, bytes);
 }
 
 bool KdcEditorCourseImport(const uint8_t *bytes, size_t size, const char *name,
@@ -731,21 +804,7 @@ bool KdcEditorCourseImport(const uint8_t *bytes, size_t size, const char *name,
             return ImportPack(bytes, size, message, message_size);
         }
         /* Another course pack: nothing to edit, but it can be played. */
-        const char *leaf = name ? name : "course.ips";
-        for (const char *c = leaf; *c; ++c) if (*c == '/' || *c == '\\') leaf = c + 1;
-        char error[160] = "";
-        size_t length = strlen(leaf);
-        if (length < 5 || !SameLeaf(leaf + length - 4, ".ips")) {
-            snprintf(message, message_size, "The file's name has to end in .ips");
-            return false;
-        }
-        if (!KdcCoursePackValidateIpsMemory(bytes, size, error, sizeof(error))) {
-            snprintf(message, message_size, "%s", error);
-            return false;
-        }
-        if (!AddPack(bytes, size, leaf, false, message, message_size)) return false;
-        snprintf(message, message_size, "Added! Find it in Practice and 2P More Courses");
-        return true;
+        return KdcEditorCourseInstall(bytes, size, name, message, message_size);
     }
     return false;
 }

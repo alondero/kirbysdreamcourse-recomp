@@ -73,6 +73,8 @@
 #include "regional_scenes.h"
 #include "career_stats.h"
 #include "casual_rules.h"
+#include "daily_host.h"
+#include "share_host.h"
 #include "course_flyover.h"
 #include "photo_mode.h"
 #include "kdc_config.h"
@@ -126,7 +128,10 @@ static void InitializeUsaHooks(void)
     KdcCharacterSelectInitialize();
     KdcFlyoverInitialize();
     KdcCareerInitialize();
+    KdcDailyInitialize();
+    KdcShareInitialize();
     KdcDevInitialize();
+    KdcReplayInitialize();         /* before practice, which leaves a finished hole at once */
     KdcPracticeInitialize();
     KdcHoleRetryInitialize();      /* before all that watch the aim: see MenuFrame there */
     KdcCpuInitialize();
@@ -135,7 +140,6 @@ static void InitializeUsaHooks(void)
     KdcGameEffectsInitialize();
     KdcAimInputInitialize();
     KdcTransitionsInitialize();
-    KdcReplayInitialize();
 }
 
 static void ConfigureRegionHooks(void)
@@ -361,6 +365,7 @@ static void GameFrameEnd(void)
     KdcShotPreviewFrameEnd(g_ram);
     KdcGameHapticsFrameEnd();
     KdcCareerFrame(g_ram);
+    KdcDailyFrame(g_ram);
 }
 
 static bool GameSnapshotsAllowed(void)

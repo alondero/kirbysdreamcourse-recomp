@@ -1,4 +1,5 @@
 #include "editor_ui.h"
+#include "course_share_code.h"
 #include "editor_course.h"
 #include "editor_map.h"
 #include "editor_orbit.h"
@@ -20,7 +21,7 @@ typedef enum {
     W_NONE, W_MENU, W_UNDO, W_REDO, W_PAINT, W_ERASE, W_HAND,
     W_EXIT, W_ZOOM_IN, W_ZOOM_OUT, W_FIT, W_ORBIT, W_PLAY, W_COURSE,
     W_ROTATE, W_CLOSE, W_FIELD, W_NEW, W_DELETE, W_CLEAR,
-    W_SOURCE_USE, W_ADD, W_EXPORT, W_HAND_OVER, W_OPEN, W_SAVE_EXIT,
+    W_SOURCE_USE, W_ADD, W_EXPORT, W_HAND_OVER, W_COPY_CODE, W_PASTE_CODE, W_OPEN, W_SAVE_EXIT,
     W_HOLE = 100, W_TAB = 110, W_DRAWER_TAB = 120, W_COPY = 130, W_SWAP = 140,
     W_SOURCE = 150, W_VARIANT = 200, W_LIBRARY = 300, W_PART = 400
 } WidgetId;
@@ -203,11 +204,15 @@ static void LayoutDrawer(void)
         }
         Add(W_SOURCE_USE, STRONG, x, 656, w, 60, "Use this hole");
     } else {
-        Add(W_ADD, STRONG, x, 226, w, 64, "Add to my game");
-        Add(W_EXPORT, STRONG, x, 420, w, 64, "Save as a file");
-        if (ui.exported && host.hand_over)
-            Add(W_HAND_OVER, BUTTON, x, 496, w, 56, host.hand_over_label);
-        if (host.open_file) Add(W_OPEN, BUTTON, x, 670, w, 60, "Open a file");
+        const float half = (w - 12) / 2;
+        Add(W_ADD, STRONG, x, 210, w, 60, "Add to my game");
+        if (ui.exported && host.hand_over) {
+            Add(W_EXPORT, STRONG, x, 384, half, 60, "Save again");
+            Add(W_HAND_OVER, BUTTON, x + half + 12, 384, half, 60, host.hand_over_label);
+        } else Add(W_EXPORT, STRONG, x, 384, w, 60, "Save as a file");
+        if (host.copy_text) Add(W_COPY_CODE, STRONG, x, 536, half, 60, "Copy code");
+        if (host.paste_text) Add(W_PASTE_CODE, BUTTON, x + half + 12, 536, half, 60, "Paste code");
+        if (host.open_file) Add(W_OPEN, BUTTON, x, 684, w, 56, "Open a file");
     }
 }
 
@@ -618,6 +623,33 @@ static void Activate(int id)
     case W_HAND_OVER:
         if (host.hand_over && !host.hand_over(run.exported_path)) KdcEditorUiNotice(run.exported_path);
         break;
+    case W_COPY_CODE: {
+        static uint8_t bytes[KDC_EDITOR_HOLE_BYTES];
+        static char code[KDC_SHARE_CODE_CHARS];
+        KdcEditorStrokeEnd();
+        const char *problem = KdcEditorCourseHoleProblem(KdcEditorCourseHole());
+        if (problem) { KdcEditorUiNotice(problem); break; }
+        const size_t letters = KdcShareEncode(bytes, KdcEditorEncodeHole(&kdc_editor, bytes), code, sizeof(code));
+        if (letters && host.copy_text(code)) {
+            snprintf(message, sizeof(message), "Copied! %u letters, ready to paste in a message", (unsigned)letters);
+            KdcEditorUiNotice(message);
+        } else KdcEditorUiNotice("The code couldn't be copied");
+        break;
+    }
+    case W_PASTE_CODE: {
+        static uint8_t bytes[KDC_SHARE_HOLE_BYTES];
+        static char text[KDC_SHARE_CODE_CHARS + 4096];
+        size_t size;
+        const KdcShareResult result = KdcShareDecode(text, host.paste_text(text, sizeof(text)), bytes, &size);
+        if (result != KDC_SHARE_OK) { KdcEditorUiNotice(KdcShareProblem(result)); break; }
+        KdcEditorStrokeEnd();
+        if (KdcEditorCourseAddHole(bytes, size, message, sizeof(message))) {
+            snprintf(message, sizeof(message), "Pasted as hole %d", KdcEditorCourseHole() + 1);
+            FitView();
+        }
+        KdcEditorUiNotice(message);
+        break;
+    }
     case W_OPEN:
         if (!host.open_file()) KdcEditorUiNotice("Drop the file on this window instead");
         break;
@@ -1642,12 +1674,17 @@ static void DrawDrawer(KdcCanvas *c)
         snprintf(line, sizeof(line), "%d of 8 holes finished", ready);
         KdcCanvasText(c, x + 4, 112, 25, line, kInk);
         KdcCanvasText(c, x + 4, 148, 20, "Holes you leave empty keep the", kMuted);
-        KdcCanvasText(c, x + 4, 174, 20, "original Course 1 hole.", kMuted);
-        KdcCanvasText(c, x + 4, 302, 20, "Play it in Practice and 2 player.", kMuted);
-        KdcCanvasText(c, x + 4, 350, 20, "One file to share: friends open it here,", kMuted);
-        KdcCanvasText(c, x + 4, 376, 20, "or patch their cartridge ROM with it.", kMuted);
-        KdcCanvasText(c, x + 4, 604, 20, "Someone sent you a course? Open it,", kMuted);
-        KdcCanvasText(c, x + 4, 630, 20, "or drop it on this window.", kMuted);
+        KdcCanvasText(c, x + 4, 172, 20, "original Course 1 hole.", kMuted);
+        KdcCanvasText(c, x + 4, 276, 20, "Play it in Practice and 2 player.", kMuted);
+        KdcCanvasText(c, x + 4, 324, 20, "One file to share: friends open it here,", kMuted);
+        KdcCanvasText(c, x + 4, 348, 20, "or patch their cartridge ROM with it.", kMuted);
+        if (host.copy_text) {
+            snprintf(line, sizeof(line), "Hole %d as text for a message.", KdcEditorCourseHole() + 1);
+            KdcCanvasText(c, x + 4, 476, 20, line, kMuted);
+            KdcCanvasText(c, x + 4, 500, 20, "A pasted hole goes to an empty one.", kMuted);
+        }
+        KdcCanvasText(c, x + 4, 622, 20, "Someone sent you a course? Open it,", kMuted);
+        KdcCanvasText(c, x + 4, 646, 20, "or drop it on this window.", kMuted);
     }
 }
 
@@ -1767,14 +1804,19 @@ static void DrawInterface(KdcCanvas *c)
         KdcEditorViewCellPoint(ui.cell_x, ui.cell_y, &px, &py);
         if (why) Bubble(c, (float)px * ui.aspect, (float)(py + 20 * KdcEditorViewScale()), 21, why, true);
     }
-    if (ui.pad) {
-        const char *help = ui.typing ? "Up/Down letter   Right next   B delete   A done" :
-            ui.drawer ? "A choose   L/R page   B close" :
-            ui.focused ? "A use   X turn   L/R tab   B back to the board" :
-            "A place   B erase   X turn   L/R part   Y shelf   Select menu   Start play";
-        if (!ui.notice[0]) Bubble(c, Middle(NULL), BAR_TOP - 46, 20, help, true);
-    }
     if (ui.notice[0]) Bubble(c, Middle(NULL), BAR_TOP - 58, 27, ui.notice, true);
+}
+
+KdcEditorHelp KdcEditorUiHelp(void)
+{
+    if (!ui.pad || ui.notice[0]) return KDC_EDITOR_HELP_NONE;
+    return ui.typing ? KDC_EDITOR_HELP_TYPING : ui.drawer ? KDC_EDITOR_HELP_DRAWER :
+        ui.focused ? KDC_EDITOR_HELP_CONTROLS : KDC_EDITOR_HELP_BOARD;
+}
+void KdcEditorUiHelpAt(float *x, float *y)
+{
+    *x = Middle(NULL) / Width();
+    *y = (float)(BAR_TOP - 8) / H;
 }
 
 void KdcEditorUiDraw(uint32_t *dst, int stride, int width, int height,
@@ -1842,7 +1884,7 @@ bool KdcEditorUiFind(const char *control, float *x, float *y)
         {"zoom in", W_ZOOM_IN}, {"zoom out", W_ZOOM_OUT}, {"3d", W_ORBIT}, {"play", W_PLAY},
         {"turn", W_ROTATE}, {"close", W_CLOSE}, {"name", W_FIELD}, {"new course", W_NEW},
         {"delete course", W_DELETE}, {"clear", W_CLEAR}, {"use original", W_SOURCE_USE},
-        {"add to game", W_ADD}, {"export", W_EXPORT}, {"open", W_OPEN},
+        {"add to game", W_ADD}, {"export", W_EXPORT}, {"copy code", W_COPY_CODE}, {"paste code", W_PASTE_CODE}, {"open", W_OPEN},
     };
     static const struct { const char *prefix; int id; } numbered[] = {
         {"hole ", W_HOLE}, {"tab ", W_TAB}, {"page ", W_DRAWER_TAB}, {"copy ", W_COPY},

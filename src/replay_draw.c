@@ -29,26 +29,16 @@ extern uint8_t g_ram[0x20000];
 size_t KdcReplayBrowserCount(void);
 int KdcReplayBrowserSelected(void);
 int KdcReplayBrowserScroll(void);
-bool KdcReplayBrowserImporting(void);
-bool KdcReplayBrowserConfirming(int *action);
 const char *KdcReplayBrowserStatus(void);
 bool KdcReplayEntryInfo(size_t index, KdcReplayHeader *out, char *filename, size_t cap,
                         bool *valid, bool *compatible, bool *proof, bool *best, char *error,
                         size_t err_cap);
-int KdcReplayPlaybackState(void);
 uint32_t KdcReplayPlaybackFrame(void);
 uint32_t KdcReplayPlaybackFrameCount(void);
 int KdcReplayPlaybackSpeedIndex(void);
 const char *KdcReplayPlaybackMessage(void);
 const KdcReplayData *KdcReplayGhostData(void);
 unsigned KdcReplayGhostElapsed(void);
-
-enum {
-    PLAYBACK_ACTIVE = 2,
-    PLAYBACK_PAUSED = 3,
-    PLAYBACK_FINISHED = 4,
-    PLAYBACK_MISMATCH = 5,
-};
 
 #define COL_PANEL   0xFF1828C8u
 #define COL_BORDER  0xFFFFD24Du
@@ -291,7 +281,6 @@ static void DrawBrowser(Canvas *c)
         else if (valid && (h.flags & KDC_REPLAY_FEAT_MASK)) Star(c, 226, y - 1);
     }
 
-    int footer = 176;
     if ((size_t)selected < count) {
         KdcReplayHeader h;
         bool valid = false, compatible = false, proof = false, best = false;
@@ -309,12 +298,6 @@ static void DrawBrowser(Canvas *c)
             Text(c, 14, 164, line, COL_RED, 1);
         }
     }
-    if (importing)
-        Text(c, 14, footer, "A:IMPORT  B:BACK", COL_DIM, 1);
-    else {
-        Text(c, 14, footer, "A:PLAY  X:EXP  Y:PROOF", COL_DIM, 1);
-        Text(c, 14, footer + 11, "L:IMPORT  B:CLOSE", COL_DIM, 1);
-    }
     const char *status = KdcReplayBrowserStatus();
     if (status && status[0]) {
         char line[32];
@@ -327,7 +310,6 @@ static void DrawBrowser(Canvas *c)
         Fill(c, 24, 88, 208, 48, 0xF0100808u);
         Stroke(c, 24, 88, 208, 48, COL_RED);
         Text(c, 32, 96, "FILE EXISTS - OVERWRITE?", COL_RED, 1);
-        Text(c, 32, 116, "A:YES   B:NO", COL_TEXT, 1);
     }
 }
 
@@ -379,8 +361,6 @@ static void DrawPlaybackBar(Canvas *c)
         char line[40];
         snprintf(line, sizeof(line), "%.31s", message && message[0] ? message : "MISMATCH");
         Text(c, 4, y0 - 11, line, COL_RED, 1);
-    } else {
-        Text(c, 170, y0 + 4, "A:II X+1 B", COL_DIM, 1);
     }
 }
 

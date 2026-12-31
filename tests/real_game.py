@@ -12,6 +12,7 @@ tests need (KDC_USA_ROM, KDC_HOST_BUILD). Nothing here writes into the repositor
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -90,7 +91,13 @@ class RealGame(NativeTest):
         around['SNESRECOMP_SCREENSHOT_FROM'] = str(99999999 if first is None else first)
         if first is not None:
             around['SNESRECOMP_SCREENSHOT_TO'] = str(last)
-        command = [str(self.build_dir / f'KirbyDreamCourseRecomp{".exe" if os.name == "nt" else ""}'),
+        # Courses and results are kept beside the program, so each run has its own.
+        name = 'KirbyDreamCourseRecomp' + ('.exe' if os.name == 'nt' else '')
+        try:
+            os.link(self.build_dir / name, folder / name)
+        except OSError:
+            shutil.copy2(self.build_dir / name, folder / name)
+        command = [str(folder / name),
                    '--no-launcher', '--config', str(folder / 'config.ini'), '--rom', str(self.rom)]
         if gl:
             around['SNESRECOMP_OPENGL_SOFTWARE'] = '1'

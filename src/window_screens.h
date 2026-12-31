@@ -70,6 +70,8 @@ uint32_t KdcUiPresses(uint32_t held, uint32_t was, uint32_t now, uint32_t *next_
  * with a NULL word. */
 typedef struct { KdcGlyph glyph; const char *word; } KdcHint;
 void KdcUiHints(const KdcUi *ui, KdcUiBox box, float size, const KdcHint *hints);
+/* On a bar of their own, around `middle` and with its foot at `bottom`. */
+void KdcUiHintBar(const KdcUi *ui, float middle, float bottom, const KdcHint *hints);
 bool KdcUiInside(KdcUiBox box, float x, float y);
 
 #endif

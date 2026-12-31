@@ -13,7 +13,8 @@ SOURCES = [f'src/{name}.c' for name in (
     'practice', 'netplay', 'editor_view', 'editor_orbit', 'course_camera', 'course_geometry',
     'course_terrain', 'hd_image', 'hd_scaler', 'host_parallel', 'practice_draw', 'hd_pack',
     'course_hud', 'course_pack', 'hole_editor', 'hole_import', 'editor_map', 'editor_export',
-    'editor_canvas', 'editor_parts', 'editor_course', 'editor_ui', 'dev_start', 'kdc_config')]
+    'editor_canvas', 'editor_parts', 'editor_course', 'editor_ui',
+    'course_share_code', 'dev_start', 'kdc_config')]
 
 
 class PracticeTest(NativeTest):

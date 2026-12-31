@@ -18,10 +18,19 @@ typedef struct {
     bool (*open_file)(void);             /* ask for a file; KdcEditorUiFile follows */
     bool (*hand_over)(const char *path); /* offer a finished file to the player */
     const char *hand_over_label;
+    /* Text for and from other programs. `paste_text` fills `text` and returns its length. */
+    bool (*copy_text)(const char *text);
+    size_t (*paste_text)(char *text, size_t size);
 } KdcEditorHost;
 void KdcEditorUiSetHost(const KdcEditorHost *host);
 
 void KdcEditorUiOpen(void);
+/* What the controller does now, for the hints under the board. */
+typedef enum { KDC_EDITOR_HELP_NONE, KDC_EDITOR_HELP_TYPING, KDC_EDITOR_HELP_DRAWER, KDC_EDITOR_HELP_CONTROLS,
+               KDC_EDITOR_HELP_BOARD } KdcEditorHelp;
+KdcEditorHelp KdcEditorUiHelp(void);
+/* Where they go: the middle of their foot, as parts of the screen from 0 to 1. */
+void KdcEditorUiHelpAt(float *x, float *y);
 void KdcEditorUiNotice(const char *text);
 /* A dropped or chosen file. */
 void KdcEditorUiFile(const uint8_t *bytes, size_t size, const char *name);

@@ -5,7 +5,7 @@ import unittest
 
 from tests.native import NativeTest
 
-SOURCES = [f'src/{name}.c' for name in '''editor_ui editor_course editor_parts editor_canvas editor_view editor_orbit editor_map
+SOURCES = [f'src/{name}.c' for name in '''editor_ui course_share_code editor_course editor_parts editor_canvas editor_view editor_orbit editor_map
 editor_export hole_editor hole_import course_pack kdc_config course_camera course_geometry course_terrain
 hd_image hd_scaler hd_pack host_parallel'''.split()]
 FRAMEWORK_SOURCES = ['runner/host_paths.c', 'runner/sha256.c', 'runner/snes_overlay_draw.c']

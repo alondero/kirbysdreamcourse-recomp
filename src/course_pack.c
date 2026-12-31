@@ -1002,6 +1002,9 @@ void KdcCoursePacksEnsureLoaded(void)
             fprintf(stderr, "Ignored configured course file %s: %s\n", configured, err);
     }
     KdcCoursePacksScanDirectory(KdcCoursePacksDropinDir());
+    char *community = JoinPath(KdcCoursePacksDropinDir(), "/", "community");
+    if (community) KdcCoursePacksScanDirectory(community);
+    free(community);
 }
 
 const char *KdcCoursePacksDropinDir(void)

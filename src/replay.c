@@ -95,6 +95,9 @@ static bool cli_still;
 static uint32_t cli_still_frame;
 static char cli_still_path[1024];
 
+static char tries_path[1024];
+static void (*tries_kept)(const char *path, unsigned strokes, bool own_rules);
+
 static void ReplayCliHelp(void)
 {
     puts("Replays:\n"
@@ -401,13 +404,18 @@ void KdcReplayStateLoaded(void)
 
 /* --------------------------------------------------------- pre-opcode hooks -- */
 
+static void LeavePlayedHole(void);
+
 static void Observe(CpuState *cpu, uint32_t pc)
 {
     (void)cpu;
     switch (pc & 0x7fffff) {
     case KDC_SITE(KdcFlowNewGameReady): hook_course_start = true; break;
     case KDC_SITE(KdcFlowHoleLoaded): hook_hole_start = true; break;
-    case KDC_SITE(KdcFlowHoleFinished): hook_hole_end = true; break;
+    case KDC_SITE(KdcFlowHoleFinished):
+        hook_hole_end = true;
+        LeavePlayedHole();
+        break;
     case KDC_SITE(KdcFlowScoreStored): hook_score_commit = true; break;
     case KDC_SITE(KdcFlowScorecardColumn): hook_scorecard_total = true; break;
     case KDC_SITE(KdcFlowEnterTitle): hook_title_return = true; break;
@@ -707,6 +715,19 @@ static void FinishRecording(bool save)
 
     char err[256] = {0};
     KdcReplayStatus status;
+    if (tries_path[0] && !cli_record_path[0]) {
+        const KdcReplayHeader *h = &rec.data.header;
+        if (rec.completed && h->strokes[0]) {
+            EnsureDir("replays");
+            status = KdcReplaySaveFile(tries_path, &rec.data, true, err, sizeof(err));
+            if (status != KDC_REPLAY_OK) fprintf(stderr, "Replay: could not save: %s\n", err);
+            if (tries_kept)
+                tries_kept(status == KDC_REPLAY_OK ? tries_path : NULL, h->strokes[0],
+                           (h->flags & (KDC_REPLAY_FLAG_CASUAL | KDC_REPLAY_FLAG_HOLD_ABILITY | KDC_REPLAY_FLAG_CHARACTERS)) != 0);
+        }
+        FreeRecording();
+        return;
+    }
     if (cli_record_path[0]) {
         status = KdcReplaySaveFile(cli_record_path, &rec.data, cli_overwrite, err, sizeof(err));
         if (status == KDC_REPLAY_ERR_EXISTS) {
@@ -776,6 +797,16 @@ static void PlaybackRestoreSram(void)
     play.sram_backup = NULL;
     RtlSetSaveRoot(play.previous_root[0] ? play.previous_root : NULL);
     play.sram_isolated = false;
+}
+
+/* Practice left the recorded hole for the title at once, so the last frame is the same only when
+ * the playback does too. */
+static void LeavePlayedHole(void)
+{
+    const uint8_t mode = play.data.header.mode;
+    if (play.state != PLAY_NONE && !play.pending_load &&
+        (mode == KDC_REPLAY_MODE_PRACTICE_1P || mode == KDC_REPLAY_MODE_PRACTICE_2P || mode == KDC_REPLAY_MODE_EDITOR))
+        KdcFlowRedirect(AT(KdcFlowEnterTitle));
 }
 
 static void PlaybackStop(void)
@@ -1074,7 +1105,7 @@ void KdcReplayRecordInput(uint32_t inputs)
 
 static bool RecordingArmed(void)
 {
-    return KdcReplaysAutoRecordEnabled() || manual_armed || cli_record_path[0];
+    return tries_path[0] || KdcReplaysAutoRecordEnabled() || manual_armed || cli_record_path[0];
 }
 
 static void RecordingFrameEnd(void)
@@ -1611,6 +1642,25 @@ static bool ImportOne(const char *src_path, bool allow_overwrite, char *err, siz
     if (status != KDC_REPLAY_OK) return false;
     return true;
 }
+
+bool KdcReplayImportFile(const char *path, char *message, size_t size)
+{
+    char err[160] = {0};
+    const bool ok = ImportOne(path, false, err, sizeof(err));
+    if (ok) snprintf(message, size, "Added to your replays");
+    else if (strstr(err, "exists")) snprintf(message, size, "That replay is already in your library");
+    else snprintf(message, size, "%s", err[0] ? err : "That replay couldn't be added");
+    browser.dirty = browser.dirty || browser.open;
+    return ok;
+}
+
+void KdcReplayKeepTries(const char *path, void (*kept)(const char *path, unsigned strokes, bool own_rules))
+{
+    snprintf(tries_path, sizeof(tries_path), "%s", path ? path : "");
+    tries_kept = path ? kept : NULL;
+}
+
+bool KdcReplayWatch(const char *path, char *message, size_t size) { return StartPlayback(path, message, size); }
 
 static void BrowserAttachSelected(void)
 {

@@ -135,7 +135,7 @@ static void Draw(const KdcUi *ui)
     const float w = fminf(980 * u, ui->safe.w - 40 * u), h = 550 * u;
     const float squeeze = fminf(1, (ui->safe.h - 40 * u) / h);
     const KdcUiBox b = {ui->safe.x + (ui->safe.w - w) / 2, ui->safe.y + (ui->safe.h - h * squeeze) / 2, w, h * squeeze};
-    KdcUiPanel(ui, b, 22 * u, KDC_UI_GLASS, KDC_UI_GLASS_2, KDC_UI_EDGE);
+    KdcUiPanel(ui, b, 22 * u, KDC_UI_GLASS | 0xf4000000u, KDC_UI_GLASS_2 | 0xf4000000u, KDC_UI_EDGE);
     KdcUiText(ui, (KdcUiBox){b.x + 28 * u, b.y + 18 * u, w - 56 * u, 44 * u}, 30 * u, KDC_UI_LEFT, KDC_UI_YELLOW, "Career");
     const float half = (w - 84 * u) / 2, top = b.y + 104 * u;
     const KdcUiBox deeds = {b.x + 28 * u, top, half, LINES * 34 * u};
@@ -156,7 +156,7 @@ static void Draw(const KdcUi *ui)
         KdcUiText(ui, right_box, 20 * u, KDC_UI_CENTER, KDC_UI_INK, ">");
     }
     const KdcHint back[] = {{KDC_GLYPH_BACK, "Back"}, {KDC_GLYPH_MOVE, pages > 1 ? "Page" : NULL}, {0, NULL}};
-    KdcUiHints(ui, (KdcUiBox){b.x + 28 * u, b.y + b.h - 44 * u, w - 56 * u, 28 * u}, 15 * u, back);
+    KdcUiHints(ui, (KdcUiBox){b.x + 28 * u, b.y + b.h - 44 * u, w - 56 * u, 28 * u}, 23 * u, back);
 }
 
 const KdcScreen kKdcCareerScreen = {.open = Open, .tick = Tick, .draw = Draw};

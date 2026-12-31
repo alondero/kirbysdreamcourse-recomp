@@ -9,7 +9,7 @@
 
 typedef enum { ROW_ACTION, ROW_SETTING, ROW_HOST } RowKind;
 typedef enum {
-    ACT_RESUME, ACT_RETRY, ACT_PHOTO, ACT_REPLAYS, ACT_CAREER, ACT_STATES, ACT_REWIND, ACT_LAUNCHER, ACT_TITLE,
+    ACT_RESUME, ACT_RETRY, ACT_PHOTO, ACT_REPLAYS, ACT_CAREER, ACT_DAILY, ACT_COMMUNITY, ACT_STATES, ACT_REWIND, ACT_LAUNCHER, ACT_TITLE,
     ACT_QUIT, HOST_VOLUME, HOST_FULLSCREEN, HOST_SHADER
 } What;
 typedef struct {
@@ -27,6 +27,8 @@ static const Row kQuick[] = {
     {ROW_ACTION, ACT_PHOTO, NULL, NULL, "Photo mode", "Fly the camera around the frozen moment and save a picture."},
     {ROW_ACTION, ACT_REPLAYS, NULL, NULL, "Replays", "Watch, share and export recorded holes."},
     {ROW_ACTION, ACT_CAREER, NULL, NULL, "Career", "Your best results, medals and more."},
+    {ROW_ACTION, ACT_DAILY, NULL, NULL, "Daily challenge", "One hole a day, the same for everybody."},
+    {ROW_ACTION, ACT_COMMUNITY, NULL, NULL, "Community courses", "Find and download courses that players made."},
     {ROW_ACTION, ACT_STATES, NULL, NULL, "Save states", "Save or load the whole game."},
     {ROW_ACTION, ACT_REWIND, NULL, NULL, "Rewind", "Pick an earlier moment and go on from there."},
     {ROW_ACTION, ACT_LAUNCHER, NULL, NULL, "Full launcher and netplay",
@@ -113,6 +115,8 @@ static bool Exists(const Row *r)
         case ACT_PHOTO: return game.photo != NULL;
         case ACT_REPLAYS: return game.replays != NULL;
         case ACT_CAREER: return game.career != NULL;
+        case ACT_DAILY: return game.daily != NULL;
+        case ACT_COMMUNITY: return game.community != NULL;
         case ACT_STATES: return game.states != NULL;
         case ACT_REWIND: return game.rewind != NULL;
         case ACT_LAUNCHER: return game.launcher != NULL;
@@ -143,6 +147,8 @@ static const char *WhyNot(const Row *r)
     if (r->kind != ROW_ACTION) return NULL;
     if (r->what == ACT_RETRY) return game.retry_why_not ? game.retry_why_not() : NULL;
     if (r->what == ACT_PHOTO) return game.photo_why_not ? game.photo_why_not() : NULL;
+    if (r->what == ACT_DAILY) return game.daily_why_not ? game.daily_why_not() : NULL;
+    if (r->what == ACT_COMMUNITY) return game.community_why_not ? game.community_why_not() : NULL;
     if (r->what == ACT_REPLAYS) return game.replays_why_not ? game.replays_why_not() : NULL;
     return NULL;
 }
@@ -208,7 +214,8 @@ static void Do(What what)
 {
     static const struct { What what; size_t field; } kActions[] = {
         {ACT_RETRY, offsetof(KdcOverlayGame, retry)}, {ACT_PHOTO, offsetof(KdcOverlayGame, photo)},
-        {ACT_REPLAYS, offsetof(KdcOverlayGame, replays)}, {ACT_CAREER, offsetof(KdcOverlayGame, career)}, {ACT_STATES, offsetof(KdcOverlayGame, states)},
+        {ACT_REPLAYS, offsetof(KdcOverlayGame, replays)}, {ACT_CAREER, offsetof(KdcOverlayGame, career)}, {ACT_DAILY, offsetof(KdcOverlayGame, daily)},
+        {ACT_COMMUNITY, offsetof(KdcOverlayGame, community)}, {ACT_STATES, offsetof(KdcOverlayGame, states)},
         {ACT_REWIND, offsetof(KdcOverlayGame, rewind)}, {ACT_LAUNCHER, offsetof(KdcOverlayGame, launcher)},
         {ACT_TITLE, offsetof(KdcOverlayGame, title)}, {ACT_QUIT, offsetof(KdcOverlayGame, quit)},
     };

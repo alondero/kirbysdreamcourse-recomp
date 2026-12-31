@@ -454,6 +454,25 @@ See [casual rules](docs/casual-rules.md).
 **Characters** offers three other ways to play, Korby, Kurvy and Kippy, with a save of their own.
 They look like Kirby. See [colors and characters](docs/players.md).
 
+### Modern HUD, menu and glyphs
+
+**HUD** draws scores, energy and the shot meter at the resolution of your window, with a small
+map of the course. `Esc` or `Ctrl+L` opens a [menu over the running game](docs/window-ui.md)
+with the settings, and hints show the buttons of the device in your hands. See
+[the modern HUD](docs/modern-hud.md).
+
+### Flyover, photo mode and career
+
+A flight over the hole before the first shot, a [photo mode](docs/photo-and-flyover.md) (F9)
+with a free camera, and [career statistics](docs/career-stats.md) with medals and feats.
+
+### Daily challenge and sharing
+
+One [hole a day](docs/daily-challenge.md), the same for everybody and without a server. Holes
+travel as a [line of text](docs/sharing.md) or as a file dropped on the window.
+[Community courses](docs/community-courses.md) downloads courses from a list you choose; it is
+off until you turn it on.
+
 ### Faster hole transitions
 
 **Faster hole transitions** on the launcher's **Mods** page runs

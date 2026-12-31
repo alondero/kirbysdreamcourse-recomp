@@ -1,6 +1,7 @@
 #ifndef KDC_EDITOR_COURSE_H
 #define KDC_EDITOR_COURSE_H
 
+#include "course_pack.h"
 #include "hole_editor.h"
 #include <stdbool.h>
 #include <stddef.h>
@@ -49,5 +50,19 @@ bool KdcEditorCourseAddToGame(const uint8_t *rom, size_t rom_size,
 /* Accepts a course patch, a saved course, a single hole or another pack. */
 bool KdcEditorCourseImport(const uint8_t *bytes, size_t size, const char *name,
                            char *message, size_t message_size);
+
+
+/* From outside the editor. A single hole goes to the first empty hole of the open course, or
+ * of a new one, and stays open there. */
+bool KdcEditorCourseAddHole(const uint8_t *bytes, size_t size, char *message, size_t message_size);
+/* A course patch or another pack, to play: a copy goes to the packs. */
+bool KdcEditorCourseInstall(const uint8_t *ips, size_t size, const char *name,
+                            char *message, size_t message_size);
+/* The patch of a saved course, as the editor would export it. Holes that are not finished
+ * keep the original. `*ips` is malloc'ed. */
+bool KdcEditorCourseBuild(const uint8_t *course, size_t size, const uint8_t *rom, size_t rom_size,
+                          uint8_t **ips, size_t *ips_size, char *message, size_t message_size);
+/* The .kdchole bytes of a pack's hole; 0 for a hole of the game. */
+size_t KdcEditorCoursePackHole(const KdcCoursePack *pack, unsigned course, unsigned hole, uint8_t *bytes);
 
 #endif
