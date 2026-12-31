@@ -3,6 +3,7 @@
 #define _XOPEN_SOURCE 700       /* fseeko */
 #endif
 #include "audio_decoder.h"
+#include "pack_reader.h"
 
 #include <ctype.h>
 #include <limits.h>
@@ -63,20 +64,6 @@ struct KdcDecoder {
 #define SeekFile fseeko
 #define TellFile ftello
 #endif
-
-FILE *KdcOpenAudioFile(const char *path)
-{
-#ifdef _WIN32
-    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
-    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof(*wide)) : NULL;
-    FILE *file = wide && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, size) ?
-        _wfopen(wide, L"rb") : NULL;
-    free(wide);
-    return file;
-#else
-    return fopen(path, "rb");
-#endif
-}
 
 static bool EndsWith(const char *path, const char *ending)
 {
@@ -178,7 +165,7 @@ KdcDecoder *KdcDecoderOpen(const char *path)
     KdcDecoder *d = calloc(1, sizeof(*d));
     if (!d) return NULL;
     d->loop_start = d->loop_end = d->loop_length = -1;
-    d->file = KdcOpenAudioFile(path);
+    d->file = KdcOpenFile(path);
     if (!d->file || !OpenStream(d, path) || d->channels < 1 || d->channels > 2 ||
         d->rate < 8000 || d->rate > 192000 || d->length < 1 || d->length > INT64_MAX / 8) {
         KdcDecoderClose(d);

@@ -9,14 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <wchar.h>
-#else
-#include <dirent.h>
-#endif
-
 enum { PACK_TEXT_MAX = 256 * 1024, JSON_NODES = 1024 };
 
 /* A song goes on until the next one starts, except for these fanfares: without loop points
@@ -245,7 +237,7 @@ bool KdcAudioPackLoad(const char *path, KdcAudioPack *pack, char *error, size_t 
     }
     while (length > 1 && (folder[length - 1] == '/' || folder[length - 1] == '\\')) folder[--length] = '\0';
     snprintf(file, sizeof(file), "%s/%s", folder, kFile);
-    FILE *source = KdcOpenAudioFile(file);
+    FILE *source = KdcOpenFile(file);
     if (!source) return Say(error, size, "There is no pack.json in that folder.");
     char *text = malloc(PACK_TEXT_MAX + 1);
     const size_t got = text ? fread(text, 1, PACK_TEXT_MAX + 1, source) : 0;
@@ -271,46 +263,7 @@ bool KdcAudioPackLoad(const char *path, KdcAudioPack *pack, char *error, size_t 
     return pack->tracks != 0;
 }
 
-/* Keeps the name that sorts first. */
-static void Consider(const char *folder, const char *name, char *path, size_t size, char *best)
-{
-    if (name[0] == '.' || strlen(name) >= KDC_TRACK_FILE_MAX || (best[0] && strcmp(name, best) >= 0)) return;
-    char file[KDC_SOUNDTRACK_PATH_MAX + KDC_TRACK_FILE_MAX + 16];
-    snprintf(file, sizeof(file), "%s/%s/pack.json", folder, name);
-    FILE *source = KdcOpenAudioFile(file);
-    if (!source) return;
-    fclose(source);
-    file[strlen(file) - strlen("/pack.json")] = '\0';
-    if (strlen(file) >= size) return;
-    strcpy(path, file);
-    strcpy(best, name);
-}
-
 bool KdcAudioPackFind(const char *folder, char *path, size_t size)
 {
-    char best[KDC_TRACK_FILE_MAX] = "";
-    if (strlen(folder) >= KDC_SOUNDTRACK_PATH_MAX) return false;
-#ifdef _WIN32
-    char pattern[KDC_SOUNDTRACK_PATH_MAX + 2];
-    wchar_t wide[KDC_SOUNDTRACK_PATH_MAX + 2];
-    snprintf(pattern, sizeof(pattern), "%s/*", folder);
-    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, pattern, -1, wide, KDC_SOUNDTRACK_PATH_MAX + 2)) return false;
-    WIN32_FIND_DATAW found;
-    HANDLE search = FindFirstFileW(wide, &found);
-    if (search == INVALID_HANDLE_VALUE) return false;
-    do {
-        char name[KDC_TRACK_FILE_MAX];
-        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
-            WideCharToMultiByte(CP_UTF8, 0, found.cFileName, -1, name, sizeof(name), NULL, NULL))
-            Consider(folder, name, path, size, best);
-    } while (FindNextFileW(search, &found));
-    FindClose(search);
-#else
-    DIR *directory = opendir(folder);
-    if (!directory) return false;
-    for (struct dirent *entry; (entry = readdir(directory)) != NULL;)
-        Consider(folder, entry->d_name, path, size, best);
-    closedir(directory);
-#endif
-    return best[0] != '\0';
+    return KdcPackFind(folder, kFile, path, size);
 }
