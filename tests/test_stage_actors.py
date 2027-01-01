@@ -3,7 +3,7 @@ import os
 import unittest
 
 from tests.native import NativeTest
-from tests.real_game import RealGame
+from tests.real_game import RealGame, read_ppm
 from tests.test_hole_scenes import MODERN
 
 SCENES = ('intro:1', 'intro-extra:3', 'intro-2p-extra:4', 'intro:4', 'intro-2p:2', 'dance:2', 'dance:5', 'dance-2p:1:1', 'dance-2p:2:3')
@@ -52,6 +52,18 @@ class StageSceneTest(RealGame):
         for i, scene in enumerate(scenes):
             with self.subTest(scene=scene):
                 self.assert_same_game(runs[2 * i], runs[2 * i + 1])
+
+    def test_the_logo_leaves_the_original_picture(self):
+        """It is painted over the picture, so its sprites must be gone from there, also while the camera scrolls."""
+        run = self.play_all([self.run_of('intro:2', 'on', frames=452, memory=None,
+                                         env=dict(SNESRECOMP_SCREENSHOT='composed.ppm', SNESRECOMP_SCREENSHOT_FRAME='451'))])[0]
+        width, height, pixels = read_ppm(run.folder / 'composed.ppm')
+        scale = width // 256
+        red = 0
+        for y in range(178 * scale, 210 * scale):
+            row = pixels[3 * (y * width + 184 * scale):3 * (y * width + 248 * scale)]
+            red += sum(r > 180 and g < 60 and b < 60 for r, g, b in zip(row[0::3], row[1::3], row[2::3]))
+        self.assertLess(red, 40 * scale * scale, 'the logo is still in the picture behind it')
 
     @unittest.skipUnless(os.environ.get('KDC_TEST_GL') == '1', 'set KDC_TEST_GL=1 for pictures from OpenGL')
     def test_solids_take_the_place_of_the_sprites(self):
