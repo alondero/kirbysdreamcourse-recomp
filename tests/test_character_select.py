@@ -19,7 +19,7 @@ class CharacterSelectTest(RealGame):
                                     'src/ball_figure.c', 'src/ball_forms.c', 'src/course_3d_props.c', 'src/course_geometry.c', 'src/host_parallel.c',
                                     'src/window_ui.c', 'src/window_screens.c', 'src/input_glyphs.c',
                                     'src/editor_canvas.c', 'src/kdc_config.c', 'src/player_cosmetics.c',
-                                    'src/character_archetypes.c', jobs=3)
+                                    'src/character_archetypes.c', jobs=3, flags=('-O2',))
             self.execute(executable, cwd=directory)
 
     @staticmethod

@@ -32,6 +32,7 @@ def main():
                         str(root / 'src/course_trails.c'),
                         str(root / 'src/player_cosmetics.c'),
                         str(root / 'src/course_props.c'),
+                        str(root / 'src/ball_forms.c'),
                         str(root / 'src/course_3d_props.c'),
                         str(root / 'src/model_pack.c'),
                         str(root / 'src/pack_reader.c'),
