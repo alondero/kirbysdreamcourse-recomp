@@ -386,3 +386,50 @@ First observed divergence was none.
 The developer start uses the existing host compositor as its HD reference.
 Full playthroughs, external artwork packs, paced high refresh, Linux and
 Android were outside the measured scenarios.
+
+## CPU compositor: terrain, tile records and the rewind checksum
+
+Android, the SDL renderers that are not OpenGL, and OpenGL contexts the GPU
+renderers refuse all draw the course on the CPU. Three costs there are smaller,
+with equal pictures:
+
+- **Terrain** (`src/course_orbit.c`). `TerrainRows` shaded every face of a cell
+  and kept the nearest. It now finds the visible face of each pixel of a row first
+  and shades only that one. The planes are still stepped across the whole span, so
+  rounding is as before. `BlockOwned` answers the ownership of the four texels of a
+  blend with one comparison, from `mesh.owner_nearest`, when nothing in reach is in
+  front; otherwise each texel is looked up as before.
+- **Tile records** (`patches/snesrecomp-hd-span-record.patch`). The PPU wrote one
+  byte of a record and then copied the whole record, for each pixel, which stalls the
+  processor. The patch also has a direct loop for pixels where one tile decides
+  every subpixel.
+- **Rewind checksum** (`CMakeLists.txt`). A rewind snapshot is checksummed every six
+  frames. Away from Windows the framework did that a byte at a time: 0.92 ms for each
+  snapshot, now 0.16 ms.
+
+Linux x64 Release, GCC, a virtual machine with 4 shared threads at 2.1 GHz, dummy video with the
+SDL software presenter, hole 1-1, `--preset modern`, 1536x896, unpaced, frames 350-600, four
+alternating pairs. Medians of run means:
+
+| Rendering threads | Compose, before | After | Frames per second, before | After |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 19.1 ms | 7.6 ms | 54.6 | 80.3 |
+| 2 | 33.1 ms | 13.3 ms | 40.2 | 59.7 |
+
+The game needs 60. With one thread, the minimum of three runs for each frame: composing a turning
+orbit view went from 53.6 to 27.1 ms (median) and 83.2 to 36.6 ms (p99), and HD raster capture
+of the normal view from 8.0 to 4.7 ms. Ordinary play with HD off was not limited by any of these:
+it ran at over 200 frames per second before, and only the checksum changes there.
+
+Each presentation CRC and guest-state record matched the build before the change: `shot` and
+`orbit` with HD on and off through frame 1100, and orbit with HD on through frame 1000 on holes
+1-1, 3-4, 5-2, 8-8 and extra 2-3 with the camera at both ends of the zoom, two pitches and two
+fields of view, one of them with three rendering threads. First observed divergence: none.
+
+No Android device, Steam Deck, Windows build or real graphics card was measured. The OpenGL renderers
+do not run the terrain code above, so they gain only from the other two.
+
+```bash
+python3 tools/benchmark_hd.py --baseline path/to/before --executable path/to/after --rom path/to/private.sfc --preset modern --scenario still --frames 600 --profile-start 350 --threads 2 --hd 1 --repeat 4 --no-captures
+python3 tools/benchmark_hd.py --baseline path/to/before --executable path/to/after --rom path/to/private.sfc --scenario orbit --threads 2 --hd 1 --verify-presents
+```

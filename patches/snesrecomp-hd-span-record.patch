@@ -1,0 +1,55 @@
+--- a/runner/src/snes/ppu.c
++++ b/runner/src/snes/ppu.c
+@@ -1433,15 +1433,20 @@
+   };
+   /* One lookup per character span; the cache is stable within a line. */
+   value.entry = PpuHdLookup(ppu, source, &value, raw_x, raw_y);
++  /* Only changed subpixels need candidate collection and exactness checks.
++   * Keep every record: a changing layer may reveal an unchanged one. */
++  const unsigned changed = value.entry ?
++      (unsigned)(~ppu->hdTiles->entries[value.entry - 1].image->same >> (value.row * 8)) & 255 : 0;
++  uint8_t *any = ppu->hdTiles->any;
++  /* Write the column into the row, not into the copied record: loading a whole
++   * record just after storing one byte of it stalls the CPU for every pixel. */
++  const PpuHdTileRecord span = value;
+   for (unsigned k = 0; k < count && first + k < kPpuBufWidth; ++k) {
+-    unsigned raw = (raw_x + k) & 7;
+-    value.col = (uint8_t)(flip_x ? 7 - raw : raw);
+-    rec[first + k] = value;
+-    /* Only changed subpixels need candidate collection and exactness checks.
+-     * Keep every record: a changing layer may reveal an unchanged one. */
+-    if (value.entry && !(ppu->hdTiles->entries[value.entry - 1].image->same &
+-                         (1ull << (value.row * 8 + value.col))))
+-      ppu->hdTiles->any[first + k] = 1;
++    const unsigned raw = (raw_x + k) & 7, col = flip_x ? 7 - raw : raw;
++    PpuHdTileRecord *at = rec + first + k;
++    *at = span;
++    at->col = (uint8_t)col;
++    any[first + k] |= changed >> col & 1;
+   }
+ }
+ 
+@@ -3736,6 +3741,23 @@
+          * and most subpixels resolve to the validated native pair. */
+         uint16_t last_m = main, last_b = sub;
+         uint32_t last_colour = want;
++        if (!rgba && kind[0] == kPpuHdResolveWinner && kind[1] == kPpuHdResolveNative) {
++          /* The usual case: one source decides every subpixel. */
++          PpuHdCandidate *w = &cand[0][win[0]];
++          for (unsigned sy = 0; sy < scale; ++sy) {
++            uint32_t *row = (uint32_t *)(first + sy * surface->pitch) + j * scale;
++            PpuHdSelectSubrow(w, 1, scale, sy);
++            for (unsigned sx = 0; sx < scale; ++sx) {
++              const uint16_t m = (uint16_t)(w->rec->z + w->line[(int)sx * w->step]);
++              if (m != last_m) {
++                last_m = m;
++                last_colour = m == main ? want : PpuHdColour(ppu, m, sub, inside, i);
++              }
++              row[sx] = last_colour;
++            }
++          }
++          continue;
++        }
+         for (unsigned sy = 0; sy < scale; ++sy) {
+           uint32_t *row = (uint32_t *)(first + sy * surface->pitch) + j * scale;
+           PpuHdSelectSubrow(cand[0], count[0], scale, sy);

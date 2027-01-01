@@ -20,6 +20,7 @@
 #include "snes/snes.h"
 #include "snes/cart.h"
 #include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -707,6 +708,8 @@ static struct Mesh {
     unsigned band_offset[kMaxBands + 1];
     /* Maximum original-projection depth per native atlas texel. */
     float *owner_depth;
+    /* The same of the texel and its neighbours to the right, below and across. */
+    float *owner_nearest;
     size_t owner_capacity;
     int owner_width, owner_height, owner_left, owner_top;
     bool owner_valid;
@@ -983,6 +986,12 @@ static bool OwnerUpdate(const KdcTerrain *terrain)
             return false;
         }
         mesh.owner_depth = grown;
+        grown = realloc(mesh.owner_nearest, count * sizeof(*grown));
+        if (!grown) {
+            mesh.owner_valid = false;
+            return false;
+        }
+        mesh.owner_nearest = grown;
         mesh.owner_capacity = count;
     }
     for (size_t i = 0; i < count; ++i) mesh.owner_depth[i] = -FLT_MAX;
@@ -1014,6 +1023,17 @@ static bool OwnerUpdate(const KdcTerrain *terrain)
             }
         }
     }
+    for (int y = 0; y < terrain->height; ++y) {
+        const float *row = mesh.owner_depth + (size_t)y * terrain->width;
+        const float *below = y + 1 < terrain->height ? row + terrain->width : row;
+        float *nearest = mesh.owner_nearest + (size_t)y * terrain->width;
+        for (int x = 0; x < terrain->width; ++x) {
+            const int right = x + 1 < terrain->width ? x + 1 : x;
+            const float here = row[x] > below[x] ? row[x] : below[x];
+            const float there = row[right] > below[right] ? row[right] : below[right];
+            nearest[x] = here > there ? here : there;
+        }
+    }
     mesh.owner_width = terrain->width;
     mesh.owner_height = terrain->height;
     mesh.owner_left = terrain->left;
@@ -1024,26 +1044,38 @@ static bool OwnerUpdate(const KdcTerrain *terrain)
     return true;
 }
 
-static bool OwnerDepthAt(const Texture *t, int x, int y, float *depth)
+/* The owner map as a sampler of the terrain texture reads it. The texture covers the same area
+ * at 1 or kKdcTerrainScale texels for each of the map's, so a texel finds its owner by a shift. */
+typedef struct Owners { const float *depth, *nearest; size_t width; unsigned shift; } Owners;
+
+static Owners TextureOwners(const Texture *t)
 {
-    if (!mesh.owner_valid) return false;
-    const double scale = t->scale > 0 ? t->scale : 1;
-    const int x0 = Floor((x + 0.5) / scale), y0 = Floor((y + 0.5) / scale);
-    if (x0 < 0 || y0 < 0 || x0 >= mesh.owner_width || y0 >= mesh.owner_height) return false;
-    const float value = mesh.owner_depth[(size_t)y0 * mesh.owner_width + x0];
-    if (value == -FLT_MAX) return false;
-    *depth = value;
-    return true;
+    _Static_assert(kKdcTerrainScale == 4, "the shift below");
+    return (Owners){mesh.owner_valid ? mesh.owner_depth : NULL, mesh.owner_valid ? mesh.owner_nearest : NULL,
+                    (size_t)mesh.owner_width, t->scale == kKdcTerrainScale ? 2 : 0};
 }
 
-static bool SampleOwned(const Texture *t, int x, int y, double source_depth, double tolerance)
+/* (x, y) lies in the texture. */
+static inline bool SampleOwned(const Owners *owners, int x, int y, double source_depth, double tolerance)
 {
-    float owner;
-    /* Outside the mesh projection there is no positive evidence of an
-     * occluder. Keep the sample so authored outlines and shadows are not
-     * stripped merely because the reconstructed mesh is approximate. */
-    if (!OwnerDepthAt(t, x, y, &owner)) return true;
-    return source_depth + tolerance >= owner;
+    /* Outside the mesh projection, where the map holds -FLT_MAX, there is no
+     * positive evidence of an occluder. Keep the sample so authored outlines
+     * and shadows are not stripped merely because the reconstructed mesh is
+     * approximate. */
+    return !owners->depth || source_depth + tolerance >=
+        owners->depth[(size_t)(y >> owners->shift) * owners->width + (size_t)(x >> owners->shift)];
+}
+
+/* SampleOwned for (x, y) and its neighbours to the right, below and across at once. Most such
+ * blocks lie in one place of the map; the ground gains more than its tolerance from one row to the
+ * next, so the nearest of several places counts only where the block reaches them. */
+static inline bool BlockOwned(const Owners *owners, int x, int y, double source_depth, double tolerance)
+{
+    if (!owners->depth) return true;
+    const int last = (1 << owners->shift) - 1;
+    const float *depth = (x & last) == last || (y & last) == last ? owners->nearest : owners->depth;
+    return depth && source_depth + tolerance >=
+        depth[(size_t)(y >> owners->shift) * owners->width + (size_t)(x >> owners->shift)];
 }
 
 /* A corner on its way to the screen. */
@@ -1289,252 +1321,288 @@ static inline uint32_t Mix(uint32_t a, uint32_t b, unsigned weight)
     return 0xff000000u | rb | g;
 }
 
-static double PositiveMod(double value, double period)
+/* floor() for a value of int's range, without a library call and, unlike Floor, exact just
+ * below an integer. */
+static inline double WholeBelow(double value)
 {
-    return value - period * floor(value / period);
+    const double whole = (double)(int)value;
+    return whole > value ? whole - 1 : whole;
 }
 
-static unsigned WallStripScale(const Render *render)
+/* A period is a power of two, and its inverse exact. */
+static inline double PositiveMod(double value, double period, double inverse)
 {
-    return render->texture.scale == kKdcTerrainScale && render->terrain->wall_hd ?
-        kKdcTerrainScale : 1;
+    return value - period * WholeBelow(value * inverse);
 }
 
-static const uint8_t *WallStripPixels(const Render *render, int *stride, unsigned *scale)
+/* What the texels of one face have in common. */
+typedef struct Surface {
+    const Face *face;
+    const Texture *texture;
+    Owners owners;
+    /* The cliff strips, NULL for a face that has none. */
+    const uint8_t *strip;
+    int strip_stride, strip_height;
+    unsigned strip_scale;
+    double texel;               /* original pixels per texel: a power of two */
+} Surface;
+
+static Surface FaceSurface(const Render *render, const Face *face)
 {
-    *scale = WallStripScale(render);
-    *stride = kKdcTerrainWallWidth * (int)*scale;
-    return *scale == kKdcTerrainScale ? render->terrain->wall_hd : render->terrain->wall_native;
+    Surface s = {.face = face, .texture = &render->texture, .owners = TextureOwners(&render->texture),
+                 .texel = render->texture.scale > 0 ? 1.0 / render->texture.scale : 1};
+    if (face->texture_mode == kKdcOrbitTextureTop || !render->terrain || !render->terrain->wall_native)
+        return s;
+    const bool enlarged = render->texture.scale == kKdcTerrainScale && render->terrain->wall_hd;
+    s.strip = enlarged ? render->terrain->wall_hd : render->terrain->wall_native;
+    s.strip_scale = enlarged ? kKdcTerrainScale : 1;
+    s.strip_stride = kKdcTerrainWallWidth * (int)s.strip_scale;
+    s.strip_height = kKdcTerrainWallHeight * (int)s.strip_scale;
+    return s;
 }
 
 /* Where an original projected position falls in the cliff strips. Both strips
  * repeat every 32 by 16 pixels along their own slant. Starting half a period
  * in keeps the neighbours a blend needs inside the image. */
-static void WallStripCoords(const Render *render, const Face *face, double u, double v,
-                            double bottom, double *x, double *y)
+static inline void WallStripCoords(const Surface *s, double u, double v,
+                                   double bottom, double *x, double *y)
 {
-    const double texture_scale = render->texture.scale > 0 ? render->texture.scale : 1;
-    const double ax = u / texture_scale + render->texture.left - face->wall_origin[0];
-    const double ay = v / texture_scale + render->texture.top - face->wall_origin[1];
-    const unsigned scale = WallStripScale(render);
+    const Face *face = s->face;
+    const double ax = u * s->texel + s->texture->left - face->wall_origin[0];
+    const double ay = v * s->texel + s->texture->top - face->wall_origin[1];
     /* The foot is one parallelogram per cell: it starts at the height of the
      * lower edge's upper end. */
-    const double along = PositiveMod(ax, 32) / 2;
-    const double foot = ay - (bottom / texture_scale + render->texture.top - face->wall_origin[1] -
+    const double along = PositiveMod(ax, 32, 1.0 / 32) / 2;
+    const double foot = ay - (bottom * s->texel + s->texture->top - face->wall_origin[1] -
                               (face->wall_side ? 16 - along : along));
-    *x = (64 * face->wall_side + 16 + PositiveMod(ax - 16, 32)) * scale;
-    *y = (foot >= 0 ? 32 + fmin(foot, 15) : 8 + PositiveMod(ay - 8, 16)) * scale;
+    *x = (64 * face->wall_side + 16 + PositiveMod(ax - 16, 32, 1.0 / 32)) * s->strip_scale;
+    *y = (foot >= 0 ? 32 + (foot < 15 ? foot : 15) : 8 + PositiveMod(ay - 8, 16, 1.0 / 16)) * s->strip_scale;
 }
 
-static inline uint32_t WallStripColor(const Render *render, const uint8_t *pixels,
-                                          int stride, int x, int y, uint32_t fallback)
+static inline uint32_t WallStripColor(const Surface *s, int x, int y)
 {
-    const int side_h = kKdcTerrainWallHeight * (int)WallStripScale(render);
-    if (x < 0 || y < 0 || x >= stride || y >= side_h) return fallback;
-    const unsigned index = pixels[(size_t)y * stride + x];
-    const uint32_t color = index ? render->texture.colors[index] : 0;
-    return color ? color : fallback;
+    if (x < 0 || y < 0 || x >= s->strip_stride || y >= s->strip_height) return s->face->color;
+    const unsigned index = s->strip[(size_t)y * s->strip_stride + x];
+    const uint32_t color = index ? s->texture->colors[index] : 0;
+    return color ? color : s->face->color;
 }
 
-static uint32_t WallStripNearest(const Render *render, const Face *face, double u, double v, double bottom, uint32_t fallback)
+/* The lower edge of a wall as an atlas v, at an output pixel. */
+static inline double WallBottom(const Face *face, int px, int py)
 {
-    int stride;
-    unsigned scale;
-    const uint8_t *pixels = WallStripPixels(render, &stride, &scale);
+    return face->wall_bottom[0] * px + face->wall_bottom[1] * py + face->wall_bottom[2];
+}
+
+/* What a face shows where the original view has nothing of it. */
+static inline uint32_t Fallback(const Surface *s, double u, double v, int px, int py)
+{
+    if (!s->strip) return s->face->color;
     double sx, sy;
-    WallStripCoords(render, face, u, v, bottom, &sx, &sy);
-    return WallStripColor(render, pixels, stride, Floor(sx), Floor(sy), fallback);
+    WallStripCoords(s, u, v, WallBottom(s->face, px, py), &sx, &sy);
+    return WallStripColor(s, Floor(sx), Floor(sy));
 }
 
-static uint32_t WallStripSmooth(const Render *render, const Face *face, double u, double v,
-                                double bottom, uint32_t fallback)
+static inline unsigned SharpWeight(double fraction, double sharp)
 {
-    int stride;
-    unsigned scale;
-    const uint8_t *pixels = WallStripPixels(render, &stride, &scale);
+    double f = (fraction - 0.5) * sharp + 0.5;
+    f = f < 0 ? 0 : f > 1 ? 1 : f;
+    return (unsigned)(f * 256 + 0.5);
+}
+
+static uint32_t FallbackSmooth(const Surface *s, double u, double v, int px, int py)
+{
+    if (!s->strip) return s->face->color;
     double sx, sy;
-    WallStripCoords(render, face, u, v, bottom, &sx, &sy);
+    WallStripCoords(s, u, v, WallBottom(s->face, px, py), &sx, &sy);
     const double a = sx - 0.5, b = sy - 0.5;
     const int tx = Floor(a), ty = Floor(b);
-    const int width = kKdcTerrainWallWidth * (int)scale;
-    const int height = kKdcTerrainWallHeight * (int)scale;
-    if (tx < 0 || ty < 0 || tx + 1 >= width || ty + 1 >= height)
-        return WallStripNearest(render, face, u, v, bottom, fallback);
-    double fx = (a - tx - 0.5) * face->sharp_u + 0.5;
-    double fy = (b - ty - 0.5) * face->sharp_v + 0.5;
-    fx = fx < 0 ? 0 : fx > 1 ? 1 : fx;
-    fy = fy < 0 ? 0 : fy > 1 ? 1 : fy;
-    const unsigned wx = (unsigned)(fx * 256 + 0.5);
-    const unsigned wy = (unsigned)(fy * 256 + 0.5);
-    const uint32_t c00 = WallStripColor(render, pixels, stride, tx, ty, fallback);
-    const uint32_t c10 = WallStripColor(render, pixels, stride, tx + 1, ty, fallback);
-    const uint32_t c01 = WallStripColor(render, pixels, stride, tx, ty + 1, fallback);
-    const uint32_t c11 = WallStripColor(render, pixels, stride, tx + 1, ty + 1, fallback);
-    return Mix(Mix(c00, c10, wx), Mix(c01, c11, wx), wy);
-}
-
-static inline uint32_t TexelIndex(const Face *face, const Texture *t, unsigned index,
-                                  int x, int y, uint32_t fallback, double source_depth)
-{
-    if (!SampleOwned(t, x, y, source_depth, face->depth_tolerance)) return fallback;
-    const uint32_t color = index ? t->colors[index] : 0;
-    return color ? color : fallback;
+    if (tx < 0 || ty < 0 || tx + 1 >= s->strip_stride || ty + 1 >= s->strip_height)
+        return WallStripColor(s, Floor(sx), Floor(sy));
+    const unsigned wx = SharpWeight(a - tx, s->face->sharp_u);
+    const unsigned wy = SharpWeight(b - ty, s->face->sharp_v);
+    return Mix(Mix(WallStripColor(s, tx, ty), WallStripColor(s, tx + 1, ty), wx),
+               Mix(WallStripColor(s, tx, ty + 1), WallStripColor(s, tx + 1, ty + 1), wx), wy);
 }
 
 /* Walls show the original pixels wherever the original view showed that wall,
  * and the strip those pixels were drawn from everywhere else. */
-static inline uint32_t Texel(const Render *render, const Face *face, double u, double v,
-                             double wall_bottom, double source_depth)
+static inline uint32_t Texel(const Surface *s, double u, double v, int px, int py, double source_depth)
 {
-    const Texture *t = &render->texture;
-    uint32_t fallback = face->color;
-    if (face->texture_mode != kKdcOrbitTextureTop) {
-        if (render->terrain && render->terrain->wall_native)
-            fallback = WallStripNearest(render, face, u, v, wall_bottom, fallback);
-        if (face->texture_mode == kKdcOrbitTextureWallBack) return fallback;
-    }
+    const Texture *t = s->texture;
     const int x = Floor(u), y = Floor(v);
-    if ((unsigned)x >= (unsigned)t->width || (unsigned)y >= (unsigned)t->height) return fallback;
-    return TexelIndex(face, t, t->texels[(size_t)y * t->stride + x], x, y, fallback, source_depth);
+    if (s->face->texture_mode != kKdcOrbitTextureWallBack &&
+        (unsigned)x < (unsigned)t->width && (unsigned)y < (unsigned)t->height) {
+        const unsigned index = t->texels[(size_t)y * t->stride + x];
+        const uint32_t color = index ? t->colors[index] : 0;
+        if (color && SampleOwned(&s->owners, x, y, source_depth, s->face->depth_tolerance)) return color;
+    }
+    return Fallback(s, u, v, px, py);
 }
 
-/* Rasterize the faces binned into this band, covering rows [y0,y1). */
+/* The four texels around a position, blended; each is the fallback where it belongs to another
+ * surface or is empty. */
+static inline uint32_t TexelSmooth(const Surface *s, double u, double v, int px, int py, double source_depth)
+{
+    const Texture *t = s->texture;
+    const Face *face = s->face;
+    if (face->texture_mode == kKdcOrbitTextureWallBack) return FallbackSmooth(s, u, v, px, py);
+    const double a = u - 0.5, b = v - 0.5;
+    const int tx = Floor(a), ty = Floor(b);
+    if ((unsigned)tx >= (unsigned)(t->width - 1) || (unsigned)ty >= (unsigned)(t->height - 1))
+        return Texel(s, u, v, px, py, source_depth);
+    const size_t stride = (size_t)t->stride;
+    const uint8_t *texel = t->texels + (size_t)ty * stride + tx;
+    const unsigned index[4] = {texel[0], texel[1], texel[stride], texel[stride + 1]};
+    uint32_t color[4];
+    unsigned missing = 0;
+    if (BlockOwned(&s->owners, tx, ty, source_depth, face->depth_tolerance)) {
+        if (index[0] && index[0] == index[1] && index[0] == index[2] && index[0] == index[3] &&
+            t->colors[index[0]]) return t->colors[index[0]];
+        for (int k = 0; k < 4; ++k) {
+            color[k] = index[k] ? t->colors[index[k]] : 0;
+            missing |= (unsigned)!color[k] << k;
+        }
+    } else
+    for (int k = 0; k < 4; ++k) {
+        color[k] = index[k] && SampleOwned(&s->owners, tx + (k & 1), ty + (k >> 1), source_depth,
+                                           face->depth_tolerance) ? t->colors[index[k]] : 0;
+        missing |= (unsigned)!color[k] << k;
+    }
+    if (missing) {
+        const uint32_t fallback = FallbackSmooth(s, u, v, px, py);
+        if (missing == 15) return fallback;
+        for (int k = 0; k < 4; ++k) if (!color[k]) color[k] = fallback;
+    }
+    if (color[0] == color[1] && color[0] == color[2] && color[0] == color[3]) return color[0];
+    const unsigned wx = SharpWeight(a - tx, face->sharp_u), wy = SharpWeight(b - ty, face->sharp_v);
+    return Mix(Mix(color[0], color[1], wx), Mix(color[2], color[3], wx), wy);
+}
+
+/* The pixel centres of row y inside all three edges of a face, which may be none. */
+static inline bool FaceSpan(const Face *face, int y, int *first, int *last)
+{
+    double low = face->left, high = face->right;
+    for (unsigned k = 0; k < 3; ++k) {
+        const double base = face->weight[k][1] * y + face->weight[k][2] + 0.000001;
+        if (face->slope_sign[k] > 0) {
+            const double edge = base * face->inv_slope[k];
+            if (edge > low) low = edge;
+        } else if (face->slope_sign[k] < 0) {
+            const double edge = base * face->inv_slope[k];
+            if (edge < high) high = edge;
+        } else if (base < 0) {
+            return false;
+        }
+    }
+    if (!(low <= high + 1)) return false;
+    int x0 = (int)-WholeBelow(-(low - 1e-9)), x1 = (int)WholeBelow(high + 1e-9);
+    if (x0 < face->left) x0 = face->left;
+    if (x1 > face->right) x1 = face->right;
+    *first = x0;
+    *last = x1;
+    return x0 <= x1;
+}
+
+enum { kMaxWidth = (256 + 2 * kPpuExtraLeftRight) * kKdcHdScale, kBandFaces = 0xffff };
+
+/* Which face each pixel of a band shows: its place in the band's list, plus one. Only pixels
+ * that some face covers are written. */
+typedef struct BandOwners { uint16_t face[kBandRows * kKdcHdScale][kMaxWidth]; } BandOwners;
+
+/* Shade the pixels of a row that show this face. The planes are stepped across the whole span, also
+ * past hidden pixels: where a span starts is part of how its sums round. */
+static void ShadeSpan(const Render *render, const Surface *s, const uint16_t *shown, uint16_t id,
+                      int y, int x0, int x1)
+{
+    const Face *face = s->face;
+    uint32_t *row = (uint32_t *)(render->pixels + (size_t)y * render->pitch);
+    if (!face->textured) {
+        for (int x = x0; x <= x1; ++x) if (shown[x] == id) row[x] = face->color;
+        return;
+    }
+    while (x1 >= x0 && shown[x1] != id) --x1;
+    double u = face->u[0] * x0 + face->u[1] * y + face->u[2];
+    double v = face->v[0] * x0 + face->v[1] * y + face->v[2];
+    double source_depth = face->source_depth[0] * x0 + face->source_depth[1] * y + face->source_depth[2];
+    const double u_step = face->u[0], v_step = face->v[0], source_step = face->source_depth[0];
+    const int samples = render->samples;
+#define KDC_EACH_SHOWN \
+    for (int x = x0; x <= x1; ++x, u += u_step, v += v_step, source_depth += source_step) \
+        if (shown[x] == id)
+    if (samples > 1) {
+        /* Zoomed out, one output pixel spans several source texels.
+         * Average a grid across its footprint instead of
+         * point-sampling one, which makes fine checkerboards
+         * shimmer. The texture is affine in screen space. */
+        const unsigned n = (unsigned)(samples * samples);
+        const unsigned inverse = 65536 / n + 1;     /* exact for a sum of 16 bytes */
+        double across[4][3], down[4][3];
+        for (int k = 0; k < samples; ++k) {
+            const double d = (k + 0.5) / samples - 0.5;
+            across[k][0] = d * face->u[0];
+            across[k][1] = d * face->v[0];
+            across[k][2] = d * face->source_depth[0];
+            down[k][0] = d * face->u[1];
+            down[k][1] = d * face->v[1];
+            down[k][2] = d * face->source_depth[1];
+        }
+        KDC_EACH_SHOWN {
+            unsigned red_blue = 0, green = 0;
+            for (int j = 0; j < samples; ++j)
+                for (int k = 0; k < samples; ++k) {
+                    const uint32_t sample = Texel(s, u + across[k][0] + down[j][0], v + across[k][1] + down[j][1],
+                                                  x, y, source_depth + across[k][2] + down[j][2]);
+                    red_blue += sample & 0xff00ff;
+                    green += sample >> 8 & 255;
+                }
+            row[x] = 0xff000000u | ((red_blue >> 16) * inverse >> 16) << 16 |
+                (green * inverse >> 16) << 8 | (red_blue & 0xffff) * inverse >> 16;
+        }
+    } else if (render->smooth) {
+        KDC_EACH_SHOWN row[x] = TexelSmooth(s, u, v, x, y, source_depth);
+    } else {
+        KDC_EACH_SHOWN row[x] = Texel(s, u, v, x, y, source_depth);
+    }
+#undef KDC_EACH_SHOWN
+}
+
+/* Rasterize the faces binned into this band, covering rows [y0,y1): depth first, then only the
+ * face that each pixel ends up showing is shaded. */
 static void TerrainRows(const Render *render, unsigned band, int y0, int y1)
 {
-    const Texture *texture = &render->texture;
-    const int samples = render->samples;
-    const unsigned ref_begin = band < render->band_count ? render->band_offset[band] : 0;
-    const unsigned ref_end = band < render->band_count ? render->band_offset[band + 1] : 0;
-    for (unsigned r = ref_begin; r < ref_end; ++r) {
-        const Face *face = &render->faces[render->band_faces[r]];
-        const bool wall = face->texture_mode != kKdcOrbitTextureTop;
-        const bool strip = wall && render->terrain && render->terrain->wall_native;
-        const int top = face->top > y0 ? face->top : y0;
-        const int bottom = face->bottom < y1 - 1 ? face->bottom : y1 - 1;
-        const double sharp_u = face->sharp_u, sharp_v = face->sharp_v;
-        for (int y = top; y <= bottom; ++y) {
-            /* The span of pixel centres inside all three edges. */
-            double low = face->left, high = face->right;
-            bool empty = false;
-            for (unsigned k = 0; k < 3; ++k) {
-                const double base = face->weight[k][1] * y + face->weight[k][2] + 0.000001;
-                if (face->slope_sign[k] > 0) {
-                    const double edge = base * face->inv_slope[k];
-                    if (edge > low) low = edge;
-                } else if (face->slope_sign[k] < 0) {
-                    const double edge = base * face->inv_slope[k];
-                    if (edge < high) high = edge;
-                } else if (base < 0) {
-                    empty = true;
+    BandOwners shown;
+    const unsigned end = band < render->band_count ? render->band_offset[band + 1] : 0;
+    const unsigned band_start = band < render->band_count ? render->band_offset[band] : 0;
+    for (unsigned begin = band_start; begin < end; begin += kBandFaces) {
+        const unsigned count = end - begin < kBandFaces ? end - begin : kBandFaces;
+        /* A pixel that this part of a long list does not change must not match its numbers. Within
+         * one part, each pixel of a span is written by the time it is read. */
+        if (end - band_start > kBandFaces) memset(&shown, 0, sizeof(shown));
+        for (unsigned i = 0; i < count; ++i) {
+            const Face *face = &render->faces[render->band_faces[begin + i]];
+            const int bottom = face->bottom < y1 - 1 ? face->bottom : y1 - 1;
+            for (int y = face->top > y0 ? face->top : y0; y <= bottom; ++y) {
+                int x0, x1;
+                if (!FaceSpan(face, y, &x0, &x1)) continue;
+                float *depth_row = render->depth + (size_t)y * render->width;
+                uint16_t *row = shown.face[y - y0];
+                const double step = face->depth[0];
+                double depth = face->depth[0] * x0 + face->depth[1] * y + face->depth[2];
+                for (int x = x0; x <= x1; ++x, depth += step) {
+                    if (depth < depth_row[x]) continue;
+                    depth_row[x] = (float)depth;
+                    row[x] = (uint16_t)(i + 1);
                 }
             }
-            if (empty || !(low <= high + 1)) continue;
-            int x0 = (int)ceil(low - 1e-9), x1 = (int)floor(high + 1e-9);
-            if (x0 < face->left) x0 = face->left;
-            if (x1 > face->right) x1 = face->right;
-            if (x0 > x1) continue;
-            uint32_t *row = (uint32_t *)(render->pixels + (size_t)y * render->pitch);
-            float *depth_row = render->depth + (size_t)y * render->width;
-            double depth = face->depth[0] * x0 + face->depth[1] * y + face->depth[2];
-            const double depth_step = face->depth[0];
-            if (!face->textured) {
-                const uint32_t color = face->color;
-                for (int x = x0; x <= x1; ++x, depth += depth_step) {
-                    if (depth < depth_row[x]) continue;
-                    depth_row[x] = (float)depth;
-                    row[x] = color;
-                }
-                continue;
-            }
-            double u = face->u[0] * x0 + face->u[1] * y + face->u[2];
-            double v = face->v[0] * x0 + face->v[1] * y + face->v[2];
-            double source_depth = face->source_depth[0] * x0 + face->source_depth[1] * y + face->source_depth[2];
-            const double u_step = face->u[0], v_step = face->v[0], source_step = face->source_depth[0];
-            if (samples > 1) {
-                /* Zoomed out, one output pixel spans several source texels.
-                 * Average a grid across its footprint instead of
-                 * point-sampling one, which makes fine checkerboards
-                 * shimmer. The texture is affine in screen space. */
-                for (int x = x0; x <= x1; ++x, depth += depth_step, u += u_step, v += v_step, source_depth += source_step) {
-                    if (depth < depth_row[x]) continue;
-                    depth_row[x] = (float)depth;
-                    const double wall_bottom = face->wall_bottom[0] * x + face->wall_bottom[1] * y + face->wall_bottom[2];
-                    unsigned red = 0, g = 0, blue = 0;
-                    for (int j = 0; j < samples; ++j) {
-                        for (int k = 0; k < samples; ++k) {
-                            const double dx = (k + 0.5) / samples - 0.5, dy = (j + 0.5) / samples - 0.5;
-                            const uint32_t sample = Texel(render, face, u + dx * face->u[0] + dy * face->u[1],
-                                v + dx * face->v[0] + dy * face->v[1], wall_bottom, source_depth + dx * face->source_depth[0] + dy * face->source_depth[1]);
-                            red += (sample >> 16) & 255; g += (sample >> 8) & 255; blue += sample & 255;
-                        }
-                    }
-                    const unsigned n = (unsigned)(samples * samples);
-                    row[x] = 0xff000000u | (red / n) << 16 | (g / n) << 8 | blue / n;
-                }
-            } else if (render->smooth) {
-                const unsigned tw1 = (unsigned)(texture->width - 1);
-                const unsigned th1 = (unsigned)(texture->height - 1);
-                const size_t tstride = (size_t)texture->stride;
-                const uint8_t *texels = texture->texels;
-                int last_tx = INT32_MIN, last_ty = INT32_MIN;
-                uint32_t last_flat = 0;
-                bool last_is_flat = false;
-                for (int x = x0; x <= x1; ++x, depth += depth_step, u += u_step, v += v_step, source_depth += source_step) {
-                    if (depth < depth_row[x]) continue;
-                    depth_row[x] = (float)depth;
-                    const double wall_bottom = face->wall_bottom[0] * x + face->wall_bottom[1] * y + face->wall_bottom[2];
-                    const uint32_t fallback = strip ?
-                        WallStripSmooth(render, face, u, v, wall_bottom, face->color) : face->color;
-                    if (face->texture_mode == kKdcOrbitTextureWallBack) {
-                        row[x] = fallback;
-                        continue;
-                    }
-                    const double a = u - 0.5, b = v - 0.5;
-                    const int tx = Floor(a), ty = Floor(b);
-                    if (!wall && !mesh.owner_valid && tx == last_tx && ty == last_ty && last_is_flat) {
-                        row[x] = last_flat;
-                        continue;
-                    }
-                    if ((unsigned)tx < tw1 && (unsigned)ty < th1) {
-                        const uint8_t *texel = texels + (size_t)ty * tstride + tx;
-                        const unsigned t00 = texel[0], t10 = texel[1];
-                        const unsigned t01 = texel[tstride], t11 = texel[tstride + 1];
-                        last_tx = tx; last_ty = ty;
-                        const bool o00 = SampleOwned(texture, tx, ty, source_depth, face->depth_tolerance);
-                        const bool o10 = SampleOwned(texture, tx + 1, ty, source_depth, face->depth_tolerance);
-                        const bool o01 = SampleOwned(texture, tx, ty + 1, source_depth, face->depth_tolerance);
-                        const bool o11 = SampleOwned(texture, tx + 1, ty + 1, source_depth, face->depth_tolerance);
-                        if (t00 == t10 && t00 == t01 && t00 == t11 &&
-                            o00 == o10 && o00 == o01 && o00 == o11) {
-                            last_is_flat = true;
-                            last_flat = TexelIndex(face, texture, t00, tx, ty, fallback, source_depth);
-                            row[x] = last_flat;
-                            continue;
-                        }
-                        last_is_flat = false;
-                        double fx = (a - tx - 0.5) * sharp_u + 0.5;
-                        double fy = (b - ty - 0.5) * sharp_v + 0.5;
-                        fx = fx < 0 ? 0 : fx > 1 ? 1 : fx;
-                        fy = fy < 0 ? 0 : fy > 1 ? 1 : fy;
-                        const unsigned wx = (unsigned)(fx * 256 + 0.5);
-                        const unsigned wy = (unsigned)(fy * 256 + 0.5);
-                        const uint32_t c00 = TexelIndex(face, texture, t00, tx, ty, fallback, source_depth);
-                        const uint32_t c10 = TexelIndex(face, texture, t10, tx + 1, ty, fallback, source_depth);
-                        const uint32_t c01 = TexelIndex(face, texture, t01, tx, ty + 1, fallback, source_depth);
-                        const uint32_t c11 = TexelIndex(face, texture, t11, tx + 1, ty + 1, fallback, source_depth);
-                        row[x] = Mix(Mix(c00, c10, wx), Mix(c01, c11, wx), wy);
-                    } else {
-                        last_is_flat = false;
-                        row[x] = Texel(render, face, u, v, wall_bottom, source_depth);
-                    }
-                }
-            } else {
-                for (int x = x0; x <= x1; ++x, depth += depth_step, u += u_step, v += v_step, source_depth += source_step) {
-                    if (depth < depth_row[x]) continue;
-                    depth_row[x] = (float)depth;
-                    const double wall_bottom = face->wall_bottom[0] * x + face->wall_bottom[1] * y + face->wall_bottom[2];
-                    row[x] = Texel(render, face, u, v, wall_bottom, source_depth);
-                }
+        }
+        for (unsigned i = 0; i < count; ++i) {
+            const Face *face = &render->faces[render->band_faces[begin + i]];
+            const Surface surface = FaceSurface(render, face);
+            const int bottom = face->bottom < y1 - 1 ? face->bottom : y1 - 1;
+            for (int y = face->top > y0 ? face->top : y0; y <= bottom; ++y) {
+                int x0, x1;
+                if (FaceSpan(face, y, &x0, &x1))
+                    ShadeSpan(render, &surface, shown.face[y - y0], (uint16_t)(i + 1), y, x0, x1);
             }
         }
     }
