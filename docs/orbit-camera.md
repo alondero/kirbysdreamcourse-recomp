@@ -38,6 +38,10 @@ When a warp carries the ball away the view glides after it instead of cutting. A
 the tee, and at the end of a hole the view follows the star up by a little and stays with the course,
 however it was turned. While the game fades, this view fades too.
 
+When the last foe turns into the cup, the original scrolls there and back while the ball waits. This view
+makes the same visit: its pivot leaves the ball for the cup and its height, as far as the game's own camera
+has got, and however it is turned, leaned or zoomed the cup ends in the middle (`CupVisitStep`).
+
 The shared camera uses player one's configured gamepad seat, including in
 two-player games. Guest bindings take precedence over R3 and keypad shortcuts.
 Camera input is suspended while paused, unfocused, in the launcher or during

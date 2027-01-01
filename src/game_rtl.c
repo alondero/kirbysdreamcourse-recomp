@@ -74,6 +74,7 @@
 #include "regional_scenes.h"
 #include "career_stats.h"
 #include "casual_rules.h"
+#include "progress_save.h"
 #include "daily_host.h"
 #include "share_host.h"
 #include "course_flyover.h"
@@ -326,7 +327,11 @@ static void UsaStateLoaded(void)
         KdcPracticeStateLoaded();
         return;
     }
-    if (!RtlIsRollbackLoad()) KdcCareerStateLoaded();
+    if (!RtlIsRollbackLoad()) {
+        KdcRulesStateLoaded();
+        KdcProgressStateLoaded();
+        KdcCareerStateLoaded();
+    }
     KdcDevStateLoaded();
     KdcPracticeStateLoaded();
     KdcTransitionsReset();
@@ -362,6 +367,10 @@ static bool GameFrameBegin(uint32_t *inputs)
 {
     KdcRegionalBeforeFrame(inputs);
     if (!KdcUseUsEnhancements()) return true;
+    if (KdcRulesResumeRefused()) {
+        RtlReset(1);
+        return false;
+    }
     bool handled_practice = false;
     if (!KdcReplayFrameBegin(inputs, &handled_practice)) return false;
     if (!handled_practice) KdcHoleRetryFrameBegin(inputs);
@@ -379,6 +388,9 @@ static void GameFrameEnd(void)
     KdcGameHapticsFrameEnd();
     KdcCareerFrame(g_ram);
     KdcDailyFrame(g_ram);
+    if (!RtlSpeculativeFrame() && !KdcCpuPlanning())
+        KdcProgressFrame(KdcUseUsEnhancements() && !KdcNetplayGated() && !KdcReplayIsPlaying() &&
+                         !KdcRegionalBorrowed() && KdcRulesProgressOpen());
 }
 
 static bool GameSnapshotsAllowed(void)

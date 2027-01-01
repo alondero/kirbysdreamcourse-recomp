@@ -77,6 +77,10 @@ void KdcHudCapture(const uint8_t *ram, bool course, KdcNativePanel native, int b
         of->ability_spent = KdcReadWord(ram, PLAYER_ABILITY_SPENT + at) != 0;
         of->turn = out->turn == p;
         of->rolling = of->turn && KdcReadWord(ram, SHOT_STARTED) == 2 && !KdcReadWord(ram, PLAYER_STOPPED + at);
+        /* As PortraitUfoCountdown: until the UFO touches something. */
+        of->seconds = of->turn && KdcReadWord(ram, PLAYER_EFFECT + at) == UFO &&
+                              KdcReadWord(ram, ABILITY_TIME) && !KdcReadWord(ram, UFO_CONTACT)
+                          ? Clamp(Signed(ram, ABILITY_COUNT), 0, 600) / 60 : -1;
         double place[3];
         KdcBallPlace(ram, at, place);
         of->x = place[0];

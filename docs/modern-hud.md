@@ -20,7 +20,9 @@ part of the Modern preset. Classic leaves the picture of the game as it was.
   being aimed costs is hollow, and an eaten one leaves its leaves. The portraits are decoded
   from the player's cartridge while the game runs (`src/portrait_art.c`), enlarged and dyed in
   the player's colour; nothing of them is in this repository. Without them the card has a
-  drawn face with the ability's sign. In a
+  drawn face with the ability's sign. While the UFO flies, the seconds it has left stand over
+  the portrait, red for the last three, and go when it touches something; the original shows
+  them there in turn with the picture. In a
   match the card on turn is lit and `+2` tells the stars won on this hole so far.
 - **Meter.** Where the ball is hit, with a yellow mark for the chosen point, and the
   power with a tick every quarter. The blue mark is the power of the player's last shot.

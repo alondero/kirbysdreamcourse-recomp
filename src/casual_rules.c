@@ -43,6 +43,11 @@ static unsigned playback_rules;
 static uint8_t *ordinary;
 static int ordinary_size;
 static unsigned apart;             /* which one: APART_* */
+static bool started;               /* a save has been chosen */
+static bool running;               /* a frame was played: later states are ordinary ones */
+static bool refused;               /* the resumed game was not the player's own */
+static const char kRestartNote[] = "KDC_RESTART_RULES";
+static const char kNotOwn[] = "other";
 
 unsigned KdcRules(void) { return playback ? playback_rules : active; }
 
@@ -62,6 +67,67 @@ const char *KdcRulesNetplayIdentity(void)
 bool KdcRulesKeepAbility(unsigned rules, unsigned held, unsigned current, unsigned offered)
 {
     return (rules & KDC_RULE_HOLD_ABILITY) && (held & (BUTTON_L | BUTTON_R)) && current && offered;
+}
+
+static void RestartNote(const char *value)
+{
+#ifdef _WIN32
+    _putenv_s(kRestartNote, value);  /* an empty one removes it */
+#else
+    if (*value) setenv(kRestartNote, value, 1);
+    else unsetenv(kRestartNote);
+#endif
+}
+
+void KdcRulesLeaveForRestart(void)
+{
+    char note[16];
+    snprintf(note, sizeof(note), "%x", active);
+    RestartNote(KdcRulesSaveRoot(RtlSaveRoot()) ? note : kNotOwn);
+}
+
+void KdcRulesStateLoaded(void)
+{
+    const char *note = getenv(kRestartNote);
+    if (running || !note || !*note || !g_sram || g_sram_size <= 0) return;
+    const bool own = strcmp(note, kNotOwn) != 0;
+    const unsigned rules = own ? (unsigned)strtoul(note, NULL, 16) : 0;
+    const unsigned wanted = (rules & KDC_RULE_CASUAL ? APART_CASUAL : 0) |
+                            (rules & KDC_RULE_CHARACTERS ? APART_CHARACTERS : 0);
+    const size_t size = (size_t)g_sram_size;
+    if (!own || (wanted && !apart)) {
+        /* The ordinary progress is the one on disk, not the one in the state. */
+        uint8_t *state = malloc(size), *copy = malloc(size);
+        if (state) memcpy(state, g_sram, size);
+        memset(g_sram, 0, size);
+        RtlReadSram();
+        if (!own || !state || !copy) {
+            free(state);
+            free(copy);
+            refused = true;
+            return;
+        }
+        memcpy(copy, g_sram, size);
+        memcpy(g_sram, state, size);
+        free(state);
+        ordinary = copy;
+        ordinary_size = g_sram_size;
+        apart = wanted;
+        RtlSetSaveRoot(kRoots[apart]);
+        fprintf(stderr, "Optional rules: resumed, saving to %s\n", kRoots[apart]);
+    }
+    started = true;
+    active = rules;
+    if (active & KDC_RULE_CHARACTERS) KdcCharactersUse();
+}
+
+bool KdcRulesResumeRefused(void)
+{
+    if (!running) RestartNote("");
+    running = true;
+    const bool now = refused;
+    refused = false;
+    return now;
 }
 
 static unsigned Word(const uint8_t *ram, unsigned address)
@@ -119,6 +185,8 @@ bool KdcRulesSaveRoot(const char *root)
     return false;
 }
 
+bool KdcRulesProgressOpen(void) { return started && KdcRulesSaveRoot(RtlSaveRoot()); }
+
 static unsigned Characters(unsigned first, unsigned second)
 {
     const unsigned mask = (1u << KDC_RULE_CHARACTER_BITS) - 1;
@@ -156,8 +224,11 @@ static void Observe(CpuState *cpu, uint32_t pc)
         const bool netplay = KdcNetplayGated();
         const unsigned wanted = netplay ? 0 : (s->casual ? APART_CASUAL : 0) |
                                               (s->characters ? APART_CHARACTERS : 0);
-        static bool started;
+        const unsigned before = apart;
         ChooseSave(wanted, !started);
+        if (started && apart != before)
+            snes_osd_push(apart ? "These rules have a save of their own. Your usual progress is kept."
+                                : "Back to your usual save. Progress by the other rules is kept.", 6000);
         started = true;
         active &= ~(KDC_RULE_CASUAL | KDC_RULE_CHARACTERS | KDC_RULE_CHARACTER_MASK);
         if (apart & APART_CASUAL) active |= KDC_RULE_CASUAL;

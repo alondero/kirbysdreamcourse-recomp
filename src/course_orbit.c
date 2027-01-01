@@ -95,6 +95,8 @@ typedef struct {
 } Glide;
 static Glide glide;
 static void GlideStep(unsigned player);
+static void CupVisitStep(void);
+static double cup_visit;
 static KdcCourseEffects effects;
 static KdcOrbitDirector *director;
 static bool woken;                     /* the camera was at rest before the director */
@@ -354,6 +356,7 @@ void KdcOrbitReset(void)
     shot_player = ~0u;
     map_id = ~0u;
     glide = (Glide){0};
+    cup_visit = 0;
     focus_height = 0;
     focus_ready = false;
     focus_player = ~0u;
@@ -374,6 +377,15 @@ static double BallCoordinate(unsigned player, unsigned axis)
 }
 
 static double BallHeight(unsigned player) { return BallCoordinate(player, 2); }
+
+/* The cup in cells and terrain steps, as KdcBallPlace gives a ball. */
+static void CupPlace(double at[3])
+{
+    at[0] = (int16_t)KdcReadWord(g_ram, CUP_X_CELL) + KdcReadWord(g_ram, CUP_X_FRACTION) / 65536.0;
+    at[1] = (int16_t)KdcReadWord(g_ram, CUP_Y_CELL) + KdcReadWord(g_ram, CUP_Y_FRACTION) / 65536.0;
+    at[2] = ((int16_t)KdcReadWord(g_ram, CUP_Z_LEVEL) * 65536.0 + KdcReadWord(g_ram, CUP_Z_FRACTION)) /
+        23170.0;                           /* a step is $5A82: ball_place.h */
+}
 
 void KdcOrbitDrag(double x, double y, int width, int height, int notches)
 {
@@ -442,8 +454,9 @@ static void FollowShot(unsigned player)
     const double x = BallCoordinate(player, 0);
     const double y = BallCoordinate(player, 1);
     const double speed = player == shot_player ? hypot(x - shot_x, y - shot_y) : 0;
-    const double away = hypot(x - ((int16_t)KdcReadWord(g_ram, CUP_X_CELL) + KdcReadWord(g_ram, CUP_X_FRACTION) / 65536.0),
-                              y - ((int16_t)KdcReadWord(g_ram, CUP_Y_CELL) + KdcReadWord(g_ram, CUP_Y_FRACTION) / 65536.0));
+    double cup[3];
+    CupPlace(cup);
+    const double away = hypot(x - cup[0], y - cup[1]);
     if (player != shot_player) { shot_close = false; shot_rest = 0; }
     shot_player = player;
     shot_x = x;
@@ -487,6 +500,7 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
     if (reset || (!was_active && camera.active)) focus_ready = false;
     unsigned player = KdcReadWord(g_ram, TURN_PLAYER);
     if (player == 0 || player == 2) FollowShot(player);
+    CupVisitStep();
     if (!camera.active || (player != 0 && player != 2)) return;
     unsigned proxy = KdcReadWord(g_ram, METER_TASK);
     bool ball_ready = (int16_t)KdcReadWord(g_ram, ACTOR_SCRIPT + player) >= 0;
@@ -2352,6 +2366,34 @@ static void GlideApply(KdcCourseCamera *view)
     glide.known = true;
 }
 
+/* When the last foe becomes the cup, the game scrolls there and back while the ball waits
+ * ($82:8B5C to $82:8C4E). That is a way across the course, not a look ahead of the ball, so it
+ * must not shrink as the camera turns, leans or comes closer. 0 at the ball, 1 at the cup. */
+static void CupVisitStep(void)
+{
+    enum { VISIT_FRAMES = 24 };
+    double goal = 0;
+    if (KdcReadWord(g_ram, SCENE_HOLD_C)) {
+        KdcCourseGeometry geometry;
+        if (!g_snes->cart || !KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram),
+                g_snes->cart->rom, g_snes->cart->romImageSize)) return;
+        double cup[3];
+        CupPlace(cup);
+        /* In the game's own pixels: where its camera set out, is now, and arrives. CAMERA_Y runs
+         * opposite to the scroll; $81:BA8A puts the goal in the middle. */
+        const double from_x = (int16_t)KdcReadWord(g_ram, SAVED_CENTER_X);
+        const double from_y = (int16_t)KdcReadWord(g_ram, SAVED_CENTER_Y);
+        const double to_x = geometry.origin_x + 32 * (cup[0] + cup[1]) - 128;
+        const double to_y = (int16_t)KdcReadWord(g_ram, COURSE_PIXEL_HEIGHT) -
+            (geometry.origin_y + 16 * (cup[0] - cup[1] - cup[2]) - 112);
+        const double way = hypot(to_x - from_x, to_y - from_y);
+        const double left = hypot(to_x - (int16_t)KdcReadWord(g_ram, CAMERA_X),
+                                  to_y - (int16_t)KdcReadWord(g_ram, CAMERA_Y));
+        goal = way > 1 ? fmax(0, fmin(1, 1 - left / way)) : 1;
+    }
+    cup_visit += fmax(-1.0 / VISIT_FRAMES, fmin(1.0 / VISIT_FRAMES, goal - cup_visit));
+}
+
 /* A star carries the player off from the cup, $84:A8CA. */
 static bool StarLeaves(void)
 {
@@ -2388,9 +2430,15 @@ static KdcCourseCamera ViewCamera(Render *render)
     }
     double horizontal = (cx - render->geometry.origin_x) / 32;
     double vertical = (cy - render->geometry.origin_y) / 16;
-    /* The native view center, on the plane beneath the player. */
-    double center_x = (horizontal + vertical + focus_height) / 2;
-    double center_y = (horizontal - vertical - focus_height) / 2;
+    /* The native view center, on the plane beneath the player, or on the way to the cup's. */
+    double plane = focus_height;
+    if (cup_visit > 0) {
+        double cup[3];
+        CupPlace(cup);
+        plane += (cup[2] - focus_height) * cup_visit;
+    }
+    double center_x = (horizontal + vertical + plane) / 2;
+    double center_y = (horizontal - vertical - plane) / 2;
     /* $81:A6E7 uses $6AAE to mark manual course view. It stays set
      * during the return to the saved follow target ($6AAA/$6AAC), until
      * $81:A760 finishes recentering. Separate this displacement from the
@@ -2429,11 +2477,14 @@ static KdcCourseCamera ViewCamera(Render *render)
     }
     double lead = fmax(0, cos(view.yaw)) * fmin(1, view.zoom) * fmax(0, 1 - fabs(view.tilt) / 0.6) *
         (1 - centering * centering * (3 - 2 * centering));
-    view.target_x = ball_x + pan_x;
-    view.target_y = ball_y + pan_y;
-    view.target_z = focus_height + lift;
-    view.lead_x = (center_x - ball_x) * lead;
-    view.lead_y = (center_y - ball_y) * lead;
+    /* On the visit to the cup the pivot leaves the ball for the middle of the game's view, which
+     * is the cup in the end. Unturned, the sum of both is the native framing throughout. */
+    const double visit_x = (center_x - ball_x) * cup_visit, visit_y = (center_y - ball_y) * cup_visit;
+    view.target_x = ball_x + pan_x + visit_x;
+    view.target_y = ball_y + pan_y + visit_y;
+    view.target_z = plane + lift;
+    view.lead_x = (center_x - ball_x - visit_x) * lead;
+    view.lead_y = (center_y - ball_y - visit_y) * lead;
     if (!panning) GlideApply(&view);
     /* The ground pivot keeps bounces from shaking the course, but zoomed
      * in a high ball would leave the frame. Shift the pivot height only as
@@ -2443,12 +2494,13 @@ static KdcCourseCamera ViewCamera(Render *render)
         BallHeight(focus_player), width, height);
     double top = 8 + 16 * view.zoom, bottom = height - 8.0;
     const double rise = 16 * KdcCameraScaleAt(&view, ball.depth, height) * fmax(0.25, KdcCameraLeanOf(&view).up);
-    if (!panning && ball.y < top)
+    const double keep = panning ? 0 : 1 - cup_visit;
+    if (ball.y < top)
         /* Never past the ball itself: in perspective a ball near the eye is any number of
          * pixels away. */
-        view.target_z += fmin((top - ball.y) / rise, fmax(0, BallHeight(focus_player) - focus_height));
-    else if (!panning && ball.y > bottom)
-        view.target_z -= fmin((ball.y - bottom) / rise, fmax(0, focus_height - BallHeight(focus_player)));
+        view.target_z += keep * fmin((top - ball.y) / rise, fmax(0, BallHeight(focus_player) - focus_height));
+    else if (ball.y > bottom)
+        view.target_z -= keep * fmin((ball.y - bottom) / rise, fmax(0, focus_height - BallHeight(focus_player)));
     return view;
 }
 

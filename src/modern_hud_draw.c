@@ -168,6 +168,15 @@ static void PaintCard(KdcCanvas *c, KdcUiBox b, float unit, const void *context)
         if (p->of.ability) KdcAbilityDraw(c, cx + 20 * u, cy + 19 * u, 13 * u, p->of.ability, p->of.ability_spent);
     }
 
+    if (p->of.seconds >= 0) {
+        /* The UFO's time runs out where the original shows it: in the box of the ability. */
+        const float half = 29 * u;
+        snprintf(text, sizeof(text), "%d", p->of.seconds);
+        KdcCanvasRect(c, cx - half, cy - half, 2 * half, 2 * half, 10 * u, 0x8c171230u, 0x8c171230u);
+        KdcUiLabel(c, (KdcUiBox){cx - half, cy - 22 * u, 2 * half, 44 * u}, 42 * u, KDC_UI_CENTER,
+                   p->of.seconds > 3 ? KDC_UI_YELLOW : 0xffff6a76u, text);
+    }
+
     const float x = b.x + 80 * u, right = b.x + b.w - 14 * u;
     const float count = 62 * u;
     KdcUiLabel(c, (KdcUiBox){x, b.y + 11 * u, right - x - count, 24 * u}, 19 * u, KDC_UI_LEFT,
