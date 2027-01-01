@@ -125,6 +125,18 @@ class IngameOverlayGameTest(RealGame):
         self.assertIn('look_offered = on\n', settings)
         self.assertIn('props_3d = off\n', settings)
 
+    def test_android_back_closes_what_is_open(self):
+        """Back and the touch Menu button arrive as SDL's Menu key. If a screen ignores it, the
+        frozen game never reaches its last frame."""
+        screens = ('menu', 'photo')
+        runs = [dict(frames=760, hole='normal:1:1', memory=759, screen=[f'700 {screen}', '+12 shot', '+20 key Menu'])
+                for screen in screens]
+        for screen, played in zip(screens, self.play_all(runs)):
+            with self.subTest(screen=screen):
+                self.assertTrue((played.folder / 'shots/screen_0012.ppm').is_file(), 'the screen did not open')
+                self.assertNotIn('no key', played.log)
+                self.assertTrue(played.memory(759))
+
 
 if __name__ == '__main__':
     unittest.main()

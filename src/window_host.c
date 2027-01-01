@@ -89,6 +89,7 @@ static uint32_t KeyAction(SDL_Scancode key, SDL_Keymod mod)
     case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE:
         return mod & SDL_KMOD_ALT ? 0 : KDC_UI_CONFIRM;
     case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_AC_BACK: case SDL_SCANCODE_BACKSPACE: return KDC_UI_BACK;
+    case SDL_SCANCODE_MENU: return KDC_UI_BACK;   /* Android's Back and Menu button: GameActivity.java */
     case SDL_SCANCODE_TAB: return mod & SDL_KMOD_SHIFT ? KDC_UI_PREVIOUS : KDC_UI_NEXT;
     case SDL_SCANCODE_PAGEUP: case SDL_SCANCODE_Q: return KDC_UI_PREVIOUS;
     case SDL_SCANCODE_PAGEDOWN: case SDL_SCANCODE_E: return KDC_UI_NEXT;
@@ -433,7 +434,8 @@ bool KdcWindowEvent(const void *sdl_event)
     const bool open = KdcScreenCurrent() != NULL;
     switch (event->type) {
     case SDL_EVENT_KEY_DOWN: {
-        KdcGlyphUse(KDC_PAD_KEYBOARD);
+        /* Android's Back is no keyboard: the hints keep the buttons of the pad in hand. */
+        if (event->key.scancode != SDL_SCANCODE_MENU) KdcGlyphUse(KDC_PAD_KEYBOARD);
         if (open) {
             pointer_last = false;
             if (!event->key.repeat) latched |= KeyAction(event->key.scancode, event->key.mod);
@@ -521,7 +523,8 @@ bool KdcWindowEvent(const void *sdl_event)
 /* KDC_SCREEN_SCRIPT=<file>: "600 menu" opens the menu before frame 600, "600 photo" photo mode,
  * "600 replays", "600 daily" and "600 community" those, "600 offer" the question about the look; "600 drop <file>" drops a file; "+12 down" presses a
  * button 12 ticks after a screen opened, "+20 at 300 410" puts the pointer there, in thousandths
- * of the window, and "+21 click" clicks. For tests without anybody at the controls. */
+ * of the window, and "+21 click" clicks; "+22 key Menu" sends a real key, by SDL's name for it.
+ * For tests without anybody at the controls. */
 typedef struct { int at; bool after_open; char what[16]; float x, y; char path[256]; } ScriptLine;
 static ScriptLine *script;
 static int script_lines, open_ticks;
@@ -545,6 +548,7 @@ static void ReadScript(void)
             continue;
         }
         if (!strcmp(entry.what, "drop")) (void)sscanf(strstr(text, "drop") + 4, " %255[^\n]", entry.path);
+        if (!strcmp(entry.what, "key")) (void)sscanf(strstr(text, "key") + 3, " %255[^\n]", entry.path);
         ScriptLine *grown = realloc(script, (size_t)(script_lines + 1) * sizeof(*script));
         if (!grown) break;
         script = grown;
@@ -563,6 +567,22 @@ static uint32_t ScriptAction(const char *what)
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
         if (!strcmp(names[i].name, what)) return names[i].action;
     return 0;
+}
+
+/* Down and up at once, as GameActivity.java sends Android's Back. */
+static void PressKey(const char *name)
+{
+    SDL_Event event;
+    SDL_zero(event);
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.scancode = SDL_GetScancodeFromName(name);
+    event.key.key = SDL_GetKeyFromScancode(event.key.scancode, SDL_KMOD_NONE, false);
+    event.key.down = true;
+    if (event.key.scancode == SDL_SCANCODE_UNKNOWN) fprintf(stderr, "Screen script: no key \"%s\"\n", name);
+    SDL_PushEvent(&event);
+    event.type = SDL_EVENT_KEY_UP;
+    event.key.down = false;
+    SDL_PushEvent(&event);
 }
 
 void KdcWindowFrame(void)
@@ -645,6 +665,7 @@ void KdcWindowScreenTick(uint32_t pads, uint32_t keys, uint32_t now)
             snesrecomp_desktop_save_window(path);
         }
         if (!strcmp(script[i].what, "click")) clicked = pointer_last = true;
+        if (!strcmp(script[i].what, "key")) PressKey(script[i].path);
     }
     if (fresh) {               /* what opened the screen is not for it */
         memcpy(was, in.held, sizeof(was));
