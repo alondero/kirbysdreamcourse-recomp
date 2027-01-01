@@ -44,6 +44,8 @@ typedef struct {
     /* Something changed that the frozen picture should show, and once at the end: write it. */
     void (*changed)(void);
     void (*save)(void);
+    /* Does what was changed need a restart, which follows when the menu closes? */
+    bool (*restarts)(void);
     /* One line under the title: where the player is. */
     void (*where)(char *text, int size);
 } KdcOverlayGame;

@@ -11,10 +11,16 @@ The code is `src/kdc_config.c`; the options and their preset values are its tabl
 | Preset | What it is |
 | --- | --- |
 | Classic 1994 | The original picture, controls and pacing |
-| Modern 2026 | Widescreen with the HUD at the edges, the [modern HUD](modern-hud.md) with a map, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, effects from left to right, modern aiming, faster transitions, quick retry and automatic replays |
+| Modern | Widescreen with the HUD at the edges, the [modern HUD](modern-hud.md) with a map, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, effects from left to right, modern aiming, faster transitions, quick retry and automatic replays |
 | Custom | Anything else. Changing one option selects it |
 
-An installation without settings is asked once. Neither preset turns on a gameplay
+An installation without settings is asked once. So is one whose settings come from a version
+without the 3D look (`look_offered`): in the launcher, or in the game shortly after it starts when
+the launcher is skipped. The answer "Show me the new look" sets only the options in which the two
+presets differ, so assists, characters and the saves that go with them stay. Nobody is asked who has the look on,
+has chosen a preset since, plays with `--preset`, or is on Android, which cannot draw it.
+
+Neither preset turns on a gameplay
 assist (casual mode, hold to keep ability, true physics preview) or [characters](players.md#characters), and neither
 touches the player's own files (course packs, HD interface pack, regional ROM).
 
@@ -39,6 +45,7 @@ leaves the old file.
 | Key | Values (first: without a file) | Effect |
 | --- | --- | --- |
 | `preset` | `custom`, `classic`, `modern` | The preset in use |
+| `look_offered` | `off`, `on` | The player has answered for the 3D look, or has seen it |
 | `widescreen_ratio` | `auto`, `16:9`, `21:9`, `32:9` | Shape of the wide picture |
 | `hud` | `centered`, `edges` | Where the wide picture has its HUD |
 | `hud_style`, `hud_scale`, `minimap`, `hud_numbers` | `classic`, `modern`; `75` to `150`; `off`, `on`; `on`, `off` | [Modern HUD](modern-hud.md) |

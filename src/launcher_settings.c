@@ -237,7 +237,7 @@ static const struct Feature {
      "The main ROM controls gameplay and saves. Applies on the next launch."},
     {"preset", kPresetGroup, COMPOSITE, "Preset",
      "Set every option on this page at once. Classic 1994 is the original "
-     "presentation. Modern 2026 turns on widescreen, HD textures, smooth "
+     "presentation. Modern turns on widescreen, HD textures, smooth "
      "motion, the orbit camera, rumble and today's aiming controls. Changing "
      "any option afterwards makes the preset Custom. Both leave your files and "
      "saves alone and keep assists off."},
@@ -291,7 +291,7 @@ static const Choice kRetryKey[] = {{"backspace", "Backspace", KDC_RETRY_KEY_BACK
 static const Choice kRegions[] = {{"default", "Selected game ROM", KDC_ROM_UNKNOWN},
                                   {"usa", "USA", KDC_ROM_USA}, {"japan", "Japan", KDC_ROM_JAPAN}};
 static const Choice kPresets[] = {{"classic", "Classic 1994", KDC_PRESET_CLASSIC},
-                                  {"modern", "Modern 2026", KDC_PRESET_MODERN},
+                                  {"modern", "Modern", KDC_PRESET_MODERN},
                                   {"custom", "Custom", KDC_PRESET_CUSTOM}};
 #define CHOICES(list) list, sizeof(list) / sizeof(list[0])
 
@@ -1082,7 +1082,17 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
 static void ChooseWelcome(void *ctx, int index)
 {
     static const KdcPreset presets[] = {KDC_PRESET_MODERN, KDC_PRESET_CLASSIC, KDC_PRESET_CUSTOM};
-    if (index >= 0 && index < 3) ApplyPreset(ctx, presets[index]);
+    if (index < 0 || index > 2) return;
+    ApplyPreset(ctx, presets[index]);
+    ((KdcLauncherSettingsState *)ctx)->pending.look_offered = 1;
+}
+
+static void ChooseLook(void *ctx, int index)
+{
+    KdcLauncherSettingsState *chosen = ctx;
+    if (index == 0) KdcSettingsModernize(&chosen->pending, &chosen->pending_widescreen);
+    chosen->pending_replays = chosen->pending.auto_record || chosen->pending.practice_ghost;
+    chosen->pending.look_offered = 1;
 }
 
 void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
@@ -1104,11 +1114,17 @@ void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
     /* A new player picks once how the game should start out. The answer is
      * staged like any other edit and saved on Play. */
     static const RecompLauncherCWelcomeChoice choices[] = {
-        {"Modern 2026",
+        {"Modern",
+#ifdef __ANDROID__
          "Widescreen with the HUD at the edges, HD textures, smooth motion at "
          "your display's rate, a camera you can turn, rumble, and aiming with "
          "the stick or mouse. The rules are the original's.",
-         "Choose Modern 2026", 1},
+#else
+         "Courses in 3D with solid shapes, sunlight and shadows, widescreen, HD "
+         "textures, smooth motion at your display's rate, a camera you can turn, "
+         "rumble, and aiming with the stick or mouse. The rules are the original's.",
+#endif
+         "Choose Modern", 1},
         {"Classic 1994",
          "The original picture, controls and pacing, exactly as the cartridge "
          "played them.",
@@ -1121,6 +1137,26 @@ void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
         info->welcome_choices = choices;
         info->welcome_choice_count = sizeof(choices) / sizeof(choices[0]);
         info->welcome_choose = ChooseWelcome;
+        info->welcome_ctx = &state;
+    }
+    /* Somebody who played a version without the 3D look would never hear of it otherwise. */
+    static const RecompLauncherCWelcomeChoice look[] = {
+        {"Modern",
+         "Courses in 3D with solid shapes, sunlight, shadows and a sky all "
+         "around, in widescreen with smooth motion and a camera you can turn. "
+         "The rules, your saves, your assists and your own files stay as they are.",
+         "Show me the new look", 1},
+        {"As it is now",
+         "Nothing changes. You can choose Modern later under Mods, or in "
+         "the game's own menu on the Picture page.",
+         "Keep my settings", 0},
+    };
+    if (!info->in_session && KdcSettingsConfigured() && KdcSettingsOfferLook()) {
+        info->welcome_title = "Dream Course has a new look";
+        info->welcome_text = "You can change every option later under Mods.";
+        info->welcome_choices = look;
+        info->welcome_choice_count = sizeof(look) / sizeof(look[0]);
+        info->welcome_choose = ChooseLook;
         info->welcome_ctx = &state;
     }
 #ifdef __ANDROID__
@@ -1194,6 +1230,24 @@ bool KdcSettingRead(const char *id, const char *option, bool widescreen, KdcSett
     return true;
 }
 
+/* Plays with these from now on. Saving is the caller's. */
+static void Take(const KdcLauncherSettingsState *state, bool *widescreen)
+{
+    const bool was_hd = KdcHdEnabled();
+    KdcSettingsUse(&state->pending);
+    *widescreen = state->pending_widescreen;
+    if (KdcHdEnabled() && !was_hd) KdcHdPackPrewarm();
+    else if (!KdcHdEnabled() && was_hd) KdcHdPackUnload();
+    (void)KdcExtraCoursesEnabled();
+}
+
+void KdcSettingAnswerLook(bool modern, bool *widescreen)
+{
+    KdcLauncherSettingsState state = {.pending = *KdcSettingsSaved(), .pending_widescreen = *widescreen};
+    ChooseLook(&state, modern ? 0 : 1);
+    Take(&state, widescreen);
+}
+
 bool KdcSettingWrite(const char *id, const char *option, int index, bool *widescreen)
 {
     const char *package = "kdc.presentation";
@@ -1211,11 +1265,6 @@ bool KdcSettingWrite(const char *id, const char *option, int index, bool *widesc
             (InOrder(setting, option) ? Ranked(setting, index) : &setting->choices[index])->number;
     else *Field(&state.pending, setting->field) = index ? Ranked(setting, index - 1)->number : 0;
     if (setting == NULL || setting->field != FIELD(preset)) state.pending.preset = PendingPreset(&state);
-    const bool was_hd = KdcHdEnabled();
-    KdcSettingsUse(&state.pending);
-    *widescreen = state.pending_widescreen;
-    if (KdcHdEnabled() && !was_hd) KdcHdPackPrewarm();
-    else if (!KdcHdEnabled() && was_hd) KdcHdPackUnload();
-    (void)KdcExtraCoursesEnabled();
+    Take(&state, widescreen);
     return true;
 }

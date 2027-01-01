@@ -1,7 +1,7 @@
 # Colors and characters
 
 Two features of the [settings](settings.md), in the launcher's group **Players**. Both are off in
-**Classic 1994** and in **Modern 2026**.
+**Classic 1994** and in **Modern**.
 
 ## Colors
 

@@ -5,6 +5,7 @@
 #include "ingame_overlay.h"
 #include "kdc_config.h"
 #include "launcher_settings.h"
+#include "look_offer.h"
 #include "netplay_courses.h"
 
 #include <stdio.h>
@@ -126,6 +127,24 @@ static void Go(int tab, const char *label)
     }
     fprintf(stderr, "No row %s on page %d\n", label, tab);
     CHECK(false);
+}
+
+static int answers, answer;
+static void Answered(bool modern) { CHECK(!KdcScreenCurrent()); ++answers; answer = modern; }
+
+/* The question about the look: no answer by accident, and one by every device. */
+static void Offer(uint32_t button, bool expected)
+{
+    const int before = answers;
+    KdcScreenOpen(&kKdcLookOffer);
+    Draw();
+    Press(KDC_UI_CONFIRM); /* pressed to skip the titles */
+    CHECK(KdcScreenCurrent() && answers == before);
+    now += 1000;
+    Press(0);
+    if (button == KDC_UI_DOWN) { Press(button); button = KDC_UI_CONFIRM; }
+    Press(button);
+    CHECK(!KdcScreenCurrent() && answers == before + 1 && answer == expected);
 }
 
 int main(void)
@@ -307,6 +326,25 @@ int main(void)
         CHECK(KdcGlyphConfirm((KdcPadFamily)family) == KDC_BUTTON_EAST);
         CHECK(KdcGlyphButton((KdcPadFamily)family, KDC_GLYPH_BACK) == KDC_BUTTON_SOUTH);
     }
+
+    KdcLookOfferConnect(Answered);
+    for (size_t s = 0; s < sizeof(sizes) / sizeof(sizes[0]); ++s) {
+        width = sizes[s][0];
+        height = sizes[s][1];
+        Offer(KDC_UI_CONFIRM, true);
+        Offer(KDC_UI_DOWN, false);
+        Offer(KDC_UI_BACK, false);
+    }
+    width = 1280;
+    height = 720;
+    KdcScreenOpen(&kKdcLookOffer);
+    Draw();
+    Press(0);
+    now += 1000;
+    Point(100, 100, true, true);               /* beside it */
+    CHECK(KdcScreenCurrent());
+    Point(640, 430, true, true);
+    CHECK(!KdcScreenCurrent() && !answer);
 
     /* Messages come, stack without covering each other, and go. */
     KdcScreensReset();

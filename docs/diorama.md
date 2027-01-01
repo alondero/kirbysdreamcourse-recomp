@@ -7,8 +7,9 @@ all of them off, its pictures are byte for byte what they were.
 
 The renderer **Auto**, the default, takes OpenGL when one of them is on and a graphics card offers
 OpenGL 3.3; otherwise it stays with SDL, which cannot draw them. A renderer chosen by hand is kept,
-so with Direct3D or Software they do not show. Turned on during play, they restart the game where it
-was. The log names the presenter: `renderer initialized: opengl`.
+so with Direct3D or Software they do not show. Turned on during play, in the launcher or in
+the game's menu, they restart the game where it was; the menu says so before it closes. Where that cannot
+help, a message says what is missing. The log names the presenter: `renderer initialized: opengl`.
 
 Nothing here writes the game's memory. The course is read from the same copies as the
 view itself, and every movement follows the simulated frame, so the same frame always
