@@ -34,7 +34,7 @@ KdcPadFamily KdcGlyphFamily(void);
 /* Where the player bound a button of the original controller. NULL: the usual places. */
 void KdcGlyphBindings(KdcPadButton (*pad)(int snes_button), const char *(*key)(int snes_button));
 
-/* Nintendo's controllers confirm with the right one of the four buttons, others with the lower. */
+/* As in the game's own screens, the right-hand button confirms and the lower one goes back. */
 KdcPadButton KdcGlyphConfirm(KdcPadFamily family);
 KdcPadButton KdcGlyphButton(KdcPadFamily family, KdcGlyph glyph);
 /* What is on the button or key, in plain text: "A", "Cross", "Enter". */

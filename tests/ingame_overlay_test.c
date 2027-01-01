@@ -291,8 +291,8 @@ int main(void)
 
     /* Buttons by what is on them. */
     static const struct { KdcPadFamily family; const char *confirm, *back; } pads[] = {
-        {KDC_PAD_XBOX, "A", "B"}, {KDC_PAD_PLAYSTATION, "Cross", "Circle"}, {KDC_PAD_SWITCH, "A", "B"},
-        {KDC_PAD_DECK, "A", "B"}, {KDC_PAD_KEYBOARD, "Enter", "Esc"},
+        {KDC_PAD_XBOX, "B", "A"}, {KDC_PAD_PLAYSTATION, "Circle", "Cross"}, {KDC_PAD_SWITCH, "A", "B"},
+        {KDC_PAD_DECK, "B", "A"}, {KDC_PAD_KEYBOARD, "Enter", "Esc"},
     };
     for (size_t i = 0; i < sizeof(pads) / sizeof(pads[0]); ++i) {
         KdcGlyphUse(pads[i].family);
@@ -303,7 +303,10 @@ int main(void)
             CHECK(KdcGlyphDraw(NULL, 0, 0, 24, pads[i].family, (KdcGlyph)g) > 0);
         }
     }
-    CHECK(KdcGlyphConfirm(KDC_PAD_SWITCH) == KDC_BUTTON_EAST && KdcGlyphConfirm(KDC_PAD_XBOX) == KDC_BUTTON_SOUTH);
+    for (int family = KDC_PAD_XBOX; family <= KDC_PAD_DECK; ++family) {
+        CHECK(KdcGlyphConfirm((KdcPadFamily)family) == KDC_BUTTON_EAST);
+        CHECK(KdcGlyphButton((KdcPadFamily)family, KDC_GLYPH_BACK) == KDC_BUTTON_SOUTH);
+    }
 
     /* Messages come, stack without covering each other, and go. */
     KdcScreensReset();
