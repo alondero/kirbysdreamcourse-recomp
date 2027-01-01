@@ -13,14 +13,14 @@ class IngameOverlayTest(NativeTest):
         ui = self.launcher_ui()
         with tempfile.TemporaryDirectory() as directory:
             executable = self.build(
-                directory, 'ingame_overlay_test', 'src/ingame_overlay.c', *WINDOW, 'src/launcher_settings.c',
+                directory, 'ingame_overlay_test', 'src/ingame_overlay.c', 'src/look_offer.c', *WINDOW, 'src/launcher_settings.c',
                 'src/kdc_config.c', 'src/course_pack.c', 'src/hd_pack.c', ui / 'src/common/sha256.c',
                 'runner/sha256.c', includes=[ui / 'src'], flags=['-O1'], jobs=3)
             self.execute(executable, cwd=directory)
 
     def test_the_window_stays(self):
         """The menu may not hide the window or make a new one: the picture must stay behind it."""
-        for name in ('window_host', 'window_screens', 'window_ui', 'ingame_overlay'):
+        for name in ('window_host', 'window_screens', 'window_ui', 'ingame_overlay', 'look_offer'):
             source = (ROOT / f'src/{name}.c').read_text(encoding='utf-8')
             self.assertIsNone(re.search(r'SDL_(Hide|Destroy|Create)Window|SDL_GL_CreateContext', source), name)
 
@@ -42,6 +42,52 @@ class IngameOverlayGameTest(RealGame):
         self.assertEqual((width, height), (1280, 720))
         middle = pixels[3 * (360 * width + 700):3 * (360 * width + 1000)]
         self.assertGreater(sum(middle) / len(middle), 30)
+
+    def test_widescreen_waits_for_the_next_frame(self):
+        """The frozen picture has the width it was drawn in, whatever the row says."""
+        to_the_row = ['+3 next', *(f'+{6 + 2 * i} down' for i in range(5))]
+        for gl in (False, True):
+            with self.subTest(gl=gl):
+                played = self.play(420, hole='normal:1:1', gl=gl, shots=419, screen=[
+                    '400 menu', *to_the_row, '+20 shot', '+22 right', '+40 shot', '+50 back'])
+                before, after = (played.shot(f'screen_{at:04d}.ppm') for at in (20, 40))
+                # The right edge of the 4:3 picture, clear of the drawer: bars beside it stay.
+                width, height = before[:2]
+                for y in range(0, height, 40):
+                    row = slice(3 * (y * width + 500), 3 * (y * width + width))
+                    self.assertEqual(before[2][row], after[2][row])
+                self.assertRegex((played.folder / 'config.ini').read_text(), r'Widescreen\s*=\s*1')
+
+    def started_again(self, lines, **settings):
+        """The log of a game on SDL and of the one that it starts in its place, which a display
+        that closes with the first one would take along."""
+        menu = self.play(700, hole='normal:1:1', screen=lines, settings={'orbit_camera': 'on', **settings},
+                         renderer='auto', gl=True, follow='resume state loaded')
+        self.assertRegex(menu.log, r'(?s)renderer initialized: sdl.*restarting from this moment.*'
+                                   r'renderer initialized: opengl.*resume state loaded')
+        return (menu.folder / 'kdc-settings.ini').read_text(encoding='utf-8')
+
+    def test_the_menu_restarts_for_what_sdl_cannot_draw(self):
+        # Picture, then Preset (the first row) from Custom round to Modern.
+        settings = self.started_again(['300 menu', '+3 next', '+8 left', '+20 back'])
+        self.assertIn('preset = modern\n', settings)
+
+    def test_the_offer_restarts_into_the_new_look(self):
+        settings = self.started_again(['300 offer', '+300 confirm'], casual_mode='on')
+        for line in ('look_offered = on', 'props_3d = on', 'casual_mode = on'):
+            self.assertIn(line + '\n', settings)
+
+    def test_no_restart_without_need(self):
+        plain = dict(hole='normal:1:1', renderer='auto', gl=True)
+        kept, sound = self.play_all([
+            dict(plain, frames=400, screen=['300 offer', '+300 shot', '+310 down', '+320 confirm']),
+            dict(plain, frames=400, screen=['300 menu', '+3 previous', '+6 previous', '+9 right', '+20 back'])])
+        for played in (kept, sound):
+            self.assertNotIn('restarting', played.log)
+            self.assertEqual(played.log.count('renderer initialized: '), 1)
+        settings = (kept.folder / 'kdc-settings.ini').read_text(encoding='utf-8')
+        self.assertIn('look_offered = on\n', settings)
+        self.assertIn('props_3d = off\n', settings)
 
 
 if __name__ == '__main__':

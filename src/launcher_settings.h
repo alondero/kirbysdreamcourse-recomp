@@ -36,6 +36,8 @@ typedef struct {
 bool KdcSettingRead(const char *feature, const char *option, bool widescreen, KdcSettingRow *row);
 /* Applies at once, and is written with KdcSettingsSave(KdcSettingsSaved()). */
 bool KdcSettingWrite(const char *feature, const char *option, int index, bool *widescreen);
+/* The answer to look_offer.h's question, applied and to be written the same way. */
+void KdcSettingAnswerLook(bool modern, bool *widescreen);
 
 /* NULL accepts the exact raw image; otherwise returns a player-facing reason. */
 const char *KdcValidateRomPath(const char *path, const char *rom_sha256);

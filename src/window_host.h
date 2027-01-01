@@ -19,6 +19,8 @@ void KdcWindowScreenTick(uint32_t pads, uint32_t keys, uint32_t milliseconds);
 void KdcWindowFrame(void);
 
 void KdcWindowApplySettings(void);
+/* Light, sky, particles, trails and solid shapes are drawn by the GPU course renderer alone. */
+bool KdcWindowWantsOpenGl(void);
 /* Width over height of the game's picture in the window. */
 double KdcWindowPictureShape(void);
 /* The depth of the course's last picture on the GPU, or 0. */

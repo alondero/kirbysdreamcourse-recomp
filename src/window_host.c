@@ -19,9 +19,14 @@
 #include "course_flyover.h"
 #include "course_orbit.h"
 #include "daily_host.h"
+#include "dev_start.h"
 #include "editor_ui.h"
 #include "share_host.h"
 #include "ingame_overlay.h"
+#include "game_effects.h"
+#include "hd_textures.h"
+#include "launcher_settings.h"
+#include "look_offer.h"
 #include "photo_mode.h"
 #include "kdc_config.h"
 #include "keybinds.h"
@@ -162,11 +167,120 @@ static int Volume(void) { return g_config.volume; }
 static bool Fullscreen(void) { return snesrecomp_get_fullscreen() != 0; }
 static void SetFullscreen(bool on) { snesrecomp_set_fullscreen(on ? 1 : 0); }
 void KdcWindowApplySettings(void) { if (apply) apply(); }
-static void Changed(void) { KdcWindowApplySettings(); }
-static void Save(void)
+
+/* ---- A restart for what the running presenter cannot draw -------------------------------- */
+
+static const char kAppliedNote[] = "KDC_LOOK_APPLIED"; /* to the game that is started next */
+static bool restart_due;               /* the menu says so, and it happens once play goes on */
+static int restart_asked;              /* frames since; if play goes on for a while, it has failed */
+static bool restart_failed;
+
+static void Note(const char *name, bool on)
 {
-    if (!KdcSettingsSave(KdcSettingsSaved()))
+#ifdef _WIN32
+    _putenv_s(name, on ? "1" : "");
+#else
+    if (on) setenv(name, "1", 1);
+    else unsetenv(name);
+#endif
+}
+
+bool KdcWindowWantsOpenGl(void)
+{
+    return KdcHdEnabled() && KdcOrbitEnabled() && KdcGameEffectsAny();
+}
+
+static bool Restarts(void) { return restart_due; }
+static void Changed(void)
+{
+    KdcWindowApplySettings();
+    restart_due = !restart_failed && snesrecomp_desktop_restart_gains_opengl();
+}
+static bool Save(void)
+{
+    const bool ok = KdcSettingsSave(KdcSettingsSaved());
+    if (!ok) {
+        /* A new process would not know of them. */
+        restart_due = false;
         KdcToast(KDC_TOAST_WARNING, "The settings could not be saved. They hold until you quit.");
+    }
+#ifndef __ANDROID__
+    static bool told;
+    if (!told && !restart_due && !restart_failed && KdcWindowWantsOpenGl() &&
+        g_config.output_method != kOutputMethod_OpenGL) {
+        told = true;
+        const bool automatic = !g_config.renderer[0] || !strcmp(g_config.renderer, "auto");
+        KdcToast(KDC_TOAST_WARNING, automatic ?
+                 "3D shapes and light need a graphics card with OpenGL 3.3. The rest is on." :
+                 "3D shapes and light need the renderer Auto or OpenGL. Choose it in the launcher before you play.");
+    }
+#endif
+    return ok;
+}
+static void SaveMenu(void) { (void)Save(); }
+
+/* Before a frame of play. Anything else the player asked for on closing the menu comes first. */
+static void RestartWhenDue(void)
+{
+    enum { GIVE_UP = 10 };             /* more than the host may run before it looks */
+    if (restart_asked && ++restart_asked > GIVE_UP) {
+        restart_asked = 0;
+        restart_failed = true;
+        Note(kAppliedNote, false);
+        KdcToast(KDC_TOAST_INFO, "The new look shows the next time you start the game.");
+    }
+    if (!restart_due || KdcScreenCurrent() || KdcNetplayGated() || KdcPracticeVisible() || KdcReplayBrowserOpen())
+        return;
+    restart_due = false;
+    restart_asked = 1;
+    Note(kAppliedNote, true);
+    snesrecomp_desktop_request(kSnesDesktopRequest_Restart);
+}
+
+/* ---- The 3D look, for those who have not seen it ------------------------------------------ */
+
+static void SayApplied(void) { KdcToast(KDC_TOAST_GOOD, "The new look is on. The menu's Picture page has its options."); }
+
+static void AnswerLook(bool modern)
+{
+    bool wide = g_config.widescreen;
+    const bool was = wide;
+    KdcSettingAnswerLook(modern, &wide);
+    if (wide != was) SetWidescreen(wide);
+    if (modern) Changed();
+    const bool saved = Save();
+    if (!modern) KdcToast(KDC_TOAST_INFO, "The new look waits on the menu's Picture page: Preset, Modern 2026.");
+    else if (saved && g_config.output_method == kOutputMethod_OpenGL) SayApplied();
+}
+
+/* Somebody has to be there to answer: no test, script or benchmark. */
+static bool Attended(void)
+{
+    const char *driver = SDL_GetCurrentVideoDriver();
+    return !getenv("KDC_SCREEN_SCRIPT") && !getenv("SNESRECOMP_RUN_FRAMES") && !KdcDevEnabled() &&
+           driver && strcmp(driver, "dummy") && strcmp(driver, "offscreen");
+}
+
+static void OfferLook(bool now)
+{
+    enum { AFTER_FRAMES = 30 };        /* the window is up and the picture is not black */
+    static int frames;
+    static bool done;
+    if (!now) {
+        if (done || ++frames < AFTER_FRAMES) return;
+        if (frames == AFTER_FRAMES) {
+            const char *note = getenv(kAppliedNote);
+            if (note && *note) SayApplied();
+            Note(kAppliedNote, false);
+            if (!KdcSettingsOfferLook() || !Attended()) done = true;
+        }
+        if (done || KdcScreenCurrent() || KdcNetplayGated() || KdcPracticeVisible() || KdcReplayBrowserOpen() ||
+            KdcReplayIsPlaying()) return;
+    }
+    done = true;
+    if (!KdcUseUsEnhancements()) return;
+    KdcLookOfferConnect(AnswerLook);
+    KdcScreenOpen(&kKdcLookOffer);
 }
 
 #ifndef __ANDROID__
@@ -264,7 +378,7 @@ static void Connect(void)
         .fullscreen = Fullscreen, .set_fullscreen = SetFullscreen,
         .shaders = Shaders, .shader_name = ShaderName, .shader = Shader, .set_shader = SetShader,
 #endif
-        .changed = Changed, .save = Save, .where = Where,
+        .changed = Changed, .save = SaveMenu, .restarts = Restarts, .where = Where,
     };
     KdcOverlayConnect(&game);
 }
@@ -403,7 +517,7 @@ bool KdcWindowEvent(const void *sdl_event)
 /* ---- Test scripts ------------------------------------------------------------------------- */
 
 /* KDC_SCREEN_SCRIPT=<file>: "600 menu" opens the menu before frame 600, "600 photo" photo mode,
- * "600 replays", "600 daily" and "600 community" those; "600 drop <file>" drops a file; "+12 down" presses a
+ * "600 replays", "600 daily" and "600 community" those, "600 offer" the question about the look; "600 drop <file>" drops a file; "+12 down" presses a
  * button 12 ticks after a screen opened, "+20 at 300 410" puts the pointer there, in thousandths
  * of the window, and "+21 click" clicks. For tests without anybody at the controls. */
 typedef struct { int at; bool after_open; char what[16]; float x, y; char path[256]; } ScriptLine;
@@ -455,10 +569,13 @@ void KdcWindowFrame(void)
     KdcPhotoFrame(snes_frame_counter);
     KdcCommunityPoll();
     KdcDailyReturn();
+    RestartWhenDue();
+    OfferLook(false);
     for (int i = 0; i < script_lines; ++i)
         if (!script[i].after_open && script[i].at == snes_frame_counter) {
             script[i].at = -1; /* once: a frozen game stays at its frame */
             if (!strcmp(script[i].what, "menu")) (void)KdcWindowOpenMenu();
+            if (!strcmp(script[i].what, "offer")) OfferLook(true);
             if (!strcmp(script[i].what, "photo")) KdcPhotoOpen();
             if (!strcmp(script[i].what, "replays")) KdcReplayOpenBrowser(false);
             if (!strcmp(script[i].what, "daily") && !KdcDailyWhyNot()) KdcDailyOpen();

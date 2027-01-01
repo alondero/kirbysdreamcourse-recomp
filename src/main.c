@@ -262,7 +262,7 @@ static void ComputeAndroidViewport(int frame_w, int frame_h, int drawable_w, int
 #endif
 
 /* Widen the raster, keeping the original pixel shape and camera centre. */
-static void PrepareWideFrame(int drawable_w, int drawable_h, int *width, int *height)
+static void WideFrame(int drawable_w, int drawable_h, int *width, int *height)
 {
     *height = 224;
     *width = 256;
@@ -283,6 +283,19 @@ static void PrepareWideFrame(int drawable_w, int drawable_h, int *width, int *he
     *width = SnesDisplayAspect_ComputeAdaptiveFrame(
         256, 224, kPpuBufWidth, aspect,
         SnesDisplayAspect_Clamp(g_config.display_aspect)).width;
+}
+
+static void PrepareWideFrame(int drawable_w, int drawable_h, int *width, int *height)
+{
+    /* Behind a screen the last frame is shown again, and that one has the size it was drawn in. */
+    static int drawn_width, drawn_height;
+    if (!KdcWindowScreenOpen() || !drawn_width) {
+        WideFrame(drawable_w, drawable_h, width, height);
+        drawn_width = *width;
+        drawn_height = *height;
+    }
+    *width = drawn_width;
+    *height = drawn_height;
 }
 
 static const struct RecompLauncherCModProvider *LauncherSettings(void)
@@ -437,12 +450,6 @@ static int FrameSpeed(void)
     int replay = KdcReplayPlaybackSpeed();
     int transitions = KdcTransitionsSpeed();
     return replay > transitions ? replay : transitions;
-}
-
-/* Light, sky, particles and trails are drawn by the GPU course renderer alone. */
-static bool WantsOpenGl(void)
-{
-    return KdcHdEnabled() && KdcOrbitEnabled() && KdcGameEffectsAny();
 }
 
 static unsigned HdScale(void)
@@ -675,7 +682,7 @@ static const SnesDesktopHostGame kGameHost = {
     .on_reset            = KdcOrbitReset,
     .draw_frame          = DrawFrame,
     .hd_scale            = HdScale,
-    .wants_opengl        = WantsOpenGl,
+    .wants_opengl        = KdcWindowWantsOpenGl,
     .draw_hd_frame       = DrawHdFrame,
 #ifndef __ANDROID__
     .begin_gpu_hd       = BeginGpuHd,

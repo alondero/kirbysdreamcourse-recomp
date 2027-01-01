@@ -1,0 +1,93 @@
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -682,6 +682,16 @@
+   return taken;
+ #endif
+ }
++bool snesrecomp_desktop_restart_gains_opengl(void) {
++#ifdef __ANDROID__
++  return false;
++#else
++  return g_config.output_method != kOutputMethod_OpenGL &&
++         (!g_config.renderer[0] || !strcmp(g_config.renderer, "auto")) &&
++         g_game && g_game->wants_opengl && g_game->wants_opengl() &&
++         snesrecomp_opengl_available();
++#endif
++}
+ /* Turn the choice into the presenter (OutputMethod) and, for the SDL
+  * presenter, the render driver hint SDL reads at renderer creation. */
+ static void RendererApply(int choice) {
+@@ -1994,7 +2004,7 @@
+ 
+ /* ---- A screen of the title over the frozen game ----------------------------------------- */
+ 
+-static bool g_request_launcher, g_request_reset;
++static bool g_request_launcher, g_request_reset, g_request_restart;
+ static bool TitleEvent(const SDL_Event *event) {
+   return g_game->window_event && g_game->window_event(event);
+ }
+@@ -3816,6 +3826,24 @@
+ }
+ #endif /* RECOMP_LAUNCHER */
+ 
++/* kSnesDesktopRequest_Restart. */
++static bool RestartFromHere(void) {
++#ifdef __ANDROID__
++  return false;
++#else
++  if (!snesrecomp_abspath("saves/resume.sav", g_relaunch.state, sizeof(g_relaunch.state)) ||
++      !RtlSaveSnapshot(g_relaunch.state)) {
++    host_report_breadcrumb("restart: the game could not be saved, so it goes on");
++    return false;
++  }
++  snprintf(g_relaunch.rom, sizeof(g_relaunch.rom), "%s", g_rom_path);
++  g_relaunch.with_state = g_relaunch.pending = true;
++  g_relaunch.launcher = false;
++  host_report_breadcrumb("restarting from this moment to apply a setting");
++  return true;
++#endif
++}
++
+ /* The in-game launcher (SnesDesktopHostGame.in_game_launcher). The guest is
+  * FROZEN throughout, exactly like the save-state browser: no RtlRunFrame, no
+  * draw_ppu_frame. The game window is hidden rather than covered, so a
+@@ -5159,6 +5187,14 @@
+       g_request_reset = false;
+       HandleCommand(kKeys_Reset, true);
+     }
++    if (g_request_restart) {
++      g_request_restart = false;
++      if (RestartFromHere()) {
++        exit_reason = "restarting to apply a setting";
++        running = false;
++        break;
++      }
++    }
+     if (game->screen_open && !snes_rewind_is_open() && !snes_savestate_menu_is_open() &&
+         game->screen_open()) {
+       RunTitleScreen(&running);
+@@ -5806,6 +5842,7 @@
+   case kSnesDesktopRequest_StateMenu: g_savestate_menu_hotkey = 1; break;
+   case kSnesDesktopRequest_Rewind: g_rewind_hotkey = 1; break;
+   case kSnesDesktopRequest_Reset: g_request_reset = true; break;
++  case kSnesDesktopRequest_Restart: g_request_restart = true; break;
+   }
+ }
+ 
+--- a/runner/src/desktop/host_main.h
++++ b/runner/src/desktop/host_main.h
+@@ -292,8 +292,14 @@
+   kSnesDesktopRequest_StateMenu,
+   kSnesDesktopRequest_Rewind,
+   kSnesDesktopRequest_Reset,
++  /* Start the program again and go on from this moment, for a change that a running game
++   * cannot take. When the moment cannot be saved, the game simply goes on. */
++  kSnesDesktopRequest_Restart,
+ } SnesDesktopRequest;
+ void snesrecomp_desktop_request(SnesDesktopRequest request);
++/* Whether the game would be presented by OpenGL if it were started again with the present
++ * settings, and is not now: see wants_opengl. May open a hidden window to find out. */
++bool snesrecomp_desktop_restart_gains_opengl(void);
+ /* Read the display shader, filtering and the like again after g_config changed. */
+ void snesrecomp_desktop_reconfigure(void);
+ void snesrecomp_desktop_set_volume(int percent);
