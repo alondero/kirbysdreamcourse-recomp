@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum { KDC_CARD_SPARKS = 24 };
+enum { KDC_CARD_SPARKS = 64 };            /* by the slot of their task */
 
 typedef struct {
     bool shown;

@@ -66,6 +66,8 @@ int main(int argc, char **argv)
     static const char *const not_lists[] = {"", "{}", "[]", "null", "{\"version\":2,\"courses\":[]}", "{\"version\":1,\"courses\":{}}", "{\"version\":1,\"courses\":["};
     for (unsigned i = 0; i < sizeof(not_lists) / sizeof(*not_lists); ++i) assert(!KdcHubParse(not_lists[i], strlen(not_lists[i]), &catalog));
     /* Cut and damaged ones do nothing worse than fail. */
+    assert(Parse(ENTRY("a", ",\"par\":7") "," ENTRY("b", ",\"par\":7,\"shots\":5") "," ENTRY("c", ",\"par\":-1"))
+           && catalog.count == 2 && catalog.refused == 1 && catalog.course[0].shots == 7 && catalog.course[1].shots == 5);
     const char *whole = "{\"version\":1,\"courses\":[" ENTRY("a", ",\"shots\":5") "," ENTRY("b", "") "]}";
     char copy[1024];
     const size_t length = strlen(whole);

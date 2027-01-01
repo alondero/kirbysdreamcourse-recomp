@@ -85,6 +85,7 @@ static void Sphere(const Scene *s, int index, Sample *out, int y0, int y1)
     const float *b = p->back;
     const Vec way = V(b[2], b[5], b[8]);
     const float a = Dot(way, way);
+    if (a < 1e-12f) return;             /* pressed to nothing */
     float wide = 0, high = 0;
     for (unsigned k = 0; k < 3; ++k) { wide += p->axes[k] * p->axes[k]; high += p->axes[3 + k] * p->axes[3 + k]; }
     wide = sqrtf(wide); high = sqrtf(high);
@@ -260,7 +261,8 @@ static void Stripe(void *context, unsigned index)
             Surface at[4];
             for (unsigned k = 0; k < 4; ++k) if (four[k]->depth > -1e8f) at[k] = SurfaceOf(four[k]);
             const bool one = four[0]->depth > -1e8f && four[1]->depth > -1e8f && four[2]->depth > -1e8f && four[3]->depth > -1e8f &&
-                at[0].piece == at[1].piece && at[0].piece == at[2].piece && at[0].piece == at[3].piece && at[0].slot == at[3].slot;
+                at[0].piece == at[1].piece && at[0].piece == at[2].piece && at[0].piece == at[3].piece &&
+                at[0].slot == at[1].slot && at[0].slot == at[2].slot && at[0].slot == at[3].slot;
             if (one) {
                 Surface middle = at[0];
                 middle.own = Scale(Add(Add(at[0].own, at[1].own), Add(at[2].own, at[3].own)), 0.25f);

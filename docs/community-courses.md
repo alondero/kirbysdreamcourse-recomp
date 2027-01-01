@@ -57,7 +57,7 @@ A catalog is a static JSON file, for example on GitHub Pages:
 | --- | --- |
 | `id` | Needed, once in the list. Up to 23 small letters, digits and dashes |
 | `title`, `file`, `sha256` | Needed |
-| `author`, `difficulty`, `shots` | Shown; `shots` is how many its maker needed |
+| `author`, `difficulty`, `shots` | Shown; `shots` is how many its maker needed (`par` in older lists is read too) |
 | `preview` | A [share code](sharing.md) of a hole, drawn as the picture |
 | `proof`, `proof_sha256` | A replay that shows it can be finished. Both or none |
 

@@ -162,6 +162,7 @@ static struct {
     SceneryFrame *coming;  /* being enlarged a few tiles at a time, meanwhile not valid */
     int x0, y0, x1, y1;    /* what differs in it */
     unsigned coming_next;
+    bool overtaken;        /* what is coming was not wanted for a while: another phase was shown */
     bool behind;           /* the enlargement in view is not of the present picture */
     size_t cache_bytes;
     uint64_t use_clock;
@@ -1074,6 +1075,7 @@ static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *pale
             !memcmp(frame->native, scenery.native, kSceneryNativeBytes)) {
             frame->last_use = scenery.use_clock;
             scenery.behind = false;
+            scenery.overtaken = scenery.coming != NULL;
             ++state.stats.scenery_cache_hits;
             return ShowScenery(frame);
         }
@@ -1096,7 +1098,10 @@ static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *pale
         frame->revision = ++scenery_revision;
         frame->valid = true;
         scenery.coming = NULL;
-        /* The present picture may be another one by now: the next update sees to it. */
+        /* Its turn in the animation went by while a later phase was shown: it is ready for the next
+         * time. Otherwise it shows, even if the present picture is another one by now: the next
+         * update sees to that. */
+        if (scenery.overtaken) return &scenery.view;
         return ShowScenery(frame);
     }
     SceneryFrame *frame = victim;
@@ -1127,6 +1132,7 @@ static const KdcScenery *SceneryImage(const uint16_t *vram, const uint16_t *pale
         if (!scenery.behind) return &scenery.view;
         memcpy(frame->hd, scenery.shown->hd, kSceneryHdBytes);
         scenery.coming = frame;
+        scenery.overtaken = false;
         scenery.coming_next = 0;
         return &scenery.view;
     }

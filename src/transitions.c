@@ -90,13 +90,15 @@ void KdcTransitionsInitialize(void)
     }
 }
 
+/* A replay in between has its own speed, and takes nothing from the time that is left. */
 void KdcTransitionsFrame(void)
 {
+    if (KdcReplayIsPlaying()) return;
     if (!KdcFasterTransitionsEnabled() || !OrdinarySession()) remaining = 0;
     if (remaining) --remaining;
 }
 
 int KdcTransitionsSpeed(void)
 {
-    return remaining && KdcFasterTransitionsEnabled() && OrdinarySession() ? KDC_TRANSITION_SPEED : 1;
+    return remaining && !KdcReplayIsPlaying() && KdcFasterTransitionsEnabled() && OrdinarySession() ? KDC_TRANSITION_SPEED : 1;
 }

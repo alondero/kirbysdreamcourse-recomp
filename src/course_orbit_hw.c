@@ -1039,7 +1039,10 @@ static void WarmPrograms(void)
     if (warmed == particle_pass.id) return;
     warmed = particle_pass.id;
     const GLuint program[] = {decal_pass.id, body_pass.id, screen_pass.id, prop_pass.id, particle_pass.id, ribbon_pass.id};
+    /* They need no buffers, and their samplers were set when they were linked. */
+    glBindVertexArray(empty_vao);
     for (unsigned i = 0; i < sizeof(program) / sizeof(program[0]); ++i) {
+        if (!program[i]) continue;
         glUseProgram(program[i]);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 1);
     }

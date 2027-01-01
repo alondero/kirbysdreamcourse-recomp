@@ -73,6 +73,10 @@ int main(int argc, char **argv)
     /* A replay in between changes nothing for the session. */
     NewGame(); replaying = true; Card(); CHECK(KdcTransitionsSpeed() == 1);
     At(0x80f120); replaying = false; Card(); CHECK(KdcTransitionsSpeed() == 2);
+    /* One that starts over the score card runs at its own speed, and takes none of its time. */
+    replaying = true; CHECK(KdcTransitionsSpeed() == 1);
+    for (unsigned i = 0; i < 2000; ++i) KdcTransitionsFrame();
+    replaying = false; CHECK(KdcTransitionsSpeed() == 2);
     /* Two players, extra courses, any course, but not what follows the last hole. */
     for (unsigned a = 0; a < 4; ++a) {
         NewGame();

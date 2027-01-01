@@ -194,6 +194,7 @@ void KdcPropsStep(const Ppu *ppu, const uint8_t *ram, const uint8_t *rom, size_t
     }
     /* Stars turn as fast as the game says, and more and more slowly. */
     static const double kSpin[7] = {0.42, 0.33, 0.25, 0.18, 0.13, 0.09, 0.06};
+    bool leaves = false;
     for (unsigned i = 0; i < TASKS; ++i) {
         const unsigned slot = 2 * i, level = KdcReadWord(ram, STAR_LEVEL + slot);
         const bool star = KdcReadWord(ram, TASK_TYPE + slot) == TASK_FOE &&
@@ -205,9 +206,11 @@ void KdcPropsStep(const Ppu *ppu, const uint8_t *ram, const uint8_t *rom, size_t
         const unsigned type = KdcReadWord(ram, TASK_TYPE + slot);
         tasks[i].age = type == tasks[i].type ? tasks[i].age + 1 : 0;
         tasks[i].type = type;
+        leaves = leaves || type == TASK_RIDE_STAR;
     }
-    const unsigned scene = KdcReadWord(ram, CUP_SCENE_KIND), leaves = scene == SCENE_LAST_HOLE ? 2 : 1;
-    rush_frames = KdcReadWord(ram, CUP_SCENE_STEP) >= leaves ? rush_frames + 1 : 0;
+    /* The score card leaves the count behind, which the star that arrives after it must not take for its own. */
+    const unsigned steps = KdcReadWord(ram, CUP_SCENE_KIND) == SCENE_LAST_HOLE ? 2 : 1;
+    rush_frames = leaves && KdcReadWord(ram, CUP_SCENE_STEP) >= steps ? rush_frames + 1 : 0;
     /* The cup springs open. */
     cup_open[0] = cup_open[1];
     if (KdcReadWord(ram, CUP_SCENE_B)) {
@@ -661,7 +664,14 @@ static void AddRider(const KdcPropsView *v, unsigned task, const KdcOrbitSprite 
     double held[9];
     for (unsigned k = 0; k < 3; ++k) { held[k * 3] = r.right[k]; held[k * 3 + 1] = r.face[k]; held[k * 3 + 2] = r.up[k]; }
     Gesture(&(KdcBallGesture){.squash = on >= 1 ? g.squash : g.squash * on}, held);
-    for (unsigned k = 0; k < 9; ++k) body[k] += (held[k] - body[k]) * on;
+    /* From one to the other he keeps his size. */
+    for (unsigned k = 0; k < 3; ++k) {
+        const double from = sqrt(body[k] * body[k] + body[3 + k] * body[3 + k] + body[6 + k] * body[6 + k]);
+        const double to = sqrt(held[k] * held[k] + held[3 + k] * held[3 + k] + held[6 + k] * held[6 + k]);
+        for (unsigned r = k; r < 9; r += 3) body[r] += (held[r] - body[r]) * on;
+        const double now = sqrt(body[k] * body[k] + body[3 + k] * body[3 + k] + body[6 + k] * body[6 + k]);
+        for (unsigned r = k; r < 9 && now > 1e-6; r += 3) body[r] *= (from + (to - from) * on) / now;
+    }
     double at[3];
     FigurePlace(s, ship >= 0 ? 0.55 * SHIP_SIZE : KDC_BALL_RADIUS, at);
     for (unsigned k = 0; k < 3; ++k) at[k] *= kMetric[k];

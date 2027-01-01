@@ -120,7 +120,8 @@ static bool Course(const KdcJson *entry, KdcHubCourse *out)
     if (!Line(entry, "title", out->title, sizeof(out->title), true)) return false;
     (void)Line(entry, "author", out->author, sizeof(out->author), false);
     (void)Line(entry, "difficulty", out->level, sizeof(out->level), false);
-    const long shots = KdcJsonIndex(entry, "shots", 999, 0);
+    /* "par" is what the first lists called it. */
+    const long shots = KdcJsonIndex(entry, KdcJsonMember(entry, "shots") ? "shots" : "par", 999, 0);
     if (shots < 0) return false;
     out->shots = (int)shots;
     const char *proof = String(entry, "proof"), *proof_hash = String(entry, "proof_sha256");

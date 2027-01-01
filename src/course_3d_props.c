@@ -3,6 +3,7 @@
 #include "course_effects.h"
 #include "decomp_scene_memory.h"
 
+#include <assert.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -753,6 +754,7 @@ static void Tube(Shapes *s, Path path, unsigned steps, unsigned around, double t
 {
     for (unsigned i = 0; i < steps; ++i) {
         Point p[2][24];
+        assert(around <= sizeof(p[0]) / sizeof(p[0][0]));
         for (unsigned end = 0; end < 2; ++end) {
             const double t = (double)(i + end) / steps, thickness = thick + (thin - thick) * t;
             double at[3], before[3], after[3], along[3];

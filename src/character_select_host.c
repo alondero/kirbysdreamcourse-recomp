@@ -21,6 +21,13 @@ extern Snes *g_snes;
 /* The title was shown since the last choice, so a mode is chosen anew. */
 static bool due;
 
+static void Cartridge(KdcCast *cast)
+{
+    if (!g_snes || !g_snes->cart) return;
+    cast->rom = g_snes->cart->rom;
+    cast->rom_size = g_snes->cart->romImageSize;
+}
+
 static bool SecondPad(void) { return KdcWindowSeatPresent(1); }
 
 static void Observe(CpuState *cpu, uint32_t pc)
@@ -36,14 +43,13 @@ static void Observe(CpuState *cpu, uint32_t pc)
     const bool versus = (cpu->ram[TWO_PLAYER] | cpu->ram[TWO_PLAYER + 1]) != 0;
     const unsigned level = versus ? KdcCpuDifficulty() : 0;
     static const char *const levels[] = {NULL, "easy", "medium", "hard"};
-    const KdcCast cast = {
+    KdcCast cast = {
         .mode = level ? KDC_CAST_CPU : versus ? KDC_CAST_VERSUS : KDC_CAST_SOLO,
         .cpu = levels[level & 3],
         .second_pad = SecondPad,
         .chosen = KdcRulesTakeCharacters,
-        .rom = g_snes->cart->rom,
-        .rom_size = g_snes->cart->romImageSize,
     };
+    Cartridge(&cast);
     KdcCharacterSelectOpen(&cast);
 }
 
@@ -60,7 +66,8 @@ void KdcCharacterSelectOnline(void)
     static bool shown;
     const bool waits = KdcNetplayAwaitsCharacter();
     if (waits && !KdcScreenCurrent()) {
-        const KdcCast cast = {.mode = KDC_CAST_ONLINE, .chosen = ChosenOnline, .rom = g_snes->cart->rom, .rom_size = g_snes->cart->romImageSize};
+        KdcCast cast = {.mode = KDC_CAST_ONLINE, .chosen = ChosenOnline};
+        Cartridge(&cast);
         KdcCharacterSelectOpen(&cast);
         shown = true;
     } else if (!waits && shown) {              /* the match ended before a choice */

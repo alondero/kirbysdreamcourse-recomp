@@ -56,6 +56,9 @@ bool KdcStatsParse(const char *json, size_t length, KdcStats *out)
     const bool good = root && root->kind == J_OBJECT && KdcJsonIndex(root, "version", MOST, 0) == VERSION;
     if (good) {
         for (int i = 0; i < COUNTS; ++i) *Count(out, i) = Whole(root, kCounts[i].name);
+        /* The first files had two names for a quick hole, by how quick it was. */
+        if (!KdcJsonMember(root, "quick_holes")) out->quick_holes = Whole(root, "eagles") + Whole(root, "albatrosses");
+        if (!KdcJsonMember(root, "most_foes_in_a_shot")) out->best_sweep = Whole(root, "best_combo");
         const KdcJson *way = KdcJsonMember(root, "longest_shot");
         if (way && way->kind == J_NUMBER && way->number >= 0 && way->number < 1e6) out->longest_shot = way->number;
         const KdcJson *used = KdcJsonMember(root, "abilities");

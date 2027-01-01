@@ -22,7 +22,6 @@ void KdcCardRideCapture(const uint8_t *ram, int brightness, KdcCardRide *out)
     memset(out, 0, sizeof(*out));
     if (KdcReadWord(ram, CUP_SCENE_KIND) != SCENE_SCORE_CARD) return;
     out->light = (float)brightness / 15;
-    unsigned sparks = 0;
     for (unsigned slot = 0; slot < 2 * TASKS; slot += 2) {
         const unsigned type = KdcReadWord(ram, TASK_TYPE + slot);
         const float x = (int16_t)KdcReadWord(ram, TASK_SCREEN_X + slot), y = (int16_t)KdcReadWord(ram, TASK_SCREEN_Y + slot);
@@ -31,8 +30,8 @@ void KdcCardRideCapture(const uint8_t *ram, int brightness, KdcCardRide *out)
             out->star[KdcReadWord(ram, TASK_CLONE_NUMBER + slot) != 0] =
                 (KdcCardStar){y < PICTURE_HEIGHT + REACHES && y > -REACHES, x, y + STAR_DOWN, (STARTS_AT - y) / (winner ? 2.5f : 1.5f)};
             out->active = true;
-        } else if (type == TASK_STAR_SPARK && sparks < KDC_CARD_SPARKS && y < PICTURE_HEIGHT + 16 && y > -16) {
-            out->spark[sparks++] = (KdcCardStar){true, x, y, (float)slot * 9 - y};
+        } else if (type == TASK_STAR_SPARK && y < PICTURE_HEIGHT + 16 && y > -16) {
+            out->spark[slot / 2] = (KdcCardStar){true, x, y, (float)slot * 9 - y};
         }
     }
 }

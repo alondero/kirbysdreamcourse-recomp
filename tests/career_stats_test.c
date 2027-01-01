@@ -129,6 +129,11 @@ static void File(void)
         CHECK(file);
         fclose(file);
     }
+    /* The first files named a quick hole by how quick it was. Only without the present names are they read. */
+    const char *first = "{\"version\":1,\"holes\":9,\"eagles\":3,\"albatrosses\":2,\"best_combo\":4}";
+    CHECK(KdcStatsParse(first, strlen(first), &again) && again.holes == 9 && again.quick_holes == 5 && again.best_sweep == 4);
+    const char *both = "{\"version\":1,\"eagles\":3,\"quick_holes\":1,\"best_combo\":4,\"most_foes_in_a_shot\":2}";
+    CHECK(KdcStatsParse(both, strlen(both), &again) && again.quick_holes == 1 && again.best_sweep == 2);
     const char *odd = "{\"version\":1,\"holes\":-4,\"shots\":\"x\",\"longest_shot\":-1,\"records\":{\"a b\":{\"best\":1},\"x/1/1\":{\"best\":2,\"medal\":9}}}";
     CHECK(KdcStatsParse(odd, strlen(odd), &again) && !again.holes && !again.shots && again.record_count == 1 && !again.record[0].medal);
 }

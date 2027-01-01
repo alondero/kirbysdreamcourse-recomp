@@ -371,6 +371,8 @@ bool KdcReplayIsPlaying(void)
     return play.state != PLAY_NONE;
 }
 
+static void AbandonPlayback(void);
+
 static void FreeRecording(void)
 {
     KdcReplayDataFree(&rec.data);
@@ -384,8 +386,10 @@ static void FreeRecording(void)
 void KdcReplaySessionReset(void)
 {
     /* A reset abandons any in-progress recording without saving: the hole
-     * never completed, so there is nothing worth keeping. Playback is
-     * independent of resets -- the checkpoint re-establishes everything. */
+     * never completed, so there is nothing worth keeping. A playback that has
+     * not begun is independent of resets: its checkpoint re-establishes
+     * everything. One that is being watched ends. */
+    if (before.state) AbandonPlayback();
     if (rec.active) {
         FreeRecording();
         snes_osd_push("Recording discarded (reset).", 2000);
@@ -405,6 +409,9 @@ void KdcReplayHoleRestarted(void)
 
 void KdcReplayStateLoaded(void)
 {
+    /* States have a folder of their own during a playback, so this one is of the replayed game,
+     * which is not for the player to go on with: back to his own at the next frame. */
+    if (before.state) play.leave = true;
     /* An ordinary save-state load invalidates any recording in progress:
      * the input stream no longer describes a contiguous run. */
     if (rec.active) {
@@ -852,13 +859,18 @@ static bool SetGameAside(void)
     return true;
 }
 
+static void RestorePack(void)
+{
+    KdcCoursePackClearActive();
+    if (before.pack >= 0) KdcCoursePackSelect((unsigned)before.pack, (unsigned)before.pack_course);
+}
+
 /* The end of the viewer, at a frame boundary: back to exactly where the player was. */
 static void TakeGameBack(void)
 {
-    const bool browser_was = before.browser, over_title = before.over_title;
+    const bool browser_was = before.browser, over_title = before.over_title, was = before.state != NULL;
+    RestorePack();
     if (before.state) {
-        KdcCoursePackClearActive();
-        if (before.pack >= 0) KdcCoursePackSelect((unsigned)before.pack, (unsigned)before.pack_course);
         snapshot_active = loading_snapshot = true;
         const bool ok = RtlLoadSnapshotFromMemory(before.state, before.size);
         loading_snapshot = snapshot_active = false;
@@ -873,8 +885,20 @@ static void TakeGameBack(void)
     snprintf(path, sizeof(path), "%s", before.path);
     free(before.state);
     memset(&before, 0, sizeof(before));
-    fputs("Replay: back to the game before it\n", stderr);
+    fputs(was ? "Replay: back to the game before it\n" : "Replay: closed\n", stderr);
     if (browser_was) BrowserBackTo(path, over_title);
+}
+
+/* A reset or a match has taken over the game: the viewer closes, and what was set aside for it is
+ * no longer where the player is. A match has chosen its own course by then. */
+static void AbandonPlayback(void)
+{
+    if (!KdcNetplayGated()) RestorePack();
+    PlaybackStop();
+    free(before.state);
+    memset(&before, 0, sizeof(before));
+    play.leave = false;
+    fputs("Replay: closed, the game went elsewhere\n", stderr);
 }
 
 static bool PlaybackIsolateSram(void)
@@ -938,13 +962,28 @@ static bool PlaybackLoadCheckpoint(char *err, size_t err_cap)
     return true;
 }
 
-static bool PreparePlayback(const char *path, char *err, size_t err_cap)
+static bool StartPlayback(const char *path, char *err, size_t err_cap)
 {
     if (KdcNetplayGated()) {
         snprintf(err, err_cap, "Replays are disabled during netplay.");
         return false;
     }
+    /* Looked at first, so that one that is refused changes nothing, in a viewer either. */
+    KdcReplayData next;
+    memset(&next, 0, sizeof(next));
+    KdcReplayStatus status = KdcReplayLoadFile(path, &next, err, err_cap);
+    if (status == KDC_REPLAY_OK) {
+        char modset_buf[1024];
+        KdcReplayEnv env;
+        BuildCurrentEnv(&env, modset_buf, sizeof(modset_buf));
+        status = KdcReplayCheckCompatibility(&next.header, next.modset, &env, err, err_cap);
+    }
+    if (status != KDC_REPLAY_OK) {
+        KdcReplayDataFree(&next);
+        return false;
+    }
     if (play.state != PLAY_NONE) PlaybackStop();
+    play.data = next;
     if (!before.held) {
         before.held = true;
         before.pack = before.pack_course = -1;
@@ -956,19 +995,6 @@ static bool PreparePlayback(const char *path, char *err, size_t err_cap)
             }
     }
     snprintf(before.path, sizeof(before.path), "%s", path);
-    /* Refused from here on: a viewer that was open closes at the next frame. */
-    play.leave = before.state != NULL;
-    KdcReplayStatus status = KdcReplayLoadFile(path, &play.data, err, err_cap);
-    if (status != KDC_REPLAY_OK) return false;
-    char modset_buf[1024];
-    KdcReplayEnv env;
-    BuildCurrentEnv(&env, modset_buf, sizeof(modset_buf));
-    status = KdcReplayCheckCompatibility(&play.data.header, play.data.modset,
-                                         &env, err, err_cap);
-    if (status != KDC_REPLAY_OK) {
-        KdcReplayDataFree(&play.data);
-        return false;
-    }
     if ((play.data.header.flags & KDC_REPLAY_FLAG_HAS_PACK) &&
         play.data.header.mode != KDC_REPLAY_MODE_EDITOR) {
         int pack_idx = KdcCoursePackFindByHash(play.data.header.pack_sha256);
@@ -992,13 +1018,6 @@ static bool PreparePlayback(const char *path, char *err, size_t err_cap)
     play.pending_load = true;
     fprintf(stderr, "Replay: playing %s\n", path);
     return true;
-}
-
-static bool StartPlayback(const char *path, char *err, size_t err_cap)
-{
-    const bool ok = PreparePlayback(path, err, err_cap);
-    if (!ok && !before.state) memset(&before, 0, sizeof(before));
-    return ok;
 }
 
 static void PlaybackMismatch(const KdcReplayDigestEntry *want,
@@ -1103,7 +1122,10 @@ int KdcReplayPlaybackSpeed(void)
 bool KdcReplayFrameBegin(uint32_t *inputs, bool *handled_practice)
 {
     *handled_practice = false;
-    if (KdcNetplayGated()) return true;
+    if (KdcNetplayGated()) {
+        if (play.state != PLAY_NONE || before.held) AbandonPlayback();
+        return true;
+    }
 
     if (play.leave) {
         play.leave = false;

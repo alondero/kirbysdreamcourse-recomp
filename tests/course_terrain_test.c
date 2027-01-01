@@ -189,6 +189,30 @@ int main(void)
     KdcTerrainGetStats(&stats);
     CHECK(stats.scenery_enlargements == before, "cycling palette defeated animation reuse");
 
+    /* A phase that is still being enlarged when a later one comes round does not show after it. */
+    ppu.cgram[1] = 0x7fff;
+    ppu.vram[0x4000 + 16] = 0xffff;
+    for (unsigned i = 0; i < 40; ++i) scenery = KdcSceneryUpdate(&ppu, ram, true);
+    ppu.vram[0x4000 + 16] = 0x0f0f;
+    scenery = KdcSceneryUpdate(&ppu, ram, true);
+    ppu.vram[0x4000 + 16] = 0xffff;
+    scenery = KdcSceneryUpdate(&ppu, ram, true);
+    const uint8_t *const held = scenery->hd;
+    CheckFreshScenery(scenery);
+    ppu.vram[0x4000 + 16] = 0x3333;
+    unsigned waited = 0;
+    while ((scenery = KdcSceneryUpdate(&ppu, ram, true))->hd == held && waited < 40) ++waited;
+    CHECK(waited > 0 && waited < 40, "the new phase took %u updates", waited);
+    CheckFreshScenery(scenery);
+    /* It was finished all the same. */
+    KdcTerrainGetStats(&stats);
+    before = stats.scenery_enlargements;
+    ppu.vram[0x4000 + 16] = 0x0f0f;
+    scenery = KdcSceneryUpdate(&ppu, ram, true);
+    CheckFreshScenery(scenery);
+    KdcTerrainGetStats(&stats);
+    CHECK(stats.scenery_enlargements == before, "the phase that was overtaken was enlarged twice");
+
     /* Eviction plus small dirty rectangles: the chosen slot may contain an
      * unrelated old frame, so unchanged regions must come from the last one. */
     for (unsigned phase = 0; phase < 7; ++phase) {

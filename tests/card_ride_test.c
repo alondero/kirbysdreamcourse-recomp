@@ -60,7 +60,7 @@ static void Read(void)
     KdcCardRideCapture(ram, 15, &r);
     CHECK(r.active && r.light == 1 && r.star[0].shown && r.star[1].shown);
     CHECK(r.star[0].x == 32 && fabsf(r.star[0].age - 78 / 2.5f) < 0.01f && r.star[1].age == 0);
-    CHECK(r.spark[0].shown && !r.spark[1].shown);
+    CHECK(r.spark[7].shown && !r.spark[8].shown);
 
     /* Between two frames they are between their places, and one that starts again is not. */
     KdcCardRide next, between;
@@ -69,7 +69,7 @@ static void Read(void)
     KdcCardRideCapture(ram, 5, &next);
     KdcCardRideBetween(&r, &next, 0.5, &between);
     CHECK(fabsf(between.star[0].y - (r.star[0].y - 1.5f)) < 0.01f && fabsf(between.light - 2 / 3.0f) < 0.01f);
-    CHECK(between.spark[0].x == 90 && between.spark[0].y == 30);
+    CHECK(between.spark[7].x == 90 && between.spark[7].y == 30);
     /* Far above the picture there is nothing to paint. */
     Task(4, STAR, 0, 32, -60);
     KdcCardRideCapture(ram, 15, &r);
