@@ -88,7 +88,7 @@ typedef enum KdcShape {
     /* For the forms of the ball. Those that stand on something reach from 0 to 1 along z. */
     KDC_SHAPE_ROCK, KDC_SHAPE_SPIKES, KDC_SHAPE_CANOPY, KDC_SHAPE_ROD, KDC_SHAPE_FUNNEL, KDC_SHAPE_SAUCER,
     KDC_SHAPE_WHEEL, KDC_SHAPE_FLAME, KDC_SHAPE_SHARD, KDC_SHAPE_CUBE, KDC_SHAPE_SPRING, KDC_SHAPE_CURL,
-    KDC_SHAPE_BAND, KDC_SHAPE_BOLT, KDC_SHAPES
+    KDC_SHAPE_BAND, KDC_SHAPE_BOLT, KDC_SHAPE_CUP_RAINBOW, KDC_SHAPES
 } KdcShape;
 typedef struct KdcShapeRange { unsigned first, count; } KdcShapeRange;
 /* All of them in one list, made once; triangles of three corners. A shape spans about -1 to 1. */

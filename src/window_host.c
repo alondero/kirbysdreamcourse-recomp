@@ -2,6 +2,7 @@
 
 #include "aim_modern_input.h"
 #include "card_ride.h"
+#include "stage_scene.h"
 #include "config.h"
 #include "course_view.h"
 #include "decomp_scene_memory.h"
@@ -651,6 +652,7 @@ bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, do
     ui_width = (float)ui.width;
     ui_height = (float)ui.height;
     float blur, dim;
+    KdcStageDraw(&ui);
     KdcCardRideDraw(&ui);
     KdcModernHudDraw(&ui);
     KdcFlyoverDraw(&ui);

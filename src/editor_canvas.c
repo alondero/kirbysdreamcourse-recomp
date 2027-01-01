@@ -280,7 +280,7 @@ void KdcCanvasImage(KdcCanvas *c, const KdcImage *image, float x, float y,
     if (!image->levels[0] || scale_x <= 0 || scale_y <= 0) return;
     int level = 0;
     float bigger = scale_x > scale_y ? scale_x : scale_y;
-    while (level + 1 < KDC_IMAGE_LEVELS && bigger * (float)(2 << level) <= 1.01f) ++level;
+    while (level + 1 < KDC_IMAGE_LEVELS && image->levels[level + 1] && bigger * (float)(2 << level) <= 1.01f) ++level;
     int w = (image->width + (1 << level) - 1) >> level;
     int h = (image->height + (1 << level) - 1) >> level;
     const uint32_t *pixels = image->levels[level];

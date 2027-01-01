@@ -48,6 +48,7 @@ typedef struct {
     const uint8_t *face;
     float span;                     /* from the middle to the edge */
     float light;                    /* of the scene: 1, or less as it fades */
+    float hole_x, hole_y, hole_rx, hole_ry;     /* as KdcPartsFigure.hole */
     int side;                       /* pixels; four samples each */
     int x0, x1, y0, y1;             /* the pixels that the pieces can reach */
     Sample *samples;                /* of one stripe for each task */
@@ -161,6 +162,25 @@ static Vec Lift(Vec base, Vec light)
 }
 static Vec Toward(Vec lit, Vec much) { return Add(lit, Mul(V(1 - lit.x, 1 - lit.y, 1 - lit.z), much)); }
 
+/* An actor's wide mouth and laughing eyes at `x`, `z` of his face: how much of the lips, of the
+ * inside and of the tongue, and of the eyes' lines. */
+typedef struct { float lips, inside, tongue, eyes; } Laugh;
+static Laugh LaughAt(float x, float z, float smile)
+{
+    Laugh l;
+    const float a = fabsf(x);
+    l.eyes = a > 0.06f && a < 0.36f ? 1 - Step(0.022f, 0.050f, fabsf(z - 0.27f + 5.0f * (a - 0.21f) * (a - 0.21f))) : 0;
+    /* Straight above with the corners drawn up, and round below. */
+    const float wide = 0.11f + 0.09f * smile, deep = 0.06f + 0.20f * smile, k = x / wide;
+    const float top = -0.165f + 0.055f * k * k, round = sqrtf(fmaxf(0, 1 - k * k)), low = top - deep * round;
+    const float in = fminf((wide - a) * 1.2f, fminf(top - z, (z - low) * (0.45f + 0.55f * round)));
+    l.lips = Step(-0.030f, -0.008f, in);
+    l.inside = Step(0.000f, 0.020f, in);
+    const float tx = x / (wide * 0.66f), tz = (z - (-0.165f - deep * 0.92f)) / (deep * 0.50f);
+    l.tongue = (1 - Step(0.82f, 1.10f, sqrtf(tx * tx + tz * tz))) * l.inside;
+    return l;
+}
+
 /* As kHwPropFragment of src/course_orbit_hw_shader.h, under one lamp of a studio. */
 static Vec Shade(const Scene *s, const Surface *at)
 {
@@ -181,6 +201,7 @@ static Vec Shade(const Scene *s, const Surface *at)
     Vec light = Add(V(0.8f + 0.2f * sky.x, 0.8f + 0.2f * sky.y, 0.8f + 0.2f * sky.z), Scale(warm, fmaxf(0, sunny) * 0.55f));
     light = Scale(light, 0.8f + 0.2f * Step(-0.95f, 0.1f, n.y));
     float ink = 0, shine = 0;
+    Laugh laugh = {0, 0, 0, 0};
     if (part->face && s->face && at->own.y > 0) {
         const float out = sqrtf(at->own.x * at->own.x + at->own.z * at->own.z), bend = out > 0.001f ? asinf(fminf(out, 1)) / out : 1;
         const float front = Step(0, 0.25f, at->own.y);
@@ -188,6 +209,17 @@ static Vec Shade(const Scene *s, const Surface *at)
         Face(s->face, 0.5f + 0.5f * at->own.x * bend, 0.5f - 0.5f * at->own.z * bend, drawn);
         ink = (part->asleep ? drawn[3] : drawn[0]) * front;
         shine = part->asleep ? 0 : drawn[2] * front;
+        if (part->smile > 0.02f || part->joy) {
+            const float x = at->own.x * bend, z = at->own.z * bend;
+            laugh = LaughAt(x, z, part->smile);
+            /* In place of the small mouth, and of the open eyes. */
+            const float own_mouth = part->smile > 0.02f ? 1 - Step(-0.10f, -0.04f, z) : 0, own_eyes = part->joy ? Step(-0.10f, -0.04f, z) : 0;
+            ink *= 1 - fmaxf(own_mouth, own_eyes);
+            shine *= 1 - own_eyes;
+            if (part->joy) ink = fmaxf(ink, laugh.eyes * front);
+            if (part->smile <= 0.02f) laugh.lips = laugh.inside = laugh.tongue = 0;
+            laugh.lips *= front; laugh.inside *= front; laugh.tongue *= front;
+        }
         body = Mix(body, Mix(Rgb(part->colors[2]), Rgb(part->colors[1]), 0.35f), drawn[1] * front * 0.62f);
     }
     Vec lit = Lift(body, light);
@@ -198,6 +230,9 @@ static Vec Shade(const Scene *s, const Surface *at)
     lit = Toward(lit, Scale(Mix(V(1, 1, 1), above, 0.35f), edge));
     lit = Mix(lit, Rgb(part->colors[5]), ink);
     lit = Mix(lit, V(0.98f, 0.98f, 0.98f), shine);
+    lit = Mix(lit, V(0.30f, 0.03f, 0.10f), laugh.lips);
+    lit = Mix(lit, V(0.62f, 0.07f, 0.18f), laugh.inside);
+    lit = Mix(lit, V(1.00f, 0.46f, 0.54f), laugh.tongue);
     lit = Add(lit, Scale(base, part->glow));
     return V(fmaxf(0, fminf(1, lit.x)), fmaxf(0, fminf(1, lit.y)), fmaxf(0, fminf(1, lit.z)));
 }
@@ -274,8 +309,17 @@ static void Stripe(void *context, unsigned index)
                 sum = Add(sum, Shade(s, &at[k]));
                 ++hit;
             }
+            if (s->hole_rx > 0) {
+                const float px = Place(s, 2 * (float)x + 0.5f) - s->hole_x, py = Place(s, 2 * (float)y + 2 * (float)y0 + 0.5f) - s->hole_y;
+                const float r = sqrtf(px * px / (s->hole_rx * s->hole_rx) + py * py / (s->hole_ry * s->hole_ry)), edge = 2 * s->span / (float)s->side / s->hole_ry;
+                if (py > 0) {
+                    const float keep = fmaxf(0, fminf(1, (1 - r) / edge + 0.5f));
+                    sum = Scale(sum, keep);
+                    hit = (unsigned)lrintf((float)hit * 64 * keep);
+                } else hit *= 64;
+            } else hit *= 64;
             const float to = 255 / 4.0f * s->light;
-            s->pixels[(y0 - s->y0 + y) * (s->x1 - s->x0) + x - s->x0] = (uint32_t)(hit * 255 / 4) << 24 | (uint32_t)(sum.x * to) << 16 |
+            s->pixels[(y0 - s->y0 + y) * (s->x1 - s->x0) + x - s->x0] = (uint32_t)(hit * 255 / 256) << 24 | (uint32_t)(sum.x * to) << 16 |
                 (uint32_t)(sum.y * to) << 8 | (uint32_t)(sum.z * to);
         }
 }
@@ -452,4 +496,13 @@ void KdcRideDraw(KdcCanvas *c, float x, float y, float size, const KdcRideFigure
     const Vec lies = V(KDC_RIDER_ACROSS, KDC_RIDER_OUT, KDC_RIDER_UP + f->slides);
     Assemble(&scene, parts, count, own, (float)(KDC_BALL_RADIUS / KDC_RIDE_SIZE), Turn(body, lies));
     Present(c, &scene, x, y, size);
+}
+
+void KdcPartsDraw(KdcCanvas *c, float x, float y, float unit, const KdcPartsFigure *f)
+{
+    static Scene scene;
+    scene = (Scene){.face = f->face ? f->face : KdcFigureFace(), .span = f->span, .light = f->light,
+                    .hole_x = f->hole.x, .hole_y = f->hole.y, .hole_rx = f->hole.rx, .hole_ry = f->hole.ry};
+    Assemble(&scene, f->parts, f->count, f->body, 1, V(0, 0, 0));
+    Present(c, &scene, x, y, unit);
 }

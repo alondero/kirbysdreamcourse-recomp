@@ -35,6 +35,23 @@ void KdcRideDraw(KdcCanvas *c, float x, float y, float size, const KdcRideFigure
 /* One without a rider. */
 void KdcSolidStarDraw(KdcCanvas *c, float x, float y, float size, float turn, float rock, float glow, float light);
 
+/* ---- For a scene with many of them ---- */
+
+/* Anything put together from the parts of ball_forms.h. */
+typedef struct {
+    const KdcBallPart *parts;
+    unsigned count;
+    float body[9];                  /* rows: their axes to the picture's: x right, y up, z to the viewer */
+    const uint8_t *face;            /* as in KdcFigure */
+    float span;                     /* radii from the middle to the edge of its picture, at most */
+    float light;
+    /* If `rx` is not 0: he goes down a hole. Below its middle only what is within its ellipse shows.
+     * In radii from his own middle, y down. */
+    struct { float x, y, rx, ry; } hole;
+} KdcPartsFigure;
+/* Its middle is at x, y; `unit` is the length of a radius. */
+void KdcPartsDraw(KdcCanvas *c, float x, float y, float unit, const KdcPartsFigure *figure);
+
 /* A face for screens without a cartridge, as KdcFaceDecode makes them. */
 const uint8_t *KdcFigureFace(void);
 

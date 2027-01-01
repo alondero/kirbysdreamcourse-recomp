@@ -391,7 +391,7 @@ static void Sphere(Shapes *s)
 }
 
 /* A ring around z. With `stripes` two colours alternate. */
-static void Ring(Shapes *s, double radius, double thick, double tall, unsigned stripes, uint8_t color, uint8_t other)
+static void Ring(Shapes *s, double radius, double thick, double tall, unsigned stripes, uint8_t first, uint8_t last)
 {
     enum { AROUND = 96, SECTION = 20 };
     for (unsigned i = 0; i < AROUND; ++i)
@@ -402,7 +402,7 @@ static void Ring(Shapes *s, double radius, double thick, double tall, unsigned s
                 const double out = radius + thick * cos(a);
                 p[c] = (Point){{out * cos(turn), out * sin(turn), tall * sin(a)},
                                {cos(turn) * cos(a) * tall, sin(turn) * cos(a) * tall, sin(a) * thick}, 255,
-                               stripes && i * stripes / AROUND % 2 ? other : color};
+                               (uint8_t)(first + (stripes ? i * stripes / AROUND % (last - first + 1u) : 0))};
             }
             Quad(s, p);
         }
@@ -847,6 +847,7 @@ const KdcPropVertex *KdcShapeVertices(KdcShapeRange ranges[KDC_SHAPES], unsigned
             case KDC_SHAPE_CURL: Tube(&s, OnCurl, 56, 12, 0.15, 0.08); break;
             case KDC_SHAPE_BAND: Band(&s); break;
             case KDC_SHAPE_BOLT: Bolt(&s); break;
+            case KDC_SHAPE_CUP_RAINBOW: Ring(&s, 1.50, 0.42, 0.30, 16, 0, 3); break;
             default: Round(&s, true); break;
             }
             made[i].count = s.count - made[i].first;
