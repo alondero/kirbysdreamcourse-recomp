@@ -21,7 +21,7 @@ enum {
     LAYOUTS_FLASH = 0xf0fd, LAYOUTS_BURST = 0xf101, LAYOUTS_SPLIT = 0xf109,
     SPLIT_GLINTS = 33, CUP_RING_ANIMATION = 0, WINDOW_STAR_LAYOUT = 0xbac4, AIM_ARROW = 0x8f57,
 };
-enum { TYPE_TREES = 0x90, TYPE_MEDAL = 0x97, SECOND_KIRBY_TILE = 0x20, DARK = 40 };
+enum { TYPE_TREES = 0x90, TYPE_MEDAL = 0x97, TYPE_WHISPY = 0xce, SECOND_KIRBY_TILE = 0x20, DARK = 40 };
 
 static bool IsShadowLayout(unsigned layout)
 {
@@ -127,16 +127,23 @@ static bool Look(const Gather *g, KdcStageActor *a)
     a->box[0] = (float)x0; a->box[1] = (float)y0; a->box[2] = (float)(x1 + 1); a->box[3] = (float)(y1 + 1);
     unsigned most = 0, second = 0;
     int strongest = 30;
+    unsigned dim = 0;
+    uint32_t dim_color = 0;
     for (unsigned i = 0; i < 128; ++i) {
         if (!counts[i]) continue;
         const uint32_t color = Color(g->palette[0x80 + i]);
         const int bright = Brightness(color);
-        if (bright < DARK) { dark += counts[i]; continue; }
+        if (bright < DARK) {
+            dark += counts[i];
+            if (counts[i] > dim) { dim = counts[i]; dim_color = color; }
+            continue;
+        }
         rows[i >> 4] += counts[i];
         if (Vividness(color) > strongest && counts[i] > 2) { strongest = Vividness(color); a->vivid = color; }
         if (counts[i] > most) { second = most; a->shade = a->light; most = counts[i]; a->light = color; }
         else if (counts[i] > second) { second = counts[i]; a->shade = color; }
     }
+    if (!most) a->light = dim_color;
     if (!second) a->shade = a->light;
     /* What he carries can come first and have colors of its own. */
     unsigned own = 0;
@@ -177,6 +184,8 @@ static void Finish(Gather *g)
 static void Piece(const KdcSpriteActor *actor, unsigned index, const KdcScenePiece *piece, void *context)
 {
     Gather *g = context;
+    /* Whispy's face is drawn apart from the rest of him; enlarged by itself it would have an edge all around. */
+    if (g->open && index != g->last && actor->type == TYPE_WHISPY && actor->slot == g->actor.from.slot) g->last = index;
     if (g->open && index != g->last) Finish(g);
     const unsigned tile = piece->attributes & 0x1ff;
     if (!g->open) {

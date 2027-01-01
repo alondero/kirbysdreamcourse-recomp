@@ -12,8 +12,8 @@
 #define FLOOR_LEAN 0.56f            /* and on the floor, which the game shows steeper */
 enum { PICTURE_WIDTH = 256, PICTURE_HEIGHT = 224 };
 /* The inside of the frame that an introduction plays in: native pixels. */
-#define FRAME_LEFT 6.5f
-#define FRAME_RIGHT 249.5f
+#define FRAME_LEFT 24.0f
+#define FRAME_RIGHT 232.0f
 #define FRAME_TOP 23.0f
 #define FRAME_BOTTOM 159.0f
 
@@ -558,8 +558,8 @@ static void PaintTitle(KdcCanvas *c, KdcUiBox b, float unit, const void *context
             const float grown = size * (1 + (after > 0 ? 0.12f * expf(-after * 0.25f) * cosf(after * 0.7f) : 0));
             const float y = b.y + b.h * 0.42f - fall * 46 * t->unit - hop * size, left = x + (wide - KdcCanvasTextWidth(letter, grown)) / 2, top = y + (size - grown);
             const float thick = 1.7f * t->unit, alpha = Smooth(0, 4, at);
-            for (unsigned k = 0; k < 16; ++k)
-                KdcCanvasText(c, left + thick * cosf((float)k * PI / 8), top + thick * sinf((float)k * PI / 8) + (k < 8 ? 1.0f * t->unit : 0), grown, letter, Seen(0x2c1440, alpha, t->light));
+            for (unsigned k = 0; k < 2; ++k)
+                KdcCanvasTextWider(c, left, top + (float)k * t->unit, grown, thick, letter, Seen(0x2c1440, alpha, t->light));
             KdcCanvasText(c, left, top, grown, letter, Seen(0xffffff, alpha, t->light));
             /* Filled from white to yellow, as the letters of the title are. */
             KdcCanvas low = *c;

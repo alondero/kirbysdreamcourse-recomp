@@ -60,6 +60,7 @@
 #include "practice.h"
 #include "replay.h"
 #include "stage_scene.h"
+#include "snes/snes.h"
 #include "replay_draw.h"
 #include "photo_mode.h"
 #include "share_host.h"
@@ -470,7 +471,8 @@ static int DrawHdFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
 {
     KdcPhotoDrawn(field, width, height, false);
     int drawn = KdcOrbitDrawHd(dst, pitch, field, width, height, alpha, scale);
-    if (!drawn && KdcStageShows() && !KdcHdPackAvailable()) drawn = KdcStageBackdrop(dst, pitch, field, width, height, scale);
+    /* The interface pack has a stage of its own for the dances, and nothing but the title for an introduction. */
+    if (!drawn && KdcStageShows() && (!KdcHdPackAvailable() || KdcIsCourseIntro(g_snes->ppu))) drawn = KdcStageBackdrop(dst, pitch, field, width, height, scale);
     if (!KdcPracticeVisible() && !KdcReplayOverlayVisible()) return drawn;
     /* The host supplies the already rendered HD PPU field when the orbit
      * compositor declines. Overlay without discarding its higher resolution. */

@@ -2,6 +2,7 @@
 
 Code: `src/decomp_award_ceremony.c` (the actors), `src/decomp_award_scene.c` (the stage that starts them).
 The dance steps are in bank `$83`, from `$83:DFFE`.
+With solid shapes on, [stage-actors.md](stage-actors.md) tells how they are drawn.
 
 ## Order of events
 
@@ -18,7 +19,7 @@ The dance steps are in bank `$83`, from `$83:DFFE`.
    two others (task `$96`), four more stars burst, and he stands in his place.
 6. After 60 frames the left dancer raises `AWARD_DANCE_STATE`; ten frames later the music starts. Each
    dancer runs the dance of the course, then its finale. The last step makes the state negative and the
-   scene ends. The loser pants at the back the whole time.
+   scene ends. The loser stays on his head at the back and kicks now and then.
 
 ## Clone numbers
 

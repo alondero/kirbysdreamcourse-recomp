@@ -55,6 +55,8 @@ void KdcCanvasImage(KdcCanvas *c, const KdcImage *image, float x, float y,
 /* y is the top of the line box; size is the em height. */
 float KdcCanvasTextWidth(const char *text, float size);
 void KdcCanvasText(KdcCanvas *c, float x, float y, float size, const char *text, uint32_t color);
+/* Letters that are `wider` pixels thicker on every side, for what lies around them. Up to an eighth of their size. */
+void KdcCanvasTextWider(KdcCanvas *c, float x, float y, float size, float wider, const char *text, uint32_t color);
 void KdcCanvasTextCentered(KdcCanvas *c, float x, float y, float size, const char *text,
                            uint32_t color);
 

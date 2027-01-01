@@ -342,6 +342,11 @@ float KdcCanvasTextWidth(const char *text, float size)
 
 void KdcCanvasText(KdcCanvas *c, float x, float y, float size, const char *text, uint32_t color)
 {
+    KdcCanvasTextWider(c, x, y, size, 0, text, color);
+}
+
+void KdcCanvasTextWider(KdcCanvas *c, float x, float y, float size, float wider, const char *text, uint32_t color)
+{
     float scale = size / kFontEm;
     /* The field changes by 127 over kFontSpread texels of `scale` units. */
     float distance = kFontSpread * scale / 127.0f;
@@ -368,7 +373,7 @@ void KdcCanvasText(KdcCanvas *c, float x, float y, float size, const char *text,
                     float a = field[y0 * w + x0], p = field[y0 * w + x1];
                     float q = field[y1 * w + x0], r = field[y1 * w + x1];
                     float value = (a + (p - a) * fx) * (1 - fy) + (q + (r - q) * fx) * fy;
-                    Blend(c, &row[px], color, Clamp01((value - 128) * distance + 0.5f));
+                    Blend(c, &row[px], color, Clamp01((value - 128) * distance + wider + 0.5f));
                 }
             }
         }

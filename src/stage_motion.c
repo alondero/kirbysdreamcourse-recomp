@@ -14,7 +14,7 @@
 #define BALL_UP 7.5f                        /* from the place of his task to the middle of a ball */
 #define GROUND_TILT 0.53f                   /* a pixel away on the floor is this high on the screen */
 enum { MOVES = 64, ORDINALS = 16, RIG = sizeof(KdcActorRig) / sizeof(float), FOE_RIGHT = 32, FAR = 24,
-       TYPE_LOGO = 0xc4, RIM_COLOR = 11 };
+       TYPE_LOGO = 0xc4, RIM_COLOR = 11, STUCK_RESTS = 9, LANDED_ON_HEAD = 9 };
 #define CUP_SIZE 12.4f                      /* native pixels, of its hole */
 
 typedef struct { float x, y, z, w; } Quat;
@@ -148,9 +148,9 @@ static Goal GoalOf(const Move *m, const KdcStagePose *pose)
         break;
     }
     case KDC_STAGE_LEANS: g.over = -0.34f; r->arm[0] = -0.1f; r->arm[1] = 0.9f; r->foot_tip[0] = r->foot_tip[1] = 0.25f; break;
-    case KDC_STAGE_DUCKS: g.stretch = -0.27f; r->arm[0] = r->arm[1] = -0.25f; g.over = 0.14f; break;
+    case KDC_STAGE_DUCKS: g.stretch = -0.24f; r->arm[0] = r->arm[1] = -0.25f; g.over = 0.14f; break;
     case KDC_STAGE_STRETCHES: g.stretch = 0.20f; r->arm[0] = r->arm[1] = 1; r->smile = 0.8f; r->foot_tip[0] = r->foot_tip[1] = -0.5f; break;
-    case KDC_STAGE_CROUCHES: g.stretch = -0.25f; g.over = 0.12f; r->arm[0] = r->arm[1] = -0.15f; r->arm_fore[0] = r->arm_fore[1] = -0.3f; break;
+    case KDC_STAGE_CROUCHES: g.stretch = -0.22f; g.over = 0.12f; r->arm[0] = r->arm[1] = -0.15f; r->arm_fore[0] = r->arm_fore[1] = -0.3f; break;
     case KDC_STAGE_ARMS_UP:
         r->arm[0] = 0.92f + 0.05f * Wave(t, 12); r->arm[1] = 0.92f - 0.05f * Wave(t, 12);
         r->smile = 1; g.stretch = 0.08f; g.eyes = KDC_EYES_JOY;
@@ -184,13 +184,15 @@ static Goal GoalOf(const Move *m, const KdcStagePose *pose)
     case KDC_STAGE_FLATTENED: g.form = KDC_FORM_FLAT; break;
     case KDC_STAGE_TUMBLES: g.over = -2 * PI / 3 * n; r->arm[0] = r->arm[1] = 0.8f; r->smile = 0.6f; break;
     case KDC_STAGE_RIDES: g.form = KDC_FORM_RIDER; break;
-    case KDC_STAGE_STUCK:
+    case KDC_STAGE_STUCK: {
+        const float kicks = pose->n == STUCK_RESTS ? 0.16f : 1;
         /* His head is in the ground, and his feet paddle. */
-        g.over = PI + 0.10f * Wave(t, 13); g.roll = 0.10f * Wave(t, 21);
+        g.over = PI - 0.30f + 0.10f * kicks * Wave(t, 13); g.roll = 0.10f * kicks * Wave(t, 21);
         r->arm[0] = -0.5f - 0.25f * Wave(t, 15); r->arm[1] = -0.5f + 0.25f * Wave(t, 15);
-        r->foot_fore[0] = 0.34f * Wave(t, 12); r->foot_fore[1] = -r->foot_fore[0];
-        r->foot_tip[0] = 0.5f * Wave(t, 12); r->foot_tip[1] = -r->foot_tip[0];
+        r->foot_fore[0] = 0.34f * kicks * Wave(t, 12); r->foot_fore[1] = -r->foot_fore[0];
+        r->foot_tip[0] = 0.5f * kicks * Wave(t, 12); r->foot_tip[1] = -r->foot_tip[0];
         break;
+    }
     case KDC_STAGE_PARASOL:
         r->arm[0] = r->arm[1] = 0.84f; r->arm_fore[0] = 0.15f; r->arm_fore[1] = 0.15f;
         g.roll = pose->n ? 0.20f * Wave((float)m->frames, 84) : 0;
@@ -241,6 +243,9 @@ static void StepKirby(const KdcStageShot *shot, const KdcStageActor *a, Move *m,
         pose.kind = a->from.layouts == 0xb341 || a->from.layout == KDC_STAGE_IN_SAUCER ? KDC_STAGE_UFO : thrown ? KDC_STAGE_STARES : KDC_STAGE_STANDS;
         pose.yaw = pose.kind == KDC_STAGE_STANDS ? 1.75f : 0;
     }
+    const KdcStageActor *shadow = ShadowOf(shot, a);
+    /* The loser of a match has come down on his head: the game keeps a picture of a somersault for that. */
+    if (pose.kind == KDC_STAGE_FLIPS && pose.n == 2 && shadow && m->frames && m->vy == 0 && shadow->from.y - a->from.y < LANDED_ON_HEAD) pose.kind = KDC_STAGE_STUCK, pose.n = STUCK_RESTS, pose.yaw = pose.yaw < 0 ? -2.36f : 2.36f;
     const KdcStagePoseKind before = m->pose;
     if (born || pose.kind != m->pose || pose.n != m->n) {
         if (pose.kind != m->pose) m->pose_frames = 0;
@@ -248,7 +253,6 @@ static void StepKirby(const KdcStageShot *shot, const KdcStageActor *a, Move *m,
     }
     m->pose = pose.kind;
     m->n = pose.n;
-    const KdcStageActor *shadow = ShadowOf(shot, a);
     const float ground_x = shadow ? shadow->from.x : a->from.x, ground_y = shadow ? shadow->from.y - 2 : a->from.y;
     const float height = shadow ? fmaxf(0, ground_y - a->from.y) : 0;
     const bool jump_cut = born || fabsf(m->vx) + fabsf(m->vy) > FAR;
@@ -284,12 +288,12 @@ static void StepKirby(const KdcStageShot *shot, const KdcStageActor *a, Move *m,
     /* His height: long in flight, flat where he lands, and then it swings out. */
     float length = g.stretch;
     if (!grounded) length += fminf(0.14f, 0.030f * fabsf(rise));
-    if (rose < -0.8f && grounded && m->pose_frames + m->frames) m->stretch_speed -= fminf(0.19f, 0.050f * -rose);
+    if (rose < -0.8f && grounded && m->pose_frames + m->frames) m->stretch_speed -= fminf(0.13f, 0.040f * -rose);
     if (before == KDC_STAGE_BALL && pose.kind != KDC_STAGE_BALL && !born) m->stretch_speed += 0.07f;
     if (before != pose.kind && pose.kind == KDC_STAGE_BALL && !born) m->stretch_speed -= 0.06f;
     m->stretch_speed += 0.30f * (length - m->stretch) - 0.36f * m->stretch_speed;
     m->stretch += m->stretch_speed;
-    m->stretch = fmaxf(-0.62f, fminf(0.34f, m->stretch));
+    m->stretch = fmaxf(-0.42f, fminf(0.30f, m->stretch));
     if (born) { m->stretch = g.stretch; m->stretch_speed = 0; }
 
     /* Steps, as long as the way he goes. */
@@ -362,6 +366,7 @@ static void StepKirby(const KdcStageShot *shot, const KdcStageActor *a, Move *m,
     const float legs = fminf(1, m->rig[0]), flat = fminf(0, m->stretch);
     const bool upright = g.form != KDC_FORM_PLAIN || !g.rolls;
     out->y -= BALL_UP + (upright ? 1.4f * legs : 0) + bob * RADIUS - RADIUS * 0.95f * (1 - expf(flat)) * (grounded ? 1 : 0.3f);
+    if (pose.kind == KDC_STAGE_STUCK && height < LANDED_ON_HEAD) out->y += height + 1;
     out->open = height;
 }
 

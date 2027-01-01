@@ -54,10 +54,12 @@ int main(int argc, char **argv)
     hooks[0](&cpu, 0x80f0ff);
     CHECK(redirect == 0x80f1db && Word(ram, 0x17ff) == (unsigned)multiplayer);
     hooks[1](&cpu, 0x80f1df);
-    CHECK(redirect == 0x80f256);
+    const int dance = !strncmp(argv[1], "dance", 5), intro = !strncmp(argv[1], "intro", 5);
+    CHECK(redirect == (dance ? 0x80f14au : intro ? 0x80f23fu : 0x80f256u));
     CHECK(Word(ram, 0x6a5a) == course && Word(ram, 0x6a5c) == course * 2);
     unsigned hole = !strncmp(argv[1], "map:", 4) ? 0 : map % 8;
     CHECK(Word(ram, 0x6a5e) == hole && Word(ram, 0x6a60) == hole * 2);
+    if (dance) return 0;            /* no hole follows */
     /* Model the game's B0A4 indices before the real loader's entry. */
     if (strncmp(argv[1], "map:", 4)) {
         ram[0xabb2] = (uint8_t)map;
