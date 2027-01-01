@@ -37,7 +37,7 @@ static const Row kQuick[] = {
     {ROW_ACTION, ACT_QUIT, NULL, NULL, "Quit game", "Closes the game. Progress in this course is lost."},
 };
 static const Row kVisuals[] = {
-    SETTING("preset", "preset", NULL, "Classic 1994 is the original presentation. Modern 2026 turns today's on."),
+    SETTING("preset", "preset", NULL, "Classic 1994 is the original presentation. Modern turns on today's."),
     SETTING("hud-style", NULL, NULL, NULL),
     SETTING("hud-style", "scale", NULL, NULL),
     SETTING("hud-style", "minimap", NULL, NULL),

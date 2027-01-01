@@ -159,7 +159,7 @@ static int Launcher(const char *rom, const char *hash)
     KdcConfigureLauncher(&info);
     /* A new installation is asked once, and no file appears before Play. */
     CHECK(info.welcome_choice_count == 3 && info.welcome_choose && info.welcome_title);
-    CHECK(info.welcome_choices[0].recommended && !strcmp(info.welcome_choices[0].title, "Modern 2026"));
+    CHECK(info.welcome_choices[0].recommended && !strcmp(info.welcome_choices[0].title, "Modern"));
     CHECK(!strcmp(info.welcome_choices[1].title, "Classic 1994"));
     CHECK(!strcmp(PresetShown(mods), "custom"));
     info.welcome_choose(info.welcome_ctx, 1);
@@ -171,7 +171,7 @@ static int Launcher(const char *rom, const char *hash)
     /* The page describes three presets and applies the chosen one. */
     RecompLauncherCModOption option;
     CHECK(mods->feature_option_get(mods->ctx, package, "preset", 0, &option) && option.choice_count == 3);
-    static const char *const labels[] = {"Classic 1994", "Modern 2026", "Custom"};
+    static const char *const labels[] = {"Classic 1994", "Modern", "Custom"};
     for (int i = 0; i < 3; ++i) {
         RecompLauncherCModChoice choice;
         CHECK(mods->feature_choice_get(mods->ctx, package, "preset", "preset", i, &choice));

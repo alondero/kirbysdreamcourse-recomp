@@ -237,7 +237,7 @@ static const struct Feature {
      "The main ROM controls gameplay and saves. Applies on the next launch."},
     {"preset", kPresetGroup, COMPOSITE, "Preset",
      "Set every option on this page at once. Classic 1994 is the original "
-     "presentation. Modern 2026 turns on widescreen, HD textures, smooth "
+     "presentation. Modern turns on widescreen, HD textures, smooth "
      "motion, the orbit camera, rumble and today's aiming controls. Changing "
      "any option afterwards makes the preset Custom. Both leave your files and "
      "saves alone and keep assists off."},
@@ -291,7 +291,7 @@ static const Choice kRetryKey[] = {{"backspace", "Backspace", KDC_RETRY_KEY_BACK
 static const Choice kRegions[] = {{"default", "Selected game ROM", KDC_ROM_UNKNOWN},
                                   {"usa", "USA", KDC_ROM_USA}, {"japan", "Japan", KDC_ROM_JAPAN}};
 static const Choice kPresets[] = {{"classic", "Classic 1994", KDC_PRESET_CLASSIC},
-                                  {"modern", "Modern 2026", KDC_PRESET_MODERN},
+                                  {"modern", "Modern", KDC_PRESET_MODERN},
                                   {"custom", "Custom", KDC_PRESET_CUSTOM}};
 #define CHOICES(list) list, sizeof(list) / sizeof(list[0])
 
@@ -1114,7 +1114,7 @@ void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
     /* A new player picks once how the game should start out. The answer is
      * staged like any other edit and saved on Play. */
     static const RecompLauncherCWelcomeChoice choices[] = {
-        {"Modern 2026",
+        {"Modern",
 #ifdef __ANDROID__
          "Widescreen with the HUD at the edges, HD textures, smooth motion at "
          "your display's rate, a camera you can turn, rumble, and aiming with "
@@ -1124,7 +1124,7 @@ void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
          "textures, smooth motion at your display's rate, a camera you can turn, "
          "rumble, and aiming with the stick or mouse. The rules are the original's.",
 #endif
-         "Choose Modern 2026", 1},
+         "Choose Modern", 1},
         {"Classic 1994",
          "The original picture, controls and pacing, exactly as the cartridge "
          "played them.",
@@ -1141,13 +1141,13 @@ void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
     }
     /* Somebody who played a version without the 3D look would never hear of it otherwise. */
     static const RecompLauncherCWelcomeChoice look[] = {
-        {"Modern 2026",
+        {"Modern",
          "Courses in 3D with solid shapes, sunlight, shadows and a sky all "
          "around, in widescreen with smooth motion and a camera you can turn. "
          "The rules, your saves, your assists and your own files stay as they are.",
          "Show me the new look", 1},
         {"As it is now",
-         "Nothing changes. You can choose Modern 2026 later under Mods, or in "
+         "Nothing changes. You can choose Modern later under Mods, or in "
          "the game's own menu on the Picture page.",
          "Keep my settings", 0},
     };

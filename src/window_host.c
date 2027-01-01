@@ -249,7 +249,7 @@ static void AnswerLook(bool modern)
     if (wide != was) SetWidescreen(wide);
     if (modern) Changed();
     const bool saved = Save();
-    if (!modern) KdcToast(KDC_TOAST_INFO, "The new look waits on the menu's Picture page: Preset, Modern 2026.");
+    if (!modern) KdcToast(KDC_TOAST_INFO, "The new look waits on the menu's Picture page: Preset, Modern.");
     else if (saved && g_config.output_method == kOutputMethod_OpenGL) SayApplied();
 }
 

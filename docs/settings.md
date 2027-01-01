@@ -11,7 +11,7 @@ The code is `src/kdc_config.c`; the options and their preset values are its tabl
 | Preset | What it is |
 | --- | --- |
 | Classic 1994 | The original picture, controls and pacing |
-| Modern 2026 | Widescreen with the HUD at the edges, the [modern HUD](modern-hud.md) with a map, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, effects from left to right, modern aiming, faster transitions, quick retry and automatic replays |
+| Modern | Widescreen with the HUD at the edges, the [modern HUD](modern-hud.md) with a map, HD textures, smooth motion at the display's rate, the orbit camera, the trajectory ribbon, course light with shadows, a sky all around, particles, ball trails, screen shake, rumble, effects from left to right, modern aiming, faster transitions, quick retry and automatic replays |
 | Custom | Anything else. Changing one option selects it |
 
 An installation without settings is asked once. So is one whose settings come from a version
