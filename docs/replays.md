@@ -54,7 +54,9 @@ finalizes cleanly.
 
 Playback controls: **A** / **Space** pause and resume, **X** / **.** steps
 one frame while paused, **L** / **[** and **R** / **]** step through
-0.25x/0.5x/1x/2x/3x, **B** / **Esc** exits playback.
+0.25x/0.5x/1x/2x/3x, **B** / **Esc** exits playback. At its end the picture stays:
+**A** watches it again and **B** goes back. Either way the game that the replay interrupted
+returns as it was; a replay never turns into play.
 
 Playing a replay never touches the player's battery save. Before the
 checkpoint loads, the live SRAM is written out, copied in memory and the

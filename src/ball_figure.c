@@ -172,12 +172,12 @@ static Vec Shade(const Scene *s, const Sample *at)
     float ink = 0, shine = 0;
     if (part->face && s->face && at->own.y > 0) {
         const float out = sqrtf(at->own.x * at->own.x + at->own.z * at->own.z), bend = out > 0.001f ? asinf(fminf(out, 1)) / out : 1;
-        const float near = Step(0, 0.25f, at->own.y);
+        const float front = Step(0, 0.25f, at->own.y);
         float drawn[4];
         Face(s->face, 0.5f + 0.5f * at->own.x * bend, 0.5f - 0.5f * at->own.z * bend, drawn);
-        ink = (part->asleep ? drawn[3] : drawn[0]) * near;
-        shine = part->asleep ? 0 : drawn[2] * near;
-        body = Mix(body, Mix(Rgb(part->colors[2]), Rgb(part->colors[1]), 0.35f), drawn[1] * near * 0.62f);
+        ink = (part->asleep ? drawn[3] : drawn[0]) * front;
+        shine = part->asleep ? 0 : drawn[2] * front;
+        body = Mix(body, Mix(Rgb(part->colors[2]), Rgb(part->colors[1]), 0.35f), drawn[1] * front * 0.62f);
     }
     Vec lit = Lift(body, light);
     const float half = fmaxf(1e-6f, Dot(n, Unit(Add(lamp, V(0, 0, 1)))));

@@ -54,6 +54,7 @@ void KdcReplayToggleGhost(void) { ++replay_ghost_toggles; }
 bool KdcReplaysPracticeGhostEnabled(void) { return false; }
 void KdcCpuSelect(unsigned d) { cpu_selected = d; ++cpu_selections; }
 void KdcCpuFrame(uint32_t *inputs) { (void)inputs; ++cpu_frames; }
+unsigned KdcCpuDifficulty(void) { return cpu_selected; }
 bool KdcCpuPlanning(void) { return planning; }
 const char *KdcCpuName(unsigned d) { return d == 1 ? "EASY" : d == 2 ? "MEDIUM" : d == 3 ? "HARD" : "HUMAN"; }
 bool RtlIsRollbackLoad(void) { return rollback_load; }
@@ -686,6 +687,15 @@ int main(void)
     cpu.A = 7; Observe(&cpu, 0x83b74e);
     ram[0x1e4a] = 5; Observe(&cpu, 0x83bbd8);
     cpu.A = 10; Observe(&cpu, 0x83b74e); CHECK(cpu_selected == 3);
+    /* A replay of another hole in the middle of it changes nothing of this session. */
+    {
+        const KdcPracticeView session = *KdcPracticeCurrentView();
+        KdcPracticeSetAside(true);
+        KdcPracticeReset();
+        KdcCpuSelect(0);
+        KdcPracticeSetAside(false);
+        CHECK(cpu_selected == 3 && !memcmp(&session, KdcPracticeCurrentView(), sizeof(session)));
+    }
     Observe(&cpu, 0x83b83e); Observe(&cpu, 0x80f266);
     memset(battery, 0x66, sizeof(battery));
     OpenPause(); Tap(SNES_PAD_DOWN); Tap(SNES_PAD_A);

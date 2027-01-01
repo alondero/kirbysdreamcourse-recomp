@@ -65,7 +65,7 @@ leaves the old file.
 | `mouse_wheel` | `loft`, `zoom` | What its wheel does |
 | `menu_on_escape` | `on`, `off` | `Esc` opens the [in-game menu](window-ui.md) |
 | `rumble` | `0`, `25`, `50`, `75`, `100` | [Rumble](haptics.md), percent |
-| `faster_transitions` | `off`, `on` | [Results between holes at up to 3x](faster-transitions.md) |
+| `faster_transitions` | `off`, `on` | [The score card after a hole at up to 2x](faster-transitions.md) |
 | `quick_retry`, `retry_key` | `off`, `on`; `backspace`, `r`, `f12`, `none` | [Start a hole again](casual-rules.md#quick-retry) |
 | `record_replays`, `practice_ghost` | `off`, `on` | [Replays](replays.md) |
 | `separate_volumes`, `music_volume`, `effects_volume` | `off`, `on`; `0` to `100` | [Volumes of music and effects](soundtracks.md), percent |

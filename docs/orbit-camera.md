@@ -34,6 +34,10 @@ projection. **Lean in at the cup** (`camera_follows_shot`) comes up to 1.4 times
 lower while a slow ball is within 2.5 cells of the open cup, and returns after the shot. Where a
 wall or a hill would then hide the ball, it rises instead until the ball is in sight.
 
+When a warp carries the ball away the view glides after it instead of cutting. A star brings Kirby to
+the tee, and at the end of a hole the view follows the star up by a little and stays with the course,
+however it was turned. While the game fades, this view fades too.
+
 The shared camera uses player one's configured gamepad seat, including in
 two-player games. Guest bindings take precedence over R3 and keypad shortcuts.
 Camera input is suspended while paused, unfocused, in the launcher or during

@@ -21,8 +21,9 @@ replays and netplay do not know of them.
 ## Characters
 
 `characters` changes how a ball plays, by who plays it: `player1_character` and `player2_character`.
-The computer opponent is player 2. Korby, Kurvy and Kippy are made-up names for ways to play; all of
-them look like Kirby.
+The computer opponent is player 2. Korby, Kurvy and Kippy are made-up names for ways to play. In the
+game's own pictures all of them look like Kirby. With [solid shapes](models.md) Korby wears a headband,
+Kurvy a curl and Kippy two springs.
 
 | | Shot | Side spin | Lift | Friction | Bounce, up | Bounce, along | Hits a ball |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -37,14 +38,16 @@ plans of the computer use the same factors.
 
 Progress goes to a save of its own, `saves/characters` (`saves/casual-characters` together with
 [casual mode](casual-rules.md)), which starts as a copy of the ordinary one. The characters change
-between the title and the first hole only. A [replay](replays.md) carries them. In netplay each player
+between the title and the first hole only. The demonstration and the lessons play recorded buttons, which
+only fit the original ball, so Kirby plays them whoever is chosen. A [replay](replays.md) carries them. In netplay each player
 brings a character of their own, and both games play that pair ([netplay](netplay.md#characters)).
 
 ### Choosing on the screen
 
 With `characters` on, a screen asks who plays as whom, once a mode is chosen and before its first
-hole. Left and right change the character, up and down the color. The bars come from the factors
-above. With two controllers both players choose at the same time, otherwise one after the other, and
+hole. Left and right change the character, up and down the color. The stars come from the factors
+above, and Kirby has three of five. The card looks like the original's score card, and the figures on it
+are the solid ones of the course, drawn by `src/ball_figure.c` without a graphics card. With two controllers both players choose at the same time, otherwise one after the other, and
 the player also chooses for the computer. A mouse or a finger works too.
 
 The choice is written to `player1_character` and `player2_character`, which are also what the screen

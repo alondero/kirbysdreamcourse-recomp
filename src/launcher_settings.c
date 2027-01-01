@@ -207,7 +207,7 @@ static const struct Feature {
      "Songs that a pack leaves out keep the original music."},
 #endif
     {"faster-transitions", kGameplayGroup, FIELD(faster_transitions), "Faster hole transitions",
-     "Run the results between holes at up to 3x speed, with the music at its own pitch. "
+     "Run the score card after a hole at up to twice the speed, with the music at its own pitch. "
      "Confirm scorecards yourself. Gameplay retains its original speed."},
     {"quick-retry", kGameplayGroup, FIELD(quick_retry), "Quick retry",
      "One player: start a hole again at once, with RETRY HOLE in the menu that Start "

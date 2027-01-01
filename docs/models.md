@@ -22,8 +22,12 @@ so [the players' colours](players.md) and the game's colour cycles show on the s
 
 - **Pose.** The picture in video memory is compared with those in the ROM: standing, rolling, in
   water, near the cup. While a stroke is prepared the game draws smaller and smaller balls itself;
-  a round picture without ink counts as a ball of its size. Every other picture is a
-  transformation. The shape then fades out within 8 frames and the game's own picture stays.
+  a round picture without ink counts as a ball of its size.
+- **Forms.** Every other picture is a form with a shape of its own in `src/ball_forms.c`: the ten
+  abilities, tired with little energy left, knocked flat, dizzy, tumbling after a lost life, in a
+  block of ice, and the rider of the star. The game's wind, parasol or saucer is then part of the
+  shape and its own picture is left out. Forms grow out of one another within a few frames.
+- **Characters.** Each wears something of its own: [players.md](players.md#characters).
 - **Rolling.** The ball turns by the distance it went, divided by its radius, about the axis
   across its way. It goes on turning in flight.
 - **Squash.** A sudden change of speed presses it flat along the blow, and a stroke from rest
@@ -55,7 +59,7 @@ the folder by name is used. `KDC_MODEL_PACK=folder` uses a pack whatever these t
 
 | Key | Thing |
 | --- | --- |
-| `ball:0`, `ball:1` | The ball of player one, of player two |
+| `ball:0`, `ball:1` | The ball of player one, of player two. The forms of the abilities stay as they are |
 | `foe:0` to `foe:23` | A foe by its [kind](course-foes.md). Which enemy has which number is not listed yet |
 | `task:0` to `task:127` | Any other [actor](course-actors.md) by its task type |
 | `star` | The star of a defeated foe |
@@ -79,6 +83,8 @@ Packs are untrusted files. `src/model_pack.c` checks every number before it uses
 | File | What it holds |
 | --- | --- |
 | `src/course_3d_props.c` | Motion of a ball, the shapes, the face |
+| `src/ball_forms.c` | What a ball looks like in every form, and what a character wears |
+| `src/ball_figure.c` | The same on a canvas, for the [character screen](players.md#choosing-on-the-screen) |
 | `src/course_props.c` | Which sprites and floors become shapes |
 | `src/model_pack.c` | Manifest and `.glb` files |
 | `src/game_models.c` | Which pack is in use |

@@ -14,8 +14,13 @@ part of the Modern preset. Classic leaves the picture of the game as it was.
 
 ## What it shows
 
-- **Cards.** Character and colour of the player, the ability (dimmed once it was used),
-  energy, and lives or stars. The pip that the shot being aimed costs is hollow. In a
+- **Cards.** The game's own portrait of Kirby, as large as it deserves: with an ability it
+  shows him in it, as the original status bar does, pale once it was used, and otherwise how
+  he feels. Below are his energy in tomatoes, and lives or stars. The tomato that the shot
+  being aimed costs is hollow, and an eaten one leaves its leaves. The portraits are decoded
+  from the player's cartridge while the game runs (`src/portrait_art.c`), enlarged and dyed in
+  the player's colour; nothing of them is in this repository. Without them the card has a
+  drawn face with the ability's sign. In a
   match the card on turn is lit and `+2` tells the stars won on this hole so far.
 - **Meter.** Where the ball is hit, with a yellow mark for the chosen point, and the
   power with a tick every quarter. The blue mark is the power of the player's last shot.
@@ -33,7 +38,8 @@ demonstration, the lessons, the last battle, the [practice picker](practice.md) 
 replay browser. `KdcNativePanelOf` compares the BG3 map in VRAM with the clean copy of
 the scenery that the game keeps: cells of the status bar and the star columns are what
 the HUD replaces, anything else of size is a window of the game (the pause menu, say),
-and then both HUDs trade places in that frame. It fades with the screen's brightness.
+and then both HUDs trade places in that frame. It fades with the screen's brightness, and leaves when the star
+flies off with the player, as the original's bar does.
 
 ## How the original is left out
 
