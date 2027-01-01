@@ -22,6 +22,7 @@ class DevStartTest(NativeTest):
                     ('map:0', 0, 0, 0), ('map:184', 184, 0, 0),
                     ('map:255', 255, 16, 1), ('intro:4', 24, 3, 0),
                     ('intro-2p:4', 152, 19, 1), ('dance:8', 56, 7, 0),
+                    ('intro-extra:8', 127 - 7, 15, 0), ('intro-2p-extra:4', 216, 27, 1),
                     ('dance-2p:2:3', 136, 17, 1)):
                 with self.subTest(target=target):
                     result = subprocess.run([str(exe), target, str(map_id), str(course), str(players)],
@@ -31,7 +32,7 @@ class DevStartTest(NativeTest):
                        'multi:5:1', 'multi-extra:5:1', 'map:-1', 'map:256',
                        'map:0x10', 'map:1junk', 'demo:0', 'demo:5',
                        'normal:1', 'normal:1:1:1', 'normal:1:', 'map:99999999999',
-                       'intro:0', 'intro:9', 'intro:1:1', 'intro-2p:5', 'dance:9', 'dance:1:1',
+                       'intro:0', 'intro:9', 'intro:1:1', 'intro-2p:5', 'intro-extra:9', 'intro-2p-extra:5', 'dance:9', 'dance:1:1',
                        'dance-2p:1', 'dance-2p:1:0', 'dance-2p:1:4', 'dance-2p:5:1']
             for target in invalid:
                 with self.subTest(invalid=target):

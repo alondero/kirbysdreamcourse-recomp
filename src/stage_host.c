@@ -71,6 +71,13 @@ bool KdcStageFrameBegin(Ppu *ppu, const uint8_t *ram)
     return true;
 }
 
+void KdcStageStateLoaded(void)
+{
+    KdcStageForget();
+    before.scene = now.scene = KDC_STAGE_NO_SCENE;
+    last_frame = -1;
+}
+
 bool KdcStageShows(void) { return now.scene != KDC_STAGE_NO_SCENE; }
 
 void KdcStageDraw(const KdcUi *ui)

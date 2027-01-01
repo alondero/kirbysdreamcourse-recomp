@@ -89,6 +89,25 @@ static void Motion(void)
     CHECK(fabsf(Kirby(&middle)->x - Kirby(&other)->x) < 0.01f);
 }
 
+/* The whirl of a cup that is left behind does not go over to one in another scene. */
+static void Cups(void)
+{
+    KdcStageFrame fresh, f;
+    KdcStageShot cup = Shot(KDC_STAGE_INTRO, KDC_STAGE_STANDS, 100, 0), rim;
+    cup.count = 1;
+    cup.actor[0].kind = KDC_STAGE_CUP;
+    rim = cup;
+    rim.actor[0].kind = KDC_STAGE_CUP_RIM;
+    KdcStageForget();
+    KdcStageStep(&rim, &fresh);
+    KdcStageForget();
+    for (int i = 0; i < 40; ++i) KdcStageStep(&cup, &f);
+    CHECK(f.item[0].turn > fresh.item[0].turn + 0.1f);
+    KdcStageForget();
+    KdcStageStep(&rim, &f);
+    CHECK(f.item[0].turn == fresh.item[0].turn && f.title_age == 1);
+}
+
 static unsigned Painted(KdcStageScene scene, int x, float light, int from_row, int to_row)
 {
     const KdcStageStyle style = {.character = {0, 0}};
@@ -120,6 +139,53 @@ static void Paint(void)
     CHECK(Painted(KDC_STAGE_INTRO, 232, 1, 90, 125) < Painted(KDC_STAGE_CEREMONY, 232, 1, 90, 125) * 3 / 4);
 }
 
+/* What stands still is not painted again, whatever its age; and twelve that move do not make one large area. */
+typedef struct { uint32_t color; } Patch;
+static void PaintPatch(KdcCanvas *c, KdcUiBox b, float unit, const void *context)
+{
+    (void)unit;
+    for (int y = (int)b.y; y < (int)(b.y + b.h); ++y)
+        for (int x = (int)b.x; x < (int)(b.x + b.w); ++x)
+            if (y >= c->clip_y0 && y < c->clip_y1 && x >= (int)c->clip_x0 && x < (int)c->clip_x1) c->pixels[y * c->stride + x] = ((const Patch *)context)->color;
+}
+
+static void Repaints(void)
+{
+    enum { PATCHES = 12, FRAMES = 60, SIDE = 40 };
+    static uint32_t model[WIDTH * HEIGHT];
+    const KdcUiBox all = {0, 0, WIDTH, HEIGHT};
+    const KdcStageStyle style = {.character = {0, 0}};
+    KdcStageFrame f;
+    KdcUi ui;
+    KdcUiPicture out;
+    KdcStageForget();
+    KdcStageShot s = Shot(KDC_STAGE_CEREMONY, KDC_STAGE_STANDS, 128, 0);
+    s.count = 1;                                        /* his shadow alone */
+    for (int i = 0; i < 30; ++i) {
+        KdcStageStep(&s, &f);
+        KdcUiBegin(&ui, WIDTH, HEIGHT, all, all, 1, 0);
+        KdcStagePaint(&ui, &f, &style);
+        KdcUiEnd(&out);
+    }
+    CHECK(!out.changed_count);
+    for (int t = 0; t < FRAMES; ++t) {
+        memset(model, 0, sizeof(model));
+        KdcUiBegin(&ui, WIDTH, HEIGHT, all, all, 1, 0);
+        for (int i = 0; i < PATCHES; ++i) {
+            /* Across each other's ways as well. */
+            const KdcUiBox b = {(float)((i * 211 + t * (3 + i)) % (WIDTH - SIDE)), (float)((i * 97 + t * (i % 5)) % (HEIGHT - SIDE)), SIDE, SIDE};
+            const Patch p = {0xff000000u | (uint32_t)(i + 1) * 0x1234};
+            KdcUiAdd(&ui, b, PaintPatch, &p, sizeof(p));
+            for (int y = (int)b.y; y < (int)b.y + SIDE; ++y) for (int x = (int)b.x; x < (int)b.x + SIDE; ++x) model[y * WIDTH + x] = p.color;
+        }
+        KdcUiEnd(&out);
+        CHECK(!memcmp(out.pixels, model, sizeof(model)));
+        long area = 0;
+        for (int i = 0; i < out.changed_count; ++i) area += (long)out.changed[i][2] * out.changed[i][3];
+        CHECK(out.changed_count <= 8 && (!t || area < (long)WIDTH * HEIGHT / 2));
+    }
+}
+
 static void Poses(const char *path)
 {
     static uint8_t rom[ROM_BYTES];
@@ -145,6 +211,8 @@ int main(int argc, char **argv)
     if (argc > 1) Poses(argv[1]);
     CHECK(KdcStagePoseOf(NULL, 0, NULL, 0, false).kind == KDC_STAGE_NONE);
     Motion();
+    Cups();
     Paint();
+    Repaints();
     return 0;
 }

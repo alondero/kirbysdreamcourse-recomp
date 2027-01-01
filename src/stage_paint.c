@@ -458,6 +458,14 @@ static void PaintWindow(KdcCanvas *c, const ItemContext *k)
 
 /* ---- Pictures ------------------------------------------------------------------------ */
 
+/* Where a picture goes: what it stands on stays on the floor when he gives. */
+static float PictureTop(const ItemContext *k, float *tall)
+{
+    const float low = k->y + (k->item.age - k->item.y) * k->unit;
+    *tall = expf(k->item.open);
+    return low + (k->y - low) * *tall;
+}
+
 static void PaintPicture(KdcCanvas *c, const ItemContext *k)
 {
     const KdcImage *image = KdcStagePictureImage(k->item.picture);
@@ -472,8 +480,9 @@ static void PaintPicture(KdcCanvas *c, const ItemContext *k)
         memset(shown.levels, 0, sizeof(shown.levels));
         shown.levels[0] = dimmed;
     }
-    const float tall = expf(k->item.open), low = k->y + (k->item.age - k->item.y) * k->unit;
-    KdcCanvasImage(c, &shown, k->x, low + (k->y - low) * tall, k->unit / 4, k->unit / 4 * tall, 1);
+    float tall;
+    const float y = PictureTop(k, &tall);
+    KdcCanvasImage(c, &shown, k->x, y, k->unit / 4, k->unit / 4 * tall, 1);
 }
 
 /* ---- All of it ------------------------------------------------------------------------ */
@@ -487,12 +496,8 @@ static void PaintItem(KdcCanvas *c, KdcUiBox box, float unit, const void *contex
     case KDC_STAGE_KIRBY: PaintKirby(c, k); break;
     case KDC_STAGE_SHADOW: {
         /* Darkest in the middle, and soft at its edge. */
-        enum { RINGS = 18 };
-        for (unsigned i = 0; i < RINGS; ++i) {
-            const float w = it->size * k->unit * (1.16f - 0.030f * (float)i);
-            const uint32_t color = Seen(0x120818, 1 - powf(1 - it->alpha, 1.0f / RINGS), 1);
-            KdcCanvasEllipse(c, k->x, k->y, w, w * 0.50f, 0, color, color);
-        }
+        const float w = it->size * k->unit * 1.16f;
+        KdcCanvasSoftEllipse(c, k->x, k->y, w, w * 0.50f, 0.54f, Seen(0x120818, it->alpha, 1));
         break;
     }
     case KDC_STAGE_STAR: Star(c, k->x, k->y, it->size * it->open * k->unit, it->turn, 0, it->light, it->shade, 0.06f, k->light); break;
@@ -527,7 +532,7 @@ static float Reach(const KdcStageItem *it)
 {
     switch ((KdcStageKind)it->kind) {
     case KDC_STAGE_KIRBY: return it->form == KDC_FORM_PLAIN ? 24 : 30;
-    case KDC_STAGE_SHADOW: return it->size * 1.5f + 2;
+    case KDC_STAGE_SHADOW: return it->size * 1.16f + 1;
     case KDC_STAGE_STAR: case KDC_STAGE_CHIP: case KDC_STAGE_GLINT: return it->size * 1.4f + 2;
     case KDC_STAGE_WARP: return 26;
     case KDC_STAGE_CUP: case KDC_STAGE_CUP_HOLE: return 30;
@@ -535,9 +540,40 @@ static float Reach(const KdcStageItem *it)
     case KDC_STAGE_WINDOW: return 50;
     case KDC_STAGE_DOT: return 5;
     case KDC_STAGE_SMOKE: case KDC_STAGE_FLAME: return 18;
-    case KDC_STAGE_PICTURE: return 100;
     default: return 36;
     }
+}
+
+static KdcUiBox BoxOf(const ItemContext *k)
+{
+    const KdcStageItem *it = &k->item;
+    const float reach = Reach(it) * k->unit, high = it->kind == KDC_STAGE_SHADOW ? reach * 0.55f : reach;
+    if (it->kind != KDC_STAGE_PICTURE) return (KdcUiBox){k->x - reach, k->y - high, 2 * reach, 2 * high};
+    const KdcImage *image = KdcStagePictureImage(it->picture);
+    if (!image) return (KdcUiBox){0, 0, 0, 0};
+    const float scale = k->unit / 4;
+    float tall;
+    const float y = PictureTop(k, &tall);
+    return (KdcUiBox){k->x - image->anchor_x * scale - 1, y - image->anchor_y * scale * tall - 1,
+                      (float)image->width * scale + 2, (float)image->height * scale * tall + 2};
+}
+
+/* Only what PaintItem looks at: what stands still is not painted again because its age goes on. */
+static KdcStageItem Needed(const KdcStageItem *it)
+{
+    KdcStageItem out;
+    memset(&out, 0, sizeof(out));
+    switch ((KdcStageKind)it->kind) {
+    case KDC_STAGE_PICTURE: out.picture = it->picture; out.y = it->y; out.age = it->age; out.open = it->open; break;
+    case KDC_STAGE_SHADOW: out.size = it->size; out.alpha = it->alpha; break;
+    case KDC_STAGE_STAR: case KDC_STAGE_CHIP: case KDC_STAGE_WARP: case KDC_STAGE_GLINT:
+        out.size = it->size; out.open = it->open; out.turn = it->turn; out.rock = it->rock;
+        out.light = it->light; out.shade = it->shade; out.vivid = it->vivid;
+        break;
+    default: return *it;
+    }
+    out.kind = it->kind;
+    return out;
 }
 
 typedef struct { char text[24]; float age, light, unit; } TitleContext;
@@ -592,7 +628,7 @@ void KdcStagePaint(const KdcUi *ui, const KdcStageFrame *frame, const KdcStageSt
         ItemContext k;
         _Static_assert(sizeof(k) <= KDC_UI_CONTEXT_MAX, "an actor fits in a widget");
         memset(&k, 0, sizeof(k));
-        k.item = *it;
+        k.item = Needed(it);
         k.x = p->x + (it->x + (float)style->extra) * across;
         k.y = p->y + it->y * down;
         k.unit = down;
@@ -604,8 +640,9 @@ void KdcStagePaint(const KdcUi *ui, const KdcStageFrame *frame, const KdcStageSt
         KdcUiBox seen = *p;
         /* An introduction plays within a frame, which cuts off who leaves it. */
         if (!it->free) seen = (KdcUiBox){p->x + (FRAME_LEFT + (float)style->extra) * across, p->y + FRAME_TOP * down, (FRAME_RIGHT - FRAME_LEFT) * across, (FRAME_BOTTOM - FRAME_TOP) * down};
-        const float reach = Reach(it) * down, x0 = fmaxf(seen.x, k.x - reach), x1 = fminf(seen.x + seen.w, k.x + reach);
-        const float y0 = fmaxf(seen.y, k.y - reach), y1 = fminf(seen.y + seen.h, k.y + reach);
+        const KdcUiBox own = BoxOf(&k);
+        const float x0 = fmaxf(seen.x, own.x), x1 = fminf(seen.x + seen.w, own.x + own.w);
+        const float y0 = fmaxf(seen.y, own.y), y1 = fminf(seen.y + seen.h, own.y + own.h);
         if (x1 > x0 && y1 > y0) KdcUiAdd(ui, (KdcUiBox){x0, y0, x1 - x0, y1 - y0}, PaintItem, &k, sizeof(k));
     }
 }

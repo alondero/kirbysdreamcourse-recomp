@@ -36,6 +36,8 @@ void KdcCanvasRect(KdcCanvas *c, float x, float y, float w, float h, float radiu
 /* Around its middle, turned clockwise by `angle` in radians. */
 void KdcCanvasEllipse(KdcCanvas *c, float x, float y, float rx, float ry, float angle,
                       uint32_t top, uint32_t bottom);
+/* A level ellipse that is `color` up to `inner` of its radius and from there fades out towards its edge. */
+void KdcCanvasSoftEllipse(KdcCanvas *c, float x, float y, float rx, float ry, float inner, uint32_t color);
 void KdcCanvasFrame(KdcCanvas *c, float x, float y, float w, float h, float radius,
                     float thickness, uint32_t color);
 void KdcCanvasShadow(KdcCanvas *c, float x, float y, float w, float h, float radius,

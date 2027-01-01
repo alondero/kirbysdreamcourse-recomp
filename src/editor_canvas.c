@@ -120,6 +120,29 @@ void KdcCanvasEllipse(KdcCanvas *c, float x, float y, float rx, float ry, float 
     }
 }
 
+void KdcCanvasSoftEllipse(KdcCanvas *c, float x, float y, float rx, float ry, float inner, uint32_t color)
+{
+    enum { STEPS = 64 };
+    if (rx <= 0 || ry <= 0 || inner >= 1) return;
+    /* As if many ellipses lay on each other, the next a little smaller. */
+    float cover[STEPS + 1];
+    const float clear = 1 - (float)(color >> 24) / 255;
+    for (int i = 0; i <= STEPS; ++i) cover[i] = 1 - powf(clear, (float)i / STEPS);
+    const Bounds b = Visible(c, x - rx, y - ry, x + rx, y + ry);
+    for (int py = b.y0; py < b.y1; ++py) {
+        const float v = ((float)py + 0.5f - y) / ry;
+        uint32_t *row = c->pixels + (size_t)py * c->stride;
+        for (int px = b.x0; px < b.x1; ++px) {
+            const float u = (((float)px + 0.5f) * c->aspect - x) / rx;
+            const float far = u * u + v * v;
+            if (far >= 1) continue;
+            const float at = Clamp01((1 - sqrtf(far)) / (1 - inner)) * STEPS;
+            const int step = at >= STEPS ? STEPS - 1 : (int)at;
+            Blend(c, &row[px], color | 0xff000000u, cover[step] + (cover[step + 1] - cover[step]) * (at - (float)step));
+        }
+    }
+}
+
 void KdcCanvasFrame(KdcCanvas *c, float x, float y, float w, float h, float radius,
                     float thickness, uint32_t color)
 {

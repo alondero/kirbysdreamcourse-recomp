@@ -3,6 +3,7 @@
 #include "stage_scene.h"
 
 #include "hd_image.h"
+#include "hd_scaler.h"
 #include "hd_textures.h"
 #include "host_parallel.h"
 

@@ -19,7 +19,7 @@ so subsequent developer changes remain independent of ordinary play.
 | `pack:ID:COURSE:HOLE` | Pack courses (1-based) | 1-8 | Built-in `1p-normal`/`1p-extra` or loaded IPS pack in 1P context (see [extra courses](extra-courses.md)) |
 | `pack-2p:ID:COURSE:HOLE` | Pack courses (1-based) | 1-8 | Same course-pack catalogs in 2P context (see [extra courses](extra-courses.md)) |
 | `demo:NUMBER` | Attract selections 1-4 | Human controlled | 0, 42, 44, 77 |
-| `intro:COURSE`, `intro-2p:COURSE` | 1-8, 1-4 | The [introduction](course-introduction.md), then hole 1 | |
+| `intro:COURSE`, `intro-2p:COURSE`; `intro-extra:COURSE`, `intro-2p-extra:COURSE` | 1-8, 1-4 | The [introduction](course-introduction.md), then hole 1 | |
 | `dance:COURSE` | 1-8 | The [dance](dances.md) as the dance menu starts it, then the title | |
 | `dance-2p:COURSE:LEAD` | 1-4 | LEAD 1 or 2: that player won; 3: a tie | |
 | `map:ID` | Valid course context with an independent map override | Starts at hole 1 | Any decimal slot 0-255 |

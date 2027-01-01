@@ -39,6 +39,9 @@ Kirby in a dance laughs with closed eyes where the original has its arms up.
 Foes, Whispy Woods, Kracko, King Dedede and the logo are the original sprites, enlarged as on a course. Foes whiten or turn golden
 before they become a star or the cup; so they do in the original.
 
+The trees of the stage stay in the native picture, because the colored curtain before a dance is a layer that comes down in front
+of them. The backdrop enlarges them together with the floor.
+
 In an introduction all but the logo is cut off at the frame of the picture, as in the original.
 
 With an [HD interface pack](hd-textures.md) the dances keep the stage of the pack. An introduction uses the backdrop and the title
@@ -46,9 +49,9 @@ described here either way.
 
 ## Trying it
 
-`--dev-hole intro:4`, `intro-2p:2`, `dance:7` and `dance-2p:1:2` start a scene directly: [dev-start.md](dev-start.md).
+`--dev-hole intro:4`, `intro-2p:2`, `intro-extra:3`, `dance:7` and `dance-2p:1:2` start a scene directly: [dev-start.md](dev-start.md).
 
 `tests/test_stage_actors.py` measures a landing, draws into a picture, looks for his pictures in the ROM, and compares work
-memory and save of seven scenes with solid shapes on and off. They must be equal, and so must the generated code and the interpreter in two of them.
+memory and save of nine scenes with solid shapes on and off, also with a new medal and after loading a state in the middle. They must be equal, and so must the generated code and the interpreter in two of them.
 
-Not finished or not known: the medal (task `$97`) and poses without an entry in `src/stage_pose.c` are shown as pictures.
+The medal (task `$97`) is a picture. Poses without an entry in `src/stage_pose.c` are shown as pictures too.

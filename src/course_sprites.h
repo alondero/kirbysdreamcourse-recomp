@@ -32,6 +32,9 @@ typedef struct KdcSpriteActor {
 } KdcSpriteActor;
 typedef struct KdcScenePiece { int16_t x, y; uint16_t attributes; bool large; } KdcScenePiece;
 typedef void (*KdcSceneSpriteVisitor)(const KdcSpriteActor *actor, unsigned index, const KdcScenePiece *piece, void *context);
+/* The task of the trees on the stage of the dances. A curtain of the background comes down in front of them,
+ * so they stay in the native picture when `all` others are hidden. */
+enum { KDC_ACTOR_STAGE_TREES = 0x90 };
 /* All sprites on the screen of a scene without a course, those in front first, hidden or not.
  * False if the list is not to be trusted. */
 bool KdcSceneSprites(KdcSceneSpriteVisitor visitor, void *context);

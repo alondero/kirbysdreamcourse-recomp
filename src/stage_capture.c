@@ -21,7 +21,7 @@ enum {
     LAYOUTS_FLASH = 0xf0fd, LAYOUTS_BURST = 0xf101, LAYOUTS_SPLIT = 0xf109,
     SPLIT_GLINTS = 33, CUP_RING_ANIMATION = 0, WINDOW_STAR_LAYOUT = 0xbac4, AIM_ARROW = 0x8f57,
 };
-enum { TYPE_TREES = 0x90, TYPE_MEDAL = 0x97, TYPE_WHISPY = 0xce, SECOND_KIRBY_TILE = 0x20, DARK = 40 };
+enum { TYPE_WHISPY = 0xce, DARK = 40, POSE_WORDS = 64 };
 
 static bool IsShadowLayout(unsigned layout)
 {
@@ -30,6 +30,7 @@ static bool IsShadowLayout(unsigned layout)
 
 KdcStageKind KdcStageKindOf(const KdcSpriteActor *a, KdcStagePoseKind pose)
 {
+    if (a->type == KDC_ACTOR_STAGE_TREES) return KDC_STAGE_NOTHING;
     if (IsShadowLayout(a->layout)) return KDC_STAGE_SHADOW;
     switch (a->layouts) {
     case LAYOUTS_PLAYER_BACK: return KDC_STAGE_KIRBY;
@@ -164,7 +165,9 @@ static void Finish(Gather *g)
     const unsigned attributes = g->pieces.piece[0].attributes;
     a->flip = attributes >> 14 & 1;
     a->level = attributes >> 12 & 3;
-    a->pose = KdcStagePoseOf(g->rom, g->rom_size, PpuRenderVram(g->ppu) + ((PPU_objTileAdr1(g->ppu) + g->first * 16) & 0x7fff), 64, a->flip);
+    uint16_t tiles[POSE_WORDS];
+    KdcStageTiles(g->ppu, g->first, tiles, POSE_WORDS);
+    a->pose = KdcStagePoseOf(g->rom, g->rom_size, tiles, POSE_WORDS, a->flip);
     /* Player 2 has the second of the two places for big pictures, or the second palette. */
     a->player = (attributes >> 9 & 7) == 1 || (g->first & 0x1e0) == 0x1e0;
     a->kind = KdcStageKindOf(&a->from, a->pose.kind);
@@ -174,7 +177,7 @@ static void Finish(Gather *g)
     if (a->kind == KDC_STAGE_PICTURE) {
         /* The shadows of Gordos, of Kracko and of King Dedede. */
         if (dark && a->box[2] - a->box[0] > 1.6f * (a->box[3] - a->box[1])) a->kind = KDC_STAGE_SHADOW;
-        else if (!(a->picture = KdcStagePictureOf(g->ppu, &g->pieces, a->from.x, a->from.y))) return;
+        else if (!(a->picture = KdcStagePictureOf(g->ppu, g->palette, &g->pieces, a->from.x, a->from.y))) return;
     }
     for (unsigned i = 0; i < shot->count; ++i)
         if (shot->actor[i].from.slot == a->from.slot) ++a->ordinal;

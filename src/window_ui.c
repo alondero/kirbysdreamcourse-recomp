@@ -128,8 +128,16 @@ static int Damage(Rect *list, int count, Rect r)
         i = 0;
     }
     if (count == DAMAGE_MAX) {
-        for (int i = 0; i < count; ++i) r = Join(r, list[i]);
-        count = 0;
+        /* No room for another: it goes with the one that grows least by it. */
+        int best = 0;
+        long least = 0;
+        for (int i = 0; i < count; ++i) {
+            const long grows = Area(Join(list[i], r)) - Area(list[i]);
+            if (!i || grows < least) { best = i; least = grows; }
+        }
+        r = Join(list[best], r);
+        list[best] = list[--count];
+        return Damage(list, count, r);          /* it may reach into others now */
     }
     list[count++] = r;
     return count;

@@ -33,6 +33,8 @@ static void Help(void)
          "  --dev-hole demo:NUMBER                Attract-mode holes 1-4 (playable)\n"
          "  --dev-hole intro:COURSE               Introduction of a course 1-8, then its first hole\n"
          "  --dev-hole intro-2p:COURSE            The same of a two-player course 1-4\n"
+         "  --dev-hole intro-extra:COURSE         The same of an extra course 1-8\n"
+         "  --dev-hole intro-2p-extra:COURSE      The same of an extra two-player course 1-4\n"
          "  --dev-hole dance:COURSE               Dance after a course 1-8, then the title\n"
          "  --dev-hole dance-2p:COURSE:LEAD       After a match on course 1-4; LEAD 1 or 2 won, 3 a tie\n"
          "  --dev-hole map:ID                     Raw ROM map slot 0-255\n"
@@ -77,15 +79,18 @@ static int ParseTarget(const char *text, DevStart *out)
         result.hole = result.map % 8;
         result.extra = result.course >= 8;
     } else if ((length == 5 && (!strncmp(text, "intro", length) || !strncmp(text, "dance", length))) ||
-               (length == 8 && (!strncmp(text, "intro-2p", length) || !strncmp(text, "dance-2p", length)))) {
+               (length == 8 && (!strncmp(text, "intro-2p", length) || !strncmp(text, "dance-2p", length))) ||
+               (length == 11 && !strncmp(text, "intro-extra", length)) ||
+               (length == 14 && !strncmp(text, "intro-2p-extra", length))) {
         unsigned course, lead = 1;
         result.scene = text[0] == 'i' ? START_INTRO : START_DANCE;
-        result.multiplayer = length == 8;
+        result.multiplayer = length == 8 || length == 14;
+        result.extra = length >= 11;
         if (!Number(&numbers, &course) || course < 1 || course > (result.multiplayer ? 4u : 8u)) return 0;
         if (result.scene == START_DANCE && result.multiplayer && (*numbers++ != ':' || !Number(&numbers, &lead))) return 0;
         if (*numbers || lead < 1 || lead > 3) return 0;
         result.lead = lead - 1;
-        result.course = course - 1 + (result.multiplayer ? 16 : 0);
+        result.course = course - 1 + (result.multiplayer ? 16 : 0) + (result.extra ? 8 : 0);
         result.map = result.course * 8;
     } else if ((length == 4 && !strncmp(text, "pack", length)) ||
                (length == 7 && !strncmp(text, "pack-2p", length))) {

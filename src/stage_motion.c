@@ -6,6 +6,7 @@
 #include "stage_scene.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,6 +17,8 @@
 enum { MOVES = 64, ORDINALS = 16, RIG = sizeof(KdcActorRig) / sizeof(float), FOE_RIGHT = 32, FAR = 24,
        TYPE_LOGO = 0xc4, RIM_COLOR = 11, STUCK_RESTS = 9, LANDED_ON_HEAD = 9 };
 #define CUP_SIZE 12.4f                      /* native pixels, of its hole */
+
+_Static_assert(offsetof(KdcActorRig, worn) == (RIG - 1) * sizeof(float), "a rig is nothing but numbers that move alike");
 
 typedef struct { float x, y, z, w; } Quat;
 
@@ -44,11 +47,13 @@ static Move moves[MOVES][ORDINALS];
 static uint32_t last_id;
 static unsigned title_frames;
 static KdcStageScene last_scene;
+static float cup_spin, cup_rate;            /* of the one that turned last */
 
 void KdcStageForget(void)
 {
     memset(moves, 0, sizeof(moves));
     title_frames = 0;
+    cup_spin = cup_rate = 0;
     last_scene = KDC_STAGE_NO_SCENE;
 }
 
@@ -414,7 +419,6 @@ static bool IsRimOf(const KdcStageActor *rim, const KdcStageActor *cup)
     return rim->kind == KDC_STAGE_CUP_RIM && abs(rim->from.x - cup->from.x) < 4 && abs(rim->from.y - cup->from.y) < 8;
 }
 
-static float cup_spin, cup_rate;            /* of the one that turned last */
 static void StepCup(Move *m, KdcStageItem *out)
 {
     /* Somebody has holed out: it gives him a whirl. */

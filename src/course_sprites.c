@@ -130,7 +130,8 @@ static const uint16_t kActorWords[4] = {TASK_WORD_A, TASK_WORD_B, TASK_DRIFT_X, 
 
 static bool Hidden(const Piece *piece)
 {
-    return hide_all || (hide_hud && piece->anchor.hud) || (hide_ride && piece->anchor.ride);
+    if (hide_all) return piece->actor >= displayed.actor_count || displayed.actors[piece->actor].type != KDC_ACTOR_STAGE_TREES;
+    return (hide_hud && piece->anchor.hud) || (hide_ride && piece->anchor.ride);
 }
 
 static uint64_t TaskMotion(unsigned slot)

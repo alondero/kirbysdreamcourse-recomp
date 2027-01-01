@@ -14,8 +14,10 @@ typedef struct KdcStagePieces {
 } KdcStagePieces;
 
 /* A number for what these sprites show, or 0 without any pixels. x, y: the place on the screen that
- * becomes the anchor of the picture. It stays valid for at least the next two frames. */
-uint32_t KdcStagePictureOf(const struct Ppu *ppu, const KdcStagePieces *pieces, int x, int y);
+ * becomes the anchor of the picture. palette: as KdcCosmeticsPalette. It stays valid for at least the next two frames. */
+uint32_t KdcStagePictureOf(const struct Ppu *ppu, const uint16_t palette[256], const KdcStagePieces *pieces, int x, int y);
+/* Words of video memory from a character of the sprites on, 0 to 0x1ff. */
+void KdcStageTiles(const struct Ppu *ppu, unsigned tile, uint16_t *out, unsigned words);
 /* KdcImage of four texels to a native pixel, or NULL if it is gone. */
 const KdcImage *KdcStagePictureImage(uint32_t picture);
 /* Once a frame, before any is asked for. */

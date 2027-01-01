@@ -318,6 +318,7 @@ static void UsaStateLoaded(void)
         KdcShotPreviewReset();
         KdcAudioTempoReset();
         KdcGameAudioLoaded();
+        KdcStageStateLoaded();
     }
     /* A quick retry goes back within the same session, whose hole transitions stay fast:
      * KdcTransitionsReset would end that. None runs on a hole that can be retried. */

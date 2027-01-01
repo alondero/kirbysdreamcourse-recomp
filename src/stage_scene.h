@@ -123,6 +123,8 @@ void KdcStagePaint(const KdcUi *ui, const KdcStageFrame *frame, const KdcStageSt
 bool KdcStageWanted(const struct Ppu *ppu);
 /* Before a frame is drawn. True: its sprites are to be left out. */
 bool KdcStageFrameBegin(struct Ppu *ppu, const uint8_t *ram);
+/* Another state took the place of the running game. */
+void KdcStageStateLoaded(void);
 void KdcStageDraw(const KdcUi *ui);
 bool KdcStageShows(void);
 /* Its floor and what lies behind it, `scale` times as large. False if it cannot. */

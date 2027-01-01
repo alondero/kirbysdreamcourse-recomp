@@ -31,6 +31,13 @@ static unsigned TileAt(const Ppu *ppu, unsigned attributes, int column, int row)
     return (base + tile * 16) & 0x7fff;
 }
 
+void KdcStageTiles(const Ppu *ppu, unsigned tile, uint16_t *out, unsigned words)
+{
+    const uint16_t *vram = PpuRenderVram(ppu);
+    const unsigned at = TileAt(ppu, tile, 0, 0);
+    for (unsigned i = 0; i < words; ++i) out[i] = vram[(at + i) & 0x7fff];
+}
+
 static uint32_t Opaque(uint16_t c)
 {
     const unsigned r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
@@ -71,7 +78,7 @@ static bool FromPack(const Ppu *ppu, unsigned address, const uint16_t *colors, u
     return true;
 }
 
-uint32_t KdcStagePictureOf(const Ppu *ppu, const KdcStagePieces *pieces, int ax, int ay)
+uint32_t KdcStagePictureOf(const Ppu *ppu, const uint16_t palette[256], const KdcStagePieces *pieces, int ax, int ay)
 {
     const uint8_t *sizes = kSizes[PPU_objSize(ppu)];
     const uint16_t *vram = PpuRenderVram(ppu);
@@ -94,7 +101,7 @@ uint32_t KdcStagePictureOf(const Ppu *ppu, const KdcStagePieces *pieces, int ax,
             }
         for (unsigned k = 0; k < 16; k += 2) {
             const unsigned row = 0x80 + 16 * (p->attributes >> 9 & 7);
-            key = Mixed(key, ppu->cgram[row + k] | (uint32_t)ppu->cgram[row + k + 1] << 16);
+            key = Mixed(key, palette[row + k] | (uint32_t)palette[row + k + 1] << 16);
         }
     }
     const int width = x1 - x0 + 2 * MARGIN, height = y1 - y0 + 2 * MARGIN;
@@ -105,12 +112,13 @@ uint32_t KdcStagePictureOf(const Ppu *ppu, const KdcStagePieces *pieces, int ax,
         if (kept[i].key == key) { kept[i].used = frame; return key; }
         if (kept[i].used < slot->used) slot = &kept[i];
     }
-    if (slot->used + 2 >= frame) return 0;
+    /* The last two frames may still show it. An empty one can be taken at any time. */
+    if (slot->key && slot->used + 2 >= frame) return 0;
     static uint8_t indices[WIDEST * WIDEST], large[WIDEST * WIDEST * SCALE * SCALE];
     float luma[COLORS] = {-1};
     memset(indices, 0, (size_t)width * (size_t)height);
     /* Sprite palettes only: sixteen colors of each, the first transparent. */
-    for (unsigned i = 1; i < 128; ++i) luma[i] = KdcXbrLuma555(ppu->cgram[0x80 + i]);
+    for (unsigned i = 1; i < 128; ++i) luma[i] = KdcXbrLuma555(palette[0x80 + i]);
     for (unsigned i = pieces->count; i--;) {
         const KdcScenePiece *p = &pieces->piece[i];
         const int size = sizes[p->large];
@@ -127,7 +135,7 @@ uint32_t KdcStagePictureOf(const Ppu *ppu, const KdcStagePieces *pieces, int ax,
     const int wide = width * SCALE, high = height * SCALE;
     uint32_t *pixels = malloc((size_t)wide * (size_t)high * sizeof(*pixels));
     if (!pixels) return 0;
-    for (int i = 0; i < wide * high; ++i) pixels[i] = large[i] ? Opaque(ppu->cgram[0x80 + large[i]]) : 0;
+    for (int i = 0; i < wide * high; ++i) pixels[i] = large[i] ? Opaque(palette[0x80 + large[i]]) : 0;
     if (revision) {
         /* All of it from the pack, or none: characters of both kinds do not join. */
         uint32_t *drawn = calloc((size_t)wide * (size_t)high, sizeof(*drawn));
@@ -143,7 +151,7 @@ uint32_t KdcStagePictureOf(const Ppu *ppu, const KdcStagePieces *pieces, int ax,
                     const unsigned at = TileAt(ppu, p->attributes, column, row);
                     bool empty = true;
                     for (unsigned k = 0; k < 16 && empty; ++k) empty = !vram[(at + k) & 0x7fff];
-                    all = empty || FromPack(ppu, at, &ppu->cgram[0x80 + 16 * (p->attributes >> 9 & 7)], drawn + to_y * wide + to_x, wide, flip_x, flip_y);
+                    all = empty || FromPack(ppu, at, &palette[0x80 + 16 * (p->attributes >> 9 & 7)], drawn + to_y * wide + to_x, wide, flip_x, flip_y);
                 }
         }
         if (all) { free(pixels); pixels = drawn; } else free(drawn);
