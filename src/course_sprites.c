@@ -1,4 +1,5 @@
 #include "course_sprites.h"
+#include "ball_place.h"
 #include "course_view.h"
 #include "cpu_state.h"
 #include "decomp_scene_memory.h"
@@ -41,11 +42,15 @@ enum {
 
 /* Types of tasks, kinds of objects and layout tables. */
 enum {
-    TASK_SHOT_NUMBER = 0x12, TASK_FOE = 0x49, TASK_CUP_RIM = 0x4a, TASK_GORDO = 0x4c,
+    TASK_SHOT_PANEL = 0x10, TASK_SHOT_NUMBER = 0x12, TASK_POWER_GLOW = 0x18, TASK_FOE = 0x49, TASK_CUP_RIM = 0x4a, TASK_GORDO = 0x4c,
     TASK_GORDO_BOBS = 0x4d, TASK_KRACKO = 0x51, TASK_LIGHTNING = 0x54, TASK_SPARK_UP = 0x55,
     TASK_SPARK_DOWN_RIGHT = 0x5b, TASK_REWARD_MARK = 0x5d, TASK_GOAL_STAR = 0x61,
     TASK_GOAL_STAR_TWIN = 0x62, TASK_TEE_MARKER = 0x6c, TASK_SCORE_NUMBER = 0x8c,
-    TASK_SCORE_FLASH = 0x8d, TASK_LAST_BREATH = 0xbe,
+    TASK_SCORE_FLASH = 0x8d, TASK_STAR_SPARK = 0x84, TASK_CARD_STAR = 0x88, TASK_CARD_STAR_FIGURE = 0x89,
+    SCENE_SCORE_CARD = 1,            /* of CUP_SCENE_KIND */
+    TASK_LAST_BREATH = 0xbe,
+    TASK_RIDE_AWAY = 0x80, TASK_RIDE_FLAME = 0x86, TASK_RIDE_GLITTER = 0xbf,
+    TASK_READY_FIGURE = 0x68, TASK_READY_SIGN = 0x6b,
     TASK_BALL_STANCE = 0x1a,         /* draws the ball while the player aims */
     KIND_CUP = 8, KIND_GORDO = 0x80, KIND_GORDO_BOBS_LATE = 0x94, KIND_KRACKO = 0xac,
     LAYOUTS_GOAL_STAR = 0xc885, LAYOUTS_GOAL_STAR_TWIN = 0xc895, LAYOUTS_KRACKO = 0xccd3,
@@ -55,7 +60,7 @@ enum {
 /* Abilities and poses of the ball, as in decomp_shot_state.h. */
 enum {
     PARASOL = 2, FIREBALL = 3, WHEEL = 6, HI_JUMP = 8,
-    POSE_GETTING_UP = 0x06, POSE_ACTIVATING = 0x08, POSE_FIREBALL = 0x15,
+    POSE_ROLLS_UP = 0x06, POSE_UNROLLS = 0x07, POSE_ACTIVATING = 0x08, POSE_FIREBALL = 0x15,
     POSE_HI_JUMP = 0x18, POSE_HI_JUMP_FALLS = 0x19, POSE_WHEEL = 0x1a, POSE_WHEEL_AIR = 0x1b,
     POSE_UFO = 0x25,
 };
@@ -68,6 +73,8 @@ typedef struct OrbitAnchor {
     int16_t origin_x, origin_y;
     uint32_t source_pc;
     bool world, unresolved, ground;
+    bool hud;                       /* shot panel, number of the shot, portraits */
+    bool ride;                      /* a star of the score card, its rider and its sparks */
     uint64_t motion_id;
 } OrbitAnchor;
 typedef struct Piece {
@@ -89,6 +96,7 @@ typedef struct DrawList {
 
 extern Snes *g_snes;
 static DrawList building, displayed;
+static bool begun;                  /* the queue was reset, and nothing has been made of the new one */
 typedef struct Request {
     int16_t world_x, world_y;
     int16_t camera_x, camera_y;
@@ -106,7 +114,7 @@ static unsigned left_pixels, right_pixels;
 static unsigned recovered_left, recovered_right;
 static FILE *diagnostic;
 static FILE *orbit_diagnostic;
-static bool reported_invalid;
+static bool reported_invalid, hide_hud, hide_ride;
 static OrbitAnchor projections[1024], task_anchors[64], pending_anchor;
 static unsigned projection_count, projection_next;
 static uint16_t anchor_map;
@@ -114,6 +122,11 @@ static bool pending_anchor_valid;
 static int16_t pending_x, pending_y;
 static uint32_t source_pc;
 static uint32_t task_generation[64];
+
+static bool Hidden(const Piece *piece)
+{
+    return (hide_hud && piece->anchor.hud) || (hide_ride && piece->anchor.ride);
+}
 
 static uint64_t TaskMotion(unsigned slot)
 {
@@ -277,9 +290,9 @@ static OrbitAnchor ResolveAnchor(const CpuState *cpu, int x, int y)
         int bx = (int16_t)KdcReadWord(ram, BALL_SPRITE_X + player);
         int by = (int16_t)KdcReadWord(ram, BALL_SPRITE_Y + player);
         if (x == bx && y == by) {
-            result.x = Fixed(ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
-            result.y = Fixed(ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
-            result.z = Elevation(Fixed(ram, PLAYER_Z_FRACTION + player, PLAYER_Z_LEVEL + player));
+            double at[3];
+            KdcBallPlace(ram, player, at);
+            result.x = at[0]; result.y = at[1]; result.z = at[2];
             result.world = true; result.unresolved = false;
             result.motion_id = 0x100u + player;
             return result;
@@ -420,21 +433,10 @@ static OrbitAnchor SpecialEnemyAnchor(const CpuState *cpu, unsigned slot, int x,
     return anchor;
 }
 
-static OrbitAnchor CupStarAnchor(const CpuState *cpu, unsigned slot)
+/* The cell of the cup, which the registry entry LAST_FOE_OBJECT has once $82:8B7A marked it. */
+static OrbitAnchor CupAnchor(const CpuState *cpu, unsigned slot)
 {
     OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
-    if (slot >= 128 || (slot & 1) || (AbsoluteWord(cpu, LAYOUT_BANK) & 0xff) != 0x89) return anchor;
-    unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
-    unsigned table = AbsoluteWord(cpu, TASK_LAYOUTS + slot);
-    if ((type != TASK_GOAL_STAR && type != TASK_GOAL_STAR_TWIN) ||
-        AbsoluteWord(cpu, TASK_DRAW_PC + slot) != NEAR(TaskMotionDrawWorld) ||
-        (AbsoluteWord(cpu, TASK_DRAW_BANK + slot) & 0x7f) != 0 ||
-        (table != LAYOUTS_GOAL_STAR && table != LAYOUTS_GOAL_STAR_TWIN)) return anchor;
-    /* $84:D74E places the goal star from the corner origin of the cup task LAST_FOE_TASK
-     * and animates it in screen pixels; $84:D91B adds a short-lived twin.
-     * $82:8B05 pairs that task with registry entry LAST_FOE_OBJECT, which $82:8B7A
-     * marks as the cup. Keep the rise and bob as art displacement above
-     * the cell center. */
     unsigned cup = AbsoluteWord(cpu, LAST_FOE_TASK), i = AbsoluteWord(cpu, LAST_FOE_OBJECT);
     if (cup >= 128 || (cup & 1) || i >= 64 || (i & 1) ||
         AbsoluteWord(cpu, OBJECT_KIND + i) != KIND_CUP ||
@@ -453,17 +455,54 @@ static OrbitAnchor CupStarAnchor(const CpuState *cpu, unsigned slot)
     return anchor;
 }
 
+static OrbitAnchor CupStarAnchor(const CpuState *cpu, unsigned slot)
+{
+    OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
+    if (slot >= 128 || (slot & 1) || (AbsoluteWord(cpu, LAYOUT_BANK) & 0xff) != 0x89) return anchor;
+    unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
+    /* The star that carries the player off, with figure, sparks and flames, starts at the cup and
+     * flies in screen pixels: $84:A7D2. On the score card and the award stage it has no cup. */
+    if ((type >= TASK_RIDE_AWAY && type <= TASK_RIDE_FLAME) || type == TASK_RIDE_GLITTER) {
+        const unsigned scene = AbsoluteWord(cpu, CUP_SCENE_KIND);
+        return scene == 0 || scene == 2 ? CupAnchor(cpu, slot) : anchor;
+    }
+    unsigned table = AbsoluteWord(cpu, TASK_LAYOUTS + slot);
+    if ((type != TASK_GOAL_STAR && type != TASK_GOAL_STAR_TWIN) ||
+        AbsoluteWord(cpu, TASK_DRAW_PC + slot) != NEAR(TaskMotionDrawWorld) ||
+        (AbsoluteWord(cpu, TASK_DRAW_BANK + slot) & 0x7f) != 0 ||
+        (table != LAYOUTS_GOAL_STAR && table != LAYOUTS_GOAL_STAR_TWIN)) return anchor;
+    /* $84:D74E places the goal star from the corner origin of the cup task and animates it in
+     * screen pixels; $84:D91B adds a short-lived twin. Keep the rise and bob as art displacement
+     * above the cell center. */
+    return CupAnchor(cpu, slot);
+}
+
 static OrbitAnchor BallAnchor(const CpuState *cpu, unsigned player)
 {
     OrbitAnchor anchor = {.source_pc = source_pc, .unresolved = true};
     if (player > 2 || (player & 1)) return anchor;
-    anchor.x = Fixed(cpu->ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
-    anchor.y = Fixed(cpu->ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
-    anchor.z = Elevation(Fixed(cpu->ram, PLAYER_Z_FRACTION + player, PLAYER_Z_LEVEL + player));
+    double at[3];
+    KdcBallPlace(cpu->ram, player, at);
+    anchor.x = at[0]; anchor.y = at[1]; anchor.z = at[2];
     anchor.origin_x = (int16_t)AbsoluteWord(cpu, BALL_SPRITE_X + player);
     anchor.origin_y = (int16_t)AbsoluteWord(cpu, BALL_SPRITE_Y + player);
     anchor.world = true; anchor.unresolved = false;
     anchor.motion_id = 0x100u + player;
+    return anchor;
+}
+
+/* The player rides in on a star, $84:B6DB, in screen pixels with the camera at rest over the
+ * tee: figure, star, sparks and sign have their places around the ball that waits there. */
+static OrbitAnchor ArrivalAnchor(const CpuState *cpu, unsigned slot)
+{
+    OrbitAnchor anchor = {.source_pc = source_pc};
+    const unsigned type = AbsoluteWord(cpu, TASK_TYPE + slot);
+    if (type < TASK_READY_FIGURE || type > TASK_READY_SIGN) return anchor;
+    anchor = BallAnchor(cpu, AbsoluteWord(cpu, TURN_PLAYER));
+    if (!anchor.world) return anchor;
+    anchor.origin_x = (int16_t)(32 * (anchor.x + anchor.y) + (int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_X));
+    anchor.origin_y = (int16_t)((int16_t)AbsoluteWord(cpu, COURSE_ORIGIN_Y) - 16 * (anchor.y - anchor.x + anchor.z));
+    anchor.motion_id = TaskMotion(slot);
     return anchor;
 }
 
@@ -601,7 +640,7 @@ static KdcSpriteView PlayerView(const CpuState *cpu, unsigned player, bool attac
     switch (AbsoluteWord(cpu, PLAYER_POSE + player)) {
     case POSE_FIREBALL: view.family = KDC_SPRITE_VIEW_FIREBALL; break;
     case POSE_WHEEL: case POSE_WHEEL_AIR: view.family = KDC_SPRITE_VIEW_WHEEL; break;
-    case POSE_GETTING_UP: case 0x07: case POSE_HI_JUMP: case POSE_HI_JUMP_FALLS:
+    case POSE_ROLLS_UP: case POSE_UNROLLS: case POSE_HI_JUMP: case POSE_HI_JUMP_FALLS:
         view.family = KDC_SPRITE_VIEW_HIJUMP; break;
     case POSE_UFO: view.family = KDC_SPRITE_VIEW_UFO; break;
     case POSE_ACTIVATING:
@@ -703,11 +742,22 @@ static void Capture(const CpuState *cpu, unsigned bank, uint16_t layout,
          * ball's screen position (the stock creation path is single-player).
          * Its bob/rise remains a billboard. */
         request->anchor = BallAnchor(cpu, AbsoluteWord(cpu, TURN_PLAYER));
+        request->anchor.hud = true;
     } else if (ShotHudCaller(source_pc) || ScorecardTask(cpu, task) ||
                (task < 128 && !(task & 1) &&
                 AbsoluteWord(cpu, TASK_DRAW_PC + task) == NEAR(StatusBarDraw) &&
                 (AbsoluteWord(cpu, TASK_DRAW_BANK + task) & 0x7f) == 4)) {
         request->anchor.world = request->anchor.unresolved = false;
+        request->anchor.hud = !ScorecardTask(cpu, task);
+    }
+    /* The picture of the ball in the shot panel is an actor of the panel's own task. */
+    if (task < 128 && !(task & 1) && task == AbsoluteWord(cpu, SPIN_TASK) &&
+        AbsoluteWord(cpu, TASK_TYPE + task) == TASK_SHOT_PANEL) request->anchor.hud = true;
+    if (task < 128 && !(task & 1) && task == AbsoluteWord(cpu, METER_TASK) &&
+        AbsoluteWord(cpu, TASK_TYPE + task) == TASK_POWER_GLOW) request->anchor.hud = true;
+    if (task < 128 && !(task & 1) && AbsoluteWord(cpu, CUP_SCENE_KIND) == SCENE_SCORE_CARD) {
+        const unsigned type = AbsoluteWord(cpu, TASK_TYPE + task);
+        request->anchor.ride = type == TASK_CARD_STAR || type == TASK_CARD_STAR_FIGURE || type == TASK_STAR_SPARK;
     }
     /* $81:A0B6 queues the held object from the player's screen-space
      * attachment registers. Its displaced origin is not a projection-cache
@@ -782,6 +832,7 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
     if (address == NEAR(KdcSpriteQueueReset)) {
         building.count = 0;
         building.invalid = false;
+        begun = true;
         request_count = 0;
         pending_anchor_valid = false;
         return;
@@ -793,6 +844,7 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
         return;
     }
     if (address == NEAR(KdcSpriteQueueConsumeBuckets)) {
+        begun = false;
         for (unsigned i = 0; i < request_count; ++i)
             if (!requests[i].direct) Expand(cpu, &requests[i]);
         /* Each request needs only one presentation copy, even if the game
@@ -802,7 +854,9 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
     }
     if (address == NEAR(KdcHleOamUploadStart)) {
         /* Immediately before the fixed OAM_SHADOW -> OAM DMA, not at the end of
-         * a host frame, when the next simulation camera can be staged. */
+         * a host frame, when the next simulation camera can be staged. When a step takes
+         * more than a frame, OAM_SHADOW still has the sprites of the last one. */
+        if (begun && !building.count && !building.invalid) return;
         displayed = building;
         if (displayed.invalid && !reported_invalid) {
             fprintf(stderr, "Course sprite presentation list rejected: invalid layout or host capacity exceeded\n");
@@ -866,8 +920,11 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
             if (anchor.world) anchor.motion_id = TaskMotion(slot);
             SetPendingAnchor(anchor, x, y);
         } else {
-            SetPendingAnchor((OrbitAnchor){.source_pc = pc},
-                x + AbsoluteWord(cpu, SCREEN_LEFT), y + AbsoluteWord(cpu, SCREEN_TOP));
+            OrbitAnchor anchor = ArrivalAnchor(cpu, slot);
+            const unsigned ride = AbsoluteWord(cpu, TASK_TYPE + slot);
+            if (ride >= TASK_RIDE_AWAY && ride <= TASK_RIDE_FLAME) anchor = CupStarAnchor(cpu, slot);
+            if (!anchor.world) anchor = (OrbitAnchor){.source_pc = pc};
+            SetPendingAnchor(anchor, x + AbsoluteWord(cpu, SCREEN_LEFT), y + AbsoluteWord(cpu, SCREEN_TOP));
         }
         if (address == NEAR(KdcHleSpriteDrawWorldCull)) {
             x = (int16_t)(x - AbsoluteWord(cpu, SCREEN_LEFT));
@@ -925,10 +982,10 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
             OrbitAnchor anchor = ResolveAnchor(cpu, wx, wy);
             if (cpu->X == 4 || cpu->X == 6) {
                 unsigned player = cpu->X - 4;
-                anchor.x = Fixed(cpu->ram, PLAYER_X_FRACTION + player, PLAYER_X_CELL + player);
-                anchor.y = Fixed(cpu->ram, PLAYER_Y_FRACTION + player, PLAYER_Y_CELL + player);
-                anchor.z = Elevation(Fixed(cpu->ram, PLAYER_Z_FRACTION + player,
-                                           PLAYER_Z_LEVEL + player)) +
+                double at[3];
+                KdcBallPlace(cpu->ram, player, at);
+                anchor.x = at[0]; anchor.y = at[1];
+                anchor.z = at[2] +
                     ((int16_t)AbsoluteWord(cpu, BALL_SPRITE_Y + player) - wy) / 16.0;
                 anchor.world = true; anchor.unresolved = false;
                 anchor.ground = true;
@@ -1033,6 +1090,7 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
             const Piece *piece = &displayed.pieces[i];
             if (piece->bucket != bucket) continue;
             ++order;
+            if (Hidden(piece)) continue;
             int size = sizes[PPU_objSize(ppu)][piece->large];
             int x = (int16_t)(piece->world_x - camera_x);
             int y = (int16_t)(piece->world_y - camera_y);
@@ -1087,11 +1145,33 @@ void KdcResetSprites(Ppu *ppu)
     for (unsigned i = 0; i < 64; ++i) ++task_generation[i];
     memset(&building, 0, sizeof(building));
     memset(&displayed, 0, sizeof(displayed));
+    begun = false;
     request_count = 0;
     projection_count = projection_next = 0;
     memset(task_anchors, 0, sizeof(task_anchors));
     pending_anchor_valid = false;
     if (ppu) KdcPrepareSprites(ppu, NULL, 0);
+}
+
+/* The native picture draws from OAM: move the same pieces out of it. */
+void KdcHideSprites(Ppu *ppu, bool hud, bool ride)
+{
+    enum { FAR_AWAY = 2000 };
+    hide_hud = hud;
+    hide_ride = ride;
+    if ((!hud && !ride) || displayed.invalid) return;
+    for (unsigned i = 0; i < displayed.count; ++i) {
+        const Piece *piece = &displayed.pieces[i];
+        if (!Hidden(piece)) continue;
+        const int x = piece->world_x - displayed.camera_x, y = piece->world_y - displayed.camera_y;
+        for (unsigned slot = 0; slot < 128; ++slot) {
+            const unsigned place = ppu->oam[slot * 2];
+            const unsigned high = ppu->highOam[slot / 4] >> ((slot & 3) * 2) & 3;
+            const int ox = (int)(place & 255) - (high & 1 ? 256 : 0), rows = (int)(place >> 8) - y;
+            if (ppu->oam[slot * 2 + 1] == piece->attributes && ox == x && ((rows & 255) == 0 || (rows & 255) == 255))
+                ppu->presentationObjShift[slot] = FAR_AWAY;
+        }
+    }
 }
 
 void KdcVisitOrbitSprites(const Ppu *ppu, const uint8_t *ram,
@@ -1103,7 +1183,7 @@ void KdcVisitOrbitSprites(const Ppu *ppu, const uint8_t *ram,
     for (unsigned bucket = 0; bucket < 10; ++bucket) {
         for (unsigned i = 0; i < displayed.count; ++i) {
             const Piece *piece = &displayed.pieces[i];
-            if (piece->bucket != bucket) continue;
+            if (piece->bucket != bucket || Hidden(piece)) continue;
             const OrbitAnchor *anchor = &piece->anchor;
             KdcOrbitSprite sprite = {
                 anchor->x, anchor->y, anchor->z,

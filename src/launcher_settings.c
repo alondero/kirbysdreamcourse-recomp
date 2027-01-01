@@ -10,8 +10,10 @@
 #include "kdc_config.h"
 #include "course_pack.h"
 #include "game_audio.h"
+#include "game_models.h"
 #include "hd_pack.h"
 #include "hd_textures.h"
+#include "netplay_courses.h"
 #include "rom_region.h"
 #include "recomp_launcher.h"
 #include "common/sha256.h"
@@ -43,6 +45,8 @@ typedef struct {
     char course_path_error[160];
     bool soundtrack_ok;
     char soundtrack_status[256];
+    bool models_ok;
+    char models_status[256];
     int pending_replays;
     const char *expected_rom_hash;
     const char *last_error;
@@ -119,6 +123,7 @@ static const char kSoundGroup[] = "Sound";
 static const char kGameplayGroup[] = "Gameplay";
 static const char kAssistGroup[] = "Gameplay assists";
 static const char kPlayersGroup[] = "Players";
+static const char kNetplayGroup[] = "Netplay";
 static const char kYourFilesGroup[] = "Requires your files";
 
 #define FIELD(name) offsetof(KdcSettings, name)
@@ -135,6 +140,9 @@ static const struct Feature {
      "Pixel shape (Settings > Display) still applies. Choose centered or edge "
      "HUD placement. Distant sprites still follow the original game's "
      "visibility rules."},
+    {"hud-style", kDisplayGroup, FIELD(hud_style), "Modern HUD",
+     "Crisp cards, a shot meter and a map of the hole at your screen's own resolution, in place "
+     "of the original status bar and shot panel. Off is the classic one."},
     {"orbit", kDisplayGroup, FIELD(orbit), "Orbit camera",
      "On a hole: right stick left/right orbits, up/down zooms, and with the left "
      "trigger held it raises or lowers the camera. Click it for the original view; "
@@ -150,6 +158,8 @@ static const struct Feature {
     {"trajectory-ribbon", kDisplayGroup, FIELD(trajectory_ribbon), "3D trajectory ribbon",
      "Draw the shot guide as a smooth ribbon in the course, with height lines and "
      "landing rings, instead of the original dots. It shows what the dots show."},
+    {"hole-flyover", kDisplayGroup, FIELD(flyover), "Hole flyover",
+     "Sweep from the cup back to the tee before the first shot of a hole. Any button skips it."},
     {"screen-shake", kDisplayGroup, FIELD(screen_shake), "Screen shake",
      "Nudge the camera on hard hits, slams and falls. Turn it off if motion "
      "on screen bothers you."},
@@ -166,13 +176,19 @@ static const struct Feature {
      "Dust, sparks, splashes and stars where things happen, and confetti at the cup."},
     {"ball-trail", kDioramaGroup, FIELD(trail), "Ball trail",
      "A ribbon behind a moving ball."},
+    {"props-3d", kDioramaGroup, FIELD(props_3d), "Solid shapes",
+     "Kirby as a round ball that really rolls, squashes and looks around, with solid stars, "
+     "cup and bumpers and glowing warps. Needs what the diorama lighting needs."},
+    {"smooth-edges", kDioramaGroup, FIELD(smooth_edges), "Smooth edges",
+     "Draw the steps along the course's edges as clean lines (multisample antialiasing)."},
     {"player-colors", kPlayersGroup, FIELD(player_colors), "Kirby's colors",
      "Choose the colors of both Kirbys, on the course and in the portraits. "
      "Fire, ice and sparks keep their own. Only you see them in netplay."},
     {"characters", kPlayersGroup, FIELD(characters), "Characters",
      "For fun: play as Korby, Kurvy or Kippy, whose balls fly, curve, bounce and roll in "
-     "their own ways. They look like Kirby. Progress is kept apart from your ordinary save. Replays say "
-     "so, and both sides of a netplay game need the same. Applies from the title screen."},
+     "their own ways. They look like Kirby. Progress is kept apart from your ordinary save, and replays "
+     "say so. In netplay each player brings the character of player 1. Applies from the title screen."},
+    {"netplay-course", kNetplayGroup, COMPOSITE, "Netplay course", NULL},
     {"modern-aim", kControlsGroup, FIELD(modern_aim), "Modern aiming",
      "Point the left stick where the ball should go, seen from the current camera. "
      "Hold L2 or Shift for fine steps. With the mouse: point to aim, left button to "
@@ -191,7 +207,7 @@ static const struct Feature {
      "Songs that a pack leaves out keep the original music."},
 #endif
     {"faster-transitions", kGameplayGroup, FIELD(faster_transitions), "Faster hole transitions",
-     "Run the results between holes at up to 3x speed, with the music at its own pitch. "
+     "Run the score card after a hole at up to twice the speed, with the music at its own pitch. "
      "Confirm scorecards yourself. Gameplay retains its original speed."},
     {"quick-retry", kGameplayGroup, FIELD(quick_retry), "Quick retry",
      "One player: start a hole again at once, with RETRY HOLE in the menu that Start "
@@ -208,6 +224,9 @@ static const struct Feature {
     {"extra-courses", kGameplayGroup, FIELD(extra_courses), "Extra 2P courses", NULL},
 #ifndef __ANDROID__
     {"hd-interface-pack", kYourFilesGroup, FIELD(hd_pack), "HD interface pack", NULL},
+    {"model-pack", kYourFilesGroup, FIELD(models), "Your own 3D models",
+     "Use your own models for Kirby, foes and stars. A pack is a folder with a manifest.json "
+     "and .glb files. What it leaves out looks as without it. Needs Solid shapes."},
 #endif
     {"replays", kGameplayGroup, COMPOSITE, "Replays",
      "Record hole runs and best shots, browse and share them, and "
@@ -230,6 +249,11 @@ static const Choice kOnOff[] = {{"off", "Off", 0}, {"on", "On", 1}};
 static const Choice kAspects[] = {{"auto", "Fit window", 0}, {"16:9", "16:9", 1},
                                   {"21:9", "21:9", 2}, {"32:9", "32:9", 3}};
 static const Choice kHud[] = {{"centered", "Centered (original)", 0}, {"edges", "Edges", 1}};
+static const Choice kHudScale[] = {{"100", "100%", 100}, {"75", "75%", 75}, {"125", "125%", 125},
+                                   {"150", "150%", 150}};
+static const Choice kMinimap[] = {{"off", "Off", 0}, {"corner", "Corner", 1}};
+static const Choice kSensitivity[] = {{"100", "100%", 100}, {"50", "50%", 50}, {"75", "75%", 75},
+                                      {"125", "125%", 125}, {"150", "150%", 150}, {"200", "200%", 200}};
 static const Choice kRates[] = {{"display", "Display", 0}, {"60", "60", 60}, {"90", "90", 90},
                                 {"120", "120", 120}, {"144", "144", 144}, {"165", "165", 165},
                                 {"240", "240", 240}, {"360", "360", 360}};
@@ -245,6 +269,7 @@ static const Choice kWheel[] = {{"loft", "Changes loft", KDC_WHEEL_LOFT},
 static const Choice kLens[] = {{"off", "Off (original)", 0}, {"25", "Gentle", 25},
                                {"30", "Standard", 30}, {"35", "Strong", 35}, {"40", "Very strong", 40}};
 static const Choice kLight[] = {{"rich", "Rich", KDC_LIGHT_RICH}, {"subtle", "Subtle", KDC_LIGHT_SUBTLE}};
+static const Choice kSamples[] = {{"4x", "4x", 4}, {"2x", "2x", 2}};
 static const Choice kTrail[] = {{"vibrant", "Vibrant", KDC_TRAIL_VIBRANT}, {"subtle", "Subtle", KDC_TRAIL_SUBTLE},
                                 {"ability", "By ability", KDC_TRAIL_ABILITY}};
 static const Choice kColors[] = {{"navy", "Midnight Navy", KDC_COLOR_NAVY},
@@ -285,17 +310,26 @@ static const struct Setting {
     {"widescreen", "hud", FIELD(hud_edges), CHOICES(kHud), "HUD placement",
      "Edges keeps ability portraits and energy at the sides, with other status separated. "
      "Shot controls stay in their original position. Unsupported scenes stay centered."},
+    {"hud-style", "scale", FIELD(hud_scale), CHOICES(kHudScale), "HUD scale", ""},
+    {"hud-style", "minimap", FIELD(minimap), CHOICES(kMinimap), "Course minimap",
+     "The hole from above, with the balls, the foes and the cup."},
+    {"hud-style", "numbers", FIELD(hud_numbers), CHOICES(kOnOff), "Power in percent",
+     "A number beside the shot meter."},
     {"high-refresh", "fps", FIELD(fps), CHOICES(kRates), "Presentation rate",
      "Game speed stays unchanged. Display follows your monitor's refresh rate."},
     {"orbit", "perspective", FIELD(camera_perspective), CHOICES(kLens), "Perspective",
      "Draw what is near larger, like a miniature under a lens. Uses HD textures on OpenGL."},
     {"orbit", "follow-shot", FIELD(camera_shot), CHOICES(kOnOff), "Lean in at the cup",
      "Come closer while the ball rolls up to the open cup."},
+    {"orbit", "sensitivity", FIELD(camera_sensitivity), CHOICES(kSensitivity), "Camera speed", ""},
+    {"modern-aim", "menu-key", FIELD(menu_key), CHOICES(kOnOff), "Escape opens the menu",
+     "The menu over the game. Settings > Hotkeys and the launcher gesture open it as well."},
     {"orbit", "right-stick", FIELD(right_stick), CHOICES(kStick), "Right stick up/down",
      "The left trigger switches to the other one while you hold it."},
     {"lighting", "strength", FIELD(lighting), CHOICES(kLight), "Strength", ""},
     {"ball-trail", "style", FIELD(trail), CHOICES(kTrail), "Style",
      "By ability: the colors of fire, ice, sparks and so on while an ability is in use."},
+    {"smooth-edges", "samples", FIELD(smooth_edges), CHOICES(kSamples), "Samples", ""},
     {"player-colors", "player-1", FIELD(look[0].color), CHOICES(kColors), "Player 1", ""},
     {"player-colors", "hue-1", FIELD(look[0].hue), NULL, 359, "Player 1, custom hue",
      "In degrees: 0 red, 60 yellow, 120 green, 180 cyan, 240 blue, 300 magenta."},
@@ -408,12 +442,19 @@ static void InspectSoundtrack(KdcLauncherSettingsState *state)
                                                sizeof(state->soundtrack_status));
 }
 
+static void InspectModels(KdcLauncherSettingsState *state)
+{
+    state->models_ok = KdcGameModelsInspect(state->pending.model_pack_path, state->models_status,
+                                            sizeof(state->models_status));
+}
+
 static int GetResourceCount(void *ctx, const char *package, const char *feature)
 {
     (void)ctx;
     if (Is(package, feature, "extra-courses")) return 1;
 #ifndef __ANDROID__
-    if (Is(package, feature, "regional-scenes") || Is(package, feature, "soundtrack")) return 1;
+    if (Is(package, feature, "regional-scenes") || Is(package, feature, "soundtrack") ||
+        Is(package, feature, "model-pack")) return 1;
 #endif
     return IsHdPack(package, feature);
 }
@@ -466,6 +507,20 @@ static int GetResource(void *ctx, const char *package, const char *feature,
         snprintf(out->path, sizeof(out->path), "%s", state->pending.soundtrack_path);
         out->verified = state->soundtrack_ok;
         snprintf(out->status, sizeof(out->status), "%s", state->soundtrack_status);
+        return 1;
+    }
+    if (Is(package, feature, "model-pack") && index == 0 && out) {
+        *out = (RecompLauncherCModResource){0};
+        snprintf(out->id, sizeof(out->id), "pack");
+        snprintf(out->label, sizeof(out->label), "Model pack");
+        snprintf(out->description, sizeof(out->description),
+                 "Choose the manifest.json of a pack. Without a choice, the first pack in the "
+                 "models folder beside the game is used.");
+        snprintf(out->file_patterns, sizeof(out->file_patterns), "manifest.json");
+        snprintf(out->file_description, sizeof(out->file_description), "Model packs");
+        snprintf(out->path, sizeof(out->path), "%s", state->pending.model_pack_path);
+        out->verified = state->models_ok;
+        snprintf(out->status, sizeof(out->status), "%s", state->models_status);
         return 1;
     }
     if (!IsHdPack(package, feature) || index != 0 || !out) return 0;
@@ -530,6 +585,16 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
         state->last_error = NULL;
         return 1;
     }
+    if (Is(package, feature, "model-pack") && resource && !strcmp(resource, "pack") && path) {
+        if (strlen(path) >= sizeof(state->pending.model_pack_path) || strpbrk(path, "\r\n")) {
+            state->last_error = "The model pack path cannot be saved.";
+            return 0;
+        }
+        strcpy(state->pending.model_pack_path, path);
+        InspectModels(state);
+        state->last_error = NULL;
+        return 1;
+    }
     if (!IsHdPack(package, feature) || !resource || strcmp(resource, "pack") || !path) return 0;
     if (strlen(path) >= sizeof(state->pending.hd_pack_path) || strpbrk(path, "\r\n")) {
         state->last_error = "The HD interface pack path cannot be saved.";
@@ -542,8 +607,24 @@ static int SetResourcePath(void *ctx, const char *package, const char *feature,
     return 1;
 }
 
+static bool IsNetplayCourse(const char *package, const char *feature)
+{
+    return Is(package, feature, "netplay-course");
+}
+
+/* Position of the chosen netplay course among the choices, or -1 when it is gone. */
+static int NetplayCourseIndex(const KdcLauncherSettingsState *state, char *label, size_t size)
+{
+    char value[KDC_NETPLAY_COURSE_TEXT];
+    for (int i = 0; KdcNetplayCourseGet(i, value, label, size); ++i)
+        if (!strcmp(value, state->pending.netplay_course)) return i;
+    snprintf(label, size, "No longer there: choose another");
+    return -1;
+}
+
 static int FeatureEnabled(const KdcLauncherSettingsState *state, const struct Feature *feature)
 {
+    if (!strcmp(feature->id, "netplay-course")) return state->pending.netplay_course[0] != '\0';
     if (feature->enabled != COMPOSITE)
         return *Field((KdcSettings *)&state->pending, feature->enabled) != 0;
     if (!strcmp(feature->id, "widescreen")) return state->pending_widescreen;
@@ -589,6 +670,15 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
         if (out->has_error)
             snprintf(out->status, sizeof(out->status), "%s",
                      state->course_path_error[0] ? state->course_path_error : "IPS unavailable or invalid.");
+    } else if (!strcmp(feature->id, "netplay-course")) {
+        snprintf(out->description, sizeof(out->description),
+                 "As the host of an online match, start at once on a course of the solo game, one you made in "
+                 "the hole editor, or one of an IPS pack. Your own course is sent to the other player. "
+                 "A pack is not: both need the same file. Off, the match opens the game's own two-player menus.");
+        out->option_count = 1;
+        if (out->enabled) {
+            out->has_error = NetplayCourseIndex(state, out->status, sizeof(out->status)) < 0;
+        }
     } else if (!strcmp(feature->id, "hd-interface-pack")) {
         snprintf(out->description, sizeof(out->description),
                  "Use an external .pack file for HUD, menu and font art. "
@@ -599,6 +689,9 @@ static int GetFeature(void *ctx, int index, RecompLauncherCModFeature *out)
     } else if (!strcmp(feature->id, "soundtrack")) {
         snprintf(out->status, sizeof(out->status), "%s", state->soundtrack_status);
         out->has_error = state->pending.soundtrack && !state->soundtrack_ok;
+    } else if (!strcmp(feature->id, "model-pack")) {
+        snprintf(out->status, sizeof(out->status), "%s", state->models_status);
+        out->has_error = state->pending.models && !state->models_ok;
     } else if (!strcmp(feature->id, "preset")) {
         const KdcPreset preset = PendingPreset(state);
         for (unsigned i = 0; i < sizeof(kPresets) / sizeof(kPresets[0]); ++i)
@@ -621,6 +714,11 @@ static int EnableFeature(void *ctx, const char *package, const char *feature, in
             const struct Setting *strength = FindSetting(package, feature, 0, NULL);
             *value = strength && strength->field == found->enabled ? strength->choices[0].number : 1;
         }
+    } else if (!strcmp(found->id, "netplay-course")) {
+        char label[4];
+        if (!enabled) state->pending.netplay_course[0] = '\0';
+        else if (!state->pending.netplay_course[0])
+            (void)KdcNetplayCourseGet(0, state->pending.netplay_course, label, sizeof(label));
     } else if (!strcmp(found->id, "widescreen")) {
         state->pending_widescreen = enabled != 0;
     } else if (!strcmp(found->id, "preset")) {
@@ -641,6 +739,21 @@ static int GetOption(void *ctx, const char *package, const char *feature,
                      int index, RecompLauncherCModOption *out)
 {
     const KdcLauncherSettingsState *state = ctx;
+    if (IsNetplayCourse(package, feature) && index == 0 && out) {
+        *out = (RecompLauncherCModOption){0};
+        snprintf(out->id, sizeof(out->id), "course");
+        snprintf(out->label, sizeof(out->label), "Course");
+        snprintf(out->description, sizeof(out->description), "%s", "Counts when you are the host.");
+        snprintf(out->value, sizeof(out->value), "%.*s", KDC_NETPLAY_COURSE_TEXT - 1,
+                 state->pending.netplay_course);
+        out->type = RECOMP_MOD_OPTION_CHOICE;
+        out->choice_count = KdcNetplayCourseCount();
+        /* A course that is gone stays in the list, or its raw name would be shown. */
+        char label[128];
+        if (!out->value[0]) (void)KdcNetplayCourseGet(0, out->value, label, sizeof(label));
+        else if (NetplayCourseIndex(state, label, sizeof(label)) < 0) ++out->choice_count;
+        return 1;
+    }
     const struct Setting *setting = index < 0 ? NULL : FindSetting(package, feature, index, NULL);
     if (!setting || !out) return 0;
     *out = (RecompLauncherCModOption){0};
@@ -671,7 +784,16 @@ static int GetOption(void *ctx, const char *package, const char *feature,
 static int GetChoice(void *ctx, const char *package, const char *feature,
                      const char *option, int index, RecompLauncherCModChoice *out)
 {
-    (void)ctx;
+    const KdcLauncherSettingsState *state = ctx;
+    if (IsNetplayCourse(package, feature) && option && !strcmp(option, "course") && out) {
+        *out = (RecompLauncherCModChoice){0};
+        _Static_assert(sizeof(out->value) >= KDC_NETPLAY_COURSE_TEXT, "Netplay course value capacity");
+        if (KdcNetplayCourseGet(index, out->value, out->label, sizeof(out->label))) return 1;
+        if (index != KdcNetplayCourseCount()) return 0;
+        snprintf(out->value, sizeof(out->value), "%.*s", KDC_NETPLAY_COURSE_TEXT - 1,
+                 state->pending.netplay_course);
+        return NetplayCourseIndex(state, out->label, sizeof(out->label)) < 0;
+    }
     const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
     if (!setting || !setting->choices || index < 0 || index >= setting->count || !out) return 0;
     *out = (RecompLauncherCModChoice){0};
@@ -684,6 +806,17 @@ static int SetOption(void *ctx, const char *package, const char *feature,
                      const char *option, const char *value)
 {
     KdcLauncherSettingsState *state = ctx;
+    if (IsNetplayCourse(package, feature) && option && !strcmp(option, "course") && value) {
+        static char problem[160];
+        KdcCourseOffer offer;
+        uint8_t *file;
+        const bool ok = *value && KdcNetplayCourseOffer(value, &offer, &file, problem, sizeof(problem));
+        state->last_error = ok ? NULL : problem;
+        if (!ok) return 0;
+        free(file);
+        snprintf(state->pending.netplay_course, sizeof(state->pending.netplay_course), "%s", value);
+        return 1;
+    }
     const struct Setting *setting = option ? FindSetting(package, feature, 0, option) : NULL;
     if (!setting || !value) return 0;
     if (!setting->choices) {
@@ -915,6 +1048,7 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
         .package_count = Count,
         .package_get = GetPackage,
         .commit = Commit,
+        .commit_netplay = Commit,     /* edits made in the waiting room count */
         .last_error = LastError,
         .feature_count = FeatureCount,
         .feature_get = GetFeature,
@@ -935,10 +1069,12 @@ const struct RecompLauncherCModProvider *KdcLauncherSettings(bool *widescreen,
         .expected_rom_hash = rom_sha256,
     };
     state.pending_replays = state.pending.auto_record || state.pending.practice_ghost;
+    KdcNetplayCoursesRefresh();
     state.pending_course_verified = ValidateCoursePackPath(&state, state.pending.course_pack);
 #ifndef __ANDROID__
     InspectHdPack(&state);
     InspectSoundtrack(&state);
+    InspectModels(&state);
 #endif
     return &provider;
 }
@@ -991,4 +1127,95 @@ void KdcConfigureLauncher(struct RecompLauncherCGameInfo *info)
     /* ROM selection belongs to the Android system document picker. */
     info->disc_selection_locked = 1;
 #endif
+}
+
+/* ---- The menu in the game ---------------------------------------------------------------- */
+
+/* The strength that shares its field with the switch of its feature. */
+static const struct Setting *Strength(const struct Feature *feature)
+{
+    const struct Setting *first = FindSetting("kdc.presentation", feature->id, 0, NULL);
+    return first && feature->enabled != COMPOSITE && first->field == feature->enabled ? first : NULL;
+}
+
+/* The choices of a strength from weak to strong, whatever order the launcher lists them in. */
+static const Choice *Ranked(const struct Setting *setting, int rank)
+{
+    for (int i = 0; i < setting->count; ++i) {
+        int below = 0;
+        for (int j = 0; j < setting->count; ++j)
+            below += setting->choices[j].number < setting->choices[i].number;
+        if (below == rank) return &setting->choices[i];
+    }
+    return NULL;
+}
+
+static bool InOrder(const struct Setting *setting, const char *option)
+{
+    return !option || setting->field == FIELD(hud_scale) || setting->field == FIELD(camera_sensitivity);
+}
+
+bool KdcSettingRead(const char *id, const char *option, bool widescreen, KdcSettingRow *row)
+{
+    const char *package = "kdc.presentation";
+    const struct Feature *feature = FindFeature(package, id);
+    *row = (KdcSettingRow){0};
+    if (!feature) return false;
+    KdcLauncherSettingsState state = {.pending = *KdcSettingsSaved(), .pending_widescreen = widescreen};
+    state.pending_replays = state.pending.auto_record || state.pending.practice_ghost;
+    const struct Setting *setting = option ? FindSetting(package, id, 0, option) : Strength(feature);
+    row->label = option ? setting ? setting->label : NULL : feature->name;
+    row->description = option && setting && *setting->description ? setting->description : feature->description;
+    if (!option && !setting) {
+        row->index = FeatureEnabled(&state, feature);
+        row->count = 2;
+        snprintf(row->value, sizeof(row->value), "%s", row->index ? "On" : "Off");
+        return true;
+    }
+    if (!setting) return false;
+    const int value = setting->field == FIELD(preset) ? (int)PendingPreset(&state) :
+                                                        *Field(&state.pending, setting->field);
+    if (!setting->choices) {
+        row->number = true;
+        row->index = value;
+        row->count = setting->count + 1;
+        snprintf(row->value, sizeof(row->value), setting->count == 100 ? "%d%%" : "%d", value);
+        return true;
+    }
+    const int offset = option ? 0 : 1;
+    row->count = setting->count + offset;
+    snprintf(row->value, sizeof(row->value), "Off");
+    for (int i = 0; i < setting->count; ++i) {
+        const Choice *choice = InOrder(setting, option) ? Ranked(setting, i) : &setting->choices[i];
+        if (!choice || choice->number != value) continue;
+        row->index = i + offset;
+        snprintf(row->value, sizeof(row->value), "%s", choice->label);
+    }
+    return true;
+}
+
+bool KdcSettingWrite(const char *id, const char *option, int index, bool *widescreen)
+{
+    const char *package = "kdc.presentation";
+    const struct Feature *feature = FindFeature(package, id);
+    KdcSettingRow row;
+    if (!KdcSettingRead(id, option, *widescreen, &row) || index < 0 || index >= row.count) return false;
+    KdcLauncherSettingsState state = {.pending = *KdcSettingsSaved(), .pending_widescreen = *widescreen};
+    state.pending_replays = state.pending.auto_record || state.pending.practice_ghost;
+    const struct Setting *setting = option ? FindSetting(package, id, 0, option) : Strength(feature);
+    if (!setting) (void)EnableFeature(&state, package, id, index);
+    else if (!setting->choices) *Field(&state.pending, setting->field) = index;
+    else if (setting->field == FIELD(preset)) ApplyPreset(&state, (KdcPreset)setting->choices[index].number);
+    else if (option)
+        *Field(&state.pending, setting->field) =
+            (InOrder(setting, option) ? Ranked(setting, index) : &setting->choices[index])->number;
+    else *Field(&state.pending, setting->field) = index ? Ranked(setting, index - 1)->number : 0;
+    if (setting == NULL || setting->field != FIELD(preset)) state.pending.preset = PendingPreset(&state);
+    const bool was_hd = KdcHdEnabled();
+    KdcSettingsUse(&state.pending);
+    *widescreen = state.pending_widescreen;
+    if (KdcHdEnabled() && !was_hd) KdcHdPackPrewarm();
+    else if (!KdcHdEnabled() && was_hd) KdcHdPackUnload();
+    (void)KdcExtraCoursesEnabled();
+    return true;
 }

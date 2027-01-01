@@ -19,7 +19,7 @@ static uint64_t HashPixels(void)
 
 int main(void)
 {
-    if (OrbitFixtureMain()) return 1;
+    if (OrbitFixtureMain(0, NULL)) return 1;
     const unsigned rates[] = {60, 120, 144, 240};
     puts("hz,simulations,presentations,intermediate_images,guest_changes,simulation_image_hash,draw_clock_ms");
     for (unsigned r = 0; r < sizeof(rates) / sizeof(rates[0]); ++r) {

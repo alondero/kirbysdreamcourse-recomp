@@ -132,7 +132,7 @@ else()
     endif()
 endif()
 target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
-    src/main.c src/portrait_layout.c src/host_contract.c src/game_rtl.c src/decomp_sprite_queue.c src/decomp_projection.c src/decomp_sprite_submit.c src/course_view.c src/course_sprites.c src/course_pack.c src/course_pack_runtime.c src/dev_start.c src/practice.c src/hole_editor.c src/hole_import.c src/editor_map.c src/editor_export.c src/editor_canvas.c src/editor_parts.c src/editor_course.c src/editor_ui.c src/editor_view.c src/editor_orbit.c src/editor_pointer.c src/editor_pointer_host.c src/practice_draw.c src/replay_format.c src/replay.c src/replay_draw.c src/casual_rules.c src/hole_retry.c src/audio_tempo.c src/audio_decoder.c src/audio_pack.c src/audio_music.c src/game_audio.c src/player_cosmetics.c src/character_archetypes.c src/gen_stubs.c
+    src/main.c src/portrait_layout.c src/host_contract.c src/game_rtl.c src/decomp_sprite_queue.c src/decomp_projection.c src/decomp_sprite_submit.c src/course_view.c src/course_sprites.c src/course_pack.c src/course_pack_runtime.c src/dev_start.c src/practice.c src/hole_editor.c src/hole_import.c src/editor_map.c src/editor_export.c src/editor_canvas.c src/editor_parts.c src/editor_course.c src/editor_ui.c src/editor_view.c src/editor_orbit.c src/editor_pointer.c src/editor_pointer_host.c src/practice_draw.c src/replay_format.c src/replay.c src/replay_draw.c src/casual_rules.c src/hole_retry.c src/audio_tempo.c src/audio_decoder.c src/audio_pack.c src/pack_reader.c src/model_pack.c src/ball_forms.c src/course_3d_props.c src/course_props.c src/game_models.c src/audio_music.c src/game_audio.c src/player_cosmetics.c src/character_archetypes.c src/window_ui.c src/window_screens.c src/window_host.c src/input_glyphs.c src/ingame_overlay.c src/ball_art.c src/ball_figure.c src/card_ride.c src/card_ride_host.c src/portrait_art.c src/character_select.c src/character_select_host.c src/modern_hud_state.c src/modern_hud_draw.c src/modern_hud_host.c src/course_flyover.c src/course_flyover_host.c src/photo_mode.c src/photo_mode_host.c src/career_stats.c src/career_stats_host.c src/career_stats_screen.c src/course_share_code.c src/share_host.c src/daily_challenge.c src/daily_host.c src/community_hub.c src/community_host.c src/gen_stubs.c
     src/decomp_guest.c src/decomp_player_state.c src/decomp_task_scheduler.c src/decomp_upload_queue.c src/decomp_sprite_finish.c src/decomp_camera_scroll.c src/decomp_enemy_effects.c src/decomp_course_flow.c
     src/decomp_ball_physics.c src/decomp_obstacle.c src/decomp_special_floors.c src/decomp_aim_controls.c
   src/decomp_aim_preview.c src/decomp_frame_core.c src/decomp_math.c src/decomp_script_vm.c src/decomp_sound.c
@@ -147,7 +147,8 @@ target_sources(KirbyDreamCourseRecomp PRIVATE ${SNESRECOMP_RUNNER_SOURCES}
     src/course_sprite_view.c src/cpu_opponent.c src/cpu_plan.c src/cpu_preview.c src/cpu_seat.c src/cpu_label.c
     src/hd_scaler.c src/hd_tile_source.c src/hd_textures.c src/hd_pack.c src/course_checker.c
     src/course_terrain.c src/hd_image.c src/host_parallel.c src/transitions.c
-    src/rom_region.c src/regional_scenes.c src/netplay.c src/kdc_config.c)
+    src/rom_region.c src/regional_scenes.c src/kdc_config.c
+    src/netplay.c src/netplay_setup.c src/netplay_courses.c src/netplay_match.c src/netplay_script.c)
 # Recovered units that off-screen runs use too, compiled again without clocks: src/offscreen.h.
 # After a change here, run tools/build_offscreen_names.py. course_flow must stay out: the
 # planner watches PCs that it owns, and only interpreted code can be watched.
@@ -353,27 +354,36 @@ if(NOT ANDROID)
             "$<TARGET_FILE_DIR:KirbyDreamCourseRecomp>/assets/shaders" VERBATIM)
 endif()
 if(NOT ANDROID)
-    target_sources(KirbyDreamCourseRecomp PRIVATE src/hd_gpu.c src/course_orbit_gpu.c src/gpu_overlay.c)
+    target_sources(KirbyDreamCourseRecomp PRIVATE src/hd_gpu.c src/course_orbit_gpu.c src/course_orbit_hw.c
+        src/gpu_overlay.c src/photo_lens.c)
     add_executable(kdc_hd_gpu_fixture EXCLUDE_FROM_ALL tests/hd_tiles_test.c src/hd_gpu.c
         "${SNESRECOMP_ROOT}/runner/src/snes/ws_shadow.c"
         "${SNESRECOMP_ROOT}/runner/src/snes/ppu_legacy.c")
     target_compile_definitions(kdc_hd_gpu_fixture PRIVATE KDC_TEST_GPU_HD=1)
-    add_executable(kdc_orbit_gpu_fixture EXCLUDE_FROM_ALL tests/course_orbit_render_test.c
-        src/course_camera.c src/course_geometry.c src/course_sprite_view.c src/hd_tile_source.c
-        src/hd_scaler.c src/course_checker.c src/course_terrain.c src/hd_image.c src/host_parallel.c
-        src/course_orbit.c src/course_orbit_correspondence.c src/course_trajectory.c src/course_hud.c src/course_orbit_gpu.c src/hd_gpu.c
-        src/course_lighting.c src/course_skybox.c src/course_particles.c src/course_trails.c src/player_cosmetics.c)
-    target_compile_definitions(kdc_orbit_gpu_fixture PRIVATE KDC_TEST_GPU_ORBIT=1)
-    if(NOT WIN32)
-        target_link_libraries(kdc_orbit_gpu_fixture PRIVATE Threads::Threads)
-    endif()
+    # Two renderers, course_orbit_gpu.c and course_orbit_hw.c, and the same scenes for both.
+    foreach(renderer IN ITEMS gpu hw)
+        add_executable(kdc_orbit_${renderer}_fixture EXCLUDE_FROM_ALL tests/course_orbit_render_test.c
+            src/course_camera.c src/course_geometry.c src/course_sprite_view.c src/hd_tile_source.c
+            src/hd_scaler.c src/course_checker.c src/course_terrain.c src/hd_image.c src/host_parallel.c
+            src/course_orbit.c src/course_orbit_correspondence.c src/course_trajectory.c src/course_hud.c
+            src/course_orbit_gpu.c src/course_orbit_hw.c src/hd_gpu.c src/course_lighting.c src/course_skybox.c
+            src/course_particles.c src/course_trails.c src/player_cosmetics.c
+            src/ball_forms.c src/course_props.c src/course_3d_props.c src/model_pack.c src/pack_reader.c)
+        target_compile_definitions(kdc_orbit_${renderer}_fixture PRIVATE KDC_TEST_GPU_ORBIT=1)
+        if(NOT WIN32)
+            target_link_libraries(kdc_orbit_${renderer}_fixture PRIVATE Threads::Threads)
+        endif()
+    endforeach()
     add_executable(kdc_diorama_gpu_fixture EXCLUDE_FROM_ALL tests/diorama_gpu_test.c
-        src/course_camera.c src/course_orbit_gpu.c src/course_lighting.c src/course_skybox.c
-        src/course_particles.c src/course_trails.c src/course_trajectory.c src/course_geometry.c)
+        src/course_camera.c src/course_orbit_gpu.c src/course_orbit_hw.c src/course_lighting.c src/course_skybox.c
+        src/course_particles.c src/course_trails.c src/course_trajectory.c src/course_geometry.c
+        src/course_3d_props.c)
+    target_compile_definitions(kdc_orbit_hw_fixture PRIVATE KDC_TEST_ORBIT_HW=1)
     add_executable(kdc_shader_gpu_fixture EXCLUDE_FROM_ALL tests/shader_presets_gpu_test.c
         "${SNESRECOMP_ROOT}/runner/src/util.c")
     snesrecomp_target_glsl_shader(kdc_shader_gpu_fixture)
-    foreach(fixture IN ITEMS kdc_hd_gpu_fixture kdc_orbit_gpu_fixture kdc_diorama_gpu_fixture kdc_shader_gpu_fixture)
+    foreach(fixture IN ITEMS kdc_hd_gpu_fixture kdc_orbit_gpu_fixture kdc_orbit_hw_fixture
+            kdc_diorama_gpu_fixture kdc_shader_gpu_fixture)
         target_sources(${fixture} PRIVATE "${SNESRECOMP_ROOT}/third_party/gl_core/gl_core_3_1.c")
         target_include_directories(${fixture} PRIVATE src
             "${SNESRECOMP_ROOT}/runner/src" "${SNESRECOMP_ROOT}/third_party/gl_core")

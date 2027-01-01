@@ -32,7 +32,12 @@
 #define KDC_REPLAY_FLAG_ASSISTS      0x5e0u
 /* Not an assist: the game's menu offered a retry, so it has one entry more. */
 #define KDC_REPLAY_FLAG_RETRY_MENU   (1u << 9)
-#define KDC_REPLAY_FLAG_KNOWN_MASK   0x7fffu
+/* What was remarkable, for the browser: KDC_FEAT_* of career_stats.h and the most enemies in one shot. */
+#define KDC_REPLAY_FEAT_SHIFT        16
+#define KDC_REPLAY_FEAT_MASK         0x1f0000u
+#define KDC_REPLAY_SWEEP_SHIFT       21
+#define KDC_REPLAY_SWEEP_MASK        0x1e00000u
+#define KDC_REPLAY_FLAG_KNOWN_MASK   0x1ff7fffu
 
 enum {
     KDC_REPLAY_MODE_1P_NORMAL = 0,

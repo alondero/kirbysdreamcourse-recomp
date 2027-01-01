@@ -250,6 +250,14 @@ Utilities for NAT). If a network blocks a direct path, the game automatically
 relays traffic through the lobby's relay server (TURN, Traversal Using Relays
 around NAT), which adds some latency.
 
+### Courses and characters
+
+The host can start the match on a course of the solo game, on one made in the
+hole editor, or on one of an IPS pack: **Mods → Netplay → Netplay course**, also
+in the waiting room. A course from the editor is sent to the guest; for a pack
+both players need the same file. Each player brings their own character. See
+[netplay courses and characters](docs/netplay.md).
+
 ### On the same network (LAN / Direct IP)
 
 LAN play needs no account and no lobby server.
@@ -280,6 +288,9 @@ Address**. Online Netplay does the same job without router changes.
   run the same game version and be in the same mode (Online or LAN).
 - **The match refuses to start because the builds differ:** update both
   devices to the same release.
+- **The match refuses to start for another reason:** the game says which: a
+  missing pack, a course that isn't finished, or a different choice under
+  **Mods**.
 - **Sign-in fails:** select **Retry**. Android keeps waiting while you approve
   in the browser, as long as you return to the game within a few minutes.
 - **Connection details on desktop:** start the game with the environment
@@ -303,7 +314,7 @@ The launcher includes:
   keep ability, true physics preview), **Players** ([colors and
   characters](docs/players.md)), **Sound** (volumes of music and effects, effects
   from left to right, [your own soundtrack](docs/soundtracks.md)) and **Requires your files**
-  (HD interface pack, regional scenes).
+  (HD interface pack, [3D models](docs/models.md), regional scenes).
 
 **Pixel shape** sets the shape of each pixel (4:3 TV, 8:7 square pixels or
 1:1 square frame). It does not show more of the course; **Mods → Widescreen**
@@ -453,6 +464,25 @@ See [casual rules](docs/casual-rules.md).
 **Player colors** gives Kirby and the second player another color, one of eight or your own.
 **Characters** offers three other ways to play, Korby, Kurvy and Kippy, with a save of their own.
 They look like Kirby. See [colors and characters](docs/players.md).
+
+### Modern HUD, menu and glyphs
+
+**HUD** draws scores, energy and the shot meter at the resolution of your window, with a small
+map of the course. `Esc` or `Ctrl+L` opens a [menu over the running game](docs/window-ui.md)
+with the settings, and hints show the buttons of the device in your hands. See
+[the modern HUD](docs/modern-hud.md).
+
+### Flyover, photo mode and career
+
+A flight over the hole before the first shot, a [photo mode](docs/photo-and-flyover.md) (F9)
+with a free camera, and [career statistics](docs/career-stats.md) with medals and feats.
+
+### Daily challenge and sharing
+
+One [hole a day](docs/daily-challenge.md), the same for everybody and without a server. Holes
+travel as a [line of text](docs/sharing.md) or as a file dropped on the window.
+[Community courses](docs/community-courses.md) downloads courses from a list you choose; it is
+off until you turn it on.
 
 ### Faster hole transitions
 

@@ -21,8 +21,9 @@ replays and netplay do not know of them.
 ## Characters
 
 `characters` changes how a ball plays, by who plays it: `player1_character` and `player2_character`.
-The computer opponent is player 2. Korby, Kurvy and Kippy are made-up names for ways to play; all of
-them look like Kirby.
+The computer opponent is player 2. Korby, Kurvy and Kippy are made-up names for ways to play. In the
+game's own pictures all of them look like Kirby. With [solid shapes](models.md) Korby wears a headband,
+Kurvy a curl and Kippy two springs.
 
 | | Shot | Side spin | Lift | Friction | Bounce, up | Bounce, along | Hits a ball |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -36,12 +37,35 @@ These are factors on numbers that the game has just worked out, rounded towards 
 plans of the computer use the same factors.
 
 Progress goes to a save of its own, `saves/characters` (`saves/casual-characters` together with
-[casual mode](casual-rules.md)), which starts as a copy of the ordinary one. The characters change at
-the title screen only. A [replay](replays.md) carries them. In netplay both sides must have chosen
-the same, or the game does not start.
+[casual mode](casual-rules.md)), which starts as a copy of the ordinary one. The characters change
+between the title and the first hole only. The demonstration and the lessons play recorded buttons, which
+only fit the original ball, so Kirby plays them whoever is chosen. A [replay](replays.md) carries them. In netplay each player
+brings a character of their own, and both games play that pair ([netplay](netplay.md#characters)).
+
+### Choosing on the screen
+
+With `characters` on, a screen asks who plays as whom, once a mode is chosen and before its first
+hole. Left and right change the character, up and down the color. The stars come from the factors
+above, and Kirby has three of five. The card looks like the original's score card, and the figures on it
+are the solid ones of the course, drawn by `src/ball_figure.c` without a graphics card. With two controllers both players choose at the same time, otherwise one after the other, and
+the player also chooses for the computer. A mouse or a finger works too.
+
+The choice is written to `player1_character` and `player2_character`, which are also what the screen
+starts with, so the launcher and the screen show the same. It is not asked in a replay, which brings
+its characters, nor for a developer start or [practice](practice.md), which use the last choice.
+Before an online match each player chooses their own character on it.
+
+Every character has a color of its own on the course and in the portraits (coral, mint, ice), and
+another one for player 2 when both play the same. The screen gives a color to one player only. With
+the [modern HUD](modern-hud.md) the portraits also have what each wears.
+
+The save does not depend on who is chosen. `saves/characters` is opened at the title because the rule
+is on, before there is a choice to make. With Kirby for both, work RAM and that save are byte for
+byte what the ordinary game would have.
 
 ## Code and tests
 
 `src/player_cosmetics.c` and `src/character_archetypes.c`. The factors act at eight points inside
 recovered routines, marked `KDC_TUNE_POINT`. `tests/test_player_cosmetics.py` checks both without a
-ROM; `tests/test_modern_feel_runtime.py` plays them.
+ROM; `tests/test_modern_feel_runtime.py` plays them. The screen is `src/character_select.c`, opened by
+`src/character_select_host.c`, and `tests/test_character_select.py` operates it alone and in the menus.

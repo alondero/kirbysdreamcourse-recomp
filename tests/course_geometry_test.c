@@ -86,5 +86,20 @@ int main(void)
     assert(!KdcCourseGeometryInit(&view, ram, 4, rom, sizeof(rom)));
     assert(!KdcCourseGeometryInit(&view, ram, sizeof(ram), rom, 4));
     assert(!KdcCourseGeometryInit(&view, NULL, sizeof(ram), rom, sizeof(rom)));
+
+    /* The course stays as it was when the records take its shapes' memory, but is not taken for another. */
+    enum { WINNER = 0x6b84 };
+    ram[0x6b90] = 1; ram[0x6b91] = 1;
+    Word(ram, WINNER, 0xffff);
+    assert(KdcCourseGeometryPlayed(&view, ram, sizeof(ram), rom, sizeof(rom)) && view.ram == ram);
+    Word(ram, WINNER, 0);
+    assert(KdcCourseGeometryPlayed(&view, ram, sizeof(ram), rom, sizeof(rom)) && view.ram == ram);
+    memset(ram + 0x6b90, 0x44, 0x1a4);
+    assert(KdcCourseGeometryPlayed(&view, ram, sizeof(ram), rom, sizeof(rom)));
+    assert(view.ram != ram && view.ram[0x6b90] == 1 && view.ram[0x6b91] == 1 && view.width == 2);
+    memset(ram + 0x6b90, 2, 0x1a4);                   /* also when they could pass for shapes */
+    assert(KdcCourseGeometryPlayed(&view, ram, sizeof(ram), rom, sizeof(rom)) && view.ram[0x6b90] == 1);
+    ram[0x7390] = 3;
+    assert(KdcCourseGeometryPlayed(&view, ram, sizeof(ram), rom, sizeof(rom)) && view.ram == ram);
     return 0;
 }

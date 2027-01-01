@@ -2,12 +2,14 @@
  * purple/gold/pink styling so the browser reads as the same family of UI.
  * Everything here is draw-only: no WRAM, no inputs, no state mutation. */
 #include "replay_draw.h"
+#include "career_stats.h"
 
 #include "course_geometry.h"
 #include "draw_blend.h"
 #include "course_orbit.h"
 #include "course_view.h"
 #include "game_effects.h"
+#include "modern_hud.h"
 #include "replay.h"
 #include "replay_format.h"
 
@@ -28,26 +30,16 @@ extern uint8_t g_ram[0x20000];
 size_t KdcReplayBrowserCount(void);
 int KdcReplayBrowserSelected(void);
 int KdcReplayBrowserScroll(void);
-bool KdcReplayBrowserImporting(void);
-bool KdcReplayBrowserConfirming(int *action);
 const char *KdcReplayBrowserStatus(void);
 bool KdcReplayEntryInfo(size_t index, KdcReplayHeader *out, char *filename, size_t cap,
                         bool *valid, bool *compatible, bool *proof, bool *best, char *error,
                         size_t err_cap);
-int KdcReplayPlaybackState(void);
 uint32_t KdcReplayPlaybackFrame(void);
 uint32_t KdcReplayPlaybackFrameCount(void);
 int KdcReplayPlaybackSpeedIndex(void);
 const char *KdcReplayPlaybackMessage(void);
 const KdcReplayData *KdcReplayGhostData(void);
 unsigned KdcReplayGhostElapsed(void);
-
-enum {
-    PLAYBACK_ACTIVE = 2,
-    PLAYBACK_PAUSED = 3,
-    PLAYBACK_FINISHED = 4,
-    PLAYBACK_MISMATCH = 5,
-};
 
 #define COL_PANEL   0xFF1828C8u
 #define COL_BORDER  0xFFFFD24Du
@@ -234,6 +226,15 @@ static void FormatDate(uint64_t utc, char *out, size_t cap)
     snprintf(out, cap, "%02d-%02d-%02d", stamp.tm_year % 100, stamp.tm_mon + 1, stamp.tm_mday);
 }
 
+/* A hole with something remarkable; its name is below the list. */
+static void Star(Canvas *c, int x, int y)
+{
+    static const uint8_t rows[9] = {0x10, 0x10, 0x38, 0xfe, 0x7c, 0x38, 0x7c, 0x6c, 0x44};
+    for (int j = 0; j < 9; ++j)
+        for (int i = 0; i < 8; ++i)
+            if (rows[j] >> (7 - i) & 1) Fill(c, x + i, y + j, 1, 1, COL_GOLD);
+}
+
 static void DrawBrowser(Canvas *c)
 {
     Fill(c, 8, 8, 240, 208, COL_PANEL);
@@ -278,26 +279,25 @@ static void DrawBrowser(Canvas *c)
         Text(c, 14, y, line, color, 1);
         if (proof) Text(c, 206, y, "PROOF", COL_PINK, 1);
         else if (valid && !compatible) Text(c, 224, y, "!", COL_RED, 1);
+        else if (valid && (h.flags & KDC_REPLAY_FEAT_MASK)) Star(c, 226, y - 1);
     }
 
-    int footer = 176;
     if ((size_t)selected < count) {
         KdcReplayHeader h;
         bool valid = false, compatible = false, proof = false, best = false;
         char error[96] = {0};
         KdcReplayEntryInfo((size_t)selected, &h, NULL, 0, &valid, &compatible,
                            &proof, &best, error, sizeof(error));
+        char feat[40] = "";
+        if (valid)
+            KdcStatsFeatText((h.flags & KDC_REPLAY_FEAT_MASK) >> KDC_REPLAY_FEAT_SHIFT,
+                             (int)((h.flags & KDC_REPLAY_SWEEP_MASK) >> KDC_REPLAY_SWEEP_SHIFT), feat, sizeof(feat));
+        if (feat[0] && compatible) Text(c, 14, 164, feat, COL_GOLD, 1);
         if (valid && !compatible && error[0]) {
             char line[32];
             snprintf(line, sizeof(line), "%.28s", error);
             Text(c, 14, 164, line, COL_RED, 1);
         }
-    }
-    if (importing)
-        Text(c, 14, footer, "A:IMPORT  B:BACK", COL_DIM, 1);
-    else {
-        Text(c, 14, footer, "A:PLAY  X:EXP  Y:PROOF", COL_DIM, 1);
-        Text(c, 14, footer + 11, "L:IMPORT  B:CLOSE", COL_DIM, 1);
     }
     const char *status = KdcReplayBrowserStatus();
     if (status && status[0]) {
@@ -311,7 +311,6 @@ static void DrawBrowser(Canvas *c)
         Fill(c, 24, 88, 208, 48, 0xF0100808u);
         Stroke(c, 24, 88, 208, 48, COL_RED);
         Text(c, 32, 96, "FILE EXISTS - OVERWRITE?", COL_RED, 1);
-        Text(c, 32, 116, "A:YES   B:NO", COL_TEXT, 1);
     }
 }
 
@@ -337,14 +336,12 @@ static void DrawPlaybackBar(Canvas *c)
     Fill(c, 0, y0, 256, 24, COL_BAR);
     Stroke(c, 0, y0, 256, 24, 0xFF5A5090u);
     const char *label = state == PLAYBACK_PAUSED ? "PAUS" :
-                        state == PLAYBACK_FINISHED ? "OK" :
+                        state == PLAYBACK_FINISHED ? "END" :
                         state == PLAYBACK_MISMATCH ? "ERR" : "PLAY";
     uint32_t color = state == PLAYBACK_MISMATCH ? COL_RED :
                      state == PLAYBACK_FINISHED ? COL_GREEN : COL_TEXT;
     Text(c, 4, y0 + 4, label, color, 1);
-    if (state == PLAYBACK_FINISHED)
-        Text(c, 40, y0 + 4, "VERIFIED", COL_GREEN, 1);
-    else if (state != PLAYBACK_MISMATCH)
+    if (state != PLAYBACK_FINISHED && state != PLAYBACK_MISMATCH)
         Text(c, 40, y0 + 4, SpeedLabel(KdcReplayPlaybackSpeedIndex()), COL_DIM, 1);
     char progress[24];
     snprintf(progress, sizeof(progress), "%05u/%05u", frame, total);
@@ -363,8 +360,6 @@ static void DrawPlaybackBar(Canvas *c)
         char line[40];
         snprintf(line, sizeof(line), "%.31s", message && message[0] ? message : "MISMATCH");
         Text(c, 4, y0 - 11, line, COL_RED, 1);
-    } else {
-        Text(c, 170, y0 + 4, "A:II X+1 B", COL_DIM, 1);
     }
 }
 
@@ -374,7 +369,7 @@ static void DrawOverlay(Canvas *c, int width, int height)
 {
     (void)width;
     (void)height;
-    if (KdcReplayIsRecording()) {
+    if (KdcReplayIsRecording() && !KdcModernHudActive()) {   /* which has its own light */
         Fill(c, 256 - 56, 4, 52, 11, COL_BAR);
         Fill(c, 256 - 52, 7, 4, 4, COL_RED);
         Text(c, 256 - 44, 5, "REC", COL_RED, 1);

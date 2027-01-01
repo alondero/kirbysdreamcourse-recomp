@@ -191,6 +191,27 @@ class ReplayRuntimeTest(unittest.TestCase):
             self.assertTrue(still.is_file() and still.stat().st_size > 100)
             self.assertEqual(still.read_bytes()[:8], b'\x89PNG\r\n\x1a\n')
 
+    def test_the_viewer_closes_when_the_game_goes_elsewhere(self):
+        with tempfile.TemporaryDirectory(prefix='replay-left-', dir=self.root / 'local') as directory:
+            case = Path(directory)
+            replay = case / 'hole1.kdcreplay'
+            self.record_1p(case, replay)
+            save = case / 'saves/save.srm'
+            self.run_process(case, 'wait 400', frames=450)
+            fresh = save.read_bytes()       # as the game sets it up at its start
+            closed, back = 'Replay: closed, the game went elsewhere', 'Replay: back to the game before it'
+            # A state saved while watching is of the replayed game: the player gets his own back.
+            for script, said, unsaid in (('wait 200\nreset\nwait 200', closed, back),
+                                         ('wait 150\nsavestate 5\nwait 50\nloadstate 5\nwait 200', back, closed)):
+                with self.subTest(said):
+                    left = self.run_process(case, script, frames=450, extra_args=['--replay-play', str(replay)])
+                    self.assertEqual(left.returncode, 0, left.stdout + left.stderr)
+                    self.assertIn('Replay: playing', left.stderr)
+                    self.assertIn(said, left.stderr)
+                    self.assertNotIn(unsaid, left.stderr)
+                    self.assertNotIn('MISMATCH', left.stderr)
+                    self.assertEqual(save.read_bytes(), fresh)
+
     def test_2p_record_restart_playback(self):
         with tempfile.TemporaryDirectory(prefix='replay-2p-', dir=self.root / 'local') as directory:
             case = Path(directory)

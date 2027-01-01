@@ -42,6 +42,7 @@
 #include "course_camera_host.h"
 #include "game_audio.h"
 #include "game_effects.h"
+#include "game_models.h"
 #include "game_haptics.h"
 #include "course_orbit.h"
 #include "host_clock.h"
@@ -59,12 +60,16 @@
 #include "practice.h"
 #include "replay.h"
 #include "replay_draw.h"
+#include "photo_mode.h"
+#include "share_host.h"
 #include "editor_pointer_host.h"
 #include "editor_course.h"
 #include "editor_ui.h"
 #include "regional_scenes.h"
 #include "netplay.h"
+#include "netplay_script.h"
 #include "widescreen.h"
+#include "window_host.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -294,7 +299,6 @@ static int AllowRomPlugins(void)
 
 static int PrepareNetplay(int from_lobby, char *reason, size_t size)
 {
-    (void)from_lobby;
     if (!AllowRomPlugins()) {
         snprintf(reason, size, "Netplay requires the USA ROM with regional scene mixing disabled.");
         return 0;
@@ -303,7 +307,7 @@ static int PrepareNetplay(int from_lobby, char *reason, size_t size)
         snprintf(reason, size, "Netplay starts from the stock game boot, not a developer hole or course-pack start.");
         return 0;
     }
-    return KdcNetplayPrepare(reason, size);
+    return KdcNetplayPrepare(from_lobby != 0, reason, size);
 }
 
 static int NetplayReady(char *reason, size_t size)
@@ -320,12 +324,15 @@ static void Shutdown(void)
     KdcGameAudioShutdown();
 }
 
+static void ApplySettings(void);
+
 static void OnRomLoaded(const uint8_t *rom, size_t size)
 {
 #if defined(__linux__) && !defined(__ANDROID__)
     /* SDL video is initialized and the host is about to create its game window. */
     SDL_AddEventWatch(SetLinuxWindowIcon, NULL);
 #endif
+    KdcWindowOnChange(ApplySettings);
     if (KdcActiveRegion() == KDC_ROM_JAPAN) {
         RtlSetSaveRoot("saves/japan");
         RtlSetQuickSaveRoot(NULL);
@@ -346,8 +353,31 @@ static void OnRomLoaded(const uint8_t *rom, size_t size)
 static int OrbitGpuEnabled(void);
 #endif
 
+/* What the settings say about the picture: each frame, and when the menu changes one while the
+ * game is frozen. */
+static void ApplySettings(void)
+{
+    KdcOrbitConfigure(KdcHighRefreshEnabled(), KdcOrbitEnabled());
+    const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
+    KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
+    KdcGameHapticsConfigure();
+    bool depth = false;
+#ifndef __ANDROID__
+    depth = g_config.output_method == kOutputMethod_OpenGL && KdcHdScale() > 1 && OrbitGpuEnabled() &&
+            snesrecomp_opengl_shader_uses_depth();
+    depth |= KdcPhotoWantsDepth();
+#endif
+    KdcGameEffectsConfigure(depth);
+    KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
+    const bool orbit = KdcOrbitEnabled();
+    KdcOrbitConfigureCamera(orbit ? KdcOrbitFieldOfView(KdcSettingsCurrent()->camera_perspective) : 0,
+                            orbit && KdcSettingsCurrent()->camera_shot);
+    KdcOrbitConfigureSpeed(KdcSettingsCurrent()->camera_sensitivity / 100.0);
+}
+
 static void BeforePresentationFrame(void)
 {
+    if (snesrecomp_host_frame_is_live()) KdcWindowFrame();
     if (!KdcUseUsEnhancements()) return;
     if (!snesrecomp_host_frame_is_live()) return;
     KdcEditorPointerSample();
@@ -364,21 +394,9 @@ static void BeforePresentationFrame(void)
         direct_controls = direct;
     }
 #endif
-    KdcOrbitConfigure(KdcHighRefreshEnabled(), KdcOrbitEnabled());
+    ApplySettings();
     const bool ribbon = KdcSettingsCurrent()->trajectory_ribbon || KdcShotPreviewEnabled();
-    KdcOrbitConfigureRibbon(ribbon, KdcShotPreviewTrajectory);
-    KdcGameHapticsConfigure();
-    bool depth = false;
-#ifndef __ANDROID__
-    depth = g_config.output_method == kOutputMethod_OpenGL && KdcHdScale() > 1 && OrbitGpuEnabled() &&
-            snesrecomp_opengl_shader_uses_depth();
-#endif
-    KdcGameEffectsConfigure(depth);
-    KdcOrbitConfigureCentering(KdcAimInputCenters(), KdcAimInputPointing());
-    const bool orbit = KdcOrbitEnabled();
-    KdcOrbitConfigureCamera(orbit ? KdcOrbitFieldOfView(KdcSettingsCurrent()->camera_perspective) : 0,
-                            orbit && KdcSettingsCurrent()->camera_shot);
-    if (orbit) KdcOrbitBeforeFrame(KdcSettingsCurrent()->right_stick == KDC_STICK_TILTS);
+    if (KdcOrbitEnabled()) KdcOrbitBeforeFrame(KdcSettingsCurrent()->right_stick == KDC_STICK_TILTS);
     else if (KdcHighRefreshEnabled() || ribbon || KdcSettingsCurrent()->screen_shake ||
              KdcAimInputCenters() || KdcGameEffectsAny())
         KdcOrbitInput(0, 0, false);
@@ -435,6 +453,7 @@ static int DrawFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
                      int width, int height, double alpha)
 {
     if (!KdcUseUsEnhancements()) return 0;
+    KdcPhotoDrawn(field, width, height, false);
     int drawn = KdcOrbitDraw(dst, pitch, field, width, height, alpha);
     if (!KdcPracticeVisible() && !KdcReplayOverlayVisible()) return drawn;
     if (!drawn) RtlWidescreenPresent(dst, pitch, field, width, height);
@@ -448,6 +467,7 @@ static int DrawFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
 static int DrawHdFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
                        int width, int height, double alpha, unsigned scale)
 {
+    KdcPhotoDrawn(field, width, height, false);
     int drawn = KdcOrbitDrawHd(dst, pitch, field, width, height, alpha, scale);
     if (!KdcPracticeVisible() && !KdcReplayOverlayVisible()) return drawn;
     /* The host supplies the already rendered HD PPU field when the orbit
@@ -460,6 +480,40 @@ static int DrawHdFrame(uint8_t *dst, size_t pitch, const uint8_t *field,
 }
 
 #ifndef __ANDROID__
+/* The course renderers of the GPU, the preferred one first: the GPU's own rasterizer, and exact
+ * double precision for graphics cards that have it. KDC_ORBIT_RENDERER=hw or fp64 allows only one. */
+static const struct OrbitRenderer {
+    const char *name;
+    void (*prewarm)(int width, int height);
+    KdcOrbitGpuBeginFn *begin;
+    KdcOrbitGpuComposeFn *compose;
+    unsigned (*depth)(void);
+} kOrbitRenderers[] = {
+    {"hw", KdcOrbitHwPrewarm, KdcOrbitHwBegin, KdcOrbitHwCompose, KdcOrbitHwDepth},
+    {"fp64", KdcOrbitGlPrewarm, KdcOrbitGlBegin, KdcOrbitGlCompose, KdcOrbitGlDepth},
+}, *orbit_renderer;
+
+static const KdcOrbitGpuAtlas *OrbitGpuBegin(void)
+{
+    if (orbit_renderer) return orbit_renderer->begin();
+    const char *only = getenv("KDC_ORBIT_RENDERER");
+    for (unsigned i = 0; i < sizeof(kOrbitRenderers) / sizeof(kOrbitRenderers[0]); ++i) {
+        if (only && *only && strcmp(only, kOrbitRenderers[i].name)) continue;
+        const KdcOrbitGpuAtlas *atlas = kOrbitRenderers[i].begin();
+        if (atlas) {
+            orbit_renderer = &kOrbitRenderers[i];
+            return atlas;
+        }
+    }
+    return NULL;
+}
+
+static unsigned OrbitGpuCompose(const KdcOrbitGpuScene *scene)
+{
+    KdcOrbitHwSetSamples(KdcSettingsCurrent()->smooth_edges);
+    return orbit_renderer->compose(scene);
+}
+
 /* KDC_ORBIT_GPU: 0 never; a number above 1 from that frame on, for tests on a slow GPU. */
 static int orbit_gpu_from;
 static int OrbitGpuEnabled(void)
@@ -469,7 +523,7 @@ static int OrbitGpuEnabled(void)
         const char *orbit = getenv("KDC_ORBIT_GPU");
         orbit_gpu = !orbit || strcmp(orbit, "0") != 0;
         orbit_gpu_from = orbit && orbit_gpu ? atoi(orbit) : 0;
-        if (orbit_gpu) KdcOrbitSetGpuCompositor(KdcOrbitGlBegin, KdcOrbitGlCompose);
+        if (orbit_gpu) KdcOrbitSetGpuCompositor(OrbitGpuBegin, OrbitGpuCompose);
     }
     return orbit_gpu;
 }
@@ -524,7 +578,9 @@ static struct PpuHdGpuFrame *BeginGpuHd(unsigned width, unsigned height, unsigne
     if (normal_gpu < 0) {
         const char *normal = getenv("KDC_HD_GPU");
         normal_gpu = !normal || strcmp(normal, "0") != 0;
-        if (OrbitGpuEnabled()) KdcOrbitGlPrewarm((int)(width * scale), (int)(height * scale));
+        KdcOrbitHwSetSamples(KdcSettingsCurrent()->smooth_edges);
+        if (OrbitGpuEnabled() && OrbitGpuBegin())
+            orbit_renderer->prewarm((int)(width * scale), (int)(height * scale));
     }
     if (!normal_gpu || KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD) return NULL;
     return KdcHdGpuBegin(width, height, scale);
@@ -534,15 +590,20 @@ static unsigned DrawGpuHdFrame(const uint8_t *field, int width, int height,
                                double alpha, unsigned scale)
 {
     if (!OrbitGpuEnabled() || snes_frame_counter < orbit_gpu_from || KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD) return 0;
+    KdcPhotoDrawn(field, width, height, true);     /* it draws at another size first */
     unsigned texture = KdcOrbitDrawHdGpu(field, width, height, alpha, scale), depth = 0;
+    texture = KdcPhotoLens(texture, texture && KdcPhotoWantsDepth() ? orbit_renderer->depth() : 0,
+                           width * (int)scale, height * (int)scale);
     if (texture && snesrecomp_opengl_shader_uses_depth()) {
         double focus, across;
         KdcOrbitFocus(&focus, &across);
-        depth = KdcOrbitGlDepth();
+        depth = orbit_renderer->depth();
         snesrecomp_opengl_set_scene_depth(depth, (float)focus, (float)across);
     }
     return GpuOverlays(texture, depth, width, height, alpha, scale);
 }
+
+unsigned KdcWindowOrbitDepth(void) { return orbit_renderer ? orbit_renderer->depth() : 0; }
 
 static unsigned DrawGpuHd(const struct PpuHdGpuFrame *frame, const uint8_t *native, const uint32_t *cpu)
 {
@@ -600,7 +661,7 @@ static const SnesDesktopHostGame kGameHost = {
     .compute_viewport    = ComputeAndroidViewport,
 #endif
     .before_run_frame    = BeforePresentationFrame,
-    .netplay_local_pad   = KdcAimInputNetplay,
+    .netplay_local_pad   = KdcNetplayScriptPad,
     .end_sim_frame       = CapturePresentation,
     .presentation_hz     = PresentationHz,
     .frame_speed         = FrameSpeed,
@@ -615,6 +676,11 @@ static const SnesDesktopHostGame kGameHost = {
     .draw_gpu_hd        = DrawGpuHd,
     .draw_gpu_hd_frame  = DrawGpuHdFrame,
 #endif
+    .draw_window        = KdcWindowDraw,
+    .window_event       = KdcWindowEvent,
+    .open_menu          = KdcWindowOpenMenu,
+    .screen_open        = KdcWindowScreenOpen,
+    .screen_tick        = KdcWindowScreenTick,
     /* Match SNES sprite evaluation by default; users may override this in
      * their existing config.ini. Other values mirror the framework template. */
     .default_config_ini =
@@ -627,7 +693,7 @@ static const SnesDesktopHostGame kGameHost = {
         "PauseDimmed = p\nTurbo = Tab\nWindowBigger = Ctrl+Up\n"
         "WindowSmaller = Ctrl+Down\nVolumeUp = Keypad +\nVolumeDown = Keypad -\n"
         "DisplayPerf = f\nToggleRenderer = r\nSaveStateMenu = F11\nRewind = F12\n"
-        "Load = F1,F2,F3,F4,F5,F6,F7,F8,F9,F10\n"
+        "Load = F1,F2,F3,F4,F5,F6,F7,F8,,F10\n"
         "Save = Shift+F1,Shift+F2,Shift+F3,Shift+F4,Shift+F5,Shift+F6,Shift+F7,Shift+F8,Shift+F9,Shift+F10\n"
         "[Controller]\nSourceP1 = 1\nSourceP2 = 0\n"
         "[GamepadMap]\nEnableGamepad1 = true\nEnableGamepad2 = true\n"
@@ -671,6 +737,9 @@ int main(int argc, char **argv)
         char music_dir[1024];
         if (snesrecomp_exe_dir_path("soundtracks", music_dir, sizeof(music_dir)))
             KdcGameAudioSetFolder(music_dir);
+        char models_dir[1024];
+        if (snesrecomp_exe_dir_path("models", models_dir, sizeof(models_dir)))
+            KdcGameModelsSetFolder(models_dir);
     }
 #endif
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -680,6 +749,8 @@ int main(int argc, char **argv)
     if (dev) return dev < 0 ? 2 : 0;
     if (!KdcSettingsParseArgs(&argc, argv)) return 2;
     if (!KdcParseRegionalArgs(&argc, argv)) return 2;
+    const int share = KdcShareParseArgs(&argc, argv);
+    if (share) return share < 0 ? 2 : 0;
     int replay_args = KdcReplayParseArgs(&argc, argv);
     if (replay_args) return replay_args < 0 ? 2 : 0;
     int result = snesrecomp_desktop_main(&kGameHost, argc, argv);

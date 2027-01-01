@@ -8,7 +8,7 @@ import unittest
 from tests.native import NativeTest, ROOT
 from tests.soundtrack import tone, write_flac, write_ogg, write_pack, write_wav
 
-SOURCES = ['src/audio_pack.c', 'src/audio_music.c', 'src/audio_decoder.c']
+SOURCES = ['src/audio_pack.c', 'src/pack_reader.c', 'src/audio_music.c', 'src/audio_decoder.c']
 BLOCK = 256
 
 

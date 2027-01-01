@@ -34,6 +34,8 @@ static bool ability_pending, picker_reset, choosing, in_hole;
 static bool editor_from_title;
 static bool editor_music_active;
 static bool custom_2p_boot, custom_2p_committed;
+static void (*share_copy)(const KdcPracticeView *view);
+static bool (*share_paste)(void);
 static KdcEditorInput editor_input = {.frame_width = 256};
 extern Snes *g_snes;
 /* The menus of decomp_mode_menu.c. */
@@ -187,8 +189,9 @@ bool KdcPracticeSnapshotsAllowed(void)
 {
     /* The CPU's private planning snapshot is restored within the same frame.
      * Keep custom course packs (including --dev-hole pack:*) out of ordinary
-     * save-state slots and rewind buffers. */
-    return KdcCpuPlanning() ||
+     * save-state slots and rewind buffers. Those of a network match say whether
+     * its course is in use (netplay_match.h), and without them no rollback works. */
+    return KdcCpuPlanning() || KdcNetplayGated() ||
            (!view.screen && !view.active && !KdcCoursePackHasActive() &&
             !KdcDevUsesCoursePack());
 }
@@ -267,7 +270,7 @@ static bool EndSession(bool force)
     KdcDevSelect(NULL);
     KdcCoursePackClearActive();
     kdc_editor_playing = false;
-    view.active = false;
+    view.active = view.daily = false;
     view.cpu = 0;
     view.custom_match = false;
     custom_2p_boot = false;
@@ -691,6 +694,29 @@ void KdcPracticeReset(void)
     KdcCpuSelect(0);
 }
 
+void KdcPracticeSetAside(bool away)
+{
+    static KdcPracticeView kept;
+    static bool flags[7], playing;
+    static unsigned cpu;
+    bool *const live[] = {&ability_pending, &picker_reset, &choosing, &in_hole, &editor_from_title,
+                          &custom_2p_boot, &custom_2p_committed};
+    for (unsigned i = 0; i < sizeof(live) / sizeof(live[0]); ++i) {
+        if (away) flags[i] = *live[i];
+        else *live[i] = flags[i];
+    }
+    if (away) {
+        kept = view;
+        playing = kdc_editor_playing;
+        cpu = KdcCpuDifficulty();
+    } else {
+        view = kept;
+        kdc_editor_playing = playing;
+        KdcCpuSelect(cpu);
+    }
+    KdcDevSetAside(away);
+}
+
 void KdcPracticeStateLoaded(void)
 {
     /* The CPU planner's own rollbacks are not a change of session. */
@@ -756,6 +782,48 @@ static bool StartHole(void)
     return true;
 }
 
+void KdcPracticeSetSharing(void (*copy)(const KdcPracticeView *), bool (*pasted)(void))
+{
+    share_copy = copy;
+    share_paste = pasted;
+}
+
+bool KdcPracticeOnTitle(void)
+{
+    return (view.title || (view.title_background && view.screen == 1)) && !KdcNetplayGated();
+}
+
+bool KdcPracticePlay(int mode, int course, int hole, int ability, bool daily)
+{
+    if (!KdcPracticeOnTitle()) return false;
+    KdcPracticeView was = view;
+    view.mode = mode;
+    view.course = course;
+    view.hole = hole;
+    view.ability = ability;
+    view.cpu = 0;
+    view.custom_match = false;
+    kdc_editor_playing = false;
+    if (!StartHole()) {
+        view.mode = was.mode; view.course = was.course; view.hole = was.hole; view.ability = was.ability;
+        return false;
+    }
+    view.daily = daily;
+    return true;
+}
+
+/* Copy and paste in the pickers. True when the editor took over. */
+static bool Share(uint32_t pressed)
+{
+    if ((pressed & SNES_PAD_L) && share_copy) share_copy(&view);
+    if (!(pressed & SNES_PAD_R) || !share_paste || !share_paste()) return false;
+    KdcEditorUiOpen();
+    view.screen = KDC_EDITOR_BOARD;
+    view.error = NULL;
+    editor_from_title = false;
+    return true;
+}
+
 static bool StartCustomCourse(void)
 {
     ClampPackSelection();
@@ -793,6 +861,8 @@ static void ExitPractice(void)
           custom ? "Custom 2P: returned to ordinary title\n" :
                    "Practice: returned to ordinary title\n", stderr);
 }
+
+void KdcPracticeLeave(void) { if (view.active && view.screen == 1) ExitPractice(); }
 
 /* The host samples once per presented frame and the guest reads once per
  * emulated one, so anything counted since the last read adds up. */
@@ -862,6 +932,8 @@ static bool EditorFrame(uint32_t held, uint32_t pressed)
 
 bool KdcPracticeFrame(uint32_t *inputs)
 {
+    /* What follows keeps state that a rollback does not restore. */
+    if (KdcNetplayGated()) return true;
     uint32_t held = *inputs & 0xffffff;
     /* Keyboard chords are editor commands, not simultaneous presses of the
      * SNES key physically underneath them (notably Ctrl+Z versus keyboard B). */
@@ -914,6 +986,7 @@ bool KdcPracticeFrame(uint32_t *inputs)
     if (view.screen == 1) {
         if (pressed & SNES_PAD_SELECT) { KdcReplayOpenBrowser(true); return true; }
         if (pressed & SNES_PAD_Y) { KdcReplayToggleGhost(); return true; }
+        if (Share(pressed)) return true;
         int direction = !!(pressed & SNES_PAD_RIGHT) - !!(pressed & SNES_PAD_LEFT);
         if (direction) {
             view.error = NULL;
@@ -929,11 +1002,12 @@ bool KdcPracticeFrame(uint32_t *inputs)
                 (view.ability + direction + KDC_PRACTICE_ABILITIES) % KDC_PRACTICE_ABILITIES;
         }
         if (pressed & (SNES_PAD_A | SNES_PAD_START)) {
-            if (view.row == 4) { StartHole(); return false; }
+            if (view.row == 4) { view.daily = false; StartHole(); return false; }
             else if (view.row == 5) OpenSelectedHoleEditor();
             else ++view.row;
         }
     } else if (view.screen == 3) {
+        if (Share(pressed)) return true;
         int direction = !!(pressed & SNES_PAD_RIGHT) - !!(pressed & SNES_PAD_LEFT);
         if (direction) {
             view.error = NULL;

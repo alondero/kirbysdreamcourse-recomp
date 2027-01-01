@@ -5,12 +5,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include <stdio.h>
 
 typedef struct KdcDecoder KdcDecoder;
-
-/* fopen for reading; `path` is UTF-8 on every system. */
-FILE *KdcOpenAudioFile(const char *path);
 
 /* By the ending of the name: .ogg, .flac or .wav. NULL if it is none of these, is broken, or
  * has other than one or two channels. */

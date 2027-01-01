@@ -62,6 +62,14 @@ static unsigned Word(const uint8_t *ram, unsigned address)
     return ram[address] | (unsigned)ram[address + 1] << 8;
 }
 
+/* The attract demos and the lessons are Kirby's: their buttons were recorded with his ball. */
+static bool Recorded(const uint8_t *ram) { return Word(ram, DEMO_MODE) != 0; }
+
+unsigned KdcCharacterShown(const uint8_t *ram, unsigned player)
+{
+    return Recorded(ram) ? KDC_CHARACTER_KIRBY : KdcCharacterOf(player);
+}
+
 static void Scale(uint8_t *ram, unsigned address, unsigned factor)
 {
     if (factor == KDC_TUNE_ONE) return;
@@ -74,6 +82,7 @@ void KdcCharacterTune(CpuState *cpu, uint32_t pc)
 {
     if (!(KdcRules() & KDC_RULE_CHARACTERS)) return;
     uint8_t *ram = cpu->ram;
+    if (Recorded(ram)) return;
     /* A step moves the live ball. All the rest, and the guide, belongs to who is on turn. */
     const uint32_t at = pc | 0x800000;
     const bool step = at == AIR_STEP || at == GROUND_STEP;

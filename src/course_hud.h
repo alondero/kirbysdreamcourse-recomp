@@ -15,6 +15,9 @@ enum {
 };
 
 void KdcPrepareHud(struct Ppu *ppu, const uint8_t *ram, int extra, bool enabled);
+/* Leaves out the status bar and the star columns instead: the modern HUD shows them. */
+void KdcHideHud(struct Ppu *ppu, const uint8_t *ram);
+bool KdcHudHidden(void);
 bool KdcHudActive(const struct Ppu *ppu);
 bool KdcHudTopStripActive(const struct Ppu *ppu);
 /* Raster-space sampling shared by the PPU and orbit renderer. */

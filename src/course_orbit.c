@@ -4,11 +4,13 @@
 #include "course_orbit_raster.h"
 #include "course_camera.h"
 #include "course_geometry.h"
+#include "ball_place.h"
 #include "course_view.h"
 #include "course_sprites.h"
 #include "course_hud.h"
 #include "course_terrain.h"
 #include "course_effects.h"
+#include "course_props.h"
 #include "course_trajectory.h"
 #include "decomp_scene_memory.h"
 #include "hd_textures.h"
@@ -82,7 +84,21 @@ static KdcOrbitShake *shaking;
 /* The ball in the middle, while the mouse aims: 0 the original framing to 1. */
 static bool can_center, centered;
 static double centering;
+/* When the ball is suddenly elsewhere - a warp, the other player's turn, back after a fall - the
+ * view stays where it was, then flies there. */
+enum { GLIDE_WARP_WAIT = 38, GLIDE_FRAMES = 48 };
+typedef struct {
+    bool start, known;
+    unsigned frame, wait;              /* 0: no glide; a ball vanishes before it is elsewhere */
+    double from[4];                    /* pivot and look-ahead where it began */
+    double ball[2], shown[4];          /* last frame's ball and view */
+} Glide;
+static Glide glide;
+static void GlideStep(unsigned player);
 static KdcCourseEffects effects;
+static KdcOrbitDirector *director;
+static bool woken;                     /* the camera was at rest before the director */
+static double speed = 1, sun_turn;
 static unsigned effect_frame;
 static double focus_depth, focus_scale;
 
@@ -105,9 +121,27 @@ void KdcOrbitConfigureRibbon(bool enabled, KdcOrbitPrediction *predict)
 /* Something presents the course even with the camera at rest. */
 static bool AlwaysComposes(void)
 {
-    return high_refresh || ribbon || shaking || can_center || field_of_view > 0 || shot_camera ||
+    return director || high_refresh || ribbon || shaking || can_center || field_of_view > 0 || shot_camera ||
         effects.lighting || effects.contact_shadows || effects.sky || effects.particles ||
-        effects.trail || effects.depth;
+        effects.trail || effects.depth || effects.props;
+}
+
+void KdcOrbitConfigureSpeed(double times) { speed = times; }
+void KdcOrbitTurnSun(double angle) { sun_turn = angle; }
+void KdcOrbitDirect(KdcOrbitDirector *direct)
+{
+    /* Back to rest, unless the player has turned the camera meanwhile. */
+    if (!direct && woken && camera.yaw == 0 && camera.tilt == 0 && camera.zoom == 1) KdcOrbitReset();
+    if (!direct) woken = false;
+    director = direct;
+}
+
+/* What the presented view has over the captured one. */
+static void Shake(KdcCourseCamera *view, double alpha);
+static void Present(KdcCourseCamera *view, int width, int height, double alpha)
+{
+    if (director) director(view, width, height, isfinite(alpha) && alpha < 1 ? fmax(0, alpha) - 1 : 0);
+    else Shake(view, alpha);
 }
 
 void KdcOrbitConfigureCamera(double fov, bool follow_shot)
@@ -124,6 +158,7 @@ void KdcOrbitConfigureEffects(const KdcCourseEffects *wanted)
     effects = *wanted;
     if (!effects.particles) KdcParticlesReset();
     if (!effects.trail) KdcTrailsReset();
+    if (!effects.props) KdcPropsReset();
     if (AlwaysComposes() != composed_before) KdcOrbitReset();
 }
 
@@ -318,6 +353,7 @@ void KdcOrbitReset(void)
     shot_close = false;
     shot_player = ~0u;
     map_id = ~0u;
+    glide = (Glide){0};
     focus_height = 0;
     focus_ready = false;
     focus_player = ~0u;
@@ -329,27 +365,22 @@ void KdcOrbitReset(void)
     current.valid = previous.valid = continuous = false;
 }
 
-/* Player ball U/V: signed integer cells with 16-bit fractions. */
-static double BallCoordinate(unsigned player, unsigned low)
+/* Where the ball is shown: axis 0 and 1 in cells, 2 in terrain steps. */
+static double BallCoordinate(unsigned player, unsigned axis)
 {
-    return (int16_t)KdcReadWord(g_ram, low + 4 + player) +
-           KdcReadWord(g_ram, low + player) / 65536.0;
+    double at[3];
+    KdcBallPlace(g_ram, player, at);
+    return at[axis];
 }
 
-/* Player ball height in elevation steps: a 16.16 value at $D8BE/$D8BA in
- * which one terrain step is $5A82 (23170) units, as in course_geometry.c. */
-static double BallHeight(unsigned player)
-{
-    return ((int16_t)KdcReadWord(g_ram, PLAYER_Z_LEVEL + player) * 65536.0 +
-            KdcReadWord(g_ram, PLAYER_Z_FRACTION + player)) / 23170.0;
-}
+static double BallHeight(unsigned player) { return BallCoordinate(player, 2); }
 
 void KdcOrbitDrag(double x, double y, int width, int height, int notches)
 {
     if (!(camera.zoom > 0) || (!x && !y && !notches)) return;
     rig.move = KDC_MOVE_NONE;              /* a hand on the camera takes over */
-    KdcCameraDrag(&camera, x, width, notches);
-    KdcCameraDragTilt(&camera, y, height);
+    KdcCameraDrag(&camera, x * speed, width, notches);
+    KdcCameraDragTilt(&camera, y * speed, height);
 }
 
 void KdcOrbitPinch(double ratio)
@@ -367,7 +398,7 @@ void KdcOrbitMove(KdcCameraMove move)
 void KdcOrbitTilt(int axis)
 {
     const double before = camera.tilt;
-    KdcCameraTilt(&camera, axis, 1.0 / 60.0988);
+    KdcCameraTilt(&camera, axis, speed / 60.0988);
     if (camera.tilt != before) rig.move = KDC_MOVE_NONE;
 }
 
@@ -398,7 +429,7 @@ static double ShotPitch(double x, double y, double z)
     view.target_z = focus_height;
     if (field_of_view > 0 && gpu_presents) view.fov = field_of_view;
     KdcCourseGeometry geometry;
-    if (!g_snes->cart || !KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
+    if (!g_snes->cart || !KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram),
             g_snes->cart->rom, g_snes->cart->romImageSize)) return low;
     return KdcCameraClearPitch(&view, x, y, z + 0.5, low, HEIGHT, GroundAt, &geometry);
 }
@@ -408,8 +439,8 @@ static double ShotPitch(double x, double y, double z)
 static void FollowShot(unsigned player)
 {
     enum { REST_FRAMES = 40 };
-    const double x = BallCoordinate(player, PLAYER_X_FRACTION);
-    const double y = BallCoordinate(player, PLAYER_Y_FRACTION);
+    const double x = BallCoordinate(player, 0);
+    const double y = BallCoordinate(player, 1);
     const double speed = player == shot_player ? hypot(x - shot_x, y - shot_y) : 0;
     const double away = hypot(x - ((int16_t)KdcReadWord(g_ram, CUP_X_CELL) + KdcReadWord(g_ram, CUP_X_FRACTION) / 65536.0),
                               y - ((int16_t)KdcReadWord(g_ram, CUP_Y_CELL) + KdcReadWord(g_ram, CUP_Y_FRACTION) / 65536.0));
@@ -448,7 +479,7 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
     const double seconds = 1.0 / 60.0988;
     bool was_active = camera.active;
     const KdcCourseCamera before = camera;
-    KdcCameraStep(&camera, horizontal, vertical, reset, seconds);
+    KdcCameraStep(&camera, horizontal, vertical, reset, seconds * speed);
     if (reset || camera.yaw != before.yaw || camera.zoom != before.zoom) rig.move = KDC_MOVE_NONE;
     if (KdcCameraRigStep(&rig, &camera, seconds)) KdcCameraReset(&camera);
     if (reset) current.valid = previous.valid = continuous = false;
@@ -470,10 +501,10 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
      * the course; easing hides cliff steps. Over void, keep the last. */
     double z = BallHeight(player), ground;
     KdcCourseGeometry geometry;
-    if (g_snes->cart && KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
+    if (g_snes->cart && KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram),
             g_snes->cart->rom, g_snes->cart->romImageSize) &&
-        KdcCourseGeometrySample(&geometry, BallCoordinate(player, PLAYER_X_FRACTION),
-                                BallCoordinate(player, PLAYER_Y_FRACTION), &ground))
+        KdcCourseGeometrySample(&geometry, BallCoordinate(player, 0),
+                                BallCoordinate(player, 1), &ground))
         z = ground;
     else if (focus_ready && player == focus_player)
         z = focus_height;
@@ -484,6 +515,7 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
         focus_height += (z - focus_height) * (1 - exp(-seconds / 0.1));
     focus_ready = true;
     focus_player = player;
+    GlideStep(player);
 }
 
 static uint32_t Color(unsigned rgb15)
@@ -653,6 +685,8 @@ static struct Mesh {
     double (*walls)[2];
     unsigned *color_cell; /* Whose centre gives a cell its plain colour. */
     unsigned wall_count;
+    KdcOrbitVertex *vertices;    /* the same triangles for the GPU */
+    uint64_t revision;
     Face *faces;
     uint32_t *band_faces;
     unsigned band_capacity;
@@ -691,6 +725,12 @@ static double DepthTolerance(const MeshVertex *a, const MeshVertex *b, const Mes
     return fmin(20, fmax(kOwnerDepthTolerance, 0.75 * slope));
 }
 
+static unsigned FaceTexture(int kind)
+{
+    return kind == kMeshTop ? kKdcOrbitTextureTop :
+        kind == kMeshWallArt ? kKdcOrbitTextureWall : kKdcOrbitTextureWallBack;
+}
+
 static bool MeshPush(MeshVertex a, MeshVertex b, MeshVertex c, unsigned cell, int kind, unsigned side)
 {
     /* Equal-height neighbours give walls of no height. */
@@ -713,11 +753,28 @@ static bool MeshPush(MeshVertex a, MeshVertex b, MeshVertex c, unsigned cell, in
         Face *faces = realloc(mesh.faces, 2 * capacity * sizeof(*faces)); /* clipped in two */
         if (!faces) return false;
         mesh.faces = faces;
+        KdcOrbitVertex *grown = realloc(mesh.vertices, 3 * capacity * sizeof(*grown));
+        if (!grown) return false;
+        mesh.vertices = grown;
         mesh.capacity = capacity;
     }
-    mesh.triangles[mesh.count++] = (MeshTriangle){
+    const MeshTriangle *made = &mesh.triangles[mesh.count];
+    mesh.triangles[mesh.count] = (MeshTriangle){
         {a, b, c}, cell, kind, side, DepthTolerance(&a, &b, &c),
         {(float)(normal[0] / size), (float)(normal[1] / size), (float)(normal[2] / size)}};
+    for (unsigned i = 0; i < 3; ++i) {
+        const MeshVertex *v = &made->vertex[i];
+        KdcOrbitVertex *out = &mesh.vertices[3 * mesh.count + i];
+        *out = (KdcOrbitVertex){
+            .x = (float)v->x, .y = (float)v->y, .z = (float)v->z, .u = (float)v->u, .v = (float)v->v,
+            .source_depth = (float)v->source_depth, .wall_bottom = (float)v->wall_bottom,
+            .tolerance = (float)made->depth_tolerance,
+            .cell = (uint16_t)(kind == kMeshTop ? cell : KDC_ORBIT_WALL_COLOR),
+            .texture_mode = (uint8_t)FaceTexture(kind), .wall_side = (uint8_t)side,
+        };
+        for (unsigned k = 0; k < 3; ++k) out->normal[k] = (int8_t)lround(made->normal[k] * 127);
+    }
+    ++mesh.count;
     return true;
 }
 
@@ -726,7 +783,7 @@ static bool MeshMatches(const KdcCourseGeometry *geometry)
     const size_t cells = (size_t)geometry->width * geometry->height;
     return mesh.valid && mesh.width == geometry->width && mesh.height == geometry->height &&
         mesh.origin_x == geometry->origin_x && mesh.origin_y == geometry->origin_y &&
-        !memcmp(mesh.shape, g_ram + CELL_SHAPES, cells) &&
+        !memcmp(mesh.shape, geometry->ram + CELL_SHAPES, cells) &&
         !memcmp(mesh.elevation, g_ram + CELL_ELEVATIONS, cells);
 }
 
@@ -834,9 +891,10 @@ static bool MeshUpdate(const KdcCourseGeometry *geometry)
     }
     mesh.width = geometry->width; mesh.height = geometry->height;
     mesh.origin_x = geometry->origin_x; mesh.origin_y = geometry->origin_y;
-    memcpy(mesh.shape, g_ram + CELL_SHAPES, cells);
+    memcpy(mesh.shape, geometry->ram + CELL_SHAPES, cells);
     memcpy(mesh.elevation, g_ram + CELL_ELEVATIONS, cells);
     mesh.valid = true;
+    ++mesh.revision;
     return true;
 }
 
@@ -996,6 +1054,60 @@ static unsigned ClipNear(const Corner in[3], double k, Corner out[4])
     return count;
 }
 
+/* The plain colours: where a surface has no artwork of its own. */
+static uint32_t WallColor(const KdcTerrain *terrain)
+{
+    unsigned r = 0, g = 0, b = 0, samples = 0;
+    for (unsigned i = 0; i < mesh.wall_count; ++i) {
+        const uint32_t color = SourceColor(terrain, mesh.walls[i][0], mesh.walls[i][1], true);
+        if (!color) continue;
+        r += (color >> 16) & 255; g += (color >> 8) & 255; b += color & 255; ++samples;
+    }
+    return samples ? 0xff000000u | (r / samples << 16) | (g / samples << 8) | (b / samples) : 0xff5a5348;
+}
+
+static uint32_t TopColor(const KdcTerrain *terrain, unsigned cell)
+{
+    const double *center = mesh.centers[mesh.color_cell[cell]];
+    const uint32_t color = SourceColor(terrain, center[0], center[1], false);
+    return color ? color : 0xff739a52;
+}
+
+static unsigned TopMaterial(const Render *render, unsigned cell)
+{
+    return render->grid ? (unsigned)render->grid->cells[cell][5] : KDC_MATERIAL_GRASS;
+}
+
+/* The mesh for a renderer that projects it itself. */
+static bool ProjectMesh(Render *render, KdcOrbitMesh *out)
+{
+    static uint32_t colors[KDC_ORBIT_COLORS];
+    if (!MeshUpdate(&render->geometry) || !OwnerUpdate(render->terrain)) return false;
+    const unsigned cells = mesh.width * mesh.height;
+    for (unsigned cell = 0; cell < cells && cell < KDC_ORBIT_WALL_COLOR; ++cell)
+        if (mesh.centers[cell][2] != -FLT_MAX)
+            colors[cell] = (TopColor(render->terrain, cell) & 0xffffff) | TopMaterial(render, cell) << 24;
+    colors[KDC_ORBIT_WALL_COLOR] = (WallColor(render->terrain) & 0xffffff) | (unsigned)KDC_MATERIAL_CLIFF << 24;
+    KdcCourseCamera parallel = render->camera;
+    parallel.fov = 0;
+    double pivot_x, pivot_y;
+    KdcCameraPivot(&render->camera, render->width, render->height, &pivot_x, &pivot_y);
+    const KdcCameraPoint o = KdcCameraProject(&parallel, 0, 0, 0, render->width, render->height);
+    *out = (KdcOrbitMesh){
+        .vertices = mesh.vertices, .vertex_count = 3 * mesh.count, .revision = mesh.revision,
+        .wall_origin = {(float)mesh.origin_x, (float)mesh.origin_y},
+        .wall_art = render->terrain && render->terrain->wall_native, .colors = colors,
+        .origin = {(float)(o.x - pivot_x), (float)(o.y - pivot_y), (float)o.depth},
+    };
+    for (unsigned k = 0; k < 3; ++k) {
+        const KdcCameraPoint p = KdcCameraProject(&parallel, k == 0, k == 1, k == 2, render->width, render->height);
+        out->axes[k][0] = (float)(p.x - o.x);
+        out->axes[k][1] = (float)(p.y - o.y);
+        out->axes[k][2] = (float)(p.depth - o.depth);
+    }
+    return true;
+}
+
 /* Project the mesh for this camera. Before the division by depth the projection is affine, so
  * three multiplications replace trigonometry per vertex. */
 static bool ProjectFaces(Render *render, bool build_bands)
@@ -1016,14 +1128,7 @@ static bool ProjectFaces(Render *render, bool build_bands)
     const Texture *texture = &render->texture;
     if (!OwnerUpdate(render->terrain)) return false;
 
-    unsigned r = 0, g = 0, b = 0, samples = 0;
-    for (unsigned i = 0; i < mesh.wall_count; ++i) {
-        const uint32_t color = SourceColor(render->terrain, mesh.walls[i][0], mesh.walls[i][1], true);
-        if (!color) continue;
-        r += (color >> 16) & 255; g += (color >> 8) & 255; b += color & 255; ++samples;
-    }
-    const uint32_t wall_color = samples ? 0xff000000u | (r / samples << 16) |
-        (g / samples << 8) | (b / samples) : 0xff5a5348;
+    const uint32_t wall_color = WallColor(render->terrain);
 
     unsigned count = 0, last_cell = ~0u;
     uint32_t top_color = 0;
@@ -1093,7 +1198,7 @@ static bool ProjectFaces(Render *render, bool build_bands)
         face->wall_side = triangle->side;
         memcpy(face->normal, triangle->normal, sizeof(face->normal));
         face->material = triangle->kind != kMeshTop ? KDC_MATERIAL_CLIFF :
-            render->grid ? (unsigned)render->grid->cells[triangle->cell][5] : KDC_MATERIAL_GRASS;
+            TopMaterial(render, triangle->cell);
         face->wall_origin[0] = mesh.origin_x;
         face->wall_origin[1] = mesh.origin_y;
         double sharp_u = 1.0 / hypot(face->u[0], face->u[1]);
@@ -1107,16 +1212,13 @@ static bool ProjectFaces(Render *render, bool build_bands)
         if (triangle->kind == kMeshTop) {
             if (triangle->cell != last_cell) {
                 last_cell = triangle->cell;
-                const double *center = mesh.centers[mesh.color_cell[last_cell]];
-                top_color = SourceColor(render->terrain, center[0], center[1], false);
-                if (!top_color) top_color = 0xff739a52;
+                top_color = TopColor(render->terrain, last_cell);
             }
             face->color = top_color;
         } else {
             face->color = wall_color;
         }
-        face->texture_mode = triangle->kind == kMeshTop ? kKdcOrbitTextureTop :
-            triangle->kind == kMeshWallArt ? kKdcOrbitTextureWall : kKdcOrbitTextureWallBack;
+        face->texture_mode = FaceTexture(triangle->kind);
         face->textured = texture->texels &&
             (face->texture_mode != kKdcOrbitTextureWallBack ||
              (render->terrain && render->terrain->wall_native));
@@ -1543,7 +1645,7 @@ static void BackgroundRows(const Render *render, int row0, int row1)
  * native rows [row0,row1). It stays at native resolution. */
 static void HudRows(const Render *render, int row0, int row1)
 {
-    if (render->finale || !render->scenery || KdcHudActive(render->ppu)) return;
+    if (render->finale || KdcHudHidden() || !render->scenery || KdcHudActive(render->ppu)) return;
     const int scale = render->scale, native_width = render->width / scale;
     const int extra = (native_width - 256) / 2;
     const uint16_t scroll = render->ppu->hScroll[2];
@@ -1595,7 +1697,7 @@ static void FillHudSpan(const Render *render, int row, int x0, int x1, uint32_t 
 
 static void HudWindowRows(const Render *render, int row0, int row1)
 {
-    if (render->finale) return;
+    if (render->finale || KdcHudHidden()) return;
     if (render->ppu->bgXsc[2] != 0x3c || PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     const int scale = render->scale, native_width = render->width / scale;
     const int extra = (native_width - 256) / 2;
@@ -1679,7 +1781,7 @@ static inline uint32_t FastUiBlend(uint32_t background, uint32_t ink)
 
 static void HudBg3HdRows(const Render *render, int row0, int row1)
 {
-    if (render->finale) return;
+    if (render->finale || KdcHudHidden()) return;
     if (!render->scenery && !KdcHudActive(render->ppu)) return;
     if (render->ppu->bgXsc[2] != 0x3c || PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     const int scale = render->scale, native_width = render->width / scale;
@@ -1817,7 +1919,7 @@ static void HudBg3HdRows(const Render *render, int row0, int row1)
  * portrait composition, for native rows [row0,row1). */
 static void RestoreRows(const Render *render, int row0, int row1)
 {
-    if (render->finale || !render->field || render->ppu->bgXsc[2] != 0x3c ||
+    if (render->finale || KdcHudHidden() || !render->field || render->ppu->bgXsc[2] != 0x3c ||
         PPU_bgTileAdr(render->ppu, 2) != 0x4000) return;
     const int native_width = render->width / render->scale;
     const int extra = (native_width - 256) / 2;
@@ -2217,6 +2319,50 @@ static void PreparePieces(Render *render)
     }
 }
 
+static void GlideStep(unsigned player)
+{
+    const double at[2] = {BallCoordinate(player, 0), BallCoordinate(player, 1)};
+    if (!focus_ready || !g_snes->ppu || PPU_forcedBlank(g_snes->ppu) || PPU_brightness(g_snes->ppu) != 15) {
+        glide.known = glide.start = false;     /* unseen: simply be there */
+        glide.frame = 0;
+    } else {
+        if (glide.frame && ++glide.frame > glide.wait + GLIDE_FRAMES) glide.frame = 0;
+        if (glide.known && hypot(at[0] - glide.ball[0], at[1] - glide.ball[1]) > 2) glide.start = true;
+    }
+    glide.ball[0] = at[0]; glide.ball[1] = at[1];
+}
+
+static void GlideApply(KdcCourseCamera *view)
+{
+    if (glide.start && glide.known) {
+        glide.start = false;
+        memcpy(glide.from, glide.shown, sizeof(glide.from));
+        glide.frame = 1;
+        glide.wait = KdcReadWord(g_ram, WARPING) ? GLIDE_WARP_WAIT : 0;
+    }
+    /* Pivot and look-ahead apart: in perspective only their sum is not the same view. */
+    double *const parts[4] = {&view->target_x, &view->target_y, &view->lead_x, &view->lead_y};
+    double t = glide.frame ? ((double)glide.frame - glide.wait) / GLIDE_FRAMES : 1;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    t = t * t * t * (t * (t * 6 - 15) + 10);
+    for (unsigned i = 0; i < 4; ++i) {
+        if (t < 1) *parts[i] = glide.from[i] + (*parts[i] - glide.from[i]) * t;
+        glide.shown[i] = *parts[i];
+    }
+    glide.known = true;
+}
+
+/* A star carries the player off from the cup, $84:A8CA. */
+static bool StarLeaves(void)
+{
+    enum { TASK_RIDE_AWAY = 0x80, SCENE_CUP = 0, SCENE_LAST_HOLE = 2 };
+    const unsigned scene = KdcReadWord(g_ram, CUP_SCENE_KIND);
+    if (scene != SCENE_CUP && scene != SCENE_LAST_HOLE) return false;
+    for (unsigned slot = 0; slot < 128; slot += 2)
+        if (KdcReadWord(g_ram, TASK_TYPE + slot) == TASK_RIDE_AWAY) return true;
+    return false;
+}
+
 static KdcCourseCamera ViewCamera(Render *render)
 {
     int width = render->width, height = render->height;
@@ -2225,6 +2371,21 @@ static KdcCourseCamera ViewCamera(Render *render)
     /* Visible SNES scanlines begin at one, while the output rows begin at
      * zero. Preserve that phase for terrain and billboard origins. */
     double cy = KdcCourseScroll(render->ppu->vScroll[0], KdcReadWord(g_ram, SCREEN_TOP)) + 113;
+    /* The game follows that star by scrolling up. That is height here, not a way across the
+     * ground, which would lead beyond the course and under it; and the star outruns the view. */
+    static bool leaving;
+    static double left_x, left_y;
+    double lift = 0;
+    static unsigned left_map;
+    /* The view stays up there after the star has gone, until the game's own comes back. */
+    if (leaving && (KdcReadWord(g_ram, MAP_ID) != left_map || cy >= left_y - 1)) leaving = StarLeaves();
+    if (leaving || StarLeaves()) {
+        if (!leaving) { leaving = true; left_x = cx; left_y = cy; left_map = KdcReadWord(g_ram, MAP_ID); }
+        const double most = 7;
+        lift = most * (1 - exp(-fmax(0, left_y - cy) / 16 / most));
+        cx = left_x;
+        cy = left_y;
+    }
     double horizontal = (cx - render->geometry.origin_x) / 32;
     double vertical = (cy - render->geometry.origin_y) / 16;
     /* The native view center, on the plane beneath the player. */
@@ -2257,8 +2418,8 @@ static KdcCourseCamera ViewCamera(Render *render)
      * where its screen-space intent no longer applies: from a quarter turn
      * onwards the player is centered. At 1x and the original angle this is
      * exactly the native framing. A camera that leans loses it likewise. */
-    double ball_x = BallCoordinate(focus_player, PLAYER_X_FRACTION);
-    double ball_y = BallCoordinate(focus_player, PLAYER_Y_FRACTION);
+    double ball_x = BallCoordinate(focus_player, 0);
+    double ball_y = BallCoordinate(focus_player, 1);
     if (field_of_view > 0 && gpu_presents) view.fov = field_of_view;
     if (shot_near > 0) {
         /* Closer, and a little lower where that shows the ball. */
@@ -2270,9 +2431,10 @@ static KdcCourseCamera ViewCamera(Render *render)
         (1 - centering * centering * (3 - 2 * centering));
     view.target_x = ball_x + pan_x;
     view.target_y = ball_y + pan_y;
-    view.target_z = focus_height;
+    view.target_z = focus_height + lift;
     view.lead_x = (center_x - ball_x) * lead;
     view.lead_y = (center_y - ball_y) * lead;
+    if (!panning) GlideApply(&view);
     /* The ground pivot keeps bounces from shaking the course, but zoomed
      * in a high ball would leave the frame. Shift the pivot height only as
      * far as needed to keep the ball and a 16-pixel sprite above it on
@@ -2282,17 +2444,48 @@ static KdcCourseCamera ViewCamera(Render *render)
     double top = 8 + 16 * view.zoom, bottom = height - 8.0;
     const double rise = 16 * KdcCameraScaleAt(&view, ball.depth, height) * fmax(0.25, KdcCameraLeanOf(&view).up);
     if (!panning && ball.y < top)
-        view.target_z += (top - ball.y) / rise;
+        /* Never past the ball itself: in perspective a ball near the eye is any number of
+         * pixels away. */
+        view.target_z += fmin((top - ball.y) / rise, fmax(0, BallHeight(focus_player) - focus_height));
     else if (!panning && ball.y > bottom)
-        view.target_z -= (ball.y - bottom) / rise;
+        view.target_z -= fmin((ball.y - bottom) / rise, fmax(0, focus_height - BallHeight(focus_player)));
     return view;
+}
+
+static bool NativeView(void)
+{
+    return camera.yaw == 0 && camera.zoom == 1 && camera.tilt == 0 && field_of_view == 0;
+}
+
+/* A fade darkens the view that is there: without this the other view would show for as long as
+ * it lasts. At rest both are the same, and an entry leaves the time to the enlargement. */
+static bool Lit(const Ppu *ppu)
+{
+    const int brightness = PPU_brightness(ppu);
+    return brightness == 15 || (brightness > 0 && (entry_presented || !NativeView()));
+}
+
+double KdcOrbitDarkness(void)
+{
+    return KdcOrbitComposing() ? 1 - PPU_brightness(g_snes->ppu) / 15.0 : 0;
 }
 
 static bool Ready(void)
 {
     return camera.active && focus_ready && g_snes && g_snes->ppu && g_snes->cart &&
         KdcHasCourseTerrain(g_snes->ppu, g_ram) && !PPU_forcedBlank(g_snes->ppu) &&
-        PPU_brightness(g_snes->ppu) == 15 && PPU_mosaicSize(g_snes->ppu) <= 1;
+        Lit(g_snes->ppu) && PPU_mosaicSize(g_snes->ppu) <= 1;
+}
+
+bool KdcOrbitWatch(unsigned frame, int width, int height)
+{
+    woken |= !camera.active;
+    if (!camera.active || !focus_ready) KdcOrbitInput(0, 0, false);
+    camera.active = true;
+    if (!Ready()) return false;
+    if (high_refresh && (!current.valid || current.width != width || current.height != height))
+        KdcOrbitCapture(frame, width, height);
+    return true;
 }
 
 /* The fade can be too short to enlarge a large map on few workers, and a
@@ -2303,7 +2496,7 @@ static bool Ready(void)
 static bool HoldingEntry(void)
 {
     return high_refresh && !entry_presented && KdcHdEnabled() && KdcTerrainEnlarging() &&
-        camera.yaw == 0 && camera.zoom == 1 && camera.tilt == 0 && field_of_view == 0;
+        NativeView();
 }
 
 static bool CanCompose(int width, int height)
@@ -2355,7 +2548,7 @@ bool KdcOrbitCanSkipNativeRaster(int width, int height)
         KdcReadWord(g_ram, MAP_ID) != map_id || KdcReadWord(g_ram, TURN_PLAYER) != focus_player))
         return false;
     KdcCourseGeometry geometry;
-    if (!KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
+    if (!KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram),
                                g_snes->cart->rom, g_snes->cart->romImageSize))
         return false;
     /* A skipped frame must have all the scratch storage its CPU fallback
@@ -2401,12 +2594,12 @@ static void ReportPresentation(void)
 static void TakeTrajectory(KdcTrajectory *out)
 {
     out->count = 0;
-    if (!ribbon) return;
+    if (!ribbon && !director) return;
     unsigned kept = 0;
     bool aiming = false;
     for (unsigned i = 0; i < sprite_count; ++i)
         aiming |= sprite_buffer[i].motion_id >> 13 == GUIDE_MOTION >> 13;
-    if (!(prediction && prediction(out)) && (!aiming || !KdcTrajectoryFromGuide(g_ram, out))) {
+    if (!director && !(prediction && prediction(out)) && (!aiming || !KdcTrajectoryFromGuide(g_ram, out))) {
         out->count = 0;
         return;
     }
@@ -2423,10 +2616,10 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
     const unsigned player = KdcReadWord(g_ram, TURN_PLAYER);
     Render render = {.width = width, .height = height, .ppu = g_snes->ppu, .colors = KdcCosmeticsPalette(g_snes->ppu)};
     if (player > 2 || (player & 1) ||
-        !KdcCourseGeometryInit(&render.geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
+        !KdcCourseGeometryPlayed(&render.geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
                                g_snes->cart->romImageSize)) return false;
-    ball[0] = BallCoordinate(player, PLAYER_X_FRACTION);
-    ball[1] = BallCoordinate(player, PLAYER_Y_FRACTION);
+    ball[0] = BallCoordinate(player, 0);
+    ball[1] = BallCoordinate(player, 1);
     ball[2] = BallHeight(player);
     /* A camera that never moved is not kept up to date: the original view, about the ball. */
     const KdcCourseCamera moved = camera;
@@ -2439,7 +2632,11 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
     }
     const double framing = centering;
     if (center) centering = 1;
+    const Glide gliding = glide;
+    glide.known = glide.start = false; /* where it will be, not how it gets there */
+    glide.frame = 0;
     *view = ViewCamera(&render);
+    glide = gliding;
     centering = framing;
     camera = moved;
     focus_player = followed;
@@ -2450,9 +2647,12 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
 void KdcOrbitStepEffects(void)
 {
     ++effect_frame;
+    if (effects.props && Ready())
+        /* Where the viewer stands: down the screen. */
+        KdcPropsStep(g_snes->ppu, g_ram, g_snes->cart->rom, g_snes->cart->romImageSize, -0.7853981633974483 - camera.yaw);
     if ((!effects.particles && !effects.trail) || !Ready()) return;
     KdcCourseGeometry geometry;
-    if (!KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
+    if (!KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
                                g_snes->cart->romImageSize)) return;
     if (effects.particles) KdcParticlesStep(&geometry);
     if (!effects.trail) return;
@@ -2460,8 +2660,8 @@ void KdcOrbitStepEffects(void)
     for (unsigned seat = 0; seat < 2; ++seat) {
         const unsigned player = seat * 2;
         if (seat && KdcReadWord(g_ram, TWO_PLAYER) != 1) break;
-        const double at[3] = {BallCoordinate(player, PLAYER_X_FRACTION),
-                              BallCoordinate(player, PLAYER_Y_FRACTION), BallHeight(player)};
+        const double at[3] = {BallCoordinate(player, 0),
+                              BallCoordinate(player, 1), BallHeight(player)};
         const double way = hypot(at[0] - last[seat][0], at[1] - last[seat][1]) + fabs(at[2] - last[seat][2]) * 0.4;
         const bool moving = KdcReadWord(g_ram, SHOT_STARTED) && way > 0.004;
         KdcTrailsStep(seat, at[0], at[1], at[2] + 0.45, KdcReadWord(g_ram, PLAYER_ABILITY + player),
@@ -2488,7 +2688,7 @@ void KdcOrbitCapture(unsigned frame, int width, int height)
     Render render = {.width = width, .height = height, .ppu = g_snes->ppu, .colors = KdcCosmeticsPalette(g_snes->ppu)};
     if (prepared_geometry_valid) {
         render.geometry = prepared_geometry;
-    } else if (!KdcCourseGeometryInit(&render.geometry, g_ram, sizeof(g_ram),
+    } else if (!KdcCourseGeometryPlayed(&render.geometry, g_ram, sizeof(g_ram),
             g_snes->cart->rom, g_snes->cart->romImageSize)) {
         return;
     }
@@ -2699,19 +2899,21 @@ static void ReportProfile(double prepared, double drawn)
     frames = 0;
 }
 
+/* With `mesh_out`, the course is left for the GPU to project. */
 static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint8_t *field,
-                          int width, int height, double alpha, unsigned scale, bool build_bands)
+                          int width, int height, double alpha, unsigned scale, bool build_bands,
+                          KdcOrbitMesh *mesh_out)
 {
     const bool have_prepared = prepared_geometry_valid;
     prepared_geometry_valid = false;
-    if (!scale || scale > kKdcHdScale || !CanCompose(width, height) ||
+    if (!scale || (build_bands && scale > kKdcHdScale) || !CanCompose(width, height) ||
         (build_bands && !ReserveDepth(width, height, scale))) return false;
     *render = (Render){.pixels = dst, .pitch = pitch, .width = width, .height = height,
                        .depth = depth_buffer, .ppu = g_snes->ppu, .colors = KdcCosmeticsPalette(g_snes->ppu), .hd = KdcHdEnabled(), .scale = (int)scale,
                        .vram = PpuRenderVram(g_snes->ppu), .field = field};
     if (have_prepared) {
         render->geometry = prepared_geometry;
-    } else if (!KdcCourseGeometryInit(&render->geometry, g_ram, sizeof(g_ram),
+    } else if (!KdcCourseGeometryPlayed(&render->geometry, g_ram, sizeof(g_ram),
         g_snes->cart->rom, g_snes->cart->romImageSize)) {
         return false;
     }
@@ -2719,13 +2921,20 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     if (high_refresh) {
         if (!current.valid || current.width != width || current.height != height) return false;
         Interpolate(render, alpha);
+        if (director) {                /* captured before it, perhaps: no guide in its picture */
+            unsigned kept = 0;
+            for (unsigned i = 0; i < sprite_count; ++i)
+                if (sprite_buffer[i].motion_id >> 13 != GUIDE_MOTION >> 13) sprite_buffer[kept++] = sprite_buffer[i];
+            sprite_count = kept;
+            trajectory.count = 0;
+        }
         ReportDraw(alpha);
     } else {
         sprite_count = 0;
         KdcVisitOrbitSprites(render->ppu, g_ram, CollectSprite, NULL);
         TakeTrajectory(&trajectory);
     }
-    Shake(&render->camera, high_refresh ? alpha : 1);
+    Present(&render->camera, width, height, high_refresh ? alpha : 1);
     if (build_bands) render->camera.fov = 0;       /* the CPU draws in parallel projection */
     /* Select artwork after interpolation, so the view uses the camera of
      * this presentation while the animation metadata remains frame-latched. */
@@ -2785,13 +2994,24 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
     render->hd_hud = render->hd && KdcHdPackAvailable() && (scale > 1 || native_raster_skipped);
     if (!build_bands && (effects.lighting || effects.contact_shadows))
         render->grid = KdcCourseGridUpdate(&render->geometry, KdcReadWord(g_ram, MAP_ID));
-    if (!ProjectFaces(render, build_bands)) return false;
+    if (mesh_out ? !ProjectMesh(render, mesh_out) : !ProjectFaces(render, build_bands)) return false;
     render->trajectory = trajectory_segments;
     if (effects.trail) {
         const double within = high_refresh && isfinite(alpha) && alpha < 1 ? fmax(0, alpha) : 1;
-        render->trajectory_count = KdcTrailsDraw(effects.trail, continuous || within == 1 ? within : 1,
+        render->trajectory_count = KdcTrailsDraw(effects.trail,
+            mesh_out && effects.props ? 1.2 * KDC_BALL_RADIUS : 0, continuous || within == 1 ? within : 1,
             effect_frame + within - 1, &render->camera, render->width, render->height, render->scale,
             trajectory_segments, KDC_TRAJECTORY_SEGMENTS / 4);
+    }
+    if (mesh_out && effects.props) {
+        /* Solid shapes: only the GPU's rasterizer draws them. */
+        const double within = high_refresh && isfinite(alpha) && alpha < 1 ? fmax(0, alpha) : 1;
+        for (unsigned i = 0; i < 128; ++i) render->obj_colors[i] = Color(render->colors[128 + i]);
+        sprite_count = KdcPropsTake(sprite_buffer, sprite_count, &(KdcPropsView){
+            .ppu = render->ppu, .ram = g_ram, .rom = g_snes->cart->rom, .rom_size = g_snes->cart->romImageSize,
+            .vram = render->vram, .obj_colors = render->obj_colors, .terrain = render->terrain,
+            .geometry = &render->geometry, .alpha = continuous || within == 1 ? within : 1,
+            .seconds = (effect_frame + within - 1) / 60.0});
     }
     const double before_ribbon = Milliseconds();
     if (trajectory.count)
@@ -2812,7 +3032,7 @@ static int Draw(uint8_t *dst, size_t pitch, const uint8_t *field,
     if (!dst || pitch < (size_t)width * scale * 4) return 0;
     const double started = Milliseconds();
     Render render;
-    if (!PrepareRender(&render, dst, pitch, field, width, height, alpha, scale, true))
+    if (!PrepareRender(&render, dst, pitch, field, width, height, alpha, scale, true, NULL))
         return 0;
     const double prepared = Milliseconds();
     KdcParallelFor((unsigned)((height + kBandRows - 1) / kBandRows), DrawBand, &render);
@@ -2957,7 +3177,7 @@ static bool BuildGpuHud(const Render *render, const KdcOrbitGpuAtlas *atlas,
     static uint32_t post_hd_buf[kPpuBufWidth * 240];
     static uint32_t restore_buf[kPpuBufWidth * 240];
     static uint8_t restore_mask[kPpuBufWidth * 240];
-    if (render->finale) return true;
+    if (render->finale || KdcHudHidden()) return true;
     const int scale = render->scale;
     const int native_w = render->width / scale;
     const int native_h = render->height / scale;
@@ -3301,9 +3521,15 @@ static void AddEffects(const Render *render, double alpha, KdcOrbitGpuScene *sce
     }
     scene->grid = render->grid;
     KdcLightFor(effects.lighting, effects.contact_shadows, sky.average, &scene->light);
+    if (sun_turn) {
+        const float x = scene->light.sun[0], y = scene->light.sun[1];
+        scene->light.sun[0] = (float)(x * cos(sun_turn) - y * sin(sun_turn));
+        scene->light.sun[1] = (float)(x * sin(sun_turn) + y * cos(sun_turn));
+    }
     if (effects.lighting == KDC_LIGHT_OFF) return;
     scene->casters = casters;
     scene->caster_count = FindCasters(render, casters);
+    if (scene->props) scene->caster_count = KdcPropsLight(render->grid, &scene->light, casters, scene->caster_count);
     for (unsigned i = 0; i < render->body_count; ++i) {
         const KdcOrbitSprite *s = render->bodies[i].sprite;
         const double reaches = KdcLightReaches(render->grid, &scene->light, s->x, s->y, s->z + 0.5);
@@ -3317,14 +3543,16 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
 {
     static KdcOrbitGpuPiece gpu_pieces[sizeof(sprite_buffer) / sizeof(sprite_buffer[0])];
     static uint32_t gpu_cells[16384];
-    if (scale <= 1 || scale > kKdcHdScale || !gpu_orbit_begin || !gpu_orbit_compose ||
+    if (scale <= 1 || scale > KDC_ORBIT_PHOTO_SCALE || !gpu_orbit_begin || !gpu_orbit_compose ||
         !CanCompose(width, height))
         return 0;
     const KdcOrbitGpuAtlas *atlas = gpu_orbit_begin();
-    if (!atlas) return 0;
+    if (!atlas || (scale > kKdcHdScale && !atlas->projects)) return 0;
     const double started = Milliseconds();
     Render render;
-    if (!PrepareRender(&render, NULL, 0, field, width, height, alpha, scale, false))
+    KdcOrbitMesh projected = {0};
+    if (!PrepareRender(&render, NULL, 0, field, width, height, alpha, scale, false,
+                       atlas->projects ? &projected : NULL))
         return 0;
 
     unsigned cell_cursor = 0;
@@ -3344,7 +3572,7 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
         render.terrain->wall_hd;
     KdcOrbitGpuScene scene = {
         .width = render.width, .height = render.height, .scale = render.scale,
-        .faces = render.faces, .face_count = render.face_count,
+        .faces = render.faces, .face_count = render.face_count, .mesh = projected,
         .texture = &render.texture,
         .samples = render.samples, .smooth = render.smooth,
         .terrain_mask = render.terrain ? render.terrain->mask : NULL,
@@ -3380,6 +3608,7 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
         .piece_cells = gpu_cells, .piece_cell_count = cell_cursor,
         .trajectory = render.trajectory, .trajectory_count = render.trajectory_count,
         .hd_hud = render.hd_hud,
+        .props = atlas->projects && effects.props ? KdcPropsList() : NULL,
         .perspective = KdcCameraPerspective(&render.camera, render.height),
     };
     KdcCameraPivot(&render.camera, render.width, render.height, &scene.pivot_x, &scene.pivot_y);
@@ -3419,7 +3648,7 @@ bool KdcOrbitProjectPoint(double x, double y, double z, int width, int height,
         alpha = fmax(0, alpha);
         BlendCameras(&cam, &previous.camera, &current.camera, alpha);
     }
-    Shake(&cam, alpha);
+    Present(&cam, width, height, alpha);
     if (!gpu_presents) cam.fov = 0;
     KdcCameraPoint p = KdcCameraProject(&cam, x, y, z, width, height);
     *screen_x = p.x;

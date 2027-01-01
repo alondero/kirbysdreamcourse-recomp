@@ -7,17 +7,14 @@
 
 /* Light is worked out in "metric" space, where a cell and an elevation step have the lengths
  * they have in the original view, so angles are true. */
-static const char kOrbitLightFragment[] = KDC_GLSL(
-    uniform sampler2D colorTex, depthTex, surfaceTex, gridTex;
-    uniform mat3 toWorld;
-    uniform vec3 worldOrigin, sun, sunColor, skyColor, groundColor, view;
-    uniform vec2 pivot;
+static const char kOrbitShade[] = KDC_GLSL(
+    uniform sampler2D gridTex;
+    uniform vec3 sun, sunColor, skyColor, groundColor, view;
     uniform ivec2 gridSize;
-    uniform float perspective, gridTop, contrast, contact, time;
+    uniform float gridTop, contrast, contact, time;
     uniform vec4 casters[32];
     uniform float casterHeights[32];
     uniform int casterCount;
-    layout(location = 0) out vec4 color;
 
     const vec3 metric = vec3(45.254834, 45.254834, 18.475209);
     const int GRASS = 0, SAND = 1, ICE = 2, WATER = 3, HAZARD = 4, BUMPER = 5, CUP = 6, CLIFF = 7;
@@ -96,18 +93,8 @@ static const char kOrbitLightFragment[] = KDC_GLSL(
         slope += vec2(0.17, 0.98) * cos(dot(p, vec2(0.17, 0.98)) * 0.71 + t * 3.7) * 0.5;
         return slope;
     }
-    void main() {
-        ivec2 pixel = ivec2(gl_FragCoord.xy);
-        vec3 base = texelFetch(colorTex, pixel, 0).rgb;
-        float depth = texelFetch(depthTex, pixel, 0).r;
-        color = vec4(base, 1.0);
-        if (depth < -3.0e38) return;
-        vec4 surface = texelFetch(surfaceTex, pixel, 0);
-        vec3 normal = normalize(surface.xyz * 2.0 - 1.0);
-        int material = int(surface.a * 255.0 + 0.5);
-        vec2 screen = pivot + (gl_FragCoord.xy - pivot) * (1.0 - perspective * depth);
-        vec3 at = (toWorld * vec3(screen, depth) + worldOrigin) * metric;
-
+    /* The colour `base` in this light. */
+    vec3 shade(vec3 base, vec3 at, vec3 normal, int material) {
         vec3 light = vec3(1.0);
         float seen = 1.0;
         if (contrast > 0.0) {
@@ -151,7 +138,28 @@ static const char kOrbitLightFragment[] = KDC_GLSL(
             float rim = pow(clamp(1.0 - dot(bent, view), 0.0, 1.0), 3.0) * 0.30 * sheen;
             lit += (1.0 - lit) * (shine * (0.35 + 0.65 * seen) + rim * skyColor / max(skyColor.b, 0.01)) * contrast;
         }
-        color = vec4(clamp(lit, 0.0, 1.0), 1.0);
+        return clamp(lit, 0.0, 1.0);
+    }
+);
+
+/* The same on a finished picture with its depth, normals and materials. */
+static const char kOrbitLightFragment[] = KDC_GLSL(
+    uniform sampler2D colorTex, depthTex, surfaceTex;
+    uniform mat3 toWorld;
+    uniform vec3 worldOrigin;
+    uniform vec2 pivot;
+    uniform float perspective;
+    layout(location = 0) out vec4 color;
+    void main() {
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
+        vec3 base = texelFetch(colorTex, pixel, 0).rgb;
+        float depth = texelFetch(depthTex, pixel, 0).r;
+        color = vec4(base, 1.0);
+        if (depth < -3.0e38) return;
+        vec4 surface = texelFetch(surfaceTex, pixel, 0);
+        vec2 screen = pivot + (gl_FragCoord.xy - pivot) * (1.0 - perspective * depth);
+        color.rgb = shade(base, (toWorld * vec3(screen, depth) + worldOrigin) * metric,
+                          normalize(surface.xyz * 2.0 - 1.0), int(surface.a * 255.0 + 0.5));
     }
 );
 

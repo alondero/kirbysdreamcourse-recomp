@@ -27,6 +27,10 @@ void PpuSetBackgroundSample(struct Ppu *ppu,
 }
 bool KdcIsCourse(const struct Ppu *ppu) { (void)ppu; return false; }
 
+static char clipboard[16000];
+static bool CopyText(const char *text) { snprintf(clipboard, sizeof(clipboard), "%s", text); return true; }
+static size_t PasteText(char *text, size_t size) { snprintf(text, size, "%s", clipboard); return strlen(text); }
+
 static uint8_t rom[0x100000];
 static KdcEditorInput in;
 static uint32_t pad_before;
@@ -419,6 +423,28 @@ static void CheckCourse(void)
     KdcEditorUiFile(junk + 5, 4, "junk.bin");
     CHECK(kdc_editor.revision == revision && KdcEditorCourseCount() == courses + 1);
 
+    /* A hole as text, to an empty hole of this course or a new one. */
+    static char text[16000];
+    Press("copy code");
+    CHECK(!strncmp(clipboard, "KDC1-", 5));
+    snprintf(text, sizeof(text), "Look: %.15900s", clipboard);
+    snprintf(clipboard, sizeof(clipboard), "%s", text);
+    KdcEditorCrop(&kdc_editor, &eighth);
+    Press("paste code");           /* no hole is empty here */
+    CHECK(KdcEditorCourseCount() == courses + 2 && KdcEditorCourseHole() == 0);
+    KdcEditorCrop(&kdc_editor, &again);
+    CHECK(!memcmp(again.cells, eighth.cells, sizeof(eighth.cells)));
+    Press("paste code");
+    CHECK(KdcEditorCourseCount() == courses + 2 && KdcEditorCourseHole() == 1);
+    clipboard[strlen(clipboard) - 3] ^= 1;
+    revision = kdc_editor.revision;
+    Press("paste code");
+    CHECK(kdc_editor.revision == revision && KdcEditorCourseHole() == 1);
+    Press("page 0");
+    Press("delete course");
+    Press("delete course");
+    CHECK(KdcEditorCourseCount() == courses + 1);
+
     /* Deleting asks for a second press and forgets the first. */
     Press("page 0");
     Press("delete course");
@@ -574,6 +600,8 @@ int main(int argc, char **argv)
     CHECK(argc == 2);
     CHECK(KdcCoursePacksSetDropinDir(argv[1]));
     KdcCoursePacksEnsureLoaded();
+    const KdcEditorHost host = {.copy_text = CopyText, .paste_text = PasteText};
+    KdcEditorUiSetHost(&host);
     in.frame_width = WIDTH;
     in.pixel_aspect = 7.0f / 6.0f;
     KdcEditorUiOpen();

@@ -4,15 +4,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Antialiased drawing for the hole editor. Coordinates are square logical
+/* Antialiased drawing for the hole editor and for what lies over the window. Coordinates are square logical
  * units: `height` rows high, with `aspect` correcting the console's pixel
  * shape so circles and lettering are not stretched when it is presented. */
 typedef struct {
-    uint32_t *pixels; /* 0xAARRGGBB, opaque */
+    uint32_t *pixels; /* 0xAARRGGBB: opaque, or premultiplied with `layer` */
     int stride, width, height;
     float aspect; /* presented width of a pixel relative to its height */
     int clip_y0, clip_y1; /* rows this canvas may write; allows parallel bands */
     float clip_x0, clip_x1; /* logical columns; clip_x1 <= clip_x0 means everything */
+    bool layer; /* the picture starts transparent and is laid over another one */
+    float fade; /* 0 draws fully, 1 nothing */
 } KdcCanvas;
 
 /* Premultiplied ARGB with halved copies for clean reduction. */
@@ -31,6 +33,9 @@ uint32_t KdcCanvasMix(uint32_t a, uint32_t b, float t);
 /* Colours are straight-alpha ARGB. */
 void KdcCanvasRect(KdcCanvas *c, float x, float y, float w, float h, float radius,
                    uint32_t top, uint32_t bottom);
+/* Around its middle, turned clockwise by `angle` in radians. */
+void KdcCanvasEllipse(KdcCanvas *c, float x, float y, float rx, float ry, float angle,
+                      uint32_t top, uint32_t bottom);
 void KdcCanvasFrame(KdcCanvas *c, float x, float y, float w, float h, float radius,
                     float thickness, uint32_t color);
 void KdcCanvasShadow(KdcCanvas *c, float x, float y, float w, float h, float radius,

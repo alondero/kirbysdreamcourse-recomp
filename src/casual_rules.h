@@ -14,7 +14,7 @@
  * of its own too, saves/characters, or saves/casual-characters with both.
  *
  * The rules are fixed where they could split a run: casual mode and characters at the title
- * screen, the ability rule when a hole is loaded. A replay carries its own. */
+ * screen (who is who before the first hole), the ability rule when a hole is loaded. A replay carries its own. */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -32,6 +32,12 @@ unsigned KdcRules(void);
 void KdcRulesPlayback(bool playing, unsigned rules);
 /* Is this where the player's progress is kept, by the ordinary rules or by others? */
 bool KdcRulesSaveRoot(const char *root);
+/* May the characters still be chosen? Only while their rule is in force, and by the player:
+ * not in a replay and not online. Their save was opened at the title and does not depend on
+ * who is chosen. */
+bool KdcRulesCharactersOpen(void);
+/* Play on with the characters of the settings. Between holes only. */
+void KdcRulesTakeCharacters(void);
 /* How the netplay identity names the rules: both players must agree. */
 const char *KdcRulesNetplayIdentity(void);
 

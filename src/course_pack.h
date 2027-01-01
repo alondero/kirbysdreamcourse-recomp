@@ -9,6 +9,7 @@ enum {
     KDC_PACK_HOLES_PER_COURSE = 8,
     KDC_PACK_STREAMS = 11,
     KDC_PACK_MAX_PACKS = 16,
+    KDC_PACK_SESSION = KDC_PACK_MAX_PACKS,
     KDC_PACK_MAX_NAME = 32,
     KDC_PACK_PATH_MAX = 1024,
 };
@@ -125,6 +126,10 @@ void KdcCoursePacksDescribeStatus(char *out, size_t out_size);
 
 /* Active custom course state and USA runtime injection hooks. */
 bool KdcCoursePackSelect(unsigned pack_index, unsigned course_index);
+/* A course for one network match. It takes no place in the catalog, so no menu lists it:
+ * select it as pack KDC_PACK_SESSION. Unloading also ends its use. */
+bool KdcCoursePackLoadSession(const uint8_t *ips, size_t ips_size, char *error_buf, size_t error_size);
+void KdcCoursePackUnloadSession(void);
 void KdcCoursePackClearActive(void);
 bool KdcCoursePackHasActive(void);
 bool KdcCoursePackActiveIsExternal(void);

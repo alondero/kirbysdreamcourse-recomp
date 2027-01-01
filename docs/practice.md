@@ -27,6 +27,9 @@ the selection; B exits practice from this returned picker.
 Exiting practice resets to the ordinary title screen. The selection is
 not remembered across application launches.
 
+L copies the chosen hole as a [share code](sharing.md) when it came from the hole editor, and R
+opens a copied code in the editor. The bar at the bottom names the buttons of your controller.
+
 ## Saves and transitions
 
 Practice battery saves live in `saves/practice/save.srm`, beside the executable.

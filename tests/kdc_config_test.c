@@ -5,6 +5,7 @@
 #include "game_audio.h"
 #include "launcher_settings.h"
 #include "recomp_launcher.h"
+#include "saved_course_stub.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -25,6 +26,11 @@ bool KdcGameAudioInspect(const char *path, char *status, size_t size)
     return *path != 0;
 }
 
+bool KdcGameModelsInspect(const char *path, char *status, size_t size)
+{
+    return KdcGameAudioInspect(path, status, size);
+}
+
 static const char package[] = "kdc.presentation";
 
 /* What the game was before it had a settings file. */
@@ -37,6 +43,7 @@ static int CheckDefaults(const KdcSettings *s)
     CHECK(!s->casual && !s->hold_ability && !s->true_physics);
     CHECK(!s->volumes && s->music_volume == 100 && s->effects_volume == 100);
     CHECK(!s->spatial_effects && !s->soundtrack && !s->soundtrack_path[0]);
+    CHECK(!s->props_3d && !s->models && !s->model_pack_path[0]);
     CHECK(!s->player_colors && s->look[0].color == KDC_COLOR_NAVY && s->look[1].color == KDC_COLOR_ORIGINAL);
     CHECK(!s->characters && !s->character[1]);
     CHECK(s->hd_pack && !strcmp(s->hd_pack_path, "kdc-hd-ui.pack"));
@@ -121,7 +128,8 @@ static int Launcher(const char *rom, const char *hash)
             if (!strcmp(feature.id, "preset")) continue;
             const bool own = !strcmp(feature.id, "extra-courses") || !strcmp(feature.id, "regional-scenes") ||
                              !strcmp(feature.id, "hd-interface-pack") || !strcmp(feature.id, "soundtrack") ||
-                             !strcmp(feature.id, "volumes") || !strcmp(feature.id, "player-colors");
+                             !strcmp(feature.id, "model-pack") || !strcmp(feature.id, "volumes") || !strcmp(feature.id, "netplay-course") ||
+                             !strcmp(feature.id, "player-colors");
             CHECK(mods->feature_enable(mods->ctx, package, feature.id, !feature.enabled));
             if (strcmp(PresetShown(mods), own ? presets[p] : "custom")) {
                 fprintf(stderr, "toggling %s left the preset %s\n", feature.id, PresetShown(mods));
@@ -130,7 +138,9 @@ static int Launcher(const char *rom, const char *hash)
             CHECK(mods->feature_enable(mods->ctx, package, feature.id, feature.enabled));
             CHECK(!strcmp(PresetShown(mods), presets[p]));
             for (int o = 0; !own && mods->feature_option_get(mods->ctx, package, feature.id, o, &option); ++o) {
-                if (!strcmp(option.id, "key")) continue; /* a key is the player's own */
+                /* These are the player's own. */
+                if (!strcmp(option.id, "key") || !strcmp(option.id, "menu-key") ||
+                    !strcmp(option.id, "scale") || !strcmp(option.id, "numbers") || !strcmp(option.id, "sensitivity")) continue;
                 CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", presets[p]));
                 CHECK(!ChangeOption(mods, feature.id, &option));
                 if (strcmp(PresetShown(mods), "custom")) {
@@ -153,7 +163,7 @@ static int Launcher(const char *rom, const char *hash)
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "modern"));
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "custom"));
     RecompLauncherCModFeature feature;
-    CHECK(mods->feature_get(mods->ctx, 3, &feature) && !strcmp(feature.id, "hd_textures") && feature.enabled);
+    CHECK(mods->feature_get(mods->ctx, 4, &feature) && !strcmp(feature.id, "hd_textures") && feature.enabled);
 
     /* Play saves the choice. */
     CHECK(mods->feature_set_option(mods->ctx, package, "preset", "preset", "modern"));

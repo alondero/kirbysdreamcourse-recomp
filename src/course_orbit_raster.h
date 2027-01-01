@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "course_3d_props.h"
 #include "course_effects.h"
 #include "course_trajectory.h"
 
@@ -67,6 +68,31 @@ typedef struct KdcOrbitGpuPiece {
     float tint[3], rim;              /* light on a body, when the scene has light */
 } KdcOrbitGpuPiece;
 
+/* The course as triangles that do not depend on the camera, for a renderer that projects them
+ * itself. Three vertices make a triangle, and all three say the same of it from `tolerance` on. */
+typedef struct KdcOrbitVertex {
+    float x, y, z;                   /* cells, cells, elevation steps */
+    float u, v;                      /* original projected position */
+    float source_depth, wall_bottom; /* as in KdcOrbitFace, the latter as a v */
+    float tolerance;
+    int8_t normal[4];                /* 127 is 1 */
+    uint16_t cell;                   /* KDC_ORBIT_WALL_COLOR for walls */
+    uint8_t texture_mode, wall_side;
+} KdcOrbitVertex;
+enum { KDC_ORBIT_WALL_COLOR = 0x800, KDC_ORBIT_COLORS = 0x840 };
+typedef struct KdcOrbitMesh {
+    const KdcOrbitVertex *vertices;
+    unsigned vertex_count;
+    uint64_t revision;
+    float wall_origin[2];
+    bool wall_art;                   /* the backs of walls have artwork too */
+    /* The plain colour of each cell and of the walls, 0xMMRRGGBB with the KdcMaterial. */
+    const uint32_t *colors;
+    /* Where parallel projection puts (0,0,0), and what a cell along x and y and a step up add:
+     * output pixels from the pivot across and down, and depth. */
+    float origin[3], axes[3][3];
+} KdcOrbitMesh;
+
 /* An actor that keeps the sun from the course: an upright capsule. */
 enum { KDC_ORBIT_CASTERS = 32 };
 typedef struct KdcOrbitCaster {
@@ -83,6 +109,7 @@ typedef struct KdcOrbitGpuAtlas {
     uint64_t epoch;
     unsigned (*add_hd_tile)(const uint32_t *pixels32x32);
     unsigned (*add_native_tile)(const uint32_t *pixels8x8);
+    bool projects;                   /* draws the scene's mesh and needs no faces */
 } KdcOrbitGpuAtlas;
 
 typedef struct KdcOrbitGpuScene {
@@ -92,6 +119,7 @@ typedef struct KdcOrbitGpuScene {
     double perspective, pivot_x, pivot_y;
     const KdcOrbitFace *faces;
     unsigned face_count;
+    KdcOrbitMesh mesh;
     const KdcOrbitTexture *texture;
     int samples;
     bool smooth;
@@ -152,6 +180,7 @@ typedef struct KdcOrbitGpuScene {
     double yaw, pitch, target_x, target_y, seconds;
     const KdcParticleInstance *particles;
     unsigned particle_count;
+    const KdcProps *props;           /* solid shapes; only a renderer with `projects` draws them */
     bool want_depth;                 /* bodies and the interface write the depth texture as well */
 } KdcOrbitGpuScene;
 
@@ -175,5 +204,16 @@ unsigned KdcOrbitGlDepth(void);
 /* Reads back a completed GPU orbit texture for differential tests. */
 bool KdcOrbitGlReadback(unsigned texture, uint8_t *pixels, size_t pitch,
                         int width, int height);
+/* Opens the GPU timer of KDC_ORBIT_GL_TIME; the caller ends the query if this is true. */
+bool KdcOrbitTimeCourse(void);
+
+/* The same on the GPU's own rasterizer, course_orbit_hw.c: OpenGL 3.3 or OpenGL ES 3.0. */
+void KdcOrbitHwPrewarm(int width, int height);
+const KdcOrbitGpuAtlas *KdcOrbitHwBegin(void);
+unsigned KdcOrbitHwCompose(const KdcOrbitGpuScene *scene);
+unsigned KdcOrbitHwDepth(void);
+bool KdcOrbitHwReadback(unsigned texture, uint8_t *pixels, size_t pitch, int width, int height);
+/* Samples for each pixel of an edge: 0, 2 or 4, or fewer where the GPU has no more. */
+void KdcOrbitHwSetSamples(int samples);
 
 #endif

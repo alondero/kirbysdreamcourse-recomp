@@ -133,7 +133,7 @@ static void HoleEntryKeepsHdTerrain(void)
 
 int main(void)
 {
-    assert(!OrbitFixtureMain());
+    assert(!OrbitFixtureMain(0, NULL));
     use_custom = true;
     custom_count = 1;
     custom[0] = Body(3, 2, 3, -8);
@@ -205,8 +205,14 @@ int main(void)
     assert(KdcOrbitDraw((uint8_t *)pixels, stride * 4, NULL, width, height, 1));
     assert(!memcmp(first, pixels, sizeof(first)));
     Scroll(0, 0); Snapshot();
-    ppu.inidisp = 14;
+    /* A fade keeps this view, and the host darkens it. A blank screen shows nothing. */
+    ppu.inidisp = 12;
     KdcOrbitCapture(32, width, height);
+    assert(KdcOrbitDraw((uint8_t *)pixels, stride * 4, NULL, width, height, 0.5));
+    assert(fabs(KdcOrbitDarkness() - 0.2) < 1e-6);
+    ppu.inidisp = 0x80;
+    KdcOrbitCapture(32, width, height);
+    assert(KdcOrbitDarkness() == 0);
     assert(!KdcOrbitDraw((uint8_t *)pixels, stride * 4, NULL, width, height, 0.5));
     ppu.inidisp = 15;
     Snapshot();

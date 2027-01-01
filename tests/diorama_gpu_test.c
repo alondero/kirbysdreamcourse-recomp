@@ -19,6 +19,21 @@ static unsigned face_count;
 static KdcCourseCamera camera;
 static KdcOrbitGpuScene scene;
 
+/* The same scenes for both renderers. The second projects the course itself. */
+static const struct Renderer {
+    void (*prewarm)(int, int);
+    const KdcOrbitGpuAtlas *(*begin)(void);
+    unsigned (*compose)(const KdcOrbitGpuScene *);
+    unsigned (*depth)(void);
+    bool (*read)(unsigned, uint8_t *, size_t, int, int);
+} renderers[2] = {
+    {KdcOrbitGlPrewarm, KdcOrbitGlBegin, KdcOrbitGlCompose, KdcOrbitGlDepth, KdcOrbitGlReadback},
+    {KdcOrbitHwPrewarm, KdcOrbitHwBegin, KdcOrbitHwCompose, KdcOrbitHwDepth, KdcOrbitHwReadback},
+}, *renderer = renderers;
+static KdcOrbitVertex vertices[3 * SIDE * SIDE * 16];
+static unsigned vertex_count;
+static uint32_t mesh_colors[KDC_ORBIT_COLORS];
+
 static double Luma(uint32_t c) { return 0.299 * ((c >> 16) & 255) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255); }
 
 /* The mean of a small square about a course position. */
@@ -47,6 +62,13 @@ static void Triangle(Point a, Point b, Point c, const double normal[3], unsigned
     KdcCameraPivot(&camera, WIDTH, HEIGHT, &pivot_x, &pivot_y);
     const Point corner[3] = {a, b, c};
     KdcCameraPoint p[3];
+    for (unsigned i = 0; i < 3; ++i) {
+        KdcOrbitVertex *v = &vertices[vertex_count++];
+        *v = (KdcOrbitVertex){.x = (float)corner[i].x, .y = (float)corner[i].y, .z = (float)corner[i].z,
+                              .cell = (uint16_t)material};
+        for (unsigned n = 0; n < 3; ++n) v->normal[n] = (int8_t)lround(127 * normal[n]);
+    }
+    mesh_colors[material] = (color & 0xffffff) | material << 24;
     for (unsigned i = 0; i < 3; ++i) {
         p[i] = KdcCameraProject(&parallel, corner[i].x, corner[i].y, corner[i].z, WIDTH, HEIGHT);
         const double q = 1 / (1 - k * p[i].depth);
@@ -96,7 +118,7 @@ static const int kBeside[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
 
 static void Build(void)
 {
-    face_count = 0;
+    face_count = vertex_count = 0;
     for (unsigned y = 0; y < SIDE; ++y)
         for (unsigned x = 0; x < SIDE; ++x) {
             const float *cell = grid.cells[y * SIDE + x];
@@ -143,6 +165,21 @@ static void Prepare(int mode, bool contact)
         .yaw = camera.yaw, .pitch = KdcCameraPitch(&camera),
     };
     KdcCameraPivot(&camera, WIDTH, HEIGHT, &scene.pivot_x, &scene.pivot_y);
+    static uint64_t revision;
+    scene.mesh = (KdcOrbitMesh){.vertices = vertices, .vertex_count = vertex_count, .revision = ++revision,
+                                .colors = mesh_colors};
+    KdcCourseCamera flat = camera;
+    flat.fov = 0;
+    const KdcCameraPoint o = KdcCameraProject(&flat, 0, 0, 0, WIDTH, HEIGHT);
+    scene.mesh.origin[0] = (float)(o.x - scene.pivot_x);
+    scene.mesh.origin[1] = (float)(o.y - scene.pivot_y);
+    scene.mesh.origin[2] = (float)o.depth;
+    for (unsigned k = 0; k < 3; ++k) {
+        const KdcCameraPoint p = KdcCameraProject(&flat, k == 0, k == 1, k == 2, WIDTH, HEIGHT);
+        scene.mesh.axes[k][0] = (float)(p.x - o.x);
+        scene.mesh.axes[k][1] = (float)(p.y - o.y);
+        scene.mesh.axes[k][2] = (float)(p.depth - o.depth);
+    }
     KdcLightFor(mode, contact, 0x6080c0, &scene.light);
     KdcCourseCamera parallel = camera;
     parallel.fov = 0;
@@ -157,10 +194,10 @@ static void Prepare(int mode, bool contact)
 
 static void Compose(uint32_t (*out)[WIDTH])
 {
-    CHECK(KdcOrbitGlBegin());
-    const unsigned texture = KdcOrbitGlCompose(&scene);
+    CHECK(renderer->begin());
+    const unsigned texture = renderer->compose(&scene);
     CHECK(texture && glGetError() == GL_NO_ERROR);
-    CHECK(KdcOrbitGlReadback(texture, (uint8_t *)out, sizeof(out[0]), WIDTH, HEIGHT));
+    CHECK(renderer->read(texture, (uint8_t *)out, sizeof(out[0]), WIDTH, HEIGHT));
 }
 
 static void View(double yaw, double fov)
@@ -297,6 +334,106 @@ static void Actor(void)
     CHECK(fabs(At(picture, 5.0, 13, 1) - At(other, 5.0, 13, 1)) < 1);
 }
 
+static KdcProp Ball(double x, double y, double z)
+{
+    KdcShapeRange ranges[KDC_SHAPES];
+    unsigned count;
+    KdcShapeVertices(ranges, &count);
+    const double axes[9] = {18, 0, 0, 0, 18, 0, 0, 0, 18}, at[3] = {x, y, z};
+    KdcProp p = {.first = ranges[KDC_SHAPE_SPHERE].first, .count = ranges[KDC_SHAPE_SPHERE].count, .opacity = 1,
+                 .gloss = 0.5f, .reaches = 1, .round = true, .ramp = true, .colors = {0xff80c0, 0xd04080, 0x902050}};
+    KdcPropPlace(&p, axes, at);
+    return p;
+}
+
+/* docs/models.md: round shapes, what hides them, the way through the cup, and a glow. */
+static void Solids(void)
+{
+    KdcShapeRange ranges[KDC_SHAPES];
+    unsigned count;
+    const KdcPropVertex *shapes = KdcShapeVertices(ranges, &count);
+    View(0, 25 * KDC_CAMERA_PI / 180);
+    Course();
+    Prepare(KDC_LIGHT_RICH, false);
+    Compose(other);
+    KdcProp item = Ball(6, 13, 2.2);
+    KdcProps props = {.items = &item, .count = 1};
+    props.sources[KDC_PROP_SHAPES].vertices = shapes;
+    props.sources[KDC_PROP_SHAPES].count = count;
+    scene.props = &props;
+    Compose(picture);
+    /* Across the ball: light on the side of the sun, dark on the other, and smooth between. */
+    const KdcCameraPoint p = KdcCameraProject(&camera, 6, 13, 2.2, WIDTH, HEIGHT);
+    const double radius = 18 * KdcCameraScaleAt(&camera, p.depth, HEIGHT) * 0.98;
+    unsigned inside = 0, shades = 0, outside = 0;
+    double steepest = 0;
+    static bool seen[256];
+    for (int y = 0; y < HEIGHT; ++y)
+        for (int x = 0; x < WIDTH; ++x) {
+            const double away = hypot(x - p.x, y - p.y);
+            const bool changed = picture[y][x] != other[y][x];
+            if (away > radius * 1.1 + 2) { outside += changed; continue; }
+            if (away > radius * 0.9) continue;
+            inside += changed;
+            const unsigned luma = (unsigned)Luma(picture[y][x]);
+            if (!seen[luma]) { seen[luma] = true; ++shades; }
+            if (away < radius * 0.7) steepest = fmax(steepest, fabs(Luma(picture[y][x]) - Luma(picture[y][x + 1])));
+        }
+    fprintf(stderr, "ball: %u pixels of radius %.1f, %u shades, steepest %.1f, elsewhere %u\n", inside, radius, shades, steepest, outside);
+    CHECK(!outside && inside > 0.95 * KDC_CAMERA_PI * pow(radius * 0.9, 2) && shades > 40 && steepest < 12);
+
+    /* Behind the block: hidden, but with a cue it still shows, faintly. */
+    item = Ball(10, 11.7, 1.6);
+    Compose(picture);
+    const KdcCameraPoint behind = KdcCameraProject(&camera, 10, 11.7, 1.6, WIDTH, HEIGHT);
+    item = Ball(10, 8.3, 1.6);
+    Compose(picture);
+    const KdcCameraPoint before = KdcCameraProject(&camera, 10, 8.3, 1.6, WIDTH, HEIGHT);
+    const bool first_hidden = picture[(int)before.y][(int)before.x] == other[(int)before.y][(int)before.x];
+    item = first_hidden ? Ball(10, 8.3, 1.6) : Ball(10, 11.7, 1.6);
+    const KdcCameraPoint spot = first_hidden ? before : behind;
+    Compose(picture);
+    const uint32_t plain = other[(int)spot.y][(int)spot.x], hidden = picture[(int)spot.y][(int)spot.x];
+    item.cue = true;
+    Compose(picture);
+    const uint32_t cue = picture[(int)spot.y][(int)spot.x];
+    fprintf(stderr, "behind the block: ground %06x, hidden %06x, with a cue %06x\n", plain & 0xffffff, hidden & 0xffffff, cue & 0xffffff);
+    CHECK(hidden == plain && cue != plain && ((cue >> 16) & 255) > ((plain >> 16) & 255) + 20);
+
+    /* A cup: its floor shows below the ground, nothing past its mouth, and a ball goes down in it. */
+    KdcProp cup[2] = {{.kind = KDC_PROP_WELL, .first = ranges[KDC_SHAPE_CUP_WELL].first,
+                       .count = ranges[KDC_SHAPE_CUP_WELL].count, .opacity = 1, .colors = {0x4060ff}, .reaches = 1}, Ball(6, 13, 0.2)};
+    const double wide[9] = {24, 0, 0, 0, 24, 0, 0, 0, 24}, at[3] = {6, 13, 1.05};
+    KdcPropPlace(&cup[0], wide, at);
+    props.items = cup;
+    View(0, 25 * KDC_CAMERA_PI / 180);
+    KdcCameraSetPitch(&camera, 1.2);
+    Prepare(KDC_LIGHT_RICH, false);
+    Compose(other);
+    scene.props = &props;
+    Compose(picture);
+    const double floor_ = At(picture, 6, 13, 1.05), ground = At(other, 6, 13, 1.05);
+    fprintf(stderr, "cup: ground %.1f, down in it %.1f\n", ground, floor_);
+    CHECK(floor_ < ground * 0.75 && fabs(At(picture, 6, 13.8, 1) - At(other, 6, 13.8, 1)) < 0.5);
+    props.count = 2;
+    Compose(picture);
+    CHECK(At(picture, 6, 13, 0.2 + 18 / 18.475) > floor_ + 20);         /* its top, under the ground's height */
+
+    /* A glow adds light, and with nothing to draw the picture is as before. */
+    KdcProp ring = {.kind = KDC_PROP_GLOW, .first = ranges[KDC_SHAPE_SHADOW].first, .count = ranges[KDC_SHAPE_SHADOW].count,
+                    .opacity = 0.5f, .glow = 1, .colors = {0x8080ff}};
+    const double above[3] = {6, 13, 1.1};
+    KdcPropPlace(&ring, wide, above);
+    props.items = &ring;
+    props.count = 1;
+    Compose(picture);
+    CHECK(At(picture, 6, 13, 1.1) > ground + 20);
+    props.count = 0;
+    Compose(picture);
+    CHECK(!memcmp(picture, other, sizeof(picture)));
+    fputs("solids ok\n", stderr);
+}
+
 static void Sky(void)
 {
     static const uint8_t blue[256 * 256] = {0};
@@ -309,7 +446,7 @@ static void Sky(void)
         KdcCameraSetPitch(&camera, 0.5);
         Course();
         Prepare(KDC_LIGHT_OFF, false);
-        scene.face_count = 0;
+        scene.face_count = scene.mesh.vertex_count = 0;
         scene.sky = sky;
         /* All the way around: every step is as small as its neighbours, the last one too. */
         int worst = 0;
@@ -406,11 +543,11 @@ static void Depth(void)
     for (int mode = KDC_LIGHT_OFF; mode <= KDC_LIGHT_RICH; ++mode) {
         Prepare(mode, mode != KDC_LIGHT_OFF);
         Compose(other);
-        CHECK(!KdcOrbitGlDepth());
+        CHECK(!renderer->depth());
         scene.want_depth = true;
         Compose(picture);
         CHECK(!memcmp(picture, other, sizeof(picture)));
-        const unsigned depth = KdcOrbitGlDepth();
+        const unsigned depth = renderer->depth();
         CHECK(depth);
         static const double spots[][3] = {{8, 6.5, 1}, {4.5, 10.5, 1}, {10, 10, 4}, {3, 14, 1}};
         for (unsigned i = 0; i < 4; ++i) {
@@ -420,7 +557,7 @@ static void Depth(void)
         CHECK(FloatAt(depth, 2, 2) < -1e30f);
         /* A picture that fails leaves no old depth behind. */
         scene.scale = 0;
-        CHECK(!KdcOrbitGlCompose(&scene) && !KdcOrbitGlDepth());
+        CHECK(!renderer->compose(&scene) && !renderer->depth());
     }
 }
 
@@ -430,14 +567,14 @@ static void State(void)
     View(0, 0);
     Course();
     Prepare(KDC_LIGHT_RICH, true);
-    CHECK(KdcOrbitGlBegin());
+    CHECK(renderer->begin());
     glViewport(3, 5, 70, 90);
     glDepthMask(GL_FALSE);
     glDepthFunc(GL_GREATER);
     glEnable(GL_SCISSOR_TEST);
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_DST_ALPHA, GL_ONE);
-    CHECK(KdcOrbitGlCompose(&scene));
+    CHECK(renderer->compose(&scene));
     GLint view[4], func, blend[2], unit, fbo;
     GLboolean mask;
     glGetIntegerv(GL_VIEWPORT, view);
@@ -486,22 +623,33 @@ static void Materials(void)
     }
 }
 
-int main(void)
+/* "hw" for the second renderer, "es" for it on OpenGL ES, and a number of samples. */
+int main(int argc, char **argv)
 {
+    int samples = 0;
+    for (int i = 1; i < argc; ++i) {
+        gl_embedded |= !strcmp(argv[i], "es");
+        if (gl_embedded || !strcmp(argv[i], "hw")) renderer = &renderers[1];
+        if (atoi(argv[i])) samples = atoi(argv[i]);
+    }
+    KdcOrbitHwSetSamples(samples);
     OpenGlFixture(3, 3);
-    KdcOrbitGlPrewarm(WIDTH, HEIGHT);
-    CHECK(KdcOrbitGlBegin());
+    WatchGl();
+    renderer->prewarm(WIDTH, HEIGHT);
+    CHECK(renderer->begin());
     Slope();
     Light(0);
     Light(30 * KDC_CAMERA_PI / 180);
     Water();
     Actor();
+    if (renderer == &renderers[1]) Solids();
     Sky();
     Particles();
     Depth();
     State();
     Grids();
     Materials();
+    CHECK(!gl_complaints);
     CloseGlFixture();
     puts("diorama ok");
     return 0;

@@ -343,13 +343,6 @@ static void DrawPracticeCanvas(Canvas *c)
     if (v->screen == 1) {
         RoundedBox(c, 49, 193, 158, 13, v->row == 5 ? 0xffa84480 : 0xff21184a);
         Center(c, 196, "EDIT THIS HOLE", v->row == 5 ? yellow : white);
-    } else if (v->screen == 2) {
-        Center(c, 195, "X REC  Y GHOST  SEL REPLAYS", pink);
-    } else Center(c, 195, v->screen == 3 && v->active
-                        ? "A SELECT   B EXIT" : "A SELECT   B BACK", pink);
-    if (v->screen == 1 && !v->error) {
-        Center(c, 210, KdcReplaysPracticeGhostEnabled()
-                           ? "SEL REPLAYS   Y GHOST ON" : "SEL REPLAYS   Y GHOST OFF", pink);
     }
     if (v->error) {
         RoundedBox(c, 8, 207, 240, 13, 0xff302468);

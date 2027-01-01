@@ -78,7 +78,21 @@ appends a JSON line for each event.
 The last 24 frames of a moving ball, thinner and fainter towards the end. `ability` takes
 the colour from the ability in use. The course hides it as it hides the ball.
 
+## Edges
+
+`smooth_edges` draws the course, its shadows and trails with 2 or 4 samples in each pixel
+(multisample antialiasing). It changes the edges of surfaces and nothing inside them. The
+earlier renderer for double precision ([hd-performance.md](hd-performance.md)) does not have it.
+
+## Solid shapes
+
+`props_3d` draws the ball, stars, the cup, bumpers and warps as real shapes, and `model_pack` takes
+your own models: [models.md](models.md).
+
 ## Tests
+
+- `tests/test_orbit_hw_gpu.py` compares the course renderer with the CPU's, scene by scene, on
+  OpenGL and on OpenGL ES 3, with and without smooth edges.
 
 - `tests/test_orbit_lighting.py` builds a small course of plain colours and measures the
   picture: slopes, shadow, corners, moving water, an actor's shadow, the seam of the sky,

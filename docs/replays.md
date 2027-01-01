@@ -54,12 +54,22 @@ finalizes cleanly.
 
 Playback controls: **A** / **Space** pause and resume, **X** / **.** steps
 one frame while paused, **L** / **[** and **R** / **]** step through
-0.25x/0.5x/1x/2x/3x, **B** / **Esc** exits playback.
+0.25x/0.5x/1x/2x/3x, **B** / **Esc** exits playback. At its end the picture stays:
+**A** watches it again and **B** goes back. Either way the game that the replay interrupted
+returns as it was; a replay never turns into play.
 
 Playing a replay never touches the player's battery save. Before the
 checkpoint loads, the live SRAM is written out, copied in memory and the
 save root switched to `saves/replay`; everything is restored when playback
 ends or is aborted.
+
+## Highlights
+
+A finished hole with something remarkable keeps it in its header. The browser shows a star
+in the row and the name below the list: HOLE IN ONE!, QUICK CLEAR!,
+4 ENEMIES IN ONE SHOT! or COMEBACK!
+What each one means is in [Career statistics](career-stats.md#feats). Flag bits 16 to 20
+hold the feats and bits 21 to 24 the most enemies in one shot. They do not affect playback.
 
 ## Verification and compatibility
 

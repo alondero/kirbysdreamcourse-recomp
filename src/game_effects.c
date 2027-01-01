@@ -3,12 +3,16 @@
 #include "game_effects.h"
 
 #include "common_rtl.h"
+#include "character_archetypes.h"
 #include "course_effects.h"
 #include "course_geometry.h"
 #include "course_orbit.h"
+#include "course_props.h"
+#include "ball_place.h"
 #include "course_view.h"
 #include "decomp_scene_memory.h"
 #include "decomp_shot_state.h"
+#include "game_models.h"
 #include "host_haptics.h"
 #include "kdc_config.h"
 #include "snes/cart.h"
@@ -52,13 +56,7 @@ static void Burst(KdcParticleKind kind, unsigned count, const double at[3], doub
 
 void KdcGameBall(unsigned seat, double at[3])
 {
-    const unsigned player = seat * 2;
-    at[0] = (int16_t)KdcReadWord(g_ram, PLAYER_X_FRACTION + 4 + player) +
-            KdcReadWord(g_ram, PLAYER_X_FRACTION + player) / 65536.0;
-    at[1] = (int16_t)KdcReadWord(g_ram, PLAYER_Y_FRACTION + 4 + player) +
-            KdcReadWord(g_ram, PLAYER_Y_FRACTION + player) / 65536.0;
-    at[2] = ((int16_t)KdcReadWord(g_ram, PLAYER_Z_LEVEL + player) * 65536.0 +
-             KdcReadWord(g_ram, PLAYER_Z_FRACTION + player)) / 23170.0;
+    KdcBallPlace(g_ram, seat * 2, at);
 }
 
 bool KdcProjectToPicture(double u, double v, double z, int width, int height,
@@ -69,7 +67,7 @@ bool KdcProjectToPicture(double u, double v, double z, int width, int height,
     /* Native fallback: the original isometric projection minus live scroll. */
     if (!g_snes || !g_snes->cart || !g_snes->ppu) return false;
     KdcCourseGeometry geometry;
-    if (!KdcCourseGeometryInit(&geometry, g_ram, 0x20000, g_snes->cart->rom,
+    if (!KdcCourseGeometryPlayed(&geometry, g_ram, 0x20000, g_snes->cart->rom,
                                g_snes->cart->romImageSize))
         return false;
     double px, py;
@@ -197,13 +195,15 @@ void KdcGameEffectsInitialize(void) { KdcHapticsSetObserver(Happened); }
 bool KdcGameEffectsAny(void)
 {
     const KdcSettings *s = KdcSettingsCurrent();
-    return s->lighting || s->contact_shadows || s->sky || s->particles || s->trail || wants_depth;
+    return s->lighting || s->contact_shadows || s->sky || s->particles || s->trail || s->props_3d ||
+        wants_depth;
 }
 
 void KdcGameEffectsConfigure(bool depth)
 {
     wants_depth = depth;
     const KdcSettings *settings = KdcSettingsCurrent();
+    KdcGameModelsFollow(settings);
     enabled = settings->particles != 0;
     if (!enabled) waiting = false;
     KdcOrbitConfigureEffects(&(KdcCourseEffects){
@@ -212,6 +212,7 @@ void KdcGameEffectsConfigure(bool depth)
         .sky = settings->sky,
         .particles = enabled,
         .trail = settings->trail,
+        .props = settings->props_3d,
         .depth = depth,
     });
 }
@@ -236,5 +237,6 @@ void KdcGameEffectsFrameEnd(void)
         }
     }
     if (enabled) Rolling();
+    KdcPropsDress(KdcCharacterShown(g_ram, 0), KdcCharacterShown(g_ram, 2));
     KdcOrbitStepEffects();
 }

@@ -9,9 +9,10 @@ The option is `faster_transitions` in `kdc-settings.ini` ([settings](settings.md
 changed since the notes below. The music plays on during the fast part, at its own pitch:
 [`audio_tempo.c`](../src/audio_tempo.c) plays stretches of the sound and joins them where the waves
 fit, instead of muting it. And more of the game takes part; [`transitions.c`](../src/transitions.c)
-has the list. Pacing still never touches the game: it runs every frame, only sooner.
+has the list. Only the score card after a hole is sped up, and to twice the speed: the cheer, a hole in
+one and the ride on the star are the player's moment. Replays keep the viewer's speed. Pacing still never touches the game: it runs every frame, only sooner.
 
-## Optional host pacing, 2026-11-15
+## Optional host pacing, 2026-11-15 (as it was then)
 
 The launcher now offers **Faster hole transitions** on its **Mods** page,
 disabled by default. `kdc-transitions.cfg` stores `0` or `1` beside the

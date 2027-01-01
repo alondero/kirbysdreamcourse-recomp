@@ -6,6 +6,7 @@
 #include "hd_textures.h"
 #include "rom_region.h"
 #include "recomp_launcher.h"
+#include "saved_course_stub.h"
 #include "common/sha256.h"
 
 #include <stdio.h>
@@ -41,6 +42,11 @@ bool KdcGameAudioInspect(const char *path, char *status, size_t size)
 {
     snprintf(status, size, "%s", *path ? "Pack checked." : "No pack.");
     return *path != 0;
+}
+
+bool KdcGameModelsInspect(const char *path, char *status, size_t size)
+{
+    return KdcGameAudioInspect(path, status, size);
 }
 
 static bool FindFeature(const RecompLauncherCModProvider *provider, const char *id,
@@ -173,7 +179,7 @@ int main(int argc, char **argv)
     CHECK(provider->package_get(provider->ctx, 0, &package));
     CHECK(!strcmp(feature.package_id, package.id));
     CHECK(FindFeature(provider, "orbit", &feature));
-    CHECK(!strcmp(feature.id, "orbit") && feature.enabled && feature.option_count == 3);
+    CHECK(!strcmp(feature.id, "orbit") && feature.enabled && feature.option_count == 4);
     CHECK(feature.channel == RECOMP_MOD_CHANNEL_STABLE);
     CHECK(KdcOrbitEnabled());
     CHECK(provider->feature_enable(provider->ctx, "kdc.presentation", "orbit", 0));
@@ -267,6 +273,13 @@ int main(int argc, char **argv)
     CHECK(!provider->commit(provider->ctx, argv[3])); /* copier header */
     CHECK(!provider->commit(provider->ctx, argv[4])); /* same-size wrong hash */
     CHECK(!widescreen);
+    /* What the host changed in the waiting room counts for the match that starts there. */
+    CHECK(provider->feature_enable(provider->ctx, package_id, "netplay-course", 1));
+    CHECK(provider->feature_set_option(provider->ctx, package_id, "netplay-course", "course", "file:7"));
+    CHECK(!KdcSettingsCurrent()->netplay_course[0]);
+    CHECK(provider->commit_netplay && provider->commit_netplay(provider->ctx, rom));
+    CHECK(!strcmp(KdcSettingsCurrent()->netplay_course, "file:7"));
+    CHECK(provider->feature_enable(provider->ctx, package_id, "netplay-course", 0));
     CHECK(provider->commit(provider->ctx, rom));
     KdcRegionSettings saved_regions = KdcReadRegionSettings();
     CHECK(saved_regions.enabled && saved_regions.title == KDC_ROM_USA &&

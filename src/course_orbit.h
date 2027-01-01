@@ -37,6 +37,19 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
  * middle instead. When possible, the course is always drawn here. */
 void KdcOrbitConfigureCentering(bool possible, bool now);
 
+/* How fast the stick and the keys move the camera: 1 is the usual speed. */
+void KdcOrbitConfigureSpeed(double times);
+/* Someone else has the camera for a while: the flyover before a hole, photo mode. `direct` gets
+ * the view that would be drawn, `ahead` frames after the last simulated one (zero or less), and
+ * changes it. The player's camera stays as it is. NULL gives it back. */
+typedef void KdcOrbitDirector(KdcCourseCamera *view, int width, int height, double ahead);
+void KdcOrbitDirect(KdcOrbitDirector *direct);
+/* While no frames are simulated: makes sure that the course is drawn here, for pictures of this
+ * size. False when there is none to draw. */
+bool KdcOrbitWatch(unsigned frame, int width, int height);
+/* Turn the sun around the course, in radians. */
+void KdcOrbitTurnSun(double angle);
+
 /* What docs/diorama.md adds to the course. All but the trails need the GPU. */
 struct KdcCourseEffects;
 void KdcOrbitConfigureEffects(const struct KdcCourseEffects *effects);
@@ -57,6 +70,8 @@ int KdcOrbitDraw(uint8_t *dst, size_t pitch, const uint8_t *field,
 /* Native dimensions/field, HD destination. */
 int KdcOrbitDrawHd(uint8_t *dst, size_t pitch, const uint8_t *field,
                   int width, int height, double alpha, unsigned scale);
+/* The largest scale of KdcOrbitDrawHdGpu, for photos: 2240 rows. */
+enum { KDC_ORBIT_PHOTO_SCALE = 10 };
 #ifndef __ANDROID__
 /* GPU-resident OpenGL HD composition. Returns an RGBA8 texture ID or 0 to
  * fall back to CPU composition. */
@@ -67,6 +82,8 @@ unsigned KdcOrbitDrawHdGpu(const uint8_t *field, int width, int height,
  * view is still ready, so the PPU's own HD tile composition would not be
  * shown. A declined draw clears it, so the next frame keeps its HD tiles. */
 bool KdcOrbitComposing(void);
+/* 0 to 1: how far the game has faded while this view shows. The host darkens the picture. */
+double KdcOrbitDarkness(void);
 /* True when the upcoming HD orbit composition is guaranteed to overwrite the
  * whole HD surface at width x height without reading the native PPU buffer. */
 bool KdcOrbitCanSkipNativeRaster(int width, int height);

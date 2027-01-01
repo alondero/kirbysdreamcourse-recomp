@@ -41,8 +41,25 @@ void KdcReplayFrameEnd(void);
 /* 2 or 3 while playback runs at 2x/3x; 1 otherwise. */
 int KdcReplayPlaybackSpeed(void);
 
+/* Copies a checked replay into the library. The message is for the player. */
+bool KdcReplayImportFile(const char *path, char *message, size_t size);
+/* While `path` is set, every try of a hole is recorded, and a finished one written there, over
+ * the last. `kept` hears of it. NULL ends it. */
+void KdcReplayKeepTries(const char *path, void (*kept)(const char *path, unsigned strokes, bool own_rules));
+/* Plays a file. False with a reason when it cannot. */
+bool KdcReplayWatch(const char *path, char *message, size_t size);
+
 void KdcReplayOpenBrowser(bool over_title);
 bool KdcReplayBrowserOpen(void);
+bool KdcReplayBrowserImporting(void);
+bool KdcReplayBrowserConfirming(int *action);
+enum {
+    PLAYBACK_ACTIVE = 2,
+    PLAYBACK_PAUSED = 3,
+    PLAYBACK_FINISHED = 4,
+    PLAYBACK_MISMATCH = 5,
+};
+int KdcReplayPlaybackState(void);
 bool KdcReplayIsPlaying(void);
 bool KdcReplayIsRecording(void);
 void KdcReplayToggleRecord(void);

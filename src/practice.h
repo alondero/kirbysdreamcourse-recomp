@@ -9,6 +9,7 @@ typedef struct {
     int row, mode, course, hole, ability;
     int pack, pack_course; /* screen 3 selection into KdcCoursePack */
     int cpu; /* 0: practice or 2P human, 1..3: CPU match difficulty */
+    bool daily; /* the hole of the day, until another one is chosen */
     bool active, title, title_background, custom_match;
     const char *error;
 } KdcPracticeView;
@@ -21,6 +22,18 @@ const char *KdcPracticeAbilityName(unsigned ability);
 unsigned KdcPracticeGuestGlyph(char c);
 const KdcPracticeView *KdcPracticeCurrentView(void);
 void KdcPracticeInitialize(void);
+/* Plays one hole as if it had been chosen in the picker: `mode` 0 normal, 1 extra. Only from the
+ * title. */
+bool KdcPracticePlay(int mode, int course, int hole, int ability, bool daily);
+bool KdcPracticeOnTitle(void);
+/* From the picker back to the title. */
+void KdcPracticeLeave(void);
+/* L and R in the pickers copy and paste share codes. `pasted` returns true when a hole is open in
+ * the editor, which then shows. */
+void KdcPracticeSetSharing(void (*copy)(const KdcPracticeView *view), bool (*pasted)(void));
+/* A replay plays a hole of its own: keeps this session, with its place and its opponent, and takes
+ * it back afterwards. */
+void KdcPracticeSetAside(bool away);
 bool KdcPracticeFrame(uint32_t *inputs);
 /* The host's pointer, keys and typed text, sampled once per frame. Positions
  * are logical composed-frame coordinates and hold their last value while

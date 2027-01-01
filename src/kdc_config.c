@@ -29,6 +29,10 @@ static const Name kPresets[] = {{"custom", KDC_PRESET_CUSTOM}, {"classic", KDC_P
                                 {"modern", KDC_PRESET_MODERN}, {NULL, 0}};
 static const Name kAspects[] = {{"auto", 0}, {"16:9", 1}, {"21:9", 2}, {"32:9", 3}, {NULL, 0}};
 static const Name kHud[] = {{"centered", 0}, {"edges", 1}, {NULL, 0}};
+static const Name kHudStyle[] = {{"classic", KDC_HUD_CLASSIC}, {"modern", KDC_HUD_MODERN}, {NULL, 0}};
+static const Name kHudScale[] = {{"75", 75}, {"100", 100}, {"125", 125}, {"150", 150}, {NULL, 0}};
+static const Name kSensitivity[] = {{"50", 50}, {"75", 75}, {"100", 100}, {"125", 125}, {"150", 150},
+                                    {"200", 200}, {NULL, 0}};
 static const Name kFps[] = {{"display", 0}, {"60", 60}, {"90", 90}, {"120", 120}, {"144", 144},
                             {"165", 165}, {"240", 240}, {"360", 360}, {NULL, 0}};
 static const Name kShake[] = {{"off", KDC_SHAKE_OFF}, {"subtle", KDC_SHAKE_SUBTLE},
@@ -39,6 +43,7 @@ static const Name kWheel[] = {{"loft", KDC_WHEEL_LOFT}, {"zoom", KDC_WHEEL_ZOOM}
 static const Name kLens[] = {{"off", 0}, {"25", 25}, {"30", 30}, {"35", 35}, {"40", 40}, {NULL, 0}};
 static const Name kLight[] = {{"off", KDC_LIGHT_OFF}, {"subtle", KDC_LIGHT_SUBTLE}, {"rich", KDC_LIGHT_RICH},
                               {NULL, 0}};
+static const Name kSamples[] = {{"off", 0}, {"2x", 2}, {"4x", 4}, {NULL, 0}};
 static const Name kTrail[] = {{"off", KDC_TRAIL_OFF}, {"subtle", KDC_TRAIL_SUBTLE},
                               {"vibrant", KDC_TRAIL_VIBRANT}, {"ability", KDC_TRAIL_ABILITY}, {NULL, 0}};
 static const Name kColors[] = {{"original", KDC_COLOR_ORIGINAL}, {"pink", KDC_COLOR_PINK},
@@ -78,6 +83,11 @@ static const Option kOptions[] = {
     {"", "preset", FIELD(preset), kPresets, KDC_PRESET_CUSTOM, KEPT},
     {"picture", "widescreen_ratio", FIELD(aspect), kAspects, 0, DECIDED(0, 0)},
     {"picture", "hud", FIELD(hud_edges), kHud, 0, DECIDED(0, 1)},
+    {"picture", "hud_style", FIELD(hud_style), kHudStyle, KDC_HUD_CLASSIC,
+     DECIDED(KDC_HUD_CLASSIC, KDC_HUD_MODERN)},
+    {"picture", "hud_scale", FIELD(hud_scale), kHudScale, 100, KEPT},
+    {"picture", "minimap", FIELD(minimap), kSwitch, 0, DECIDED(0, 1)},
+    {"picture", "hud_numbers", FIELD(hud_numbers), kSwitch, 1, KEPT},
     {"picture", "hd_textures", FIELD(hd_textures), kSwitch, 0, DECIDED(0, 1)},
     {"picture", "smooth_presentation", FIELD(smooth), kSwitch, 0, DECIDED(0, 1)},
     {"picture", "presentation_rate", FIELD(fps), kFps, 0, DECIDED(0, 0)},
@@ -89,6 +99,8 @@ static const Option kOptions[] = {
     {"diorama", "sky_360", FIELD(sky), kSwitch, 0, DECIDED(0, 1)},
     {"diorama", "particles", FIELD(particles), kSwitch, 0, DECIDED(0, 1)},
     {"diorama", "ball_trail", FIELD(trail), kTrail, KDC_TRAIL_OFF, DECIDED(KDC_TRAIL_OFF, KDC_TRAIL_VIBRANT)},
+    {"diorama", "props_3d", FIELD(props_3d), kSwitch, 0, DECIDED(0, 1)},
+    {"diorama", "smooth_edges", FIELD(smooth_edges), kSamples, 0, DECIDED(0, 4)},
     {"players", "player_colors", FIELD(player_colors), kSwitch, 0, KEPT},
     {"players", "player1_color", FIELD(look[0].color), kColors, KDC_COLOR_NAVY, KEPT},
     {"players", "player1_hue", FIELD(look[0].hue), kDegrees, 200, KEPT},
@@ -98,7 +110,10 @@ static const Option kOptions[] = {
     {"players", "player2_tint", FIELD(look[1].tint), kPercent, 100, KEPT},
     {"controls", "orbit_camera", FIELD(orbit), kSwitch, 1, DECIDED(0, 1)},
     {"controls", "camera_perspective", FIELD(camera_perspective), kLens, 0, DECIDED(0, 25)},
+    {"controls", "camera_sensitivity", FIELD(camera_sensitivity), kSensitivity, 100, KEPT},
     {"controls", "camera_follows_shot", FIELD(camera_shot), kSwitch, 0, DECIDED(0, 1)},
+    {"controls", "hole_flyover", FIELD(flyover), kSwitch, 0, DECIDED(0, 1)},
+    {"controls", "menu_on_escape", FIELD(menu_key), kSwitch, 1, KEPT},
     {"controls", "right_stick", FIELD(right_stick), kStick, KDC_STICK_ZOOMS,
      DECIDED(KDC_STICK_ZOOMS, KDC_STICK_ZOOMS)},
     {"controls", "modern_aim", FIELD(modern_aim), kSwitch, 0, DECIDED(0, 1)},
@@ -113,6 +128,7 @@ static const Option kOptions[] = {
     {"play", "record_replays", FIELD(auto_record), kSwitch, 0, DECIDED(0, 1)},
     {"play", "practice_ghost", FIELD(practice_ghost), kSwitch, 0, DECIDED(0, 0)},
     {"play", "extra_courses", FIELD(extra_courses), kSwitch, 0, KEPT},
+    {"play", "netplay_course", FIELD(netplay_course), NULL, 0, KEPT},
     {"sound", "separate_volumes", FIELD(volumes), kSwitch, 0, KEPT},
     {"sound", "music_volume", FIELD(music_volume), kPercent, 100, KEPT},
     {"sound", "effects_volume", FIELD(effects_volume), kPercent, 100, KEPT},
@@ -130,6 +146,8 @@ static const Option kOptions[] = {
     {"files", "interface_pack", FIELD(hd_pack_path), NULL, 0, KEPT},
     {"files", "soundtrack_enabled", FIELD(soundtrack), kSwitch, 0, KEPT},
     {"files", "soundtrack", FIELD(soundtrack_path), NULL, 0, KEPT},
+    {"files", "model_pack_enabled", FIELD(models), kSwitch, 0, KEPT},
+    {"files", "model_pack", FIELD(model_pack_path), NULL, 0, KEPT},
     {"files", "regional_scenes", FIELD(regions), kSwitch, 0, KEPT},
     {"files", "title_screen", FIELD(region_title), kRegions, 0, KEPT},
     {"files", "idle_intro", FIELD(region_intro), kRegions, 0, KEPT},
@@ -453,6 +471,13 @@ bool KdcSettingsSave(const KdcSettings *settings)
     configured = true;
     UpdateCurrent();
     return true;
+}
+
+void KdcSettingsUse(const KdcSettings *settings)
+{
+    Load();
+    memmove(&saved, settings, sizeof(saved));
+    UpdateCurrent();
 }
 
 bool KdcSettingsSetPracticeGhost(bool enabled)

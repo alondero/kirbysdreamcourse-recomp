@@ -39,6 +39,7 @@
 #include "decomp_scene_memory.h"
 
 #include "beam_frame_driver.h"
+#include "card_ride.h"
 #include "cpu_state.h"
 #include "snes/interp_bridge.h"
 #include "snes/snes.h"
@@ -52,7 +53,9 @@
 #include "snes/ws_shadow.h"
 #include "course_view.h"
 #include "course_sprites.h"
+#include "character_select.h"
 #include "course_hud.h"
+#include "modern_hud.h"
 #include "launcher_settings.h"
 #include "course_pack.h"
 #include "course_orbit.h"
@@ -69,10 +72,17 @@
 #include "host_haptics.h"
 #include "recovered_entries.h"
 #include "regional_scenes.h"
+#include "career_stats.h"
 #include "casual_rules.h"
+#include "daily_host.h"
+#include "share_host.h"
+#include "course_flyover.h"
+#include "photo_mode.h"
 #include "kdc_config.h"
 #include "player_cosmetics.h"
 #include "hole_retry.h"
+#include "netplay.h"
+#include "netplay_match.h"
 #include "shot_preview.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -117,8 +127,15 @@ static void InitializeUsaHooks(void)
         KdcCoursePackSetRom(g_snes->cart->rom, g_snes->cart->romImageSize);
     KdcCoursePacksSetEnabled(KdcExtraCoursesEnabled());
     KdcCoursePackInitialize();
-    KdcRulesInitialize();          /* before a developer start leaves the boot */
+    KdcRulesInitialize();
+    KdcCharacterSelectInitialize();
+    KdcFlyoverInitialize();
+    KdcCareerInitialize();
+    KdcDailyInitialize();
+    KdcShareInitialize();
     KdcDevInitialize();
+    KdcReplayInitialize();         /* before practice, which leaves a finished hole at once */
+    KdcNetplayMatchInitialize();
     KdcPracticeInitialize();
     KdcHoleRetryInitialize();      /* before all that watch the aim: see MenuFrame there */
     KdcCpuInitialize();
@@ -127,7 +144,6 @@ static void InitializeUsaHooks(void)
     KdcGameEffectsInitialize();
     KdcAimInputInitialize();
     KdcTransitionsInitialize();
-    KdcReplayInitialize();
 }
 
 static void ConfigureRegionHooks(void)
@@ -194,6 +210,7 @@ void GameRunOneFrame(void)
     ConfigureRegionHooks();
     snes_beam_frame_driver_run_frame();
     if (KdcRegionalSeeking()) return;
+    if (KdcNetplayGated()) KdcNetplayMatchFrame();
     const bool usa = KdcUseUsEnhancements();
     if (usa && KdcCoursePackGeneration() != last_pack_gen) {
         last_pack_gen = KdcCoursePackGeneration();
@@ -230,8 +247,10 @@ void GameDrawPpuFrame(void)
     /* The pinned desktop host narrows the margin to uint8_t. Reapply the
      * full buffer-supported budget here, including very wide displays. */
     PpuSetExtraSpace(ppu, g_ws_extra);
-    static const KdcPlayerLook original[2];
-    KdcCosmeticsSet(KdcSettingsCurrent()->player_colors ? KdcSettingsCurrent()->look : original);
+    KdcPlayerLook looks[2];
+    const unsigned characters[2] = {KdcCharacterShown(g_ram, 0), KdcCharacterShown(g_ram, 1)};
+    KdcCharacterLooks(KdcSettingsCurrent(), (KdcRules() & KDC_RULE_CHARACTERS) != 0 && !(g_ram[DEMO_MODE] | g_ram[DEMO_MODE + 1]), characters, looks);
+    KdcCosmeticsSet(looks);
     KdcCosmeticsApply(ppu);
     if (!usa || title_art == KDC_ROM_JAPAN)
         KdcPrepareRegionalView(ppu, g_ram, g_ws_extra, title_art == KDC_ROM_JAPAN);
@@ -262,6 +281,12 @@ void GameDrawPpuFrame(void)
         KdcPrepareSprites(g_snes->ppu, g_ram, g_ws_extra);
     }
     KdcPrepareHud(g_snes->ppu, g_ram, g_ws_extra, KdcHudEdges());
+    const bool modern_hud = KdcModernHudFrame(g_snes->ppu, g_ram);
+    /* While the camera is not the player's, there is only the course. */
+    const bool no_hud = modern_hud || KdcFlyoverRunning() || KdcPhotoOpened();
+    KdcModernHudHide(KdcFlyoverRunning() || KdcPhotoOpened());
+    if (no_hud) KdcHideHud(g_snes->ppu, g_ram);
+    KdcHideSprites(g_snes->ppu, no_hud, KdcCardRideFrame(g_snes->ppu, g_ram, looks));
     KdcPrepareSelectSky(ppu, rom, rom_size);
     if (skip_raster) {
         /* Orbit HD with an interface pack overwrites 100% of g_hd_surface and
@@ -285,6 +310,7 @@ static void UsaStateLoaded(void)
     /* What the host still does for the frames that were left behind. A netplay rollback plays
      * the same moment again, and must not cut off its rumble or its aim. */
     if (!RtlIsRollbackLoad()) {
+        KdcFlyoverCancel();
         KdcHapticsReset();
         KdcAimInputReset();
         KdcShotPreviewReset();
@@ -294,11 +320,18 @@ static void UsaStateLoaded(void)
     /* A quick retry goes back within the same session, whose hole transitions stay fast:
      * KdcTransitionsReset would end that. None runs on a hole that can be retried. */
     if (KdcHoleRetryLoading()) return;
+    /* A replay sets the session aside and brings it back to the same frame. */
+    if (KdcReplayLoadingSnapshot()) {
+        KdcDevStateLoaded();
+        KdcPracticeStateLoaded();
+        return;
+    }
+    if (!RtlIsRollbackLoad()) KdcCareerStateLoaded();
     KdcDevStateLoaded();
     KdcPracticeStateLoaded();
     KdcTransitionsReset();
     KdcHoleRetryForget();
-    if (!KdcReplayLoadingSnapshot()) KdcReplayStateLoaded();
+    KdcReplayStateLoaded();
 }
 
 void GameSessionReset(void)
@@ -315,6 +348,8 @@ void GameSessionReset(void)
     KdcPracticeReset();
     KdcTransitionsReset();
     KdcReplaySessionReset();
+    KdcFlyoverReset();
+    KdcCareerSessionReset();
     KdcHoleRetryForget();
     KdcShotPreviewReset();
     KdcHapticsReset();
@@ -331,7 +366,7 @@ static bool GameFrameBegin(uint32_t *inputs)
     if (!KdcReplayFrameBegin(inputs, &handled_practice)) return false;
     if (!handled_practice) KdcHoleRetryFrameBegin(inputs);
     if (!handled_practice && !KdcPracticeFrame(inputs)) return false;
-    if (!handled_practice) KdcAimInputFrame(inputs);
+    if (!handled_practice && !KdcFlyoverInputs(inputs)) KdcAimInputFrame(inputs);
     KdcReplayRecordInput(*inputs);
     return true;
 }
@@ -342,6 +377,8 @@ static void GameFrameEnd(void)
     KdcHoleRetryFrameEnd();
     KdcShotPreviewFrameEnd(g_ram);
     KdcGameHapticsFrameEnd();
+    KdcCareerFrame(g_ram);
+    KdcDailyFrame(g_ram);
 }
 
 static bool GameSnapshotsAllowed(void)
@@ -361,6 +398,7 @@ static void GameHardwareReset(void)
 static uint32_t saved_beam_pc;
 static bool saved_beam_wai;
 static bool saved_beam_valid;
+static uint32_t saved_match[KDC_NETPLAY_MATCH_WORDS];
 #ifdef KDC_EXPERIMENTAL_RASTER_STATE
 static PpuRasterSnapshot saved_raster;
 #endif
@@ -426,6 +464,14 @@ static bool GameSnapshotPreflight(const void *data, size_t size)
     if (version != current_version)
         return false;
     size_t remaining = size - guest_size;
+    /* Only a network session adds its match, at the end. */
+    if (KdcNetplayGated()) {
+        uint32_t match[KDC_NETPLAY_MATCH_WORDS];
+        if (remaining < sizeof(match)) return false;
+        remaining -= sizeof(match);
+        memcpy(match, bytes + guest_size + remaining, sizeof(match));
+        if (!KdcNetplayMatchValid(match)) return false;
+    }
     size_t execution = RtlValidateExecutionState(bytes + guest_size, remaining);
     if (!execution)
         return false;
@@ -532,10 +578,19 @@ static void GameWriteHardwareExtra(struct SaveLoadInfo *sli)
     sli->func(sli, state, sizeof(state));
 }
 
+static void GameWriteMatch(struct SaveLoadInfo *sli)
+{
+    if (!KdcNetplayGated()) return;
+    uint32_t match[KDC_NETPLAY_MATCH_WORDS];
+    KdcNetplayMatchWrite(match);
+    sli->func(sli, match, sizeof(match));
+}
+
 static void GameWriteExtra(struct SaveLoadInfo *sli)
 {
     RtlSaveExecutionState(sli);
     GameWriteHardwareExtra(sli);
+    GameWriteMatch(sli);
 }
 
 /* Rollback's timing residue is local host bookkeeping and is deliberately not
@@ -544,6 +599,7 @@ static void GameWriteExtra(struct SaveLoadInfo *sli)
 static void GameWriteDigestExtra(struct SaveLoadInfo *sli)
 {
     GameWriteHardwareExtra(sli);
+    GameWriteMatch(sli);
 }
 
 static void GameSaveExtra(struct SaveLoadInfo *sli)
@@ -622,6 +678,13 @@ static void GameLoadExtra(struct SaveLoadInfo *sli, uint32_t version)
         RtlStateStreamFail(sli);
         return;
     }
+    if (KdcNetplayGated()) {
+        sli->func(sli, saved_match, sizeof(saved_match));
+        if (!KdcNetplayMatchValid(saved_match)) {
+            RtlStateStreamFail(sli);
+            return;
+        }
+    }
     saved_beam_pc = state[1];
     saved_beam_wai = state[2] != 0;
     saved_beam_valid = true;
@@ -635,6 +698,10 @@ static void GameStateLoaded(uint32_t version)
         UsaStateLoaded();
     }
     RtlApplyExecutionState();
+    if (saved_beam_valid && KdcNetplayGated()) {
+        KdcNetplayMatchRestore(saved_match);
+        KdcCareerRolledBack();
+    }
 #ifdef KDC_EXPERIMENTAL_RASTER_STATE
     if (saved_beam_valid)
         ppu_rasterSnapshotRestore(&saved_raster);
