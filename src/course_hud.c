@@ -11,6 +11,8 @@ static struct {
     bool enabled, active, hidden, multi, expanded, energy_only, top_strip;
     unsigned portraits;
     uint8_t slots[2][4];
+    uint8_t moved[8];               /* slots of sprites that were put at the edge for this line */
+    unsigned moved_count;
     int extra, shift[2];
 } hud;
 
@@ -153,7 +155,9 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
 {
     (void)context;
     bool on_top = line >= kKdcHudMultiTopY0 - 1 && line < kKdcHudMultiTopY1 - 1;
-    memset(ppu->presentationObjShift, 0, sizeof(ppu->presentationObjShift));
+    /* Only the portraits that were moved here: what KdcHideSprites took away stays away. */
+    for (unsigned i = 0; i < hud.moved_count; ++i) ppu->presentationObjShift[hud.moved[i]] = 0;
+    hud.moved_count = 0;
     PpuSetBackgroundSample(ppu, NULL, NULL);
     hud.active = false;
     if (!Signature(ppu)) return;
@@ -180,8 +184,12 @@ static void PrepareLine(Ppu *ppu, int line, void *context)
     if (hud.active) {
         for (unsigned player = 0; player < (hud.multi ? 2u : 1u); ++player) {
             if (!(hud.portraits & (1u << player))) continue;
-            for (unsigned i = 0; i < 4; ++i)
-                ppu->presentationObjShift[hud.slots[player][i]] = hud.shift[player];
+            for (unsigned i = 0; i < 4; ++i) {
+                const unsigned slot = hud.slots[player][i];
+                if (ppu->presentationObjShift[slot]) continue;
+                ppu->presentationObjShift[slot] = hud.shift[player];
+                hud.moved[hud.moved_count++] = (uint8_t)slot;
+            }
         }
         PpuSetBackgroundSample(ppu, KdcHudSample, NULL);
         if (on_top && hud.multi && full) hud.top_strip = true;
@@ -443,6 +451,7 @@ void KdcPrepareHud(Ppu *ppu, const uint8_t *ram, int extra, bool enabled)
 {
     hud.ram = ram; hud.extra = extra; hud.enabled = enabled;
     hud.active = hud.hidden = false; hud.top_strip = false;
+    hud.moved_count = 0;
     memset(ppu->presentationObjShift, 0, sizeof(ppu->presentationObjShift));
     ppu->presentationPrepare = enabled && extra ? PrepareLine : NULL;
     ppu->presentationContext = NULL;

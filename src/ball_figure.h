@@ -20,6 +20,21 @@ typedef struct {
 /* Stands with his feet at x, y; a ball without headwear has the radius `radius`. */
 void KdcFigureDraw(KdcCanvas *c, float x, float y, float radius, const KdcFigure *figure);
 
+/* A star that carries a player, as on the course. */
+typedef struct {
+    int character;
+    uint16_t shades[5];
+    unsigned frames;
+    float turn, rock;               /* radians: to its left; its point to its left */
+    float squash, slides, rush;     /* as KdcFigure; his way along the star, in its sizes; KdcRiderParts */
+    float glow, light;              /* of the star; of the scene: 1, or less as it fades */
+    const uint8_t *face;
+} KdcRideFigure;
+/* The middle of the star is at x, y, and its points are `size` away. */
+void KdcRideDraw(KdcCanvas *c, float x, float y, float size, const KdcRideFigure *figure);
+/* One without a rider. */
+void KdcSolidStarDraw(KdcCanvas *c, float x, float y, float size, float turn, float rock, float glow, float light);
+
 /* A face for screens without a cartridge, as KdcFaceDecode makes them. */
 const uint8_t *KdcFigureFace(void);
 

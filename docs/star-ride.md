@@ -41,6 +41,15 @@ of the course's cells (`CELL_SHAPES`, also `RECORD_BUFFER`), although the course
 `GoalStarRide` (type `$80`) creates the figure (`$81`) and, after the last hole, the flame on the star (`$85`). The figure
 hops across in 16 frames and then copies the star's place with `StarRideFollow`. Its tiles come by pose and winner.
 
+## As solids
+
+With solid shapes and the modern camera on, both rides are solids. On the course they are props (`src/course_props.c`, "The
+ride on a star"). The score card has no course for them, so `src/card_ride.c` draws them over the window at its own
+resolution, with the painter of the character screen (`src/ball_figure.c`). Places come from the tasks `$88` and `$84` and lie
+between two frames of the game; the sway, the bobbing and the turn towards the card are made from how far a star has
+risen, so a rollback or a replay shows the same. `KdcHideSprites` takes out the sprites of `$88`, `$89` and `$84`. The
+pose is the same in both scenes: `KdcRiderParts`, at `KDC_RIDER_ACROSS`, `_OUT` and `_UP` of the star.
+
 ## Particles
 
 `StarSparks` (`$83`) selects a maker by the kind of scene. A maker puts a type into `STAR_PARTICLE` and calls

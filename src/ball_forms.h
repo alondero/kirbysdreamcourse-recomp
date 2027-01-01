@@ -33,6 +33,13 @@ enum { KDC_BALL_PARTS = 40 };
 unsigned KdcBallParts(const KdcBallMotion *ball, const uint32_t row[16], unsigned character, unsigned seat,
                       KdcBallPart out[KDC_BALL_PARTS]);
 
+/* The star that carries a player: its size in native pixels, and where the middle of its rider is on
+ * it, in its sizes: across to his right, out of its face, and up. */
+#define KDC_RIDE_SIZE 17.0
+#define KDC_RIDER_ACROSS 0.50
+#define KDC_RIDER_OUT (-0.27)
+#define KDC_RIDER_UP 0.75
+
 /* Lies over the top of a star and holds on, seen from the front of the star: `rush` from 0 to 1 as
  * it shoots off, `on` from 0, free with `reach`, to 1. The axes are those of the star's front.
  * `inside` from 0 to 1: he looks out of the window of a large one instead, and waves. */

@@ -47,7 +47,7 @@ Nothing is written to the console's memory.
 
 - `KdcHideHud` (`src/course_hud.c`) samples the clean scenery for BG3 and drops the
   white window behind the bar.
-- `KdcHideHudSprites` (`src/course_sprites.c`) knows the sprites by the code or the task
+- `KdcHideSprites` (`src/course_sprites.c`) knows the sprites by the code or the task
   that asked for them, and moves their OAM slots out of the picture at presentation. The
   list for the wide margins and the orbit view skips them.
 - `src/course_orbit.c` skips its HUD layers, in software and on the GPU.

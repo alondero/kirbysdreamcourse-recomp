@@ -51,7 +51,7 @@ which gives way, and ducks his head as it shoots off. Arriving, he ducks, leaps 
 twice, lands flat and gets up towards his first shot, while the star whirls and bursts. After the
 last hole of a course the star swells into a little ship: he dives through its window and waves.
 
-The score card is a flat scene with no course in it, and keeps the original pictures.
+The score card is a flat scene with no course in it. Its stars, their riders and their sparks are solids too, drawn over the window by `src/card_ride.c` (`docs/star-ride.md`).
 
 ## Your own models
 

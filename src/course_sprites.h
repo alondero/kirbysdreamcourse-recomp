@@ -16,9 +16,10 @@ void KdcInitializeSprites(void);
 void KdcResetSprites(struct Ppu *ppu);
 void KdcPrepareSprites(struct Ppu *ppu, const uint8_t *ram, int extra);
 void KdcReportSprites(int frame);
-/* Leave out the shot panel, the number over the ball and the portraits, in the native picture
+/* Leave out the shot panel, the number over the ball and the portraits (`hud`), and the stars with
+ * their riders on the score card (`ride`), in the native picture
  * and for KdcVisitOrbitSprites, until told otherwise. Call after KdcPrepareHud. */
-void KdcHideHudSprites(struct Ppu *ppu, bool hide);
+void KdcHideSprites(struct Ppu *ppu, bool hud, bool ride);
 
 /* Piece graphics retain their original OBJ attributes. World pieces are
  * camera-facing billboards at cell coordinates, with elevation in 16-pixel

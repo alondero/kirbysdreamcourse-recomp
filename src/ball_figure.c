@@ -7,10 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The picture reaches from -SPAN to SPAN radii around the middle of the ball. */
-#define SPAN 2.3f
+#define SPAN 2.3f                   /* radii from the middle of a figure to the edge of its picture */
+#define RIDE_SPAN 2.15f             /* the same for a star with its rider, in sizes of the star */
 #define LEAN 0.30f                  /* how far the viewer looks down, in radians */
-enum { MOST = 512, ROWS = 16 };
+enum { MOST = 512, ROWS = 16, BANDS = 12, PIECES = KDC_BALL_PARTS + 1 };
 
 typedef struct { float x, y, z; } Vec;
 static Vec V(float x, float y, float z) { return (Vec){x, y, z}; }
@@ -37,13 +37,19 @@ typedef struct {
     bool sphere;
 } Piece;
 
-typedef struct { float depth; int piece; Vec own, normal, paint; int slot; } Sample;
+/* What lies in front at one point: of a sphere `own`, of a mesh a triangle and `own.y`, `own.z`, the
+ * shares of its second and third corner. */
+typedef struct { float depth; int piece; const KdcPropVertex *triangle; Vec own; } Sample;
+typedef struct { int piece; Vec own, normal, paint; int slot; } Surface;
 
 typedef struct {
-    Piece piece[KDC_BALL_PARTS];
+    Piece piece[PIECES];
     unsigned count;
     const uint8_t *face;
+    float span;                     /* from the middle to the edge */
+    float light;                    /* of the scene: 1, or less as it fades */
     int side;                       /* pixels; four samples each */
+    int x0, x1, y0, y1;             /* the pixels that the pieces can reach */
     Sample *samples;                /* of one stripe for each task */
     uint32_t *pixels;
 } Scene;
@@ -58,12 +64,18 @@ static void Inverse(const float m[9], float out[9])
     for (unsigned i = 0; i < 9; ++i) out[i] = r[i] * k;
 }
 
-static float Place(const Scene *s, float at) { return ((at + 0.5f) / (2 * (float)s->side) - 0.5f) * 2 * SPAN; }
-static float Pixel(const Scene *s, float at) { return (at / (2 * SPAN) + 0.5f) * 2 * (float)s->side - 0.5f; }
+static float Place(const Scene *s, float at) { return ((at + 0.5f) / (2 * (float)s->side) - 0.5f) * 2 * s->span; }
+static float Pixel(const Scene *s, float at) { return (at / (2 * s->span) + 0.5f) * 2 * (float)s->side - 0.5f; }
 
-static void Put(Sample *to, float depth, int piece, Vec own, Vec normal, Vec paint, int slot)
+static Surface SurfaceOf(const Sample *s)
 {
-    if (depth > to->depth) *to = (Sample){depth, piece, own, normal, paint, slot};
+    const KdcPropVertex *v = s->triangle;
+    if (!v) return (Surface){s->piece, s->own, s->own, V(1, 1, 1), 0};
+    const float b = s->own.y, c = s->own.z, a = 1 - b - c;
+#define ALONG(field) (a * (float)v[0].field + b * (float)v[1].field + c * (float)v[2].field)
+    return (Surface){s->piece, V(ALONG(x), ALONG(y), ALONG(z)), V(ALONG(normal[0]), ALONG(normal[1]), ALONG(normal[2])),
+                     Scale(V(ALONG(color[0]), ALONG(color[1]), ALONG(color[2])), 1 / 255.0f), v[0].color[3] > 229 ? 8 : v[0].color[3] & 7};
+#undef ALONG
 }
 
 /* A sphere under any axes, met exactly by every line of sight. */
@@ -77,7 +89,7 @@ static void Sphere(const Scene *s, int index, Sample *out, int y0, int y1)
     for (unsigned k = 0; k < 3; ++k) { wide += p->axes[k] * p->axes[k]; high += p->axes[3 + k] * p->axes[3 + k]; }
     wide = sqrtf(wide); high = sqrtf(high);
     const int width = 2 * s->side;
-    const int x0 = (int)fmaxf(0, floorf(Pixel(s, p->at.x - wide))), x1 = (int)fminf((float)width, ceilf(Pixel(s, p->at.x + wide)) + 1);
+    const int x0 = (int)fmaxf(2 * (float)s->x0, floorf(Pixel(s, p->at.x - wide))), x1 = (int)fminf(2 * (float)s->x1, ceilf(Pixel(s, p->at.x + wide)) + 1);
     for (int y = y0; y < y1; ++y) {
         const float up = -Place(s, (float)y) - p->at.y;
         if (fabsf(up) > high) continue;
@@ -88,8 +100,7 @@ static void Sphere(const Scene *s, int index, Sample *out, int y0, int y1)
             if (rest < 0) continue;
             const float z = (-half + sqrtf(rest)) / a;
             if (z + p->at.z <= out[(y - y0) * width + x].depth) continue;
-            const Vec own = Add(from, Scale(way, z));
-            Put(&out[(y - y0) * width + x], z + p->at.z, index, own, own, V(1, 1, 1), 0);
+            out[(y - y0) * width + x] = (Sample){z + p->at.z, index, NULL, Add(from, Scale(way, z))};
         }
     }
 }
@@ -108,24 +119,23 @@ static void Mesh(const Scene *s, int index, const KdcPropVertex *v, unsigned cou
         }
         const int top = (int)fmaxf((float)y0, ceilf(fminf(y[0], fminf(y[1], y[2]))));
         const int bottom = (int)fminf((float)y1 - 1, floorf(fmaxf(y[0], fmaxf(y[1], y[2]))));
-        const int left = (int)fmaxf(0, ceilf(fminf(x[0], fminf(x[1], x[2]))));
-        const int right = (int)fminf((float)width - 1, floorf(fmaxf(x[0], fmaxf(x[1], x[2]))));
+        const int left = (int)fmaxf(2 * (float)s->x0, ceilf(fminf(x[0], fminf(x[1], x[2]))));
+        const int right = (int)fminf(2 * (float)s->x1 - 1, floorf(fmaxf(x[0], fmaxf(x[1], x[2]))));
         const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
         if (fabsf(area) < 1e-6f || top > bottom || left > right) continue;
-        for (int row = top; row <= bottom; ++row)
-            for (int column = left; column <= right; ++column) {
-                const float px = (float)column, py = (float)row;
-                const float b = ((px - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (py - y[0])) / area;
-                const float c = ((x[1] - x[0]) * (py - y[0]) - (px - x[0]) * (y[1] - y[0])) / area, a = 1 - b - c;
+        /* The shares of the corners change evenly along a row. */
+        const float whole = 1 / area, b_step = (y[2] - y[0]) * whole, c_step = -(y[1] - y[0]) * whole;
+        for (int row = top; row <= bottom; ++row) {
+            const float py = (float)row, b_0 = (-x[0] * (y[2] - y[0]) - (x[2] - x[0]) * (py - y[0])) * whole;
+            const float c_0 = ((x[1] - x[0]) * (py - y[0]) + x[0] * (y[1] - y[0])) * whole;
+            Sample *to = &out[(row - y0) * width + left];
+            for (int column = left; column <= right; ++column, ++to) {
+                const float b = b_0 + b_step * (float)column, c = c_0 + c_step * (float)column, a = 1 - b - c;
                 if (a < 0 || b < 0 || c < 0) continue;
-                Sample *to = &out[(row - y0) * width + column];
                 const float depth = a * at[0].z + b * at[1].z + c * at[2].z;
-                if (depth <= to->depth) continue;
-#define ALONG(field) (a * (float)v[0].field + b * (float)v[1].field + c * (float)v[2].field)
-                Put(to, depth, index, V(ALONG(x), ALONG(y), ALONG(z)), V(ALONG(normal[0]), ALONG(normal[1]), ALONG(normal[2])),
-                    Scale(V(ALONG(color[0]), ALONG(color[1]), ALONG(color[2])), 1 / 255.0f), v[0].color[3] > 229 ? 8 : v[0].color[3] & 7);
-#undef ALONG
+                if (depth > to->depth) *to = (Sample){depth, index, v, V(0, b, c)};
             }
+        }
     }
 }
 
@@ -151,7 +161,7 @@ static Vec Lift(Vec base, Vec light)
 static Vec Toward(Vec lit, Vec much) { return Add(lit, Mul(V(1 - lit.x, 1 - lit.y, 1 - lit.z), much)); }
 
 /* As kHwPropFragment of src/course_orbit_hw_shader.h, under one lamp of a studio. */
-static Vec Shade(const Scene *s, const Sample *at)
+static Vec Shade(const Scene *s, const Surface *at)
 {
     const Piece *p = &s->piece[at->piece];
     const KdcBallPart *part = p->part;
@@ -191,12 +201,44 @@ static Vec Shade(const Scene *s, const Sample *at)
     return V(fmaxf(0, fminf(1, lit.x)), fmaxf(0, fminf(1, lit.y)), fmaxf(0, fminf(1, lit.z)));
 }
 
+static void Bounds(Scene *s, const KdcPropVertex *vertices, const KdcShapeRange *ranges)
+{
+    float low[2] = {1e9f, 1e9f}, high[2] = {-1e9f, -1e9f};
+    for (unsigned i = 0; i < s->count; ++i) {
+        const Piece *p = &s->piece[i];
+        const float at[2] = {p->at.x, -p->at.y};
+        float least[2] = {1e9f, 1e9f}, most[2] = {-1e9f, -1e9f};
+        if (p->sphere) {
+            for (unsigned k = 0; k < 2; ++k) {
+                const float *a = &p->axes[3 * k];
+                most[k] = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+                least[k] = -most[k];
+            }
+        } else {
+            const KdcPropVertex *v = vertices + ranges[p->part->shape].first;
+            for (unsigned n = 0; n < ranges[p->part->shape].count; ++n, ++v) {
+                const Vec to = Turn(p->axes, V(v->x, v->y, v->z));
+                least[0] = fminf(least[0], to.x); most[0] = fmaxf(most[0], to.x);
+                least[1] = fminf(least[1], -to.y); most[1] = fmaxf(most[1], -to.y);
+            }
+        }
+        for (unsigned k = 0; k < 2; ++k) {
+            low[k] = fminf(low[k], at[k] + least[k]);
+            high[k] = fmaxf(high[k], at[k] + most[k]);
+        }
+    }
+    const float side = (float)s->side;
+    s->x0 = (int)fmaxf(0, floorf(Pixel(s, low[0]) / 2) - 1); s->x1 = (int)fminf(side, ceilf(Pixel(s, high[0]) / 2) + 2);
+    s->y0 = (int)fmaxf(0, floorf(Pixel(s, low[1]) / 2) - 1); s->y1 = (int)fminf(side, ceilf(Pixel(s, high[1]) / 2) + 2);
+}
+
 static void Stripe(void *context, unsigned index)
 {
     Scene *s = context;
-    const int width = 2 * s->side, y0 = (int)index * ROWS, rows = y0 + ROWS < s->side ? ROWS : s->side - y0;
+    const int width = 2 * s->side, y0 = s->y0 + (int)index * ROWS, rows = y0 + ROWS < s->y1 ? ROWS : s->y1 - y0;
     Sample *samples = s->samples + (size_t)index * ROWS * 2 * (size_t)width;
-    for (int i = 0; i < rows * 2 * width; ++i) samples[i].depth = -1e9f;
+    for (int y = 0; y < rows * 2; ++y)
+        for (int x = 2 * s->x0; x < 2 * s->x1; ++x) samples[y * width + x].depth = -1e9f;
     KdcShapeRange ranges[KDC_SHAPES];
     unsigned count;
     const KdcPropVertex *vertices = KdcShapeVertices(ranges, &count);
@@ -206,27 +248,32 @@ static void Stripe(void *context, unsigned index)
         else Mesh(s, (int)i, vertices + range->first, range->count, samples, 2 * y0, 2 * (y0 + rows));
     }
     for (int y = 0; y < rows; ++y)
-        for (int x = 0; x < s->side; ++x) {
+        for (int x = s->x0; x < s->x1; ++x) {
             const Sample *four[4] = {&samples[2 * y * width + 2 * x], &samples[2 * y * width + 2 * x + 1],
                                      &samples[(2 * y + 1) * width + 2 * x], &samples[(2 * y + 1) * width + 2 * x + 1]};
             Vec sum = V(0, 0, 0);
             unsigned hit = 0;
+            if (four[0]->depth < -1e8f && four[1]->depth < -1e8f && four[2]->depth < -1e8f && four[3]->depth < -1e8f) {
+                s->pixels[(y0 - s->y0 + y) * (s->x1 - s->x0) + x - s->x0] = 0;
+                continue;
+            }
+            Surface at[4];
+            for (unsigned k = 0; k < 4; ++k) if (four[k]->depth > -1e8f) at[k] = SurfaceOf(four[k]);
             const bool one = four[0]->depth > -1e8f && four[1]->depth > -1e8f && four[2]->depth > -1e8f && four[3]->depth > -1e8f &&
-                four[0]->piece == four[1]->piece && four[0]->piece == four[2]->piece && four[0]->piece == four[3]->piece &&
-                four[0]->slot == four[3]->slot;
+                at[0].piece == at[1].piece && at[0].piece == at[2].piece && at[0].piece == at[3].piece && at[0].slot == at[3].slot;
             if (one) {
-                Sample middle = *four[0];
-                middle.own = Scale(Add(Add(four[0]->own, four[1]->own), Add(four[2]->own, four[3]->own)), 0.25f);
-                middle.normal = Add(Add(four[0]->normal, four[1]->normal), Add(four[2]->normal, four[3]->normal));
+                Surface middle = at[0];
+                middle.own = Scale(Add(Add(at[0].own, at[1].own), Add(at[2].own, at[3].own)), 0.25f);
+                middle.normal = Add(Add(at[0].normal, at[1].normal), Add(at[2].normal, at[3].normal));
                 sum = Scale(Shade(s, &middle), 4);
                 hit = 4;
             } else for (unsigned k = 0; k < 4; ++k) {
                 if (four[k]->depth < -1e8f) continue;
-                sum = Add(sum, Shade(s, four[k]));
+                sum = Add(sum, Shade(s, &at[k]));
                 ++hit;
             }
-            const float to = 255 / 4.0f;
-            s->pixels[(y0 + y) * s->side + x] = (uint32_t)(hit * 255 / 4) << 24 | (uint32_t)(sum.x * to) << 16 |
+            const float to = 255 / 4.0f * s->light;
+            s->pixels[(y0 - s->y0 + y) * (s->x1 - s->x0) + x - s->x0] = (uint32_t)(hit * 255 / 4) << 24 | (uint32_t)(sum.x * to) << 16 |
                 (uint32_t)(sum.y * to) << 8 | (uint32_t)(sum.z * to);
         }
 }
@@ -255,19 +302,91 @@ const uint8_t *KdcFigureFace(void)
 
 static uint32_t Color(uint16_t c) { return (uint32_t)(c & 31) << 19 | (uint32_t)(c >> 5 & 31) << 11 | (uint32_t)(c >> 10 & 31) << 3; }
 
+/* `body` turns the axes of the parts into the picture's; their middle is at `middle`. */
+static void Assemble(Scene *s, const KdcBallPart *parts, unsigned count, const float body[9], float size, Vec middle)
+{
+    for (unsigned i = 0; i < count && s->count < PIECES; ++i) {
+        if (parts[i].kind != KDC_PROP_SOLID) continue;
+        Piece *p = &s->piece[s->count++];
+        p->part = &parts[i];
+        p->sphere = parts[i].shape == KDC_SHAPE_SPHERE;
+        for (unsigned r = 0; r < 3; ++r)
+            for (unsigned k = 0; k < 3; ++k) {
+                p->axes[r * 3 + k] = 0;
+                for (unsigned m = 0; m < 3; ++m) p->axes[r * 3 + k] += size * body[r * 3 + m] * (float)parts[i].axes[m * 3 + k];
+            }
+        p->at = Add(middle, Scale(Turn(body, V((float)parts[i].place[0], (float)parts[i].place[1], (float)parts[i].place[2])), size));
+        Inverse(p->axes, p->back);
+        for (unsigned r = 0; r < 3; ++r)
+            for (unsigned k = 0; k < 3; ++k) p->normal[r * 3 + k] = p->back[k * 3 + r];
+    }
+}
+
+typedef struct { KdcCanvas canvas; const KdcImage *image; float x, y, scale; int y0, y1; } Laying;
+
+static void Lay(void *context, unsigned band)
+{
+    const Laying *l = context;
+    KdcCanvas c = l->canvas;
+    c.clip_y0 = l->y0 + (l->y1 - l->y0) * (int)band / BANDS;
+    c.clip_y1 = l->y0 + (l->y1 - l->y0) * ((int)band + 1) / BANDS;
+    KdcCanvasImage(&c, l->image, l->x, l->y, l->scale, l->scale, 1);
+}
+
+/* The middle of the scene comes to x, y; one of its units is `unit` long. */
+static void Present(KdcCanvas *c, Scene *s, float x, float y, float unit)
+{
+    static Sample *samples;
+    static size_t held;
+    s->side = (int)fminf(MOST, fmaxf(24, ceilf(2 * s->span * unit)));
+    KdcShapeRange ranges[KDC_SHAPES];
+    unsigned shapes;
+    Bounds(s, KdcShapeVertices(ranges, &shapes), ranges);       /* the shapes are made once, before the threads ask */
+    if (s->x1 <= s->x0 || s->y1 <= s->y0) return;
+    const unsigned stripes = (unsigned)((s->y1 - s->y0 + ROWS - 1) / ROWS);
+    const size_t need = (size_t)stripes * ROWS * 2 * 2 * (size_t)s->side;
+    if (held < need) {
+        free(samples);
+        samples = malloc(need * sizeof(*samples));
+        held = samples ? need : 0;
+    }
+    const int wide = s->x1 - s->x0, high = s->y1 - s->y0;
+    s->samples = samples;
+    s->pixels = malloc((size_t)wide * (size_t)high * sizeof(*s->pixels));
+    if (s->samples && s->pixels) {
+        KdcParallelFor(stripes, Stripe, s);
+        /* Drawn at about its own size, it needs no smaller copies. */
+        const KdcImage image = {.width = wide, .height = high, .levels = {s->pixels},
+                                .anchor_x = (float)s->side * 0.5f - (float)s->x0, .anchor_y = (float)s->side * 0.5f - (float)s->y0};
+        const float scale = 2 * s->span * unit / (float)s->side;
+        /* In bands over the rows that it can touch. */
+        const float top = y - image.anchor_y * scale;
+        Laying l = {.canvas = *c, .image = &image, .x = x, .y = y, .scale = scale,
+                    .y0 = (int)fmaxf((float)c->clip_y0, floorf(top) - 2),
+                    .y1 = (int)fminf((float)c->clip_y1, ceilf(top + (float)high * scale) + 2)};
+        if (l.y1 > l.y0) KdcParallelFor(BANDS, Lay, &l);
+    }
+    free(s->pixels);
+}
+
+static void Row(const uint16_t shades[5], uint32_t row[16])
+{
+    memset(row, 0, 16 * sizeof(*row));
+    row[1] = 0x200818;
+    for (unsigned i = 0; i < 5; ++i) row[2 + i] = Color(shades[i]);
+    row[7] = 0xf8f8f8;
+}
+
 void KdcFigureDraw(KdcCanvas *c, float x, float y, float radius, const KdcFigure *f)
 {
-    const int side = (int)fminf(MOST, fmaxf(24, ceilf(2 * SPAN * radius)));
-    uint32_t row[16] = {0, 0x200818, Color(f->shades[0]), Color(f->shades[1]), Color(f->shades[2]), Color(f->shades[3]),
-                        Color(f->shades[4]), 0xf8f8f8};
+    uint32_t row[16];
+    Row(f->shades, row);
     const KdcBallMotion ball = {.valid = true, .legs = 1, .size = 1, .frames = f->frames, .form_frames = f->frames, .form = f->form,
                                 .spin = f->frames * 0.12};
     KdcBallPart parts[KDC_BALL_PARTS];
     const unsigned count = KdcBallParts(&ball, row, (unsigned)f->character, 0, parts);
     static Scene scene;
-    scene.count = 0;
-    scene.face = f->face ? f->face : KdcFigureFace();
-    scene.side = side;
+    scene = (Scene){.face = f->face ? f->face : KdcFigureFace(), .span = SPAN, .light = 1};
     /* He keeps his size: what is pressed out of his height goes to the sides. */
     const float tall = expf(-0.55f * f->squash) * (1 + 0.014f * sinf((float)f->frames * 0.055f)), wide = 1 / sqrtf(tall);
     const float co = cosf(f->turn), si = sinf(f->turn), cp = cosf(LEAN), sp = sinf(LEAN);
@@ -276,39 +395,59 @@ void KdcFigureDraw(KdcCanvas *c, float x, float y, float radius, const KdcFigure
                            -sp * si * wide, -sp * co * wide, cp * tall,
                            cp * si * wide, cp * co * wide, sp * tall};
     const float lift = 0.92f + 0.27f, ground = lift * tall * cp;     /* from the soles to the middle */
-    for (unsigned i = 0; i < count; ++i) {
-        if (parts[i].kind != KDC_PROP_SOLID) continue;
-        Piece *p = &scene.piece[scene.count++];
-        p->part = &parts[i];
-        p->sphere = parts[i].shape == KDC_SHAPE_SPHERE;
-        for (unsigned r = 0; r < 3; ++r)
-            for (unsigned k = 0; k < 3; ++k) {
-                p->axes[r * 3 + k] = 0;
-                for (unsigned m = 0; m < 3; ++m) p->axes[r * 3 + k] += body[r * 3 + m] * (float)parts[i].axes[m * 3 + k];
-            }
-        p->at = Turn(body, V((float)parts[i].place[0], (float)parts[i].place[1], (float)parts[i].place[2]));
-        Inverse(p->axes, p->back);
-        for (unsigned r = 0; r < 3; ++r)
-            for (unsigned k = 0; k < 3; ++k) p->normal[r * 3 + k] = p->back[k * 3 + r];
-    }
-    const unsigned stripes = (unsigned)((side + ROWS - 1) / ROWS);
-    static size_t held;
-    const size_t need = (size_t)stripes * ROWS * 2 * 2 * (size_t)side;
-    if (held < need) {
-        free(scene.samples);
-        scene.samples = malloc(need * sizeof(*scene.samples));
-        held = scene.samples ? need : 0;
-    }
-    scene.pixels = malloc((size_t)side * (size_t)side * sizeof(*scene.pixels));
-    if (!scene.samples || !scene.pixels) { free(scene.pixels); return; }
-    KdcShapeRange ranges[KDC_SHAPES];
-    unsigned shapes;
-    (void)KdcShapeVertices(ranges, &shapes);            /* made once, before the threads ask */
-    KdcParallelFor(stripes, Stripe, &scene);
-    KdcImage image;
-    if (!KdcImageInit(&image, scene.pixels, side, side)) return;
-    image.anchor_x = image.anchor_y = (float)side * 0.5f;
-    const float scale = 2 * SPAN * radius / (float)side;
-    KdcCanvasImage(c, &image, x, y - ground * radius, scale, scale, 1);
-    KdcImageFree(&image);
+    Assemble(&scene, parts, count, body, 1, V(0, 0, 0));
+    Present(c, &scene, x, y - ground * radius, radius);
+}
+
+/* A star that faces the viewer: `turn` to its left, `rock` with its point to its left, `back` leaning away. */
+static void StarAxes(float turn, float rock, float back, float body[9])
+{
+    const float co = cosf(turn), si = sinf(turn), cb = cosf(back), sb = sinf(back), cr = cosf(rock), sr = sinf(rock);
+    const Vec across = V(-co, 0, si), face = V(si * cb, sb, co * cb), up = V(-si * sb, cb, -co * sb);
+    const Vec x = Add(Scale(across, cr), Scale(up, sr)), z = Add(Scale(up, cr), Scale(across, -sr));
+    const float all[9] = {x.x, face.x, z.x, x.y, face.y, z.y, x.z, face.z, z.z};
+    memcpy(body, all, sizeof(all));
+}
+
+static KdcBallPart StarPart(float glow)
+{
+    /* Only its outline is orange, as on the course. */
+    return (KdcBallPart){.shape = KDC_SHAPE_STAR, .kind = KDC_PROP_SOLID, .axes = {1, 0, 0, 0, 1, 0, 0, 0, 1}, .colors = {0xffe848, 0xfcc430, 0xf89818},
+                         .opacity = 1, .gloss = 1, .glow = glow, .ramp = true};
+}
+
+void KdcSolidStarDraw(KdcCanvas *c, float x, float y, float size, float turn, float rock, float glow, float light)
+{
+    static Scene scene;
+    float body[9];
+    const KdcBallPart star = StarPart(glow);
+    scene = (Scene){.span = 1.15f, .light = light};
+    StarAxes(turn, rock, 0.1f, body);
+    Assemble(&scene, &star, 1, body, 1, V(0, 0, 0));
+    Present(c, &scene, x, y, size);
+}
+
+void KdcRideDraw(KdcCanvas *c, float x, float y, float size, const KdcRideFigure *f)
+{
+    uint32_t row[16];
+    Row(f->shades, row);
+    const KdcBallMotion ball = {.valid = true, .form = KDC_FORM_RIDER, .left = KDC_FORM_RIDER, .time = 1000, .size = 1, .legs = 1,
+                                .frames = f->frames, .form_frames = f->frames};
+    KdcBallPart parts[KDC_BALL_PARTS];
+    const KdcBallPart star = StarPart(f->glow);
+    const unsigned count = KdcRiderParts(&ball, row, (unsigned)f->character, 0, 1, f->rush, 0, parts);
+    static Scene scene;
+    scene = (Scene){.face = f->face ? f->face : KdcFigureFace(), .span = RIDE_SPAN, .light = f->light};
+    float body[9], own[9];
+    StarAxes(f->turn, f->rock, 0.12f, body);
+    const float tall = expf(-0.55f * f->squash), wide = 1 / sqrtf(tall);
+    /* The star is stiffer than he is. */
+    for (unsigned r = 0; r < 3; ++r)
+        for (unsigned k = 0; k < 3; ++k) own[r * 3 + k] = body[r * 3 + k] * (k == 2 ? 1 + 0.35f * (tall - 1) : 1 + 0.35f * (wide - 1));
+    Assemble(&scene, &star, 1, own, 1, V(0, 0, 0));
+    for (unsigned r = 0; r < 3; ++r)
+        for (unsigned k = 0; k < 3; ++k) own[r * 3 + k] = body[r * 3 + k] * (k == 2 ? tall : wide);
+    const Vec lies = V(KDC_RIDER_ACROSS, KDC_RIDER_OUT, KDC_RIDER_UP + f->slides);
+    Assemble(&scene, parts, count, own, (float)(KDC_BALL_RADIUS / KDC_RIDE_SIZE), Turn(body, lies));
+    Present(c, &scene, x, y, size);
 }

@@ -491,7 +491,7 @@ static void AddFigure(const KdcPropsView *v, unsigned task, const KdcOrbitSprite
  * left shoulder, its lower half behind the star. The game moves them both; how they get on and off
  * is made here, in the frames that the game takes for it. */
 enum {
-    RIDE_SIZE = 17, SHIP_SIZE = 31,                     /* of the star, native pixels; after the last hole */
+    SHIP_SIZE = 31,                                     /* of the star after the last hole, native pixels */
     TAKES_BREATH = 40, GETS_IN = 15,                    /* of its rider's frames; frames from when it swells */
     OUT_OF_CUP = 32, FACES_US = 60,                     /* the star that leaves: it jumps out, whirls, and stands */
     GETS_ON = 17,                                       /* frames of the figure from the cup to the star */
@@ -513,7 +513,7 @@ static Ride RideOf(const KdcPropsView *v, bool arrives, double star_age, double 
     const double slow = exp(-fmax(0, figure_age - GETS_ON) * 0.10), lands = figure_age < GETS_ON || arrives ? 0 : sin((figure_age - GETS_ON) * 0.42) * slow;
     /* It rocks as it goes, gives way under him, and turns its point where it flies. */
     double rock = 0.055 * sin(star_age * 0.11) + 0.16 * lands + (arrives ? 0.16 : 0);
-    double turn = 0.10 * sin(star_age * 0.075), back = 0.46 - 0.30 * rush, size = RIDE_SIZE;
+    double turn = 0.10 * sin(star_age * 0.075), back = 0.46 - 0.30 * rush, size = KDC_RIDE_SIZE;
     if (!arrives) {
         const double left = 1 - KdcEase(OUT_OF_CUP, FACES_US + 4, star_age);
         turn += 6 * PI * left * left;
@@ -523,7 +523,7 @@ static Ride RideOf(const KdcPropsView *v, bool arrives, double star_age, double 
         if (ship >= 0) {
             /* One whirl, in which he gets in. Ready to go, it trembles. */
             const double ease = 1 - KdcEase(0, GETS_IN + 2, ship);
-            size = RIDE_SIZE + (SHIP_SIZE - RIDE_SIZE) * (1 - exp(-ship * 0.20) * cos(ship * 0.42)) - 2 * exp(-ship * 0.5);
+            size = KDC_RIDE_SIZE + (SHIP_SIZE - KDC_RIDE_SIZE) * (1 - exp(-ship * 0.20) * cos(ship * 0.42)) - 2 * exp(-ship * 0.5);
             turn = turn * 0.7 + 2 * PI * ease * ease;
             back = 0.30 - 0.14 * rush;
             rock = 0.03 * sin(star_age * 0.11) + 0.16 * lands + 0.018 * sin(star_age * 2.3) * KdcEase(50, 70, ship);
@@ -603,7 +603,7 @@ static void AddRide(const KdcPropsView *v, unsigned task, const KdcOrbitSprite *
     KdcProp *p = Add();
     if (!p) return;
     double axes[9], at[3];
-    FigurePlace(s, ship >= 0 ? 0.55 * SHIP_SIZE : 0.75 * RIDE_SIZE, at);
+    FigurePlace(s, ship >= 0 ? 0.55 * SHIP_SIZE : 0.75 * KDC_RIDE_SIZE, at);
     at[2] -= r.drop / KDC_STEP_LENGTH;
     /* Drawn out as it shoots off. */
     const double tall = 1 + 0.16 * rush * exp(-(double)rush_frames / 30);
@@ -666,18 +666,18 @@ static void AddRider(const KdcPropsView *v, unsigned task, const KdcOrbitSprite 
     FigurePlace(s, ship >= 0 ? 0.55 * SHIP_SIZE : KDC_BALL_RADIUS, at);
     for (unsigned k = 0; k < 3; ++k) at[k] *= kMetric[k];
     /* Where he lies on the star, and the way there. */
-    static const double kLies[3] = {0.50, -0.27, 0.75};
+    static const double kLies[3] = {KDC_RIDER_ACROSS, KDC_RIDER_OUT, KDC_RIDER_UP};
     const double slides = 0.03 * sin(age * 0.09);
     for (unsigned k = 0; k < 3; ++k)
-        at[k] += on * (ship < 0 ? RIDE_SIZE * (r.right[k] * kLies[0] + r.face[k] * kLies[1] + r.up[k] * (kLies[2] + slides - 0.10 * rush)) :
+        at[k] += on * (ship < 0 ? KDC_RIDE_SIZE * (r.right[k] * kLies[0] + r.face[k] * kLies[1] + r.up[k] * (kLies[2] + slides - 0.10 * rush)) :
             /* Over the top and into the window. */
             r.size * (r.right[k] * kLies[0] * (1 - in) + r.face[k] * (kLies[1] * (1 - in) + 0.37 * in + 0.5 * sin(PI * in)) +
                       r.up[k] * (kLies[2] * (1 - in) - 0.02 * in + 0.35 * sin(PI * in))));
     at[2] -= on * r.drop;
     if (!arrives) {
         const double free = 1 - on, rises = KdcEase(0, 8, age);
-        at[2] += free * (rises * 1.15 - 0.55 * (1 - rises)) * RIDE_SIZE;
-        for (unsigned k = 0; k < 2; ++k) at[k] -= (1 - rises) * 0.35 * RIDE_SIZE * (k ? sin(view_heading) : cos(view_heading));
+        at[2] += free * (rises * 1.15 - 0.55 * (1 - rises)) * KDC_RIDE_SIZE;
+        for (unsigned k = 0; k < 2; ++k) at[k] -= (1 - rises) * 0.35 * KDC_RIDE_SIZE * (k ? sin(view_heading) : cos(view_heading));
     } else if (on < 1) {
         at[2] += (1 - on) * (g.lift * KDC_BALL_RADIUS + 0.13 * g.legs * KDC_BALL_RADIUS);
         if (age > LANDS) at[2] -= (1 - exp(g.squash)) * KDC_BALL_RADIUS;
