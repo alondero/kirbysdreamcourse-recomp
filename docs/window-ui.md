@@ -7,8 +7,9 @@ shaders, at the window's own resolution. The game's 256x224 picture is not touch
 
 `Esc`, `Ctrl+L`, or Select with the left stick pressed opens it over the running game.
 `menu_on_escape = off` leaves `Esc` to quitting. The game stands still behind blurred
-glass, nothing is hidden or restarted, and the course shows at once what a setting
-changes. Pad, keyboard, mouse and touch work; the hints below show the buttons of the
+glass, and the course shows at once what a setting changes. Two things wait until the menu
+closes: widescreen, and what only OpenGL can draw while the game runs on SDL. For the latter the
+game restarts where it was (`patches/snesrecomp-restart-request.patch`). Pad, keyboard, mouse and touch work; the hints below show the buttons of the
 device used last.
 
 | Tab | What is there |

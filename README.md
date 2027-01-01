@@ -306,7 +306,7 @@ The launcher includes:
 - fullscreen, window scale, pixel shape, filtering, shader preset, VSync and volume;
 - renderer and audio sample rate, chosen at startup;
 - player-one and player-two input sources and bindings (Controller);
-- a preset for all enhancements at once: **Classic 1994** or **Modern 2026**;
+- a preset for all enhancements at once: **Classic 1994** or **Modern**;
 - Kirby's optional enhancements (Mods), grouped as **Display and camera**
   (widescreen, orbit camera, smooth presentation, HD textures, trajectory ribbon,
   screen shake), **Controls** (modern aiming, rumble), **Gameplay** (faster

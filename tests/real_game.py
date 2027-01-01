@@ -12,6 +12,7 @@ tests need (KDC_USA_ROM, KDC_HOST_BUILD). Nothing here writes into the repositor
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,27 @@ from tests.native import NativeTest
 from tools.input_recording import host_script
 
 SEATS = ('SourceP1 = 0', 'SourceP2 = 0')
+
+
+# Presses Escape on the X display as a keyboard would, until the log says that the panel has closed.
+ESCAPE = '''
+import ctypes, pathlib, sys, time
+x11, test = ctypes.CDLL('libX11.so.6'), ctypes.CDLL('libXtst.so.6')
+x11.XOpenDisplay.restype = ctypes.c_void_p
+display = ctypes.c_void_p(x11.XOpenDisplay(None))
+code = x11.XKeysymToKeycode(display, ctypes.c_ulong(0xff1b))
+log = pathlib.Path(sys.argv[1])
+for _ in range(240):
+    text = log.read_text(errors='replace') if log.exists() else ''
+    if 'CLOSED after' in text.split(' OPEN - guest frozen until it closes (')[-1] and ' closes (' in text:
+        break
+    if ' OPEN - guest frozen until it closes (' in text:
+        for down in (1, 0):
+            test.XTestFakeKeyEvent(display, code, down, ctypes.c_ulong(0))
+            x11.XFlush(display)
+            time.sleep(0.1)
+    time.sleep(0.25)
+'''
 
 
 def read_ppm(path):
@@ -59,9 +81,14 @@ class RealGame(NativeTest):
         self.runs = 0
 
     def play(self, frames, *, hole=None, press=(), screen=(), settings=None, memory=None, gl=False,
-             size='1280x720', wide=False, env=None, shots=None, arguments=(), files=None, number=None, script=''):
+             size='1280x720', wide=False, env=None, shots=None, arguments=(), files=None, number=None, script='',
+             renderer=None, follow=None,
+             escape=False):
         """`press`: (frame, button[, frames]). `script`: lines of the host's own script before these. `screen`: lines of KDC_SCREEN_SCRIPT. `memory`: the
-        frame, or a (first, last), whose work RAM is kept. `shots`: likewise for pictures."""
+        frame, or a (first, last), whose work RAM is kept. `shots`: likewise for pictures. `renderer`: in place
+        of the one that `gl` names. `follow`: with `gl`, wait for this line of the log, which may be that of a
+        game started in place of this one. `escape`: with `follow`, press that key once one of the host's own
+        panels is open."""
         if number is None:
             number = self.runs
             self.runs += 1
@@ -79,7 +106,8 @@ class RealGame(NativeTest):
             (folder / 'kdc-settings.ini').write_text('version = 1\n' + lines)
         (folder / 'config.ini').write_text(
             '[General]\nAutosave = 0\nDisableFrameDelay = 1\n'
-            f'[Graphics]\nWindowSize = {size}\nOutputMethod = {"OpenGL" if gl else "SDL-Software"}\n'
+            f'[Graphics]\nWindowSize = {size}\nOutputMethod = {"OpenGL" if gl and not renderer else "SDL-Software"}\n'
+            + (f'Renderer = {renderer}\n' if renderer else '') +
             f'NewRenderer = 1\nVSync = 0\nWidescreen = {int(wide)}\n'
             '[Sound]\nEnableAudio = 1\nAudioFreq = 32000\nAudioChannels = 2\nAudioSamples = 512\n'
             '[Controller]\n' + '\n'.join(SEATS) + '\n'
@@ -101,6 +129,14 @@ class RealGame(NativeTest):
                    '--no-launcher', '--config', str(folder / 'config.ini'), '--rom', str(self.rom)]
         if gl:
             around['SNESRECOMP_OPENGL_SOFTWARE'] = '1'
+            if follow:
+                wait = ('log=$1; line=$2; shift 2; "$@" >"$log" 2>&1 </dev/null; code=$?; n=0; '
+                        'until grep -qF "$line" "$log" || [ $n -ge 60 ]; do sleep 1; n=$((n+1)); done; '
+                        'sleep 2; cat "$log"; exit $code')
+                if escape:
+                    (folder / 'escape.py').write_text(ESCAPE)
+                    wait = f'python3 {shlex.quote(str(folder / "escape.py"))} "$1" & ' + wait
+                command = ['sh', '-c', wait, 'sh', str(folder / 'log.txt'), follow, *command]
             command = ['xvfb-run', '-a', '-s', '-screen 0 3840x2160x24', *command]
         else:
             around['SDL_VIDEODRIVER'] = 'dummy'

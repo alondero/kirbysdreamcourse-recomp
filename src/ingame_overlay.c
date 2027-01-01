@@ -37,7 +37,7 @@ static const Row kQuick[] = {
     {ROW_ACTION, ACT_QUIT, NULL, NULL, "Quit game", "Closes the game. Progress in this course is lost."},
 };
 static const Row kVisuals[] = {
-    SETTING("preset", "preset", NULL, "Classic 1994 is the original presentation. Modern 2026 turns today's on."),
+    SETTING("preset", "preset", NULL, "Classic 1994 is the original presentation. Modern turns on today's."),
     SETTING("hud-style", NULL, NULL, NULL),
     SETTING("hud-style", "scale", NULL, NULL),
     SETTING("hud-style", "minimap", NULL, NULL),
@@ -446,10 +446,12 @@ static void Draw(const KdcUi *ui)
     const float x = p.x + 18 * u, inner = w - 36 * u;
     KdcUiText(ui, (KdcUiBox){x + 4 * u, p.y + 14 * u, inner * 0.6f, 34 * u}, 30 * u, KDC_UI_LEFT, KDC_UI_INK, "Paused");
     char where[64] = "";
-    if (game.where) game.where(where, sizeof(where));
+    const bool restarts = game.restarts && game.restarts();
+    if (restarts) snprintf(where, sizeof(where), "Restarts here to show it");
+    else if (game.where) game.where(where, sizeof(where));
     if (*where)
         KdcUiText(ui, (KdcUiBox){x + inner * 0.42f, p.y + 18 * u, inner * 0.58f - 4 * u, 30 * u}, 16 * u, KDC_UI_RIGHT,
-                  KDC_UI_INK_SOFT, where);
+                  restarts ? KDC_UI_YELLOW : KDC_UI_INK_SOFT, where);
 
     float y = p.y + 58 * u;
     for (int i = 0; i < TABS; ++i) {

@@ -32,6 +32,7 @@ enum { KDC_RETRY_KEY_BACKSPACE, KDC_RETRY_KEY_R, KDC_RETRY_KEY_F12, KDC_RETRY_KE
 
 typedef struct {
     int preset;                 /* KdcPreset: the label, not a source of values */
+    int look_offered;           /* the player has answered for, or has seen, the 3D look */
     /* Picture. */
     int aspect;                 /* 0 fit window, 1 16:9, 2 21:9, 3 32:9 */
     int hud_edges;
@@ -117,6 +118,12 @@ bool KdcSettingsSetPracticeGhost(bool enabled);
 
 /* Sets every option a preset decides and leaves the player's files alone. */
 void KdcSettingsApplyPreset(KdcSettings *settings, KdcPreset preset, bool *widescreen);
+/* The modern preset for somebody who has played before: only what the presets differ in. What
+ * both leave alone stays, above all the assists, some of which have a save of their own. */
+void KdcSettingsModernize(KdcSettings *settings, bool *widescreen);
+/* Should this player be asked once whether they want the 3D look? Those who came from a version
+ * without it are; those who have it on, chose a preset since, or play with --preset are not. */
+bool KdcSettingsOfferLook(void);
 /* The stored label, or custom once any option differs from that preset. */
 KdcPreset KdcSettingsPreset(const KdcSettings *settings, bool widescreen);
 const char *KdcPresetId(KdcPreset preset);

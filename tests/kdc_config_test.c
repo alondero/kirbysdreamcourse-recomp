@@ -89,6 +89,68 @@ static int ChangeOption(const RecompLauncherCModProvider *mods, const char *feat
     return 1;
 }
 
+/* Somebody with settings from a version without the 3D look is asked once, wherever they start. */
+static int Look(const char *rom, const char *hash)
+{
+    bool widescreen = false;
+    CHECK(KdcSettingsConfigured() && KdcSettingsOfferLook());
+    const KdcSettings old = *KdcSettingsSaved();
+    KdcSettings s = old;
+    s.casual = s.true_physics = s.characters = 1;
+    KdcSettingsModernize(&s, &widescreen);
+    CHECK(widescreen && s.props_3d && s.hd_textures && s.orbit && s.lighting);
+    CHECK(s.casual && s.true_physics && s.characters && s.fps == old.fps && s.aspect == old.aspect);
+    CHECK(s.preset == KDC_PRESET_CUSTOM && !strcmp(s.course_pack, old.course_pack));
+
+    /* In the launcher, either answer is the last. Nothing is saved before Play. */
+    for (int answer = 1; answer >= 0; --answer) {
+        KdcSettings asking = old;
+        CHECK(KdcSettingsSave(&asking) && KdcSettingsOfferLook());
+        widescreen = false;
+        RecompLauncherCGameInfo info = {.in_session = 1};
+        const RecompLauncherCModProvider *mods = KdcLauncherSettings(&widescreen, hash);
+        KdcConfigureLauncher(&info);
+        CHECK(!info.welcome_choice_count);
+        info = (RecompLauncherCGameInfo){0};
+        KdcConfigureLauncher(&info);
+        CHECK(info.welcome_choice_count == 2 && info.welcome_choices[0].recommended);
+        info.welcome_choose(info.welcome_ctx, answer);
+        CHECK(KdcSettingsOfferLook());
+        CHECK(mods->commit(mods->ctx, rom));
+        KdcSettingsForget();
+        CHECK(!KdcSettingsOfferLook() && widescreen == !answer);
+        CHECK(KdcSettingsSaved()->props_3d == !answer && KdcSettingsSaved()->practice_ghost == old.practice_ghost);
+        info = (RecompLauncherCGameInfo){0};
+        mods = KdcLauncherSettings(&widescreen, hash);
+        KdcConfigureLauncher(&info);
+        CHECK(!info.welcome_choice_count);
+    }
+
+    /* In the game. */
+    for (int modern = 0; modern < 2; ++modern) {
+        CHECK(KdcSettingsSave(&old) && KdcSettingsOfferLook());
+        widescreen = false;
+        KdcSettingAnswerLook(modern, &widescreen);
+        CHECK(KdcSettingsSave(KdcSettingsSaved()));
+        KdcSettingsForget();
+        CHECK(!KdcSettingsOfferLook() && widescreen == modern && KdcSettingsSaved()->props_3d == modern);
+    }
+    /* Who had it, or chose a preset, needs no question even after turning it off. */
+    CHECK(KdcSettingsSave(&old));
+    s = old;
+    s.props_3d = s.hd_textures = s.orbit = 1;
+    KdcSettingsUse(&s);
+    s = *KdcSettingsSaved();
+    s.props_3d = 0;
+    KdcSettingsUse(&s);
+    CHECK(!KdcSettingsOfferLook());
+    s = old;
+    KdcSettingsApplyPreset(&s, KDC_PRESET_CLASSIC, NULL);
+    KdcSettingsUse(&s);
+    CHECK(!KdcSettingsOfferLook());
+    return 0;
+}
+
 static int Launcher(const char *rom, const char *hash)
 {
     bool widescreen = false;
@@ -97,7 +159,7 @@ static int Launcher(const char *rom, const char *hash)
     KdcConfigureLauncher(&info);
     /* A new installation is asked once, and no file appears before Play. */
     CHECK(info.welcome_choice_count == 3 && info.welcome_choose && info.welcome_title);
-    CHECK(info.welcome_choices[0].recommended && !strcmp(info.welcome_choices[0].title, "Modern 2026"));
+    CHECK(info.welcome_choices[0].recommended && !strcmp(info.welcome_choices[0].title, "Modern"));
     CHECK(!strcmp(info.welcome_choices[1].title, "Classic 1994"));
     CHECK(!strcmp(PresetShown(mods), "custom"));
     info.welcome_choose(info.welcome_ctx, 1);
@@ -109,7 +171,7 @@ static int Launcher(const char *rom, const char *hash)
     /* The page describes three presets and applies the chosen one. */
     RecompLauncherCModOption option;
     CHECK(mods->feature_option_get(mods->ctx, package, "preset", 0, &option) && option.choice_count == 3);
-    static const char *const labels[] = {"Classic 1994", "Modern 2026", "Custom"};
+    static const char *const labels[] = {"Classic 1994", "Modern", "Custom"};
     for (int i = 0; i < 3; ++i) {
         RecompLauncherCModChoice choice;
         CHECK(mods->feature_choice_get(mods->ctx, package, "preset", "preset", i, &choice));
@@ -221,6 +283,7 @@ int main(int argc, char **argv)
         }
         return 0;
     }
+    if (!strcmp(mode, "look")) { CHECK(argc == 4); return Look(argv[2], argv[3]); }
     if (!strcmp(mode, "presets")) {
         KdcSettings s = *KdcSettingsSaved();
         bool widescreen = false;

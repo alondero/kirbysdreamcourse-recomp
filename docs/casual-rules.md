@@ -1,6 +1,6 @@
 # Casual mode, abilities and quick retry
 
-Three options of the [settings](settings.md), all off in **Classic 1994**. **Modern 2026** turns on
+Three options of the [settings](settings.md), all off in **Classic 1994**. **Modern** turns on
 only quick retry. How a hole goes in the original is in [hole-flow](hole-flow.md).
 
 ## Casual mode

@@ -81,6 +81,7 @@ typedef struct {
  * run nobody configured (tests and scenarios among them) does not change. */
 static const Option kOptions[] = {
     {"", "preset", FIELD(preset), kPresets, KDC_PRESET_CUSTOM, KEPT},
+    {"", "look_offered", FIELD(look_offered), kSwitch, 0, KEPT},
     {"picture", "widescreen_ratio", FIELD(aspect), kAspects, 0, DECIDED(0, 0)},
     {"picture", "hud", FIELD(hud_edges), kHud, 0, DECIDED(0, 1)},
     {"picture", "hud_style", FIELD(hud_style), kHudStyle, KDC_HUD_CLASSIC,
@@ -222,9 +223,33 @@ void KdcSettingsApplyPreset(KdcSettings *settings, KdcPreset preset, bool *wides
 {
     settings->preset = preset;
     if (preset == KDC_PRESET_CUSTOM) return;
+    settings->look_offered = 1;
     for (int i = 0; i < kOptionCount; ++i)
         if (kOptions[i].decided) *Number(settings, &kOptions[i]) = Decided(&kOptions[i], preset);
     if (widescreen) *widescreen = preset == KDC_PRESET_MODERN;
+}
+
+void KdcSettingsModernize(KdcSettings *settings, bool *widescreen)
+{
+    for (int i = 0; i < kOptionCount; ++i)
+        if (kOptions[i].decided && kOptions[i].classic != kOptions[i].modern)
+            *Number(settings, &kOptions[i]) = kOptions[i].modern;
+    settings->look_offered = 1;
+    if (widescreen) *widescreen = true;
+    settings->preset = KDC_PRESET_MODERN;
+    settings->preset = KdcSettingsPreset(settings, true);
+}
+
+/* Solid shapes, and what they are drawn with. */
+static bool Has3dLook(const KdcSettings *s) { return s->props_3d && s->hd_textures && s->orbit; }
+
+bool KdcSettingsOfferLook(void)
+{
+#ifdef __ANDROID__
+    return false; /* its presenter cannot draw the look */
+#else
+    return !KdcSettingsSaved()->look_offered && session_preset == KDC_PRESET_CUSTOM;
+#endif
 }
 
 KdcPreset KdcSettingsPreset(const KdcSettings *settings, bool widescreen)
@@ -433,6 +458,8 @@ static bool Write(const KdcSettings *settings)
 
 static void UpdateCurrent(void)
 {
+    /* Who turns the look off again has seen it. */
+    if (Has3dLook(&saved)) saved.look_offered = 1;
     current = saved;
     if (session_preset != KDC_PRESET_CUSTOM) KdcSettingsApplyPreset(&current, session_preset, NULL);
 }

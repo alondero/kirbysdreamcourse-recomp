@@ -255,5 +255,8 @@ class LauncherSettingsTest(NativeTest):
             rom = root / 'synthetic.sfc'
             data = bytes(1048576)
             rom.write_bytes(data)
+            old = {name: text for name, text in self.LEGACY.items() if 'courses' not in name}
+            for name, files in {'look-older-files': old, 'look-settings': {ini: 'version = 1\npreset = modern\n'}}.items():
+                run('look', str(rom), hashlib.sha256(data).hexdigest(), files=files, name=name)
             case, _ = run('launcher', str(rom), hashlib.sha256(data).hexdigest())
             self.assertIn('preset = modern\n', (case / ini).read_text())
