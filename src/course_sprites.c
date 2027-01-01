@@ -88,6 +88,9 @@ typedef struct Piece {
     int16_t motion_x, motion_y;
     KdcSpriteView view;
     uint16_t actor;                 /* of the list below */
+    /* Where the game puts it on screen: under the camera of its own submission, which can
+     * move before the queue is done. */
+    int16_t screen_x, screen_y;
 } Piece;
 typedef struct DrawList {
     Piece pieces[kMaxPieces];
@@ -698,7 +701,9 @@ static void Expand(const CpuState *cpu, const Request *request)
             (bank << 16) | layout,
             (int16_t)(request->world_x - request->anchor.origin_x),
             (int16_t)(request->world_y - request->anchor.origin_y), request->view,
-            (uint16_t)building.actor_count
+            (uint16_t)building.actor_count,
+            (int16_t)(request->world_x - request->camera_x + (int8_t)dx),
+            (int16_t)(request->world_y - request->camera_y + (int8_t)dy)
         };
         if (flags & 0x80) {
             if (building.actor_count < kMaxRequests) building.actors[building.actor_count++] = request->actor;
@@ -1190,7 +1195,7 @@ void KdcHideSprites(Ppu *ppu, bool hud, bool ride, bool all)
     for (unsigned i = 0; i < displayed.count; ++i) {
         const Piece *piece = &displayed.pieces[i];
         if (!Hidden(piece)) continue;
-        const int x = piece->world_x - displayed.camera_x, y = piece->world_y - displayed.camera_y;
+        const int x = piece->screen_x, y = piece->screen_y;
         for (unsigned slot = 0; slot < 128; ++slot) {
             const unsigned place = ppu->oam[slot * 2];
             const unsigned high = ppu->highOam[slot / 4] >> ((slot & 3) * 2) & 3;
@@ -1233,8 +1238,7 @@ bool KdcSceneSprites(KdcSceneSpriteVisitor visitor, void *context)
         for (unsigned i = 0; i < displayed.count; ++i) {
             const Piece *piece = &displayed.pieces[i];
             if (piece->bucket != bucket || piece->actor >= displayed.actor_count) continue;
-            const KdcScenePiece seen = {(int16_t)(piece->world_x - displayed.camera_x), (int16_t)(piece->world_y - displayed.camera_y),
-                                        piece->attributes, piece->large != 0};
+            const KdcScenePiece seen = {piece->screen_x, piece->screen_y, piece->attributes, piece->large != 0};
             visitor(&displayed.actors[piece->actor], piece->actor, &seen, context);
         }
     return true;
