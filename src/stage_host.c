@@ -67,7 +67,12 @@ bool KdcStageFrameBegin(Ppu *ppu, const uint8_t *ram)
     for (unsigned i = 0; i < 2; ++i) style.character[i] = (int)KdcCharacterShown(ram, i);
     style.face = Face();
     style.extra = g_ws_extra;
-    if (shot.title[0]) PpuSetBackgroundSample(ppu, WithoutTitle, NULL);
+    if (shot.title[0]) {
+        /* The HUD's hook for each line (widescreen or a modern HUD) would take the filter
+         * away again. No HUD is shown here. */
+        ppu->presentationPrepare = NULL;
+        PpuSetBackgroundSample(ppu, WithoutTitle, NULL);
+    }
     return true;
 }
 

@@ -67,6 +67,14 @@ class StageSceneTest(RealGame):
                 self.assertLess(differs, width * height // 4, 'the scene around them changed')
 
     @unittest.skipUnless(os.environ.get('KDC_TEST_GL') == '1', 'set KDC_TEST_GL=1 for pictures from OpenGL')
+    def test_one_title_with_the_hud_at_the_edges(self):
+        """The HUD's hook for each line must not bring back the title of the game."""
+        runs = self.play_all([dict(frames=520, hole='intro:2', gl=True, wide=True, shots=450,
+                                   settings=dict(MODERN, hud=hud)) for hud in ('centered', 'edges')], jobs=2)
+        centered, edges = [run.shot('presented_000450.ppm') for run in runs]
+        self.assert_same_bytes(centered[2], edges[2], 'picture')
+
+    @unittest.skipUnless(os.environ.get('KDC_TEST_GL') == '1', 'set KDC_TEST_GL=1 for pictures from OpenGL')
     def test_the_curtain_comes_down_in_front_of_the_trees(self):
         runs = self.play_all([self.run_of('dance:2', props, gl=True, size='960x720', shots=(420, 420)) for props in ('off', 'on')], jobs=2)
         (width, height, old), (_, _, new) = [run.shot('presented_000420.ppm') for run in runs]
