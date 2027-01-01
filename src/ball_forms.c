@@ -45,12 +45,15 @@ KdcBallForm KdcBallFormOf(const KdcBallLook *look, unsigned pose, unsigned abili
     case POSE_TORNADO: case POSE_TORNADO + 1: case POSE_TORNADO + 2: case POSE_TORNADO_ENDS: return KDC_FORM_TORNADO;
     case POSE_FREEZE: return KDC_FORM_FREEZE;
     case POSE_UFO: case POSE_UFO_LEAVES: case POSE_UFO_CRASH: return KDC_FORM_UFO;
-    case POSE_HI_JUMP_FALLS: case POSE_BLOWN: case POSE_BLOWN_DOWN: case POSE_WHIRLED: case POSE_KNOCKED:
+    case POSE_HI_JUMP_FALLS: return KDC_FORM_JUMP_FALLS;
+    case POSE_BLOWN: case POSE_BLOWN_DOWN: case POSE_WHIRLED: case POSE_KNOCKED:
         return KDC_FORM_TUMBLES;
     case POSE_FROZEN: case POSE_THAWING: case POSE_ICED_IN: return KDC_FORM_ICE;
     case POSE_RUN_OVER: case POSE_FLATTENED: case POSE_FLAT_LAND: return KDC_FORM_FLAT;
     default: break;
     }
+    /* He gathers his strength for a high jump from the first frame. */
+    if (pose == POSE_ACTIVATING && ability == HI_JUMP) return KDC_FORM_GATHERS;
     if (pose == POSE_ACTIVATING)
         return before == KDC_FORM_PLAIN && frames < DARK_FRAMES ? KDC_FORM_PLAIN : OfAbility(ability);
     /* A spark is his own picture in other colours. */
@@ -505,11 +508,6 @@ static unsigned Form(const KdcBallMotion *ball, const uint32_t row[16], unsigned
     case KDC_FORM_TORNADO: Tornado(&b, ball->spin, ball->form_frames, 0.55 + 0.45 * fmin(1, ball->form_frames / 12.0)); break;
     case KDC_FORM_WHEEL: Wheel(&b, ball->spin, 0); break;
     case KDC_FORM_WHEEL_CRASH: Wheel(&b, 0, ball->spin); break;
-    case KDC_FORM_JUMP:
-        Head(&b, false);
-        Limbs(&b, 1, 0, 0.92, 0);
-        Wear(&b, character, 1, ball->frames, 0);
-        break;
     case KDC_FORM_FREEZE: Freeze(&b, ball->spin, ball->form_frames); break;
     case KDC_FORM_UFO: Ufo(&b, ball->spin, ball->form_frames); break;
     case KDC_FORM_TIRED: Tired(&b, ball->form_frames, character); break;
@@ -545,8 +543,12 @@ static unsigned Form(const KdcBallMotion *ball, const uint32_t row[16], unsigned
     default: {
         KdcBallGesture g;
         const bool moves = KdcBallGestureOf(ball->form, ball->time, &g);
-        Head(&b, closed || (moves && g.shut));
-        Limbs(&b, moves ? g.legs : legs, wave, moves ? g.reach : ball->form == KDC_FORM_RIDER ? ball->reach : 0, 0);
+        KdcBallPart *head = Head(&b, closed || (moves && g.shut));
+        if (head->face) {
+            head->smile = (float)g.smile;
+            head->joy = g.joy;
+        }
+        Limbs(&b, moves ? g.legs : legs, wave, moves ? g.reach : ball->form == KDC_FORM_RIDER ? ball->reach : 0, moves ? g.kick : ball->kick);
         /* Rolled up he keeps it close; it swings out as he stands up. */
         Wear(&b, character, moves ? g.legs : legs, ball->frames, 0);
         break;

@@ -29,7 +29,9 @@ typedef enum KdcBallForm {
     KDC_FORM_WHEEL, KDC_FORM_WHEEL_CRASH, KDC_FORM_JUMP, KDC_FORM_FREEZE, KDC_FORM_UFO, KDC_FORM_SPARK,
     KDC_FORM_TIRED, KDC_FORM_FLAT, KDC_FORM_TUMBLES, KDC_FORM_DIZZY, KDC_FORM_ICE, KDC_FORM_RIDER,
     /* His own shape on the move: into the ball before a shot, out of it again, and up after one. */
-    KDC_FORM_LEAPS, KDC_FORM_UNROLLS, KDC_FORM_RISES, KDC_FORMS
+    KDC_FORM_LEAPS, KDC_FORM_UNROLLS, KDC_FORM_RISES,
+    /* Around the high jump (KDC_FORM_JUMP): he gathers his strength, and comes down again. */
+    KDC_FORM_GATHERS, KDC_FORM_JUMP_FALLS, KDC_FORMS
 } KdcBallForm;
 
 typedef struct KdcBallLook {
@@ -57,7 +59,7 @@ typedef struct KdcBallMotion {
     unsigned form_frames;           /* since it changed */
     double time, left_time;         /* the same with its parts, and how long the one before lasted */
     double spin;                    /* of a wheel, a tornado, a fall */
-    double reach;                   /* of the arms, for a rider */
+    double reach, kick;             /* of the arms and the feet, for a rider: KdcBallGesture */
 } KdcBallMotion;
 
 /* A movement that the forms make by themselves: docs/models.md. */
@@ -65,8 +67,11 @@ typedef struct KdcBallGesture {
     double lift;                    /* radii above its place */
     double squash;                  /* the logarithm of its height */
     double flip;                    /* radians backwards over his head */
+    double twirl;                   /* radians about his own upright */
     double legs, reach;             /* rolled up to standing; arms hanging to straight up */
-    bool shut;                      /* the eyes */
+    double kick;                    /* radii that one foot is ahead of its place, and the other behind */
+    double smile;                   /* 0 is the small mouth of his picture, 1 a wide laugh */
+    bool shut, joy;                 /* the eyes: closed, or closed with laughing */
 } KdcBallGesture;
 /* False for a form without one; `out` is then at rest. */
 bool KdcBallGestureOf(KdcBallForm form, double time, KdcBallGesture *out);
@@ -132,7 +137,10 @@ typedef struct KdcProp {
     bool round;                     /* its own position is its direction */
     bool ramp;                      /* the second and third colours are its shaded ones */
     bool face, asleep;
+    float smile;                    /* of the face: KdcBallGesture */
+    bool joy;
     bool cue;                       /* shown faintly where the course hides it */
+    bool ahead;                     /* in front of the whole course */
 } KdcProp;
 
 typedef struct KdcProps {

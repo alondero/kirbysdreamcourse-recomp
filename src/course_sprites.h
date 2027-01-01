@@ -49,6 +49,7 @@ typedef struct KdcOrbitSprite {
     uint16_t attributes;
     uint8_t large, bucket;
     bool world, unresolved, ground;
+    bool ahead;                     /* of the world, but in front of the whole course */
     uint32_t source_pc;
     /* Zero means unverified continuity. Allocation generations distinguish
      * task reuse; piece identity follows the layout address, not OBJ order. */

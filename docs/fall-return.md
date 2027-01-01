@@ -38,6 +38,9 @@ the update routine adds gravity: `$0F00` in the fall, `$2E00` in the bounce, in 
 For the last part of the fall `ReturnKirbyDraw` hands his layout to the ball's sprite (`OVERLAY_LAYOUT` and
 the words after it) in the bucket of his place, so that hills can cover him.
 
+With solid shapes on, `AddBack` in `src/course_props.c` shows him in place of these pictures, at the same
+place and in the same frames ([models.md](models.md#the-ball)). The carrier stays a picture.
+
 ## Without energy
 
 A player without energy who is not out of action also gets task `$AD`: circling stars over his head, with the
