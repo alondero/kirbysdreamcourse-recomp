@@ -25,7 +25,6 @@
 #include "ingame_overlay.h"
 #include "game_effects.h"
 #include "hd_textures.h"
-#include "launcher_settings.h"
 #include "look_offer.h"
 #include "photo_mode.h"
 #include "kdc_config.h"
@@ -198,28 +197,31 @@ static void Changed(void)
 }
 static bool Save(void)
 {
-    const bool ok = KdcSettingsSave(KdcSettingsSaved());
-    if (!ok) {
+    if (!KdcSettingsSave(KdcSettingsSaved())) {
         /* A new process would not know of them. */
         restart_due = false;
+        fputs("Settings: could not be saved; no restart for them\n", stderr);
         KdcToast(KDC_TOAST_WARNING, "The settings could not be saved. They hold until you quit.");
+        return false;
     }
 #ifndef __ANDROID__
     static bool told;
     if (!told && !restart_due && !restart_failed && KdcWindowWantsOpenGl() &&
         g_config.output_method != kOutputMethod_OpenGL) {
         told = true;
+        fputs("Settings: this renderer cannot draw all that is on\n", stderr);
         const bool automatic = !g_config.renderer[0] || !strcmp(g_config.renderer, "auto");
         KdcToast(KDC_TOAST_WARNING, automatic ?
                  "3D shapes and light need a graphics card with OpenGL 3.3. The rest is on." :
                  "3D shapes and light need the renderer Auto or OpenGL. Choose it in the launcher before you play.");
     }
 #endif
-    return ok;
+    return true;
 }
 static void SaveMenu(void) { (void)Save(); }
 
-/* Before a frame of play. Anything else the player asked for on closing the menu comes first. */
+/* Before a frame of play. Anything else the player asked for on closing the menu comes first: the
+ * host resets, and shows the rewind and the saved states until they close, before it gets here. */
 static void RestartWhenDue(void)
 {
     enum { GIVE_UP = 10 };             /* more than the host may run before it looks */

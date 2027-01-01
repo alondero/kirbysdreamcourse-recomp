@@ -235,7 +235,7 @@ void KdcSettingsModernize(KdcSettings *settings, bool *widescreen)
         if (kOptions[i].decided && kOptions[i].classic != kOptions[i].modern)
             *Number(settings, &kOptions[i]) = kOptions[i].modern;
     settings->look_offered = 1;
-    *widescreen = true;
+    if (widescreen) *widescreen = true;
     settings->preset = KDC_PRESET_MODERN;
     settings->preset = KdcSettingsPreset(settings, true);
 }

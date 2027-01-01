@@ -1,3 +1,4 @@
+from ctypes.util import find_library
 import re
 import tempfile
 import unittest
@@ -76,6 +77,41 @@ class IngameOverlayGameTest(RealGame):
         settings = self.started_again(['300 offer', '+300 confirm'], casual_mode='on')
         for line in ('look_offered = on', 'props_3d = on', 'casual_mode = on'):
             self.assertIn(line + '\n', settings)
+
+    def test_one_option_is_enough(self):
+        # Lighting on the Picture page, alone: what it needs is on already.
+        down = [f'+{6 + 2 * i} down' for i in range(8)]
+        settings = self.started_again(['300 menu', '+3 next', *down, '+30 right', '+40 back'], hd_textures='on')
+        self.assertIn('props_3d = off\n', settings)
+        self.assertNotIn('lighting = off\n', settings)
+
+    @unittest.skipUnless(find_library('Xtst'), 'needs libXtst to press a key')
+    def test_what_was_chosen_in_the_menu_comes_before_the_restart(self):
+        for row, sure, happens in ((7, 1, r'save-state browser OPEN.*save-state browser CLOSED'),
+                                   (8, 1, r'rewind filmstrip OPEN.*rewind filmstrip CLOSED'),
+                                   (10, 2, r'console reset')):
+            with self.subTest(happens):
+                down = [f'+{16 + 2 * i} down' for i in range(row)]
+                played = self.play(
+                    700, hole='normal:1:1', renderer='auto', gl=True, follow='resume state loaded', escape=sure == 1,
+                    settings={'orbit_camera': 'on'},
+                    screen=['300 menu', '+3 next', '+8 left', '+12 previous', *down, '+50 confirm',
+                            *(['+60 confirm'] if sure == 2 else [])])
+                self.assertRegex(played.log, '(?s)' + happens + r'.*restarting from this moment.*'
+                                 r'renderer initialized: opengl.*resume state loaded')
+
+    def test_settings_that_cannot_be_saved(self):
+        """No restart into the old ones, and no blame for the graphics card."""
+        played = self.play(400, hole='normal:1:1', renderer='auto', gl=True, files={'kdc-settings.ini/in-the-way': b''},
+                           screen=['300 menu', '+3 next', '+8 left', '+20 back'])
+        self.assertIn('Settings: could not be saved', played.log)
+        self.assertNotIn('cannot draw all', played.log)
+        self.assertNotIn('restarting', played.log)
+        # A renderer chosen by hand is kept, and that is said.
+        played = self.play(400, hole='normal:1:1', renderer='software', gl=True,
+                           screen=['300 menu', '+3 next', '+8 left', '+20 back'])
+        self.assertIn('cannot draw all', played.log)
+        self.assertNotIn('restarting', played.log)
 
     def test_no_restart_without_need(self):
         plain = dict(hole='normal:1:1', renderer='auto', gl=True)
