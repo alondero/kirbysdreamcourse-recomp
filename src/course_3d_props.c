@@ -149,6 +149,74 @@ KdcBallLook KdcBallLookOf(const uint8_t *rom, size_t rom_size, const uint16_t *v
 
 static double Towards(double value, double goal, double share) { return value + (goal - value) * share; }
 
+double KdcEase(double from, double to, double at)
+{
+    const double t = fmax(0, fmin(1, (at - from) / (to - from)));
+    return t * t * (3 - 2 * t);
+}
+
+/* A hop from one frame to another: 0 at both, 1 between them. */
+static double Hop(double from, double to, double at)
+{
+    const double t = (at - from) / (to - from);
+    return t > 0 && t < 1 ? 4 * t * (1 - t) : 0;
+}
+
+/* A spring that is let go at `from`. */
+static double Springs(double from, double at)
+{
+    return at < from ? 1 : exp(-0.20 * (at - from)) * cos(0.52 * (at - from));
+}
+
+/* The times are those of the pictures: poses 6 and 7 of the ball's script. */
+bool KdcBallGestureOf(KdcBallForm form, double t, KdcBallGesture *g)
+{
+    *g = (KdcBallGesture){.legs = 1};
+    switch (form) {
+    case KDC_FORM_LEAPS: {
+        enum { UP = 3, DOWN = 22, LETS_GO = 38 };
+        g->lift = 1.75 * Hop(UP, DOWN, t);
+        g->flip = 2 * PI * KdcEase(UP + 3, DOWN - 1, t);
+        g->legs = 1 - KdcEase(11, 19, t);
+        g->reach = -0.5 * KdcEase(0, 2, t) * (1 - KdcEase(2, 4, t)) + KdcEase(2, 6, t) * (1 - KdcEase(12, 18, t));
+        /* He ducks, is drawn out as he leaves, lands flat, and springs round. */
+        g->squash = -0.34 * KdcEase(0, 2.5, t) * (1 - KdcEase(2.5, 5, t)) + 0.20 * KdcEase(3, 6, t) * (1 - KdcEase(7, 13, t))
+                    + 0.10 * KdcEase(18, 22, t) * (1 - KdcEase(DOWN - 0.5, DOWN + 1, t))
+                    - 0.48 * KdcEase(DOWN - 0.5, DOWN + 2.5, t) * (t < LETS_GO ? 1 - 0.18 * KdcEase(DOWN + 3, DOWN + 7, t) : 0.82 * Springs(LETS_GO, t));
+        g->shut = (t > 0.5 && t < 3) || (t > DOWN && t < LETS_GO);
+        return true;
+    }
+    case KDC_FORM_UNROLLS: {
+        enum { UP = 8, DOWN = 30 };
+        g->lift = 1.75 * Hop(UP, DOWN, t);
+        g->flip = -2 * PI * KdcEase(UP + 2, DOWN - 4, t);
+        g->legs = KdcEase(16, 24, t);
+        g->reach = KdcEase(17, 22, t) * (1 - KdcEase(DOWN - 2, DOWN + 5, t));
+        g->squash = -0.50 * KdcEase(0, 4, t) * (1 - KdcEase(UP - 1, UP + 1.5, t)) + 0.20 * KdcEase(UP - 0.5, UP + 2, t) * (1 - KdcEase(UP + 3, UP + 9, t))
+                    - 0.36 * KdcEase(DOWN - 0.5, DOWN + 2, t) * Springs(DOWN + 4, t);
+        g->shut = (t > 1 && t < UP) || (t > DOWN && t < DOWN + 5);
+        return true;
+    }
+    case KDC_FORM_RISES: {
+        enum { UP = 4, DOWN = 17 };
+        g->lift = 0.80 * Hop(UP, DOWN, t);
+        g->legs = KdcEase(UP, 11, t);
+        g->reach = 0.8 * KdcEase(5, 9, t) * (1 - KdcEase(DOWN - 4, DOWN + 3, t));
+        g->squash = -0.24 * KdcEase(0, 3, t) * (1 - KdcEase(UP - 0.5, UP + 1.5, t)) + 0.12 * KdcEase(UP, UP + 2, t) * (1 - KdcEase(UP + 3, UP + 8, t))
+                    - 0.22 * KdcEase(DOWN - 0.5, DOWN + 1.5, t) * Springs(DOWN + 2, t);
+        g->shut = t < 9;
+        return true;
+    }
+    default: return false;
+    }
+}
+
+/* These are him, and go over into one another without a jolt. */
+static bool Himself(KdcBallForm form)
+{
+    return form == KDC_FORM_PLAIN || form == KDC_FORM_LEAPS || form == KDC_FORM_UNROLLS || form == KDC_FORM_RISES;
+}
+
 void KdcBallStep(KdcBallMotion *ball, const double at[3], const KdcBallLook *look, double heading)
 {
     static const double up[3] = {0, 0, 1};
@@ -162,7 +230,7 @@ void KdcBallStep(KdcBallMotion *ball, const double at[3], const KdcBallLook *loo
     /* A new hole, a loaded state, or a ball put back on its place. */
     if (!ball->valid || !(far < 60)) {
         *ball = (KdcBallMotion){.valid = true, .axis = {0, 0, 1}, .legs = look->pose == KDC_POSE_STANDS,
-                                .form = look->form, .left = look->form, .form_frames = 1000, .size = look->size, .sunk = look->sunk, .asleep = look->asleep};
+                                .form = look->form, .left = look->form, .form_frames = 1000, .time = 1000, .left_time = 1000, .size = look->size, .sunk = look->sunk, .asleep = look->asleep};
         memcpy(ball->at, at, sizeof(ball->at));
         memcpy(ball->turn, upright, sizeof(ball->turn));
         return;
@@ -191,14 +259,25 @@ void KdcBallStep(KdcBallMotion *ball, const double at[3], const KdcBallLook *loo
     }
     /* He changes with a jolt. */
     ++ball->form_frames;
-    if (look->form != ball->form) {
+    enum { RISES = 40 };
+    KdcBallForm form = look->form;
+    /* The ball has come to rest, and he gets up. */
+    if (form == KDC_FORM_PLAIN && look->pose == KDC_POSE_STANDS &&
+        (ball->form == KDC_FORM_RISES ? ball->form_frames < RISES : ball->legs < 0.05 && Himself(ball->form)))
+        form = KDC_FORM_RISES;
+    if (form != ball->form) {
+        const bool jolt = !Himself(form) || !Himself(ball->form);
         ball->left = ball->form;
-        ball->form = look->form;
+        ball->left_time = ball->form_frames;
+        ball->form = form;
         ball->form_frames = 0;
         ball->spin = 0;
-        memcpy(ball->axis, up, sizeof(ball->axis));
-        ball->squash_speed += 0.20;
+        if (jolt) {
+            memcpy(ball->axis, up, sizeof(ball->axis));
+            ball->squash_speed += 0.20;
+        }
     }
+    ball->time = ball->form_frames;
     const double travelled = Length(way) / KDC_BALL_RADIUS;
     switch (ball->form) {
     case KDC_FORM_WHEEL: ball->spin += fmax(0.30, travelled); break;
@@ -215,7 +294,9 @@ void KdcBallStep(KdcBallMotion *ball, const double at[3], const KdcBallLook *loo
     ball->squash = fmax(-0.42, fmin(0.32, ball->squash + ball->squash_speed));
     if (fabs(ball->squash) < 5e-4 && fabs(ball->squash_speed) < 5e-4) ball->squash = ball->squash_speed = 0;
 
-    ball->legs = Towards(ball->legs, look->pose == KDC_POSE_STANDS, look->pose == KDC_POSE_STANDS ? 0.18 : 0.4);
+    KdcBallGesture gesture;
+    if (KdcBallGestureOf(ball->form, ball->time, &gesture)) ball->legs = gesture.legs;
+    else ball->legs = Towards(ball->legs, look->pose == KDC_POSE_STANDS, look->pose == KDC_POSE_STANDS ? 0.18 : 0.4);
     ball->sunk = Towards(ball->sunk, look->sunk, 0.3);
     ball->size = Towards(ball->size, look->size, 0.3);
     ball->asleep = look->asleep;
@@ -238,6 +319,7 @@ void KdcBallBlend(const KdcBallMotion *from, const KdcBallMotion *to, double alp
     if (Dot(from->axis, to->axis) > 0.99) out->squash = Towards(from->squash, to->squash, alpha);
     else out->squash = to->squash * alpha;
     out->legs = Towards(from->legs, to->legs, alpha);
+    out->time = from->form == to->form ? Towards(from->time, to->time, alpha) : to->time * alpha;
     out->spin = Towards(from->spin, to->spin, alpha);
     out->sunk = Towards(from->sunk, to->sunk, alpha);
     out->size = Towards(from->size, to->size, alpha);

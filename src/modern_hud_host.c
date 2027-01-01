@@ -52,7 +52,7 @@ static void Survey(const uint8_t *ram)
     KdcCourseGeometry geometry;
     const KdcCourseGrid *grid = NULL;
     _Static_assert((int)KDC_HUD_MAP_CELLS >= (int)KDC_GRID_CELLS, "the map holds any grid");
-    if (g_snes && g_snes->cart && KdcCourseGeometryInit(&geometry, ram, 0x20000, g_snes->cart->rom, g_snes->cart->romImageSize))
+    if (g_snes && g_snes->cart && KdcCourseGeometryPlayed(&geometry, ram, 0x20000, g_snes->cart->rom, g_snes->cart->romImageSize))
         grid = KdcCourseGridUpdate(&geometry, KdcReadWord(ram, MAP_ID));
     if (!grid) return; /* while the ball is in the cup, say: the map of this hole stays */
     if (map_w && map_revision == grid->revision) return;

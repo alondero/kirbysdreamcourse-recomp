@@ -25,11 +25,18 @@ typedef struct KdcBallPart {
     uint32_t colors[KDC_PROP_COLORS];
     float opacity, glow, gloss;
     bool round, ramp, face, asleep;
+    uint8_t role;                   /* the same in all forms that have it: a head, an arm, a foot; or 0 */
 } KdcBallPart;
 
 enum { KDC_BALL_PARTS = 40 };
 /* `row`: the live palette of the ball's sprite. `character`: character_archetypes.h. */
 unsigned KdcBallParts(const KdcBallMotion *ball, const uint32_t row[16], unsigned character, unsigned seat,
                       KdcBallPart out[KDC_BALL_PARTS]);
+
+/* Lies over the top of a star and holds on, seen from the front of the star: `rush` from 0 to 1 as
+ * it shoots off, `on` from 0, free with `reach`, to 1. The axes are those of the star's front.
+ * `inside` from 0 to 1: he looks out of the window of a large one instead, and waves. */
+unsigned KdcRiderParts(const KdcBallMotion *ball, const uint32_t row[16], unsigned character, unsigned seat,
+                       double on, double rush, double inside, KdcBallPart out[KDC_BALL_PARTS]);
 
 #endif

@@ -246,7 +246,7 @@ static void Forms(void)
         KdcBallForm form = KdcBallFormOf(&strange, POSE_ACTIVATING, ability, false, KDC_FORM_PLAIN, 20);
         assert(form == of[ability]);
         assert(KdcBallFormOf(&strange, POSE_ACTIVATING, ability, false, form, 5) == form);
-        assert(KdcBallFormOf(&strange, POSE_GETTING_UP, ability, false, form, 5) == form);
+        assert(KdcBallFormOf(&strange, POSE_READY, ability, false, form, 5) == form);
         assert(KdcBallFormOf(&kRolls, POSE_ROLLING, ability, false, form, 5) == KDC_FORM_PLAIN);
     }
     assert(KdcBallFormOf(&kStands, POSE_READY, SPARK, false, KDC_FORM_SPARK, 9) == KDC_FORM_SPARK);
@@ -285,6 +285,69 @@ static void Forms(void)
     printf("forms: at most %u parts, %u corners in all\n", most, corners);
 }
 
+/* He leaps into the ball and out of it, and no part jumps on the way. */
+static void Movements(void)
+{
+    static const struct { KdcBallForm form; double legs, lasts, turns; } kMoves[] = {
+        {KDC_FORM_LEAPS, 0, 90, 1}, {KDC_FORM_UNROLLS, 1, 90, 1}, {KDC_FORM_RISES, 1, 90, 0}};
+    for (unsigned i = 0; i < sizeof(kMoves) / sizeof(*kMoves); ++i) {
+        KdcBallGesture g, last;
+        double highest = 0;
+        assert(KdcBallGestureOf(kMoves[i].form, 0, &last));
+        assert(fabs(last.lift) < 0.05 && fabs(sin(last.flip)) < 0.05);
+        for (double t = 0.5; t <= kMoves[i].lasts; t += 0.5) {
+            assert(KdcBallGestureOf(kMoves[i].form, t, &g));
+            assert(g.lift >= 0 && g.legs >= 0 && g.legs <= 1 && fabs(g.squash) < 1);
+            assert(fabs(g.lift - last.lift) < 0.6 && fabs(g.squash - last.squash) < 0.35);
+            assert(fabs(remainder(g.flip - last.flip, 2 * 3.14159265358979)) < 0.5);
+            if (g.lift > highest) highest = g.lift;
+            last = g;
+        }
+        assert(highest > 0.3 && fabs(g.lift) < 1e-6 && fabs(g.squash) < 0.02 && fabs(g.legs - kMoves[i].legs) < 0.02);
+        assert(fabs(fabs(g.flip) - 2 * 3.14159265358979 * kMoves[i].turns) < 1e-6);
+        assert(KdcBallFormHasParts(kMoves[i].form) || kMoves[i].form == KDC_FORM_RISES);    /* the original's limbs are hidden */
+    }
+    KdcBallGesture none;
+    assert(!KdcBallGestureOf(KDC_FORM_PLAIN, 3, &none) && none.lift == 0 && none.flip == 0);
+    assert(KdcBallFormOf(&kStands, POSE_ROLLS_UP, NO_EFFECT, false, KDC_FORM_PLAIN, 0) == KDC_FORM_LEAPS);
+    assert(KdcBallFormOf(&kStands, POSE_UNROLLS, NO_EFFECT, false, KDC_FORM_LEAPS, 9) == KDC_FORM_UNROLLS);
+
+    /* From one form to the next: what both have starts where it was. */
+    uint32_t row[16];
+    for (unsigned i = 0; i < 16; ++i) row[i] = 0xfff080a0u + i;
+    for (unsigned form = 0; form < KDC_FORMS; ++form) {
+        KdcBallPart was[KDC_BALL_PARTS], now[KDC_BALL_PARTS];
+        KdcBallMotion ball = {.valid = true, .turn = {0, 0, 0, 1}, .axis = {0, 0, 1}, .legs = 1, .size = 1,
+                              .form = KDC_FORM_PLAIN, .left = KDC_FORM_PLAIN, .time = 1000, .frames = 50, .form_frames = 50};
+        const unsigned had = KdcBallParts(&ball, row, 0, 0, was);
+        ball.form = (KdcBallForm)form;
+        ball.left_time = 1000;
+        ball.time = ball.form_frames = 0;
+        const unsigned has = KdcBallParts(&ball, row, 0, 0, now);
+        for (unsigned i = 0; i < has; ++i)
+            for (unsigned k = 0; now[i].role && k < had; ++k)
+                if (was[k].role == now[i].role && was[k].shape == now[i].shape)
+                    for (unsigned m = 0; m < 3; ++m) assert(fabs(was[k].place[m] - now[i].place[m]) < 1e-6);
+    }
+
+    /* On the star, and in the window of the large one. */
+    for (unsigned character = 0; character < 4; ++character)
+        for (unsigned step = 0; step <= 40; ++step) {
+            static KdcBallPart before[KDC_BALL_PARTS];
+            KdcBallPart parts[KDC_BALL_PARTS];
+            const double on = fmin(1, step / 10.0), inside = fmax(0, ((double)step - 20) / 20);
+            const KdcBallMotion ball = {.valid = true, .form = KDC_FORM_RIDER, .left = KDC_FORM_RIDER, .time = 1000, .size = 1,
+                                        .frames = 20, .form_frames = 20, .legs = 1, .reach = 1};
+            const unsigned count = KdcRiderParts(&ball, row, character, 0, on, 0, inside, parts);
+            assert(count && count < KDC_BALL_PARTS);
+            for (unsigned i = 0; i < count; ++i) {
+                assert(isfinite(Volume(parts[i].axes)));
+                for (unsigned k = 0; k < 3; ++k) assert(!step || fabs(parts[i].place[k] - before[i].place[k]) < 0.45);
+            }
+            memcpy(before, parts, sizeof(before));
+        }
+}
+
 int main(void)
 {
     Rolling();
@@ -294,6 +357,7 @@ int main(void)
     Pictures();
     Places();
     Forms();
+    Movements();
     puts("props ok");
     return 0;
 }

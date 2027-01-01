@@ -34,6 +34,10 @@ The tasks share these words:
 - Word B of `GoalStarRide` or `CardStar` becomes negative at the end; the maker of the scene waits for that.
 - `CUP_SCENE_GROUND` is the height of the cup. Flames bounce off the ground there.
 
+As soon as the last hole is won, the game reads the score records into the memory that held the shapes
+of the course's cells (`CELL_SHAPES`, also `RECORD_BUFFER`), although the course stays on the screen.
+`KdcCourseGeometryPlayed` keeps them for the views that need the ground.
+
 `GoalStarRide` (type `$80`) creates the figure (`$81`) and, after the last hole, the flame on the star (`$85`). The figure
 hops across in 16 frames and then copies the star's place with `StarRideFollow`. Its tiles come by pose and winner.
 

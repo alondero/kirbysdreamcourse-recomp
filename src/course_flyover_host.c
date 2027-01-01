@@ -108,7 +108,7 @@ static bool Begin(void)
     const Ppu *ppu = g_snes ? g_snes->ppu : NULL;
     if (!ppu || !g_snes->cart || !KdcIsCourse(ppu) || PPU_forcedBlank(ppu) || PPU_brightness(ppu) != 15) return false;
     KdcCourseGeometry geometry;
-    if (!KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram), g_snes->cart->rom, g_snes->cart->romImageSize)) return false;
+    if (!KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram), g_snes->cart->rom, g_snes->cart->romImageSize)) return false;
     static KdcHudSnapshot hole;
     KdcHudCapture(g_ram, true, KDC_NATIVE_STATUS, 15, &hole);
     if (!hole.active) return false;

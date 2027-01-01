@@ -429,7 +429,7 @@ static double ShotPitch(double x, double y, double z)
     view.target_z = focus_height;
     if (field_of_view > 0 && gpu_presents) view.fov = field_of_view;
     KdcCourseGeometry geometry;
-    if (!g_snes->cart || !KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
+    if (!g_snes->cart || !KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram),
             g_snes->cart->rom, g_snes->cart->romImageSize)) return low;
     return KdcCameraClearPitch(&view, x, y, z + 0.5, low, HEIGHT, GroundAt, &geometry);
 }
@@ -501,7 +501,7 @@ void KdcOrbitInput(int horizontal, int vertical, bool reset)
      * the course; easing hides cliff steps. Over void, keep the last. */
     double z = BallHeight(player), ground;
     KdcCourseGeometry geometry;
-    if (g_snes->cart && KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
+    if (g_snes->cart && KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram),
             g_snes->cart->rom, g_snes->cart->romImageSize) &&
         KdcCourseGeometrySample(&geometry, BallCoordinate(player, 0),
                                 BallCoordinate(player, 1), &ground))
@@ -783,7 +783,7 @@ static bool MeshMatches(const KdcCourseGeometry *geometry)
     const size_t cells = (size_t)geometry->width * geometry->height;
     return mesh.valid && mesh.width == geometry->width && mesh.height == geometry->height &&
         mesh.origin_x == geometry->origin_x && mesh.origin_y == geometry->origin_y &&
-        !memcmp(mesh.shape, g_ram + CELL_SHAPES, cells) &&
+        !memcmp(mesh.shape, geometry->ram + CELL_SHAPES, cells) &&
         !memcmp(mesh.elevation, g_ram + CELL_ELEVATIONS, cells);
 }
 
@@ -891,7 +891,7 @@ static bool MeshUpdate(const KdcCourseGeometry *geometry)
     }
     mesh.width = geometry->width; mesh.height = geometry->height;
     mesh.origin_x = geometry->origin_x; mesh.origin_y = geometry->origin_y;
-    memcpy(mesh.shape, g_ram + CELL_SHAPES, cells);
+    memcpy(mesh.shape, geometry->ram + CELL_SHAPES, cells);
     memcpy(mesh.elevation, g_ram + CELL_ELEVATIONS, cells);
     mesh.valid = true;
     ++mesh.revision;
@@ -2548,7 +2548,7 @@ bool KdcOrbitCanSkipNativeRaster(int width, int height)
         KdcReadWord(g_ram, MAP_ID) != map_id || KdcReadWord(g_ram, TURN_PLAYER) != focus_player))
         return false;
     KdcCourseGeometry geometry;
-    if (!KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram),
+    if (!KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram),
                                g_snes->cart->rom, g_snes->cart->romImageSize))
         return false;
     /* A skipped frame must have all the scratch storage its CPU fallback
@@ -2616,7 +2616,7 @@ bool KdcOrbitAimView(int width, int height, bool center, KdcCourseCamera *view, 
     const unsigned player = KdcReadWord(g_ram, TURN_PLAYER);
     Render render = {.width = width, .height = height, .ppu = g_snes->ppu, .colors = KdcCosmeticsPalette(g_snes->ppu)};
     if (player > 2 || (player & 1) ||
-        !KdcCourseGeometryInit(&render.geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
+        !KdcCourseGeometryPlayed(&render.geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
                                g_snes->cart->romImageSize)) return false;
     ball[0] = BallCoordinate(player, 0);
     ball[1] = BallCoordinate(player, 1);
@@ -2652,7 +2652,7 @@ void KdcOrbitStepEffects(void)
         KdcPropsStep(g_snes->ppu, g_ram, g_snes->cart->rom, g_snes->cart->romImageSize, -0.7853981633974483 - camera.yaw);
     if ((!effects.particles && !effects.trail) || !Ready()) return;
     KdcCourseGeometry geometry;
-    if (!KdcCourseGeometryInit(&geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
+    if (!KdcCourseGeometryPlayed(&geometry, g_ram, sizeof(g_ram), g_snes->cart->rom,
                                g_snes->cart->romImageSize)) return;
     if (effects.particles) KdcParticlesStep(&geometry);
     if (!effects.trail) return;
@@ -2688,7 +2688,7 @@ void KdcOrbitCapture(unsigned frame, int width, int height)
     Render render = {.width = width, .height = height, .ppu = g_snes->ppu, .colors = KdcCosmeticsPalette(g_snes->ppu)};
     if (prepared_geometry_valid) {
         render.geometry = prepared_geometry;
-    } else if (!KdcCourseGeometryInit(&render.geometry, g_ram, sizeof(g_ram),
+    } else if (!KdcCourseGeometryPlayed(&render.geometry, g_ram, sizeof(g_ram),
             g_snes->cart->rom, g_snes->cart->romImageSize)) {
         return;
     }
@@ -2913,7 +2913,7 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
                        .vram = PpuRenderVram(g_snes->ppu), .field = field};
     if (have_prepared) {
         render->geometry = prepared_geometry;
-    } else if (!KdcCourseGeometryInit(&render->geometry, g_ram, sizeof(g_ram),
+    } else if (!KdcCourseGeometryPlayed(&render->geometry, g_ram, sizeof(g_ram),
         g_snes->cart->rom, g_snes->cart->romImageSize)) {
         return false;
     }

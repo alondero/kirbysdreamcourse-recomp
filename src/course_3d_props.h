@@ -27,7 +27,9 @@ typedef enum KdcBallPose {
 typedef enum KdcBallForm {
     KDC_FORM_PLAIN, KDC_FORM_STONE, KDC_FORM_PARASOL, KDC_FORM_FIRE, KDC_FORM_NEEDLE, KDC_FORM_TORNADO,
     KDC_FORM_WHEEL, KDC_FORM_WHEEL_CRASH, KDC_FORM_JUMP, KDC_FORM_FREEZE, KDC_FORM_UFO, KDC_FORM_SPARK,
-    KDC_FORM_TIRED, KDC_FORM_FLAT, KDC_FORM_TUMBLES, KDC_FORM_DIZZY, KDC_FORM_ICE, KDC_FORM_RIDER, KDC_FORMS
+    KDC_FORM_TIRED, KDC_FORM_FLAT, KDC_FORM_TUMBLES, KDC_FORM_DIZZY, KDC_FORM_ICE, KDC_FORM_RIDER,
+    /* His own shape on the move: into the ball before a shot, out of it again, and up after one. */
+    KDC_FORM_LEAPS, KDC_FORM_UNROLLS, KDC_FORM_RISES, KDC_FORMS
 } KdcBallForm;
 
 typedef struct KdcBallLook {
@@ -53,8 +55,23 @@ typedef struct KdcBallMotion {
     bool asleep;
     KdcBallForm form, left;         /* and the one before */
     unsigned form_frames;           /* since it changed */
+    double time, left_time;         /* the same with its parts, and how long the one before lasted */
     double spin;                    /* of a wheel, a tornado, a fall */
+    double reach;                   /* of the arms, for a rider */
 } KdcBallMotion;
+
+/* A movement that the forms make by themselves: docs/models.md. */
+typedef struct KdcBallGesture {
+    double lift;                    /* radii above its place */
+    double squash;                  /* the logarithm of its height */
+    double flip;                    /* radians backwards over his head */
+    double legs, reach;             /* rolled up to standing; arms hanging to straight up */
+    bool shut;                      /* the eyes */
+} KdcBallGesture;
+/* False for a form without one; `out` is then at rest. */
+bool KdcBallGestureOf(KdcBallForm form, double time, KdcBallGesture *out);
+/* Round in `frames`, and a soft start and end. */
+double KdcEase(double from, double to, double at);
 
 /* One frame of the game. `heading` in radians: where it looks when it stands. */
 void KdcBallStep(KdcBallMotion *ball, const double at[3], const KdcBallLook *look, double heading);

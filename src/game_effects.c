@@ -67,7 +67,7 @@ bool KdcProjectToPicture(double u, double v, double z, int width, int height,
     /* Native fallback: the original isometric projection minus live scroll. */
     if (!g_snes || !g_snes->cart || !g_snes->ppu) return false;
     KdcCourseGeometry geometry;
-    if (!KdcCourseGeometryInit(&geometry, g_ram, 0x20000, g_snes->cart->rom,
+    if (!KdcCourseGeometryPlayed(&geometry, g_ram, 0x20000, g_snes->cart->rom,
                                g_snes->cart->romImageSize))
         return false;
     double px, py;

@@ -33,6 +33,8 @@ KdcBallForm KdcBallFormOf(const KdcBallLook *look, unsigned pose, unsigned abili
     enum { DARK_FRAMES = 13 };          /* a black ball behind a star, before the form shows */
     switch (pose) {
     case POSE_TIRED: return KDC_FORM_TIRED;
+    case POSE_ROLLS_UP: return KDC_FORM_LEAPS;
+    case POSE_UNROLLS: return KDC_FORM_UNROLLS;
     case POSE_STONE: return KDC_FORM_STONE;
     case POSE_FIREBALL: return KDC_FORM_FIRE;
     case POSE_NEEDLE: return KDC_FORM_NEEDLE;
@@ -56,17 +58,18 @@ KdcBallForm KdcBallFormOf(const KdcBallLook *look, unsigned pose, unsigned abili
     /* His own picture. */
     if (look->pose != KDC_POSE_OTHER) return tired && look->pose == KDC_POSE_STANDS ? KDC_FORM_TIRED : KDC_FORM_PLAIN;
     /* A stone or a hedgehog that lies where it stopped. */
-    return before == KDC_FORM_TIRED || before == KDC_FORM_TUMBLES ? KDC_FORM_PLAIN : before;
+    return before == KDC_FORM_TIRED || before == KDC_FORM_TUMBLES || before >= KDC_FORM_LEAPS ? KDC_FORM_PLAIN : before;
 }
 
-bool KdcBallFormUpright(KdcBallForm form) { return form != KDC_FORM_PLAIN; }
+bool KdcBallFormUpright(KdcBallForm form) { return form != KDC_FORM_PLAIN && form != KDC_FORM_RISES; }
 bool KdcBallFormHasParts(KdcBallForm form)
 {
-    return form == KDC_FORM_PARASOL || form == KDC_FORM_UFO || form == KDC_FORM_TORNADO;
+    return form == KDC_FORM_PARASOL || form == KDC_FORM_UFO || form == KDC_FORM_TORNADO ||
+           form == KDC_FORM_LEAPS || form == KDC_FORM_UNROLLS;      /* his arms and feet */
 }
 bool KdcBallStands(KdcBallForm form)
 {
-    return form == KDC_FORM_PLAIN || form == KDC_FORM_PARASOL || form == KDC_FORM_JUMP || form == KDC_FORM_TIRED ||
+    return form == KDC_FORM_PLAIN || form >= KDC_FORM_LEAPS || form == KDC_FORM_PARASOL || form == KDC_FORM_JUMP || form == KDC_FORM_TIRED ||
            form == KDC_FORM_SPARK || form == KDC_FORM_ICE;
 }
 
@@ -85,6 +88,8 @@ static uint32_t Mix(uint32_t a, uint32_t b, double share)
 static unsigned Light(uint32_t color) { return ((color >> 16 & 255) * 3 + (color >> 8 & 255) * 6 + (color & 255)) / 10; }
 
 /* ---- Putting parts together ---------------------------------------------------------- */
+
+enum { ROLE_HEAD = 1, ROLE_FOOT, ROLE_ARM = 4, ROLE_WORN = 6 };       /* feet and arms: the left one is next */
 
 typedef struct Build {
     KdcBallPart *out;
@@ -149,6 +154,7 @@ static KdcBallPart *Head(Build *b, bool asleep)
     p->face = !b->dark;
     p->asleep = asleep;
     p->gloss = 0.8f;
+    p->role = ROLE_HEAD;
     return p;
 }
 
@@ -158,11 +164,12 @@ static void Limbs(Build *b, double legs, double wave, double reach, double kick)
 {
     for (int side = -1; side <= 1; side += 2) {
         Skin(b, side * (0.44 + 0.06 * legs), 0.30 + 0.06 * legs + kick * side, -0.72 - 0.20 * legs,
-             0.25 + 0.10 * legs, 0.34 + 0.18 * legs, 0.22 + 0.05 * legs, true);
+             0.25 + 0.10 * legs, 0.34 + 0.18 * legs, 0.22 + 0.05 * legs, true)->role = (uint8_t)(ROLE_FOOT + (side < 0));
         if (legs < 0.05) continue;
-        const double up = 0.95 * reach;
-        KdcBallPart *arm = Skin(b, side * (0.60 + 0.36 * legs) * cos(up), 0.16, -0.10 + 0.98 * sin(up) + wave * side, 0.30, 0.25, 0.23, false);
+        const double up = 0.95 * reach * legs;
+        KdcBallPart *arm = Skin(b, side * ((0.60 + 0.36 * legs) * cos(up) + 0.16 * fmax(0, up)), 0.16, -0.10 + (up > 0 ? 1.16 : 0.98) * sin(up) + wave * side, 0.30, 0.25, 0.23, false);
         Lean(arm, 1, -side * up);
+        arm->role = (uint8_t)(ROLE_ARM + (side < 0));
     }
 }
 
@@ -208,7 +215,10 @@ static void Wear(Build *b, unsigned character, double legs, unsigned frames, dou
             Lean(tail, 2, (i ? -1 : 1) * 0.35);
         }
     }
-    for (unsigned i = first; i < b->count; ++i) if (lean) Swing(&b->out[i], 0, lean);
+    for (unsigned i = first; i < b->count; ++i) {
+        b->out[i].role = (uint8_t)(ROLE_WORN + i - first);
+        if (lean) Swing(&b->out[i], 0, lean);
+    }
 }
 
 /* ---- The forms ----------------------------------------------------------------------- */
@@ -435,6 +445,7 @@ static void Tired(Build *b, unsigned frames, unsigned character)
     for (int side = -1; side <= 1; side += 2) {
         KdcBallPart *arm = Skin(b, side * (0.86 + 0.05 * pant), 0.30, -0.46, 0.25, 0.27, 0.24, false);
         Lean(arm, 1, side * 0.6);
+        arm->role = (uint8_t)(ROLE_ARM + (side < 0));
     }
     Wear(b, character, 1 - 0.35 * pant, frames / 2, 0);
     for (unsigned i = first; i < b->count; ++i)
@@ -444,7 +455,7 @@ static void Tired(Build *b, unsigned frames, unsigned character)
             b->out[i].place[row] = b->out[i].place[row] * by - (row == 2 ? 1 - high : 0);
         }
     for (int side = -1; side <= 1; side += 2)       /* the feet slide forwards */
-        Skin(b, side * 0.56, 0.52, -0.86, 0.32, 0.50, 0.28, true);
+        Skin(b, side * 0.56, 0.52, -0.86, 0.32, 0.50, 0.28, true)->role = (uint8_t)(ROLE_FOOT + (side < 0));
     if (b->dark) return;
     for (unsigned i = 0; i < 3; ++i) {
         const double age = fmod(frames / 44.0 + i / 3.0, 1), side = i == 1 ? 1 : -1;
@@ -457,8 +468,7 @@ static void Tired(Build *b, unsigned frames, unsigned character)
     }
 }
 
-unsigned KdcBallParts(const KdcBallMotion *ball, const uint32_t row[16], unsigned character, unsigned seat,
-                      KdcBallPart out[KDC_BALL_PARTS])
+static Build Begin(const uint32_t row[16], KdcBallPart *out)
 {
     /* The places that the ball's pictures give the shades of a Kirby. */
     Build b = {.out = out, .body = {row[5], row[4], row[3], row[6], Mix(row[2], row[3], 0.5), row[1], row[2], row[7]}};
@@ -468,6 +478,13 @@ unsigned KdcBallParts(const KdcBallMotion *ball, const uint32_t row[16], unsigne
     b.feet[1] = b.body[6];
     b.feet[2] = Mix(b.body[6], 0x200010, 0.5);
     b.dark = Light(b.body[0]) < 14 && Light(b.body[3]) < 24;
+    return b;
+}
+
+/* One form by itself. */
+static unsigned Form(const KdcBallMotion *ball, const uint32_t row[16], unsigned character, unsigned seat, KdcBallPart out[KDC_BALL_PARTS])
+{
+    Build b = Begin(row, out);
 
     const double legs = ball->legs, wave = 0.05 * sin(ball->frames * 0.055);
     const unsigned blink = (ball->frames + seat * 70) % 210;
@@ -525,16 +542,13 @@ unsigned KdcBallParts(const KdcBallMotion *ball, const uint32_t row[16], unsigne
         block->opacity = 0.42f;
         break;
     }
-    case KDC_FORM_RIDER:
-        Head(&b, closed);
-        Limbs(&b, 1, wave, 0.55, 0);
-        Wear(&b, character, 1, ball->frames * 2, 0);
-        break;
     default: {
-        Head(&b, closed);
-        Limbs(&b, legs, wave, 0, 0);
+        KdcBallGesture g;
+        const bool moves = KdcBallGestureOf(ball->form, ball->time, &g);
+        Head(&b, closed || (moves && g.shut));
+        Limbs(&b, moves ? g.legs : legs, wave, moves ? g.reach : ball->form == KDC_FORM_RIDER ? ball->reach : 0, 0);
         /* Rolled up he keeps it close; it swings out as he stands up. */
-        Wear(&b, character, legs, ball->frames, 0);
+        Wear(&b, character, moves ? g.legs : legs, ball->frames, 0);
         break;
     }
     }
@@ -543,4 +557,92 @@ unsigned KdcBallParts(const KdcBallMotion *ball, const uint32_t row[16], unsigne
     if (ball->left == KDC_FORM_PARASOL && ball->form != KDC_FORM_PARASOL && ball->form_frames < LETS_GO)
         Parasol(&b, 1, 0, ball->form_frames, 1 - (float)ball->form_frames / LETS_GO);
     return b.count;
+}
+
+/* ---- From one to the next ------------------------------------------------------------ */
+
+/* Head and limbs move over from where the other form has them. */
+static void Blend(KdcBallPart *parts, unsigned count, const KdcBallPart *from, unsigned from_count, double share)
+{
+    for (unsigned i = 0; i < count; ++i)
+        for (unsigned j = 0; parts[i].role && j < from_count; ++j) {
+            if (from[j].role != parts[i].role || from[j].shape != parts[i].shape) continue;
+            for (unsigned k = 0; k < 9; ++k) parts[i].axes[k] = from[j].axes[k] + (parts[i].axes[k] - from[j].axes[k]) * share;
+            for (unsigned k = 0; k < 3; ++k) parts[i].place[k] = from[j].place[k] + (parts[i].place[k] - from[j].place[k]) * share;
+            break;
+        }
+}
+
+unsigned KdcBallParts(const KdcBallMotion *ball, const uint32_t row[16], unsigned character, unsigned seat,
+                      KdcBallPart out[KDC_BALL_PARTS])
+{
+    enum { MOVES_OVER = 11 };
+    const unsigned count = Form(ball, row, character, seat, out);
+    if (ball->left == ball->form || ball->time >= MOVES_OVER) return count;
+    static KdcBallPart before[KDC_BALL_PARTS];
+    KdcBallMotion last = *ball;
+    last.form = last.left = ball->left;
+    last.time = ball->left_time;
+    last.form_frames = (unsigned)fmax(0, ball->left_time);
+    last.spin = 0;
+    const unsigned had = Form(&last, row, character, seat, before);
+    Blend(out, count, before, had, KdcEase(0, MOVES_OVER, ball->time));
+    /* What is new grows out of him, a little too far at first. A body that replaces his starts large. */
+    const double t = ball->time / MOVES_OVER - 1, grown = 1 + 2.7 * t * t * t + 1.7 * t * t;
+    const double least = ball->form == KDC_FORM_STONE || ball->form == KDC_FORM_WHEEL ? 0.8 : 0.25;
+    for (unsigned i = 0; i < count; ++i) {
+        if (out[i].role || out[i].kind != KDC_PROP_SOLID || ball->form <= KDC_FORM_PLAIN) continue;
+        for (unsigned k = 0; k < 9; ++k) out[i].axes[k] *= least + (1 - least) * grown;
+        for (unsigned k = 0; k < 3; ++k) out[i].place[k] *= least + (1 - least) * grown;
+    }
+    return count;
+}
+
+unsigned KdcRiderParts(const KdcBallMotion *ball, const uint32_t row[16], unsigned character, unsigned seat,
+                       double on, double rush, double inside, KdcBallPart out[KDC_BALL_PARTS])
+{
+    const unsigned count = Form(ball, row, character, seat, out);
+    if (on <= 0) return count;
+    static KdcBallPart holds[KDC_BALL_PARTS];
+    Build b = Begin(row, holds);
+    const double beat = ball->frames * 0.13, blink = ball->frames % 190;
+    Head(&b, blink < 7 || (rush > 0.05 && rush < 0.45));
+    /* His feet dangle behind. */
+    for (int side = -1; side <= 1; side += 2)
+        Skin(&b, side * 0.46, -0.62, -0.74 + 0.07 * sin(beat + side), 0.33, 0.46, 0.26, true)->role = (uint8_t)(ROLE_FOOT + (side < 0));
+    Wear(&b, character, 1, ball->frames * 2, 0.20 + 0.35 * rush);
+    /* His belly on the star, he looks where it goes. */
+    for (unsigned i = 0; i < b.count; ++i) {
+        Swing(&holds[i], 0, -0.30 + 0.50 * rush + 0.04 * sin(beat * 0.7));
+        Swing(&holds[i], 2, 0.42);
+        Swing(&holds[i], 1, -0.24 + 0.05 * sin(beat * 0.5));
+    }
+    /* One hand on the point, the other over the edge. */
+    KdcBallPart *hand = Skin(&b, -0.94, 0.74, -0.20, 0.31, 0.25, 0.23, false);
+    Lean(hand, 1, 0.35);
+    hand->role = ROLE_ARM + 1;
+    hand = Skin(&b, 0.06, 0.80, -0.86, 0.25, 0.27, 0.34, false);
+    Lean(hand, 0, 0.35);
+    hand->role = ROLE_ARM;
+    for (unsigned i = 0; i < count; ++i)
+        if (out[i].role == ROLE_HEAD && on > 0.5) out[i].asleep = holds[0].asleep;
+    Blend(out, count, holds, b.count, 1 - on);
+    if (inside <= 0) return count;
+    b = Begin(row, holds);
+    Head(&b, blink < 7);
+    for (int side = -1; side <= 1; side += 2)
+        Skin(&b, side * 0.40, -0.75, -0.45, 0.30, 0.40, 0.24, true)->role = (uint8_t)(ROLE_FOOT + (side < 0));
+    Wear(&b, character, 0.4, ball->frames * 2, 0.1);
+    for (unsigned i = 0; i < b.count; ++i) {
+        Swing(&holds[i], 1, 0.10 * sin(beat * 0.9));
+        Swing(&holds[i], 2, 0.16 * sin(beat * 0.45));
+    }
+    /* One hand on the rim, the other waves. */
+    hand = Skin(&b, 0.74, 0.66, -0.62, 0.30, 0.26, 0.24, false);
+    hand->role = ROLE_ARM;
+    hand = Skin(&b, -0.98, 0.72, 0.30, 0.27, 0.25, 0.38, false);
+    hand->role = ROLE_ARM + 1;
+    Swing(hand, 1, -0.25 + 0.34 * sin(beat * 2.2));
+    Blend(out, count, holds, b.count, 1 - inside);
+    return count;
 }

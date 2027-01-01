@@ -38,6 +38,33 @@ bool KdcCourseGeometryInit(KdcCourseGeometry *view,
     return true;
 }
 
+bool KdcCourseGeometryPlayed(KdcCourseGeometry *view,
+                             const uint8_t *ram, size_t ram_size,
+                             const uint8_t *rom, size_t rom_size)
+{
+    enum { PLANE = 0x800, NOBODY = 0xffff };
+    static uint8_t played[0x20000];        /* the course's own part of it, at the same addresses */
+    static bool kept;
+    const size_t start = CELL_SHAPES, end = COURSE_HEIGHT + 2;
+    if (!ram || ram_size < sizeof(played)) return KdcCourseGeometryInit(view, ram, ram_size, rom, rom_size);
+    if (Word(ram, HOLE_WINNER) == NOBODY) {
+        kept = KdcCourseGeometryInit(view, ram, ram_size, rom, rom_size);
+        if (!kept) return false;
+        memcpy(played + start, ram + start, end - start);
+        return true;
+    }
+    /* A state loaded from after the end, perhaps of another course. */
+    kept = kept && !memcmp(played + COURSE_WIDTH, ram + COURSE_WIDTH, 2) &&
+        !memcmp(played + COURSE_HEIGHT, ram + COURSE_HEIGHT, 2) &&
+        !memcmp(played + CELL_ELEVATIONS, ram + CELL_ELEVATIONS, PLANE);
+    if (!kept || !memcmp(played + CELL_SHAPES, ram + CELL_SHAPES, PLANE))
+        return KdcCourseGeometryInit(view, ram, ram_size, rom, rom_size);
+    memcpy(played + CELL_FENCES, ram + CELL_FENCES, end - CELL_FENCES);
+    memcpy(played + COURSE_ORIGIN_X, ram + COURSE_ORIGIN_X, 2);
+    memcpy(played + COURSE_ORIGIN_Y, ram + COURSE_ORIGIN_Y, 2);
+    return KdcCourseGeometryInit(view, played, sizeof(played), rom, rom_size);
+}
+
 bool KdcCourseCellHeight(const KdcCourseGeometry *view,
                          unsigned column, unsigned row, double u, double v,
                          double *height)

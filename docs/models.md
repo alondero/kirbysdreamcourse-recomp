@@ -26,7 +26,12 @@ so [the players' colours](players.md) and the game's colour cycles show on the s
 - **Forms.** Every other picture is a form with a shape of its own in `src/ball_forms.c`: the ten
   abilities, tired with little energy left, knocked flat, dizzy, tumbling after a lost life, in a
   block of ice, and the rider of the star. The game's wind, parasol or saucer is then part of the
-  shape and its own picture is left out. Forms grow out of one another within a few frames.
+  shape and its own picture is left out. Head, arms and feet move over from one form to the next in
+  11 frames, and what is new grows out of him.
+- **Movements.** The game tells the start of a stroke with a few drawings; here it is one movement in
+  the same frames (`KdcBallGestureOf`). He ducks, leaps with his arms up, turns over backwards, lands
+  flat and springs round: a ball. Taking the stroke back is the reverse, and after a shot he hops up
+  from the ball to his feet. The height is only in the picture, as in the original.
 - **Characters.** Each wears something of its own: [players.md](players.md#characters).
 - **Rolling.** The ball turns by the distance it went, divided by its radius, about the axis
   across its way. It goes on turning in flight.
@@ -36,6 +41,17 @@ so [the players' colours](players.md) and the game's colour cycles show on the s
 - **Face.** The eyes and the mouth are found in the game's own front picture and redrawn as smooth
   shapes on the sphere. Before a shot the ball looks where the shot will go; it blinks and breathes.
 - **Hidden.** Behind a wall the ball shows as a clear outline.
+
+## The ride on the star
+
+The game moves the star and its rider ([star-ride.md](star-ride.md)); the picture is made here, in
+the frames that the game takes. Kirby lies over the star's left shoulder, one hand on its point and
+his lower half behind it. Leaving, he comes out of the cup head over heels and lands on the star,
+which gives way, and ducks his head as it shoots off. Arriving, he ducks, leaps off, turns over
+twice, lands flat and gets up towards his first shot, while the star whirls and bursts. After the
+last hole of a course the star swells into a little ship: he dives through its window and waves.
+
+The score card is a flat scene with no course in it, and keeps the original pictures.
 
 ## Your own models
 

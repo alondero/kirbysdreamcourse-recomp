@@ -25,7 +25,8 @@ enum {
     TASK_PARASOL_OPENS = 0x33, TASK_PARASOL_LOOSE = 0x34,
     /* A player who comes on his star, who leaves on it, and who loses a life. */
     TASK_READY_FIGURE = 0x68, TASK_READY_STAR = 0x69, TASK_RIDE_STAR = 0x80, TASK_RIDE_FIGURE = 0x81,
-    TASK_LAST_BREATH = 0xbe,
+    TASK_SHIP_FLAME = 0x85, TASK_LAST_BREATH = 0xbe, SCENE_LAST_HOLE = 2,
+    BURSTS = 60,                                        /* the star that arrives, in its own frames */
 };
 static const double kMetric[3] = {KDC_CELL_LENGTH, KDC_CELL_LENGTH, KDC_STEP_LENGTH};
 
@@ -35,6 +36,7 @@ static struct { unsigned pose, frames; } posed[SEATS];
 static unsigned characters[SEATS];
 static struct { bool star; double turn, before; unsigned type, age; } tasks[TASKS];
 static double cup_open[2], cup_speed;
+static unsigned rush_frames;                        /* since the star shot off with its rider */
 
 static KdcProp items[KDC_PROPS];
 static KdcProps props = {.items = items};
@@ -151,6 +153,7 @@ void KdcPropsReset(void)
     memset(tasks, 0, sizeof(tasks));
     memset(posed, 0, sizeof(posed));
     cup_open[0] = cup_open[1] = cup_speed = 0;
+    rush_frames = 0;
     props.count = actor_count = 0;
 }
 
@@ -177,7 +180,7 @@ void KdcPropsStep(const Ppu *ppu, const uint8_t *ram, const uint8_t *rom, size_t
                                   ball[1].valid ? ball[1].form : KDC_FORM_PLAIN, posed[seat].frames);
         if (KdcBallFormUpright(look.form)) {
             look.pose = KDC_POSE_STANDS;
-            look.size = 1;
+            if (look.form != KDC_FORM_LEAPS) look.size = 1;     /* a stroke presses the ball together */
             look.sunk = 0;
         }
         double goal = aims ? KdcReadWord(ram, AIM_ANGLE) * PI / 180 : idle;
@@ -203,6 +206,8 @@ void KdcPropsStep(const Ppu *ppu, const uint8_t *ram, const uint8_t *rom, size_t
         tasks[i].age = type == tasks[i].type ? tasks[i].age + 1 : 0;
         tasks[i].type = type;
     }
+    const unsigned scene = KdcReadWord(ram, CUP_SCENE_KIND), leaves = scene == SCENE_LAST_HOLE ? 2 : 1;
+    rush_frames = KdcReadWord(ram, CUP_SCENE_STEP) >= leaves ? rush_frames + 1 : 0;
     /* The cup springs open. */
     cup_open[0] = cup_open[1];
     if (KdcReadWord(ram, CUP_SCENE_B)) {
@@ -342,12 +347,9 @@ static void AddActor(double x, double y, double z, double radius, double height,
 
 /* ---- The ball ------------------------------------------------------------------------ */
 
-/* What a ball is made of. `middle` is its centre in native pixels. */
-static void AddParts(const KdcBallMotion *ball, const double body[9], const double middle[3], const uint32_t row[16],
-                     unsigned seat, bool cue)
+/* `middle` is the centre of the ball in native pixels. */
+static void AddParts(const KdcBallPart *parts, unsigned count, const double body[9], const double middle[3], bool cue)
 {
-    static KdcBallPart parts[KDC_BALL_PARTS];
-    const unsigned count = KdcBallParts(ball, row, characters[seat], seat, parts);
     for (unsigned i = 0; i < count; ++i) {
         const KdcBallPart *part = &parts[i];
         KdcProp *p = Add();
@@ -377,34 +379,51 @@ static void AddParts(const KdcBallMotion *ball, const double body[9], const doub
     }
 }
 
+/* What a movement does to a body: the flip over his own side, then the squash along the upright. */
+static void Gesture(const KdcBallGesture *g, double body[9])
+{
+    const double c = cos(g->flip), n = sin(g->flip), tall = exp(g->squash), wide = exp(-g->squash / 2);
+    for (unsigned r = 0; r < 3; ++r) {
+        const double y = body[r * 3 + 1], z = body[r * 3 + 2], by = r == 2 ? tall : wide;
+        body[r * 3] *= by;
+        body[r * 3 + 1] = by * (c * y + n * z);
+        body[r * 3 + 2] = by * (c * z - n * y);
+    }
+}
+
 static void AddBall(const KdcPropsView *v, unsigned seat, const KdcOrbitSprite *sprite, const KdcBallMotion *ball)
 {
     double body[9];
     KdcBallMatrix(ball, false, body);
-    const double legs = ball->legs, breath = 1 + 0.014 * legs * sin(ball->frames * 0.055);
+    KdcBallGesture gesture;
+    const bool moves = KdcBallGestureOf(ball->form, ball->time, &gesture);
+    if (moves) Gesture(&gesture, body);
+    const double legs = moves ? gesture.legs : ball->legs, high = sprite->z + gesture.lift * KDC_BALL_RADIUS / KDC_STEP_LENGTH, breath = 1 + 0.014 * legs * sin(ball->frames * 0.055);
     for (unsigned k = 0; k < 9; ++k) body[k] *= ball->size;
     for (unsigned k = 0; k < 3; ++k) body[6 + k] *= breath;
     /* However it is squashed, its lowest point stays on the ground. */
     const double low = KDC_BALL_RADIUS * sqrt(body[6] * body[6] + body[7] * body[7] + body[8] * body[8]);
     const double middle[3] = {sprite->x * kMetric[0], sprite->y * kMetric[1],
-        sprite->z * kMetric[2] + low + (KdcBallStands(ball->form) ? 0.13 * legs : 0) * KDC_BALL_RADIUS - ball->sunk * KDC_BALL_RADIUS};
+        high * kMetric[2] + low + (KdcBallStands(ball->form) ? 0.13 * legs : 0) * KDC_BALL_RADIUS - ball->sunk * KDC_BALL_RADIUS};
     const unsigned first = props.count;
     /* Not for a ball that goes down in the cup or falls off the course. */
     double slope[9], ground;
     const bool cue = ball->sunk < 0.1 && OnGround(v->geometry, sprite->x, sprite->y, slope, &ground) &&
                      sprite->z > ground - 0.12;
     /* A pack's ball is a round one; the abilities stay as they are. */
-    const KdcModelBinding *model = ball->form == KDC_FORM_PLAIN || ball->form == KDC_FORM_TIRED ?
+    const KdcModelBinding *model = ball->form == KDC_FORM_PLAIN || ball->form == KDC_FORM_TIRED || moves ?
         KdcModelPackFind(pack, KDC_MODEL_BALL, seat) : NULL;
     KdcModelBinding facing = {0};
     if (model) {
         facing = *model;
         facing.turn += (float)PI;               /* a file looks along its z, a ball along its y */
     }
-    if (!model || !AddModel(&facing, body, middle, v->seconds, 1, cue))
-        AddParts(ball, body, middle, v->obj_colors + 16 * (sprite->attributes >> 9 & 7), seat, cue);
-    AddShade(v, sprite->x, sprite->y, sprite->z, 1.25 * KDC_BALL_RADIUS * ball->size, 0.62);
-    AddActor(sprite->x, sprite->y, sprite->z, KDC_BALL_RADIUS * ball->size, 0, first);
+    if (!model || !AddModel(&facing, body, middle, v->seconds, 1, cue)) {
+        static KdcBallPart parts[KDC_BALL_PARTS];
+        AddParts(parts, KdcBallParts(ball, v->obj_colors + 16 * (sprite->attributes >> 9 & 7), characters[seat], seat, parts), body, middle, cue);
+    }
+    AddShade(v, sprite->x, sprite->y, high, 1.25 * KDC_BALL_RADIUS * ball->size, 0.62);
+    AddActor(sprite->x, sprite->y, high, KDC_BALL_RADIUS * ball->size, 0, first);
 }
 
 /* Somebody who is no ball for now: the task moves him across the picture, so his place is as far
@@ -415,22 +434,6 @@ static void FigurePlace(const KdcOrbitSprite *s, double lowest, double out[3])
     out[0] = s->x + aside * cos(right);
     out[1] = s->y + aside * sin(right);
     out[2] = fmax(s->z - s->motion_y / 16, s->z + lowest / KDC_STEP_LENGTH);
-}
-
-static void AddFigure(const KdcPropsView *v, unsigned task, const KdcOrbitSprite *s, KdcBallForm form)
-{
-    const double age = tasks[task].age + v->alpha, nowhere[3] = {0, 0, 0};
-    KdcBallMotion as = {0};
-    KdcBallStep(&as, nowhere, &(KdcBallLook){KDC_POSE_STANDS, false, 0, 1, form}, view_heading);
-    as.frames = as.form_frames = (unsigned)age;
-    as.spin = form == KDC_FORM_DIZZY ? age * 2 * PI / 32 : 0;
-    double body[9], at[3];
-    KdcBallMatrix(&as, false, body);
-    FigurePlace(s, form == KDC_FORM_DIZZY ? -1e3 : KDC_BALL_RADIUS, at);
-    for (unsigned k = 0; k < 3; ++k) at[k] *= kMetric[k];
-    const unsigned first = props.count, seat = KdcReadWord(v->ram, TURN_PLAYER) == 2;
-    AddParts(&as, body, at, v->obj_colors + 16 * (s->attributes >> 9 & 7), seat, false);
-    AddActor(at[0] / kMetric[0], at[1] / kMetric[1], at[2] / kMetric[2] - 0.5, KDC_BALL_RADIUS, 0, first);
 }
 
 /* ---- Everything ---------------------------------------------------------------------- */
@@ -459,24 +462,235 @@ static void StarColors(const unsigned counts[16], const uint32_t *palette, uint3
     out[2] = Mixed(shade, base >> 1 & 0x7f7f7f);
 }
 
-/* The big star that brings a player and takes him away. */
-static void AddRide(const KdcPropsView *v, unsigned task, const KdcOrbitSprite *s, const unsigned counts[16], const uint32_t *palette)
+static unsigned RowOf(const KdcOrbitSprite *s) { return 16 * (s->attributes >> 9 & 7); }
+
+/* Somebody who whirls round where he lost a life. */
+static void AddFigure(const KdcPropsView *v, unsigned task, const KdcOrbitSprite *s, KdcBallForm form)
+{
+    const double age = tasks[task].age + v->alpha, nowhere[3] = {0, 0, 0};
+    KdcBallMotion as = {0};
+    KdcBallStep(&as, nowhere, &(KdcBallLook){KDC_POSE_STANDS, false, 0, 1, form}, view_heading);
+    as.frames = as.form_frames = (unsigned)age;
+    as.time = age;
+    as.left = KDC_FORM_PLAIN;
+    as.left_time = 1000;
+    as.spin = form == KDC_FORM_DIZZY ? age * 2 * PI / 32 : 0;
+    double body[9], at[3];
+    KdcBallMatrix(&as, false, body);
+    FigurePlace(s, form == KDC_FORM_DIZZY ? -1e3 : KDC_BALL_RADIUS, at);
+    for (unsigned k = 0; k < 3; ++k) at[k] *= kMetric[k];
+    const unsigned first = props.count, seat = KdcReadWord(v->ram, TURN_PLAYER) == 2;
+    static KdcBallPart parts[KDC_BALL_PARTS];
+    AddParts(parts, KdcBallParts(&as, v->obj_colors + RowOf(s), characters[seat], seat, parts), body, at, false);
+    AddActor(at[0] / kMetric[0], at[1] / kMetric[1], at[2] / kMetric[2] - 0.5, KDC_BALL_RADIUS, 0, first);
+}
+
+/* ---- The ride on a star -------------------------------------------------------------- */
+
+/* docs/star-ride.md. Both scenes have a star that faces the viewer and a figure that lies over its
+ * left shoulder, its lower half behind the star. The game moves them both; how they get on and off
+ * is made here, in the frames that the game takes for it. */
+enum {
+    RIDE_SIZE = 17, SHIP_SIZE = 31,                     /* of the star, native pixels; after the last hole */
+    TAKES_BREATH = 40, GETS_IN = 15,                    /* of its rider's frames; frames from when it swells */
+    OUT_OF_CUP = 32, FACES_US = 60,                     /* the star that leaves: it jumps out, whirls, and stands */
+    GETS_ON = 17,                                       /* frames of the figure from the cup to the star */
+    JUMPS_OFF = 40, CURLS_UP = 55, LANDS = 95, STANDS_UP = 105,     /* the figure that arrives */
+};
+
+typedef struct Ride { double right[3], face[3], up[3], size, drop; } Ride;
+
+/* After the last hole the star swells into a little ship: how long ago, or less than nothing. */
+static double Swollen(const KdcPropsView *v)
+{
+    for (unsigned i = 0; i < TASKS; ++i) if (tasks[i].type == TASK_SHIP_FLAME) return tasks[i].age + v->alpha;
+    return -1;
+}
+
+/* The axes of the star: across it to the viewer's left, out of its face, and up. */
+static Ride RideOf(const KdcPropsView *v, bool arrives, double star_age, double figure_age, double rush)
+{
+    const double slow = exp(-fmax(0, figure_age - GETS_ON) * 0.10), lands = figure_age < GETS_ON || arrives ? 0 : sin((figure_age - GETS_ON) * 0.42) * slow;
+    /* It rocks as it goes, gives way under him, and turns its point where it flies. */
+    double rock = 0.055 * sin(star_age * 0.11) + 0.16 * lands + (arrives ? 0.16 : 0);
+    double turn = 0.10 * sin(star_age * 0.075), back = 0.46 - 0.30 * rush, size = RIDE_SIZE;
+    if (!arrives) {
+        const double left = 1 - KdcEase(OUT_OF_CUP, FACES_US + 4, star_age);
+        turn += 6 * PI * left * left;
+        size *= (0.45 + 0.55 * KdcEase(OUT_OF_CUP, OUT_OF_CUP + 10, star_age)) *
+                (1 + 0.28 * exp(-pow((star_age - FACES_US - 3) / 4, 2)));
+        const double ship = Swollen(v);
+        if (ship >= 0) {
+            /* One whirl, in which he gets in. Ready to go, it trembles. */
+            const double ease = 1 - KdcEase(0, GETS_IN + 2, ship);
+            size = RIDE_SIZE + (SHIP_SIZE - RIDE_SIZE) * (1 - exp(-ship * 0.20) * cos(ship * 0.42)) - 2 * exp(-ship * 0.5);
+            turn = turn * 0.7 + 2 * PI * ease * ease;
+            back = 0.30 - 0.14 * rush;
+            rock = 0.03 * sin(star_age * 0.11) + 0.16 * lands + 0.018 * sin(star_age * 2.3) * KdcEase(50, 70, ship);
+        } else if (KdcReadWord(v->ram, CUP_SCENE_KIND) == SCENE_LAST_HOLE) {
+            size *= 1 - 0.13 * KdcEase(TAKES_BREATH, TAKES_BREATH + 8, figure_age);
+        }
+    } else if (figure_age > JUMPS_OFF) {
+        /* Left alone it whirls faster and faster, and bursts. */
+        const double t = figure_age - JUMPS_OFF;
+        turn += 0.07 * fmax(0, t - 4) * fmax(0, t - 4);
+        size *= (1 + 0.22 * KdcEase(0, 9, t)) * (1 - KdcEase(14, 20, t));
+        rock = rock * (1 - KdcEase(0, 6, t));
+    }
+    const double heading = view_heading + turn, c = cos(heading), n = sin(heading), cb = cos(back), sb = sin(back);
+    const double right[3] = {n, -c, 0}, face[3] = {c * cb, n * cb, sb}, up[3] = {-c * sb, -n * sb, cb};
+    Ride r = {.size = size, .drop = 2.6 * lands + (arrives ? 7 * KdcEase(0, 6, figure_age - JUMPS_OFF) : 0)};
+    for (unsigned k = 0; k < 3; ++k) {
+        r.right[k] = cos(rock) * right[k] + sin(rock) * up[k];
+        r.up[k] = cos(rock) * up[k] - sin(rock) * right[k];
+        r.face[k] = face[k];
+    }
+    return r;
+}
+
+static double Rush(double alpha) { return rush_frames ? KdcEase(0, 14, rush_frames - 1 + alpha) : 0; }
+
+/* A piece of the ship, by the star's axes and its size: `to` is where its own z points, out of the
+ * face (1) or up (2). */
+static KdcProp *ShipPart(const Ride *r, const double at[3], KdcShape shape, unsigned to, double out, double up, double wide, double tall)
 {
     KdcProp *p = Add();
+    if (!p) return NULL;
+    double axes[9], place[3];
+    const double *x = to == 1 ? r->up : r->right, *y = to == 1 ? r->right : r->face, *z = to == 1 ? r->face : r->up;
+    for (unsigned k = 0; k < 3; ++k) {
+        axes[k * 3] = x[k] * wide * r->size;
+        axes[k * 3 + 1] = y[k] * wide * r->size;
+        axes[k * 3 + 2] = z[k] * tall * r->size;
+        place[k] = at[k] + (r->face[k] * out + r->up[k] * up) * r->size / kMetric[k];
+    }
+    Shaped(p, shape);
+    p->gloss = 1;
+    KdcPropPlace(p, axes, place);
+    return p;
+}
+
+/* What makes a ship of the star: a window in its face, and an engine below. */
+static void AddShip(const Ride *r, const double at[3], double grown)
+{
+    if (grown <= 0) return;
+    KdcProp *p = ShipPart(r, at, KDC_SHAPE_SPHERE, 1, 0.37, 0, 0.345 * grown, 0.06);
+    if (p) { p->round = true; p->colors[0] = 0x241a38; p->colors[1] = 0x171026; p->colors[2] = 0x0c0816; p->ramp = true; }
+    p = ShipPart(r, at, KDC_SHAPE_CUP_LIP, 1, 0.34, 0, 0.335 * grown, 0.45);
+    if (p) {
+        for (unsigned i = 0; i < 3; ++i) p->colors[i] = 0xfff0cc;
+        p->glow = 0.3f;
+    }
+    static const struct { double up, wide, tall; uint32_t lit, dark; } kEngine[3] =
+        {{-0.53, 0.20, 0.13, 0x3fb4ff, 0x1463c8}, {-0.63, 0.31, 0.11, 0x2a8cf0, 0x0d47a0}, {-0.73, 0.19, 0.09, 0x8fe0ff, 0x2a8cf0}};
+    for (unsigned i = 0; i < 3; ++i) {
+        p = ShipPart(r, at, KDC_SHAPE_SPHERE, 2, 0, kEngine[i].up * grown, kEngine[i].wide * grown, kEngine[i].tall * grown);
+        if (!p) return;
+        p->round = p->ramp = true;
+        p->colors[0] = kEngine[i].lit;
+        p->colors[1] = kEngine[i].dark;
+        p->colors[2] = Mixed(kEngine[i].dark, 0x081840);
+    }
+}
+
+/* The big star that brings a player and takes him away. `figure`: the task of its rider, or TASKS. */
+static void AddRide(const KdcPropsView *v, unsigned task, const KdcOrbitSprite *s, unsigned figure, const unsigned counts[16], const uint32_t *palette)
+{
+    const double age = tasks[task].age + v->alpha, rush = Rush(v->alpha);
+    const double ship = Swollen(v);
+    const Ride r = RideOf(v, tasks[task].type == TASK_READY_STAR, age, figure < TASKS ? tasks[figure].age + v->alpha : 0, rush);
+    if (r.size < 0.5) return;
+    KdcProp *p = Add();
     if (!p) return;
-    const double age = tasks[task].age + v->alpha, turn = view_heading + 0.35 * sin(age * 0.05), size = 17;
-    const double tip = 0.10 * sin(age * 0.09), c = cos(turn), n = sin(turn);
-    /* Its flat side to the viewer, and it rocks. */
-    const double axes[9] = {-n * cos(tip) * size, c * size, n * sin(tip) * size, c * cos(tip) * size, n * size, -c * sin(tip) * size,
-                            sin(tip) * size, 0, cos(tip) * size};
-    double at[3];
-    FigurePlace(s, 0.75 * size, at);
+    double axes[9], at[3];
+    FigurePlace(s, ship >= 0 ? 0.55 * SHIP_SIZE : 0.75 * RIDE_SIZE, at);
+    at[2] -= r.drop / KDC_STEP_LENGTH;
+    /* Drawn out as it shoots off. */
+    const double tall = 1 + 0.16 * rush * exp(-(double)rush_frames / 30);
+    for (unsigned k = 0; k < 3; ++k) {
+        axes[k * 3] = r.right[k] * r.size / sqrt(tall);
+        axes[k * 3 + 1] = r.face[k] * r.size;
+        axes[k * 3 + 2] = r.up[k] * r.size * tall;
+    }
     Shaped(p, KDC_SHAPE_STAR);
     StarColors(counts, palette, p->colors);
+    p->colors[2] = p->colors[1];        /* only its outline is orange */
+    p->colors[1] = Mixed(p->colors[0], p->colors[1]);
     p->ramp = true;
-    p->glow = 0.12f;
+    p->glow = (float)(0.16 + (ship >= 0 ? 0.55 * exp(-ship * 0.12) : 0));
     p->gloss = 1;
     KdcPropPlace(p, axes, at);
+    if (ship >= 0) AddShip(&r, at, KdcEase(1, 7, ship));
+}
+
+static void AddRider(const KdcPropsView *v, unsigned task, const KdcOrbitSprite *s, unsigned star)
+{
+    const double age = tasks[task].age + v->alpha, rush = Rush(v->alpha);
+    const bool arrives = tasks[task].type == TASK_READY_FIGURE;
+    const double star_age = star < TASKS ? tasks[star].age + v->alpha : age;
+    /* How much he holds on. */
+    const double on = arrives ? 1 - KdcEase(JUMPS_OFF - 1, JUMPS_OFF + 9, age) : KdcEase(GETS_ON - 6, GETS_ON + 3, age);
+    KdcBallGesture g = {.legs = 1};
+    if (!arrives) {
+        /* Out of the cup in one leap, head over heels, and down on the star with both arms. */
+        g.flip = -2 * PI * KdcEase(1, GETS_ON - 3, age);
+        g.reach = KdcEase(0, 4, age);
+        g.legs = KdcEase(1, 9, age);
+        g.squash = 0.22 * (1 - KdcEase(3, 10, age)) - 0.30 * KdcEase(GETS_ON - 1, GETS_ON + 2, age) * exp(-fmax(0, age - GETS_ON - 2) * 0.16) * cos(fmax(0, age - GETS_ON - 2) * 0.45);
+    } else if (age > JUMPS_OFF - 5) {
+        /* He ducks, leaps with his arms up, rolls up in two turns, lands flat, and stands up. */
+        const double t = age - LANDS;
+        g.flip = 4 * PI * KdcEase(JUMPS_OFF + 8, LANDS - 4, age);
+        g.reach = KdcEase(JUMPS_OFF - 1, JUMPS_OFF + 4, age) * (1 - KdcEase(CURLS_UP - 3, CURLS_UP + 8, age)) + 0.7 * KdcEase(STANDS_UP + 2, STANDS_UP + 7, age) * (1 - KdcEase(STANDS_UP + 9, STANDS_UP + 18, age));
+        g.legs = age < LANDS ? 1 - KdcEase(CURLS_UP - 2, CURLS_UP + 10, age) : KdcEase(STANDS_UP, STANDS_UP + 8, age);
+        g.squash = -0.20 * KdcEase(JUMPS_OFF - 5, JUMPS_OFF - 1, age) * (1 - KdcEase(JUMPS_OFF - 0.5, JUMPS_OFF + 1.5, age)) +
+                   0.22 * KdcEase(JUMPS_OFF, JUMPS_OFF + 2, age) * (1 - KdcEase(JUMPS_OFF + 4, JUMPS_OFF + 14, age)) -
+                   0.48 * KdcEase(-0.5, 2, t) * (age < STANDS_UP ? 1 : exp(-0.20 * (age - STANDS_UP)) * cos(0.50 * (age - STANDS_UP)));
+        g.lift = 0.7 * 4 * fmax(0, (age - STANDS_UP - 2) / 12 * (1 - (age - STANDS_UP - 2) / 12));
+        g.shut = age > LANDS && age < STANDS_UP + 3;
+    }
+    const double ship = arrives ? -1 : Swollen(v), in = KdcEase(0, GETS_IN, ship);
+    const Ride r = RideOf(v, arrives, star_age, arrives ? fmin(age, JUMPS_OFF) : age, rush);
+    /* Free, he looks at the viewer; at the end, where the real ball will look. */
+    const unsigned seat = KdcReadWord(v->ram, TURN_PLAYER) == 2;
+    double heading = view_heading;
+    if (arrives) heading += KdcEase(STANDS_UP + 4, STANDS_UP + 18, age) * remainder(ball_heading[seat] - view_heading, 2 * PI);
+    const double c = cos(heading), n = sin(heading);
+    double body[9] = {n, c, 0, -c, n, 0, 0, 0, 1};
+    Gesture(&g, body);
+    double held[9];
+    for (unsigned k = 0; k < 3; ++k) { held[k * 3] = r.right[k]; held[k * 3 + 1] = r.face[k]; held[k * 3 + 2] = r.up[k]; }
+    Gesture(&(KdcBallGesture){.squash = on >= 1 ? g.squash : g.squash * on}, held);
+    for (unsigned k = 0; k < 9; ++k) body[k] += (held[k] - body[k]) * on;
+    double at[3];
+    FigurePlace(s, ship >= 0 ? 0.55 * SHIP_SIZE : KDC_BALL_RADIUS, at);
+    for (unsigned k = 0; k < 3; ++k) at[k] *= kMetric[k];
+    /* Where he lies on the star, and the way there. */
+    static const double kLies[3] = {0.50, -0.27, 0.75};
+    const double slides = 0.03 * sin(age * 0.09);
+    for (unsigned k = 0; k < 3; ++k)
+        at[k] += on * (ship < 0 ? RIDE_SIZE * (r.right[k] * kLies[0] + r.face[k] * kLies[1] + r.up[k] * (kLies[2] + slides - 0.10 * rush)) :
+            /* Over the top and into the window. */
+            r.size * (r.right[k] * kLies[0] * (1 - in) + r.face[k] * (kLies[1] * (1 - in) + 0.37 * in + 0.5 * sin(PI * in)) +
+                      r.up[k] * (kLies[2] * (1 - in) - 0.02 * in + 0.35 * sin(PI * in))));
+    at[2] -= on * r.drop;
+    if (!arrives) {
+        const double free = 1 - on, rises = KdcEase(0, 8, age);
+        at[2] += free * (rises * 1.15 - 0.55 * (1 - rises)) * RIDE_SIZE;
+        for (unsigned k = 0; k < 2; ++k) at[k] -= (1 - rises) * 0.35 * RIDE_SIZE * (k ? sin(view_heading) : cos(view_heading));
+    } else if (on < 1) {
+        at[2] += (1 - on) * (g.lift * KDC_BALL_RADIUS + 0.13 * g.legs * KDC_BALL_RADIUS);
+        if (age > LANDS) at[2] -= (1 - exp(g.squash)) * KDC_BALL_RADIUS;
+    }
+    KdcBallMotion as = {.valid = true, .form = KDC_FORM_RIDER, .left = KDC_FORM_RIDER, .time = 1000, .size = 1, .frames = (unsigned)age,
+                        .form_frames = (unsigned)age, .legs = g.legs, .asleep = g.shut, .reach = g.reach};
+    const double small = arrives ? 1 : 0.55 + 0.45 * KdcEase(0, 6, age);
+    for (unsigned k = 0; k < 9; ++k) body[k] *= small;
+    const unsigned first = props.count;
+    static KdcBallPart parts[KDC_BALL_PARTS];
+    AddParts(parts, KdcRiderParts(&as, v->obj_colors + RowOf(s), characters[seat], seat, on, rush, in, parts), body, at, false);
+    if (arrives && age > JUMPS_OFF) AddShade(v, at[0] / kMetric[0], at[1] / kMetric[1], at[2] / kMetric[2] - 0.5, 1.25 * KDC_BALL_RADIUS, 0.62 * (1 - on));
+    AddActor(at[0] / kMetric[0], at[1] / kMetric[1], at[2] / kMetric[2] - 0.5, KDC_BALL_RADIUS, 0, first);
 }
 
 static void AddStar(const KdcPropsView *v, const KdcOrbitSprite *s, unsigned task, const unsigned counts[16],
@@ -639,8 +853,9 @@ unsigned KdcPropsTake(KdcOrbitSprite *sprites, unsigned count, const KdcPropsVie
         const unsigned type = KdcReadWord(view->ram, TASK_TYPE + 2 * i), kind = KdcReadWord(view->ram, FOE_KIND + 2 * i);
         if (tasks[i].star) part[i] = STAR;
         else if (type == TASK_CUP) part[i] = CUP;
+        else if (type == TASK_SHIP_FLAME) part[i] = GONE;
         else if (type == TASK_READY_FIGURE || type == TASK_RIDE_FIGURE) part[i] = RIDER;
-        else if (type == TASK_READY_STAR || type == TASK_RIDE_STAR) part[i] = RIDE;
+        else if (type == TASK_RIDE_STAR || (type == TASK_READY_STAR && tasks[i].age < BURSTS)) part[i] = RIDE;
         else if (type == TASK_LAST_BREATH && !KdcReadWord(view->ram, TASK_CLONE_NUMBER + 2 * i)) part[i] = DIZZY;
         else if (balls[0][1].valid && (type == TASK_TORNADO_A || type == TASK_TORNADO_B || type == TASK_UFO ||
                  type == TASK_UFO_LIGHT || type == TASK_PARASOL_OPENS || type == TASK_PARASOL_LOOSE)) part[i] = GONE;
@@ -648,6 +863,11 @@ unsigned KdcPropsTake(KdcOrbitSprite *sprites, unsigned count, const KdcPropsVie
             models[i] = type == TASK_FOE ? KdcModelPackFind(pack, KDC_MODEL_FOE, kind) : KdcModelPackFind(pack, KDC_MODEL_TASK, type);
             if (models[i]) part[i] = MODEL;
         }
+    }
+    unsigned ride = TASKS, rider = TASKS;
+    for (unsigned i = 0; i < TASKS; ++i) {
+        if (part[i] == RIDE) ride = i;
+        if (part[i] == RIDER) rider = i;
     }
     for (unsigned i = 0; i < count; ++i) {
         const KdcOrbitSprite *s = &sprites[i];
@@ -692,8 +912,8 @@ unsigned KdcPropsTake(KdcOrbitSprite *sprites, unsigned count, const KdcPropsVie
         const uint32_t *palette = view->obj_colors + 16 * (s->attributes >> 9 & 7);
         if (part[i] == STAR) AddStar(view, s, i, counts[i], palette);
         else if (part[i] == CUP) AddCup(view, s, counts[i], palette);
-        else if (part[i] == RIDE) AddRide(view, i, s, counts[i], palette);
-        else if (part[i] == RIDER) AddFigure(view, i, s, KDC_FORM_RIDER);
+        else if (part[i] == RIDE) AddRide(view, i, s, rider, counts[i], palette);
+        else if (part[i] == RIDER) AddRider(view, i, s, ride);
         else if (part[i] == DIZZY) AddFigure(view, i, s, KDC_FORM_DIZZY);
         else if (part[i] == GONE) continue;
         else {

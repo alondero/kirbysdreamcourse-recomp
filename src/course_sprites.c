@@ -58,7 +58,7 @@ enum {
 /* Abilities and poses of the ball, as in decomp_shot_state.h. */
 enum {
     PARASOL = 2, FIREBALL = 3, WHEEL = 6, HI_JUMP = 8,
-    POSE_GETTING_UP = 0x06, POSE_ACTIVATING = 0x08, POSE_FIREBALL = 0x15,
+    POSE_ROLLS_UP = 0x06, POSE_UNROLLS = 0x07, POSE_ACTIVATING = 0x08, POSE_FIREBALL = 0x15,
     POSE_HI_JUMP = 0x18, POSE_HI_JUMP_FALLS = 0x19, POSE_WHEEL = 0x1a, POSE_WHEEL_AIR = 0x1b,
     POSE_UFO = 0x25,
 };
@@ -632,7 +632,7 @@ static KdcSpriteView PlayerView(const CpuState *cpu, unsigned player, bool attac
     switch (AbsoluteWord(cpu, PLAYER_POSE + player)) {
     case POSE_FIREBALL: view.family = KDC_SPRITE_VIEW_FIREBALL; break;
     case POSE_WHEEL: case POSE_WHEEL_AIR: view.family = KDC_SPRITE_VIEW_WHEEL; break;
-    case POSE_GETTING_UP: case 0x07: case POSE_HI_JUMP: case POSE_HI_JUMP_FALLS:
+    case POSE_ROLLS_UP: case POSE_UNROLLS: case POSE_HI_JUMP: case POSE_HI_JUMP_FALLS:
         view.family = KDC_SPRITE_VIEW_HIJUMP; break;
     case POSE_UFO: view.family = KDC_SPRITE_VIEW_UFO; break;
     case POSE_ACTIVATING:
