@@ -49,6 +49,7 @@ enum {
     TASK_SCORE_FLASH = 0x8d, TASK_STAR_SPARK = 0x84, TASK_CARD_STAR = 0x88, TASK_CARD_STAR_FIGURE = 0x89,
     SCENE_SCORE_CARD = 1,            /* of CUP_SCENE_KIND */
     TASK_LAST_BREATH = 0xbe,
+    TASK_RETURN_CARRIER = 0xaa, TASK_RETURN_DIZZY = 0xad,       /* and those between: the way back after a fall */
     TASK_RIDE_AWAY = 0x80, TASK_RIDE_FLAME = 0x86, TASK_RIDE_GLITTER = 0xbf,
     TASK_READY_FIGURE = 0x68, TASK_READY_SIGN = 0x6b,
     TASK_BALL_STANCE = 0x1a,         /* draws the ball while the player aims */
@@ -770,6 +771,11 @@ static void Capture(const CpuState *cpu, unsigned bank, uint16_t layout,
         request->anchor.world = request->anchor.unresolved = false;
         request->anchor.hud = !ScorecardTask(cpu, task);
     }
+    /* These fly over the screen, not the course. The solid shapes want to know whose they are. */
+    if (task < 128 && !(task & 1) && !request->anchor.world) {
+        const unsigned type = AbsoluteWord(cpu, TASK_TYPE + task);
+        if (type >= TASK_RETURN_CARRIER && type <= TASK_RETURN_DIZZY) request->anchor.motion_id = TaskMotion(task);
+    }
     /* The picture of the ball in the shot panel is an actor of the panel's own task. */
     if (task < 128 && !(task & 1) && task == AbsoluteWord(cpu, SPIN_TASK) &&
         AbsoluteWord(cpu, TASK_TYPE + task) == TASK_SHOT_PANEL) request->anchor.hud = true;
@@ -1211,7 +1217,7 @@ void KdcVisitOrbitSprites(const Ppu *ppu, const uint8_t *ram,
                 (int16_t)(piece->world_x - (anchor->world ? anchor->origin_x : camera_x)),
                 (int16_t)(piece->world_y - (anchor->world ? anchor->origin_y : camera_y)),
                 piece->attributes, piece->large, piece->bucket,
-                anchor->world, anchor->unresolved, anchor->ground, anchor->source_pc,
+                anchor->world, anchor->unresolved, anchor->ground, false, anchor->source_pc,
                 anchor->motion_id, piece->piece_id, piece->motion_x, piece->motion_y,
                 piece->view, {0}, 0
             };

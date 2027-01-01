@@ -32,6 +32,7 @@ typedef struct KdcPropsView {
     const KdcCourseGeometry *geometry;
     double alpha;                   /* between the last two frames */
     double seconds;
+    double pitch;                   /* of the viewer above the horizon, in radians */
 } KdcPropsView;
 /* Takes the sprites that solid shapes replace out of the list and returns how many are left. */
 unsigned KdcPropsTake(KdcOrbitSprite *sprites, unsigned count, const KdcPropsView *view);

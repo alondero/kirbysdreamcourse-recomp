@@ -2207,7 +2207,7 @@ static void PreparePieces(Render *render)
         const Piece *first = &piece_buffer[count];
         for (unsigned i = sprite_count; i > 0; --i) {
             const KdcOrbitSprite *sprite = &sprite_buffer[i - 1];
-            const unsigned kind = !sprite->world ? 2 : sprite->ground ? 0 : 1;
+            const unsigned kind = !sprite->world || sprite->ahead ? 2 : sprite->ground ? 0 : 1;
             if (kind != pass) continue;
             Piece *piece = &piece_buffer[count];
             *piece = (Piece){.sprite = sprite, .size = SpriteSize(render->ppu, sprite),
@@ -3063,7 +3063,7 @@ static bool PrepareRender(Render *render, uint8_t *dst, size_t pitch, const uint
             .ppu = render->ppu, .ram = g_ram, .rom = g_snes->cart->rom, .rom_size = g_snes->cart->romImageSize,
             .vram = render->vram, .obj_colors = render->obj_colors, .terrain = render->terrain,
             .geometry = &render->geometry, .alpha = continuous || within == 1 ? within : 1,
-            .seconds = (effect_frame + within - 1) / 60.0});
+            .seconds = (effect_frame + within - 1) / 60.0, .pitch = KdcCameraPitch(&render->camera)});
     }
     const double before_ribbon = Milliseconds();
     if (trajectory.count)

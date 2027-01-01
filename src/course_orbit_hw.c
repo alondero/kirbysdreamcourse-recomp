@@ -958,6 +958,9 @@ static void DrawProp(const KdcProps *props, const KdcProp *prop, bool cue)
     glUniform1i(At(p, "round_"), prop->round);
     glUniform1i(At(p, "ramp"), prop->ramp);
     glUniform1i(At(p, "face"), prop->face && props->face ? prop->asleep ? 2 : 1 : 0);
+    glUniform1f(At(p, "smile"), prop->smile);
+    glUniform1i(At(p, "joy"), prop->joy);
+    glUniform1i(At(p, "ahead"), prop->ahead);
     glUniform1i(At(p, "cue"), cue);
     glBindVertexArray(prop_shapes[prop->source].vao);
     glDrawArrays(GL_TRIANGLES, (GLint)prop->first, (GLsizei)prop->count);

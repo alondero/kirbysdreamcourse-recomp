@@ -241,10 +241,17 @@ static void Forms(void)
         KDC_FORM_WHEEL, KDC_FORM_SPARK, KDC_FORM_JUMP, KDC_FORM_FREEZE, KDC_FORM_UFO};
     const KdcBallLook strange = {.size = 1};
     for (unsigned ability = STONE; ability < ABILITY_COUNT_ALL; ++ability) {
-        /* First the dark ball behind the star, then the form, which stays while its picture does. */
-        assert(KdcBallFormOf(&kRolls, POSE_ACTIVATING, ability, false, KDC_FORM_PLAIN, 0) == KDC_FORM_PLAIN);
+        /* First the ball in front of the star, then the form, which stays while its picture does.
+         * For a high jump he gathers his strength all the while. */
+        const bool jumps = ability == HI_JUMP;
+        assert(KdcBallFormOf(&kRolls, POSE_ACTIVATING, ability, false, KDC_FORM_PLAIN, 0) == (jumps ? KDC_FORM_GATHERS : KDC_FORM_PLAIN));
         KdcBallForm form = KdcBallFormOf(&strange, POSE_ACTIVATING, ability, false, KDC_FORM_PLAIN, 20);
-        assert(form == of[ability]);
+        assert(form == (jumps ? KDC_FORM_GATHERS : of[ability]));
+        if (jumps) {
+            assert(KdcBallFormOf(&strange, POSE_HI_JUMP, ability, false, form, 48) == KDC_FORM_JUMP);
+            assert(KdcBallFormOf(&strange, POSE_HI_JUMP_FALLS, ability, false, KDC_FORM_JUMP, 60) == KDC_FORM_JUMP_FALLS);
+            continue;
+        }
         assert(KdcBallFormOf(&strange, POSE_ACTIVATING, ability, false, form, 5) == form);
         assert(KdcBallFormOf(&strange, POSE_READY, ability, false, form, 5) == form);
         assert(KdcBallFormOf(&kRolls, POSE_ROLLING, ability, false, form, 5) == KDC_FORM_PLAIN);
@@ -283,6 +290,30 @@ static void Forms(void)
                     assert(!black || !faces);
                 }
     printf("forms: at most %u parts, %u corners in all\n", most, corners);
+}
+
+static double Around(double a, double b) { return fabs(remainder(a - b, 2 * 3.14159265358979)); }
+
+/* The high jump: crouched, up like a spring, and down. Each part begins as the one before ends. */
+static void HighJump(void)
+{
+    static const struct { KdcBallForm form; double lasts; } kParts[] = {
+        {KDC_FORM_GATHERS, 48}, {KDC_FORM_JUMP, 60}, {KDC_FORM_JUMP_FALLS, 80}};
+    KdcBallGesture g, last = {0};
+    double lowest = 0, widest = 0;
+    for (unsigned i = 0; i < 3; ++i)
+        for (double t = 0; t <= kParts[i].lasts; t += 0.5) {
+            assert(KdcBallGestureOf(kParts[i].form, t, &g));
+            assert(g.lift >= 0 && g.legs >= 0 && g.legs <= 1 && fabs(g.squash) < 1 && fabs(g.reach) <= 1.05 && g.smile >= 0 && g.smile <= 1);
+            assert(fabs(g.lift - last.lift) < 0.4 && fabs(g.squash - last.squash) < 0.2 && fabs(g.reach - last.reach) < 0.5);
+            assert(fabs(g.legs - last.legs) < 0.2 && fabs(g.kick - last.kick) < 0.1 && fabs(g.smile - last.smile) < 0.3);
+            assert(Around(g.flip, last.flip) < 0.3 && Around(g.twirl, last.twirl) < 0.3);
+            assert(!(g.shut && g.joy));
+            if (i == 0) lowest = fmin(lowest, g.squash);
+            widest = fmax(widest, g.smile);
+            last = g;
+        }
+    assert(lowest < -0.4 && widest == 1);
 }
 
 /* He leaps into the ball and out of it, and no part jumps on the way. */
@@ -357,6 +388,7 @@ int main(void)
     Pictures();
     Places();
     Forms();
+    HighJump();
     Movements();
     puts("props ok");
     return 0;

@@ -384,6 +384,7 @@ static const char kHwPropVertex[] = KDC_GLSL(
     layout(location = 2) in vec4 paint;          /* a brightness and a place in `colors`, or a colour */
     uniform mat4 place;
     uniform mat3 turn;
+    uniform int ahead;
     out vec3 own;                                /* on the shape itself */
     out vec3 facing;
     out vec3 world;
@@ -392,6 +393,8 @@ static const char kHwPropVertex[] = KDC_GLSL(
     void main() {
         vec4 at = place * vec4(position, 1.0);
         gl_Position = project(at.xyz);
+        /* In front of the whole course, and still in order among themselves. */
+        if (ahead != 0) gl_Position.z = mix(gl_Position.z, gl_Position.w, 0.98);
         own = position;
         facing = turn * normal;
         world = at.xyz * vec3(45.254834, 45.254834, 18.475209);
@@ -411,13 +414,30 @@ static const char kHwPropFragment[] = KDC_GLSL(
     uniform vec4 eye;                            /* its place, or with w = 0 the way to it */
     uniform vec3 lamp, lampColor, above, below;
     uniform float opacity, glow, gloss, reaches;
-    uniform int kind, round_, ramp, face, cue;
+    uniform float smile;
+    uniform int kind, round_, ramp, face, cue, joy;
     uniform sampler2D faceTex;
     layout(location = 0) out vec4 color;
     /* Above 1 it nears white and never clips. */
     vec3 lift(vec3 base, vec3 light) {
         vec3 lit = base * min(light, vec3(1.0));
         return lit + (1.0 - lit) * lit * max(light - 1.0, vec3(0.0)) * 1.4;
+    }
+    /* A wide mouth and laughing eyes, as LaughAt of src/ball_figure.c: how much of the lips, of
+     * the inside, of the tongue and of the eyes' lines. */
+    vec4 laughAt(vec2 at) {
+        float a = abs(at.x);
+        float eyes = a > 0.06 && a < 0.36 ? 1.0 - smoothstep(0.022, 0.050, abs(at.y - 0.27 + 5.0 * (a - 0.21) * (a - 0.21))) : 0.0;
+        float wide = 0.11 + 0.09 * smile;
+        float deep = 0.06 + 0.20 * smile;
+        float k = at.x / wide;
+        float top = -0.165 + 0.055 * k * k;
+        float curve = sqrt(max(0.0, 1.0 - k * k));
+        float low = top - deep * curve;
+        float within = min((wide - a) * 1.2, min(top - at.y, (at.y - low) * (0.45 + 0.55 * curve)));
+        float inside = smoothstep(0.0, 0.020, within);
+        vec2 tongue = vec2(at.x / (wide * 0.66), (at.y + 0.165 + deep * 0.92) / (deep * 0.50));
+        return vec4(smoothstep(-0.030, -0.008, within), inside, (1.0 - smoothstep(0.82, 1.10, length(tongue))) * inside, eyes);
     }
     void main() {
         vec3 own_color = colors[min(slot, 7)];
@@ -453,6 +473,7 @@ static const char kHwPropFragment[] = KDC_GLSL(
 
         float ink = 0.0;
         float shine = 0.0;
+        vec4 laugh = vec4(0.0);
         if (face != 0 && own.y > 0.0) {
             /* Around the front of the ball, not straight through it. */
             float out_ = length(own.xz);
@@ -461,6 +482,18 @@ static const char kHwPropFragment[] = KDC_GLSL(
             float near_ = smoothstep(0.0, 0.25, own.y);
             ink = (face == 2 ? drawn.a : drawn.r) * near_;
             shine = face == 2 ? 0.0 : drawn.b * near_;
+            if (smile > 0.02 || joy != 0) {
+                vec2 at = own.xz * bend;
+                laugh = laughAt(at) * near_;
+                /* In place of the small mouth, and of the open eyes. */
+                float upper = smoothstep(-0.10, -0.04, at.y);
+                float own_mouth = smile > 0.02 ? 1.0 - upper : 0.0;
+                float own_eyes = joy != 0 ? upper : 0.0;
+                ink *= 1.0 - max(own_mouth, own_eyes);
+                shine *= 1.0 - own_eyes;
+                if (joy != 0) ink = max(ink, laugh.a);
+                if (smile <= 0.02) laugh = vec4(0.0);
+            }
             body = mix(body, mix(colors[2], colors[1], 0.35), drawn.g * near_ * 0.62);
         }
         vec3 lit = lift(body, light);
@@ -472,6 +505,9 @@ static const char kHwPropFragment[] = KDC_GLSL(
                (0.45 + 0.55 * gloss);
         lit = mix(lit, colors[5] + edge * 0.18, ink);
         lit = mix(lit, vec3(0.98), shine);
+        lit = mix(lit, vec3(0.30, 0.03, 0.10), laugh.r);
+        lit = mix(lit, vec3(0.62, 0.07, 0.18), laugh.g);
+        lit = mix(lit, vec3(1.00, 0.46, 0.54), laugh.b);
         lit += base * glow;
         color = vec4(clamp(lit, 0.0, 1.0), opacity);
         if (cue != 0) {

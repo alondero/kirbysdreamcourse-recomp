@@ -169,6 +169,10 @@ static double Springs(double from, double at)
     return at < from ? 1 : exp(-0.20 * (at - from)) * cos(0.52 * (at - from));
 }
 
+/* How he crouches when he lets go: where KDC_FORM_GATHERS ends and KDC_FORM_JUMP begins. */
+#define GATHERED_SQUASH (-0.42)
+#define GATHERED_REACH (-0.75)
+
 /* The times are those of the pictures: poses 6 and 7 of the ball's script. */
 bool KdcBallGestureOf(KdcBallForm form, double t, KdcBallGesture *g)
 {
@@ -208,6 +212,42 @@ bool KdcBallGestureOf(KdcBallForm form, double t, KdcBallGesture *g)
         g->shut = t < 9;
         return true;
     }
+    /* The high jump. The game stands still for 48 frames before it, while a star flashes around
+     * him; then he rises for about a second. Each part begins as the one before it ends. */
+    case KDC_FORM_GATHERS: {
+        enum { UP = 3, DOWN = 15 };
+        g->lift = 0.9 * Hop(UP, DOWN, t);
+        g->legs = KdcEase(4, 11, t);
+        g->reach = 0.9 * KdcEase(4, 8, t) * (1 - KdcEase(11, 16, t)) + GATHERED_REACH * KdcEase(20, 32, t);
+        /* Out of the ball with a hop; then down, deeper and deeper, until he trembles. */
+        g->squash = -0.26 * KdcEase(0, 3, t) * (1 - KdcEase(3, 5, t)) + 0.14 * KdcEase(4, 6, t) * (1 - KdcEase(8, 13, t))
+                    - 0.28 * KdcEase(DOWN - 0.5, DOWN + 1.5, t) * Springs(DOWN + 2, t)
+                    + GATHERED_SQUASH * KdcEase(22, 40, t) + 0.030 * sin(2.6 * t) * KdcEase(28, 36, t) * (1 - KdcEase(44, 47, t));
+        g->shut = (t > 1 && t < 4) || (t > DOWN && t < DOWN + 4) || t > 26;
+        return true;
+    }
+    case KDC_FORM_JUMP:
+        /* Like a spring, arms up, and once round for joy. */
+        g->reach = GATHERED_REACH + (1 - GATHERED_REACH) * KdcEase(0, 3, t);
+        g->squash = GATHERED_SQUASH * (1 - KdcEase(0, 2.5, t)) + 0.16 * KdcEase(1, 4, t) * (1 - KdcEase(10, 26, t));
+        g->twirl = 2 * PI * KdcEase(8, 32, t);
+        g->smile = KdcEase(1, 5, t);
+        g->kick = 0.10 * sin(0.45 * t) * KdcEase(30, 40, t);
+        g->joy = t > 2 && t < 36;
+        return true;
+    case KDC_FORM_JUMP_FALLS: {
+        /* Head over heels, and then he lets himself fall, waving and kicking. */
+        enum { ROUND = 26 };
+        const double out = KdcEase(ROUND - 4, ROUND + 4, t);
+        g->flip = -2 * PI * KdcEase(1, ROUND, t);
+        g->legs = 1 - 0.75 * KdcEase(2, 9, t) * (1 - KdcEase(ROUND - 8, ROUND, t));
+        g->reach = 1 - 1.3 * KdcEase(1, 8, t) * (1 - KdcEase(ROUND - 8, ROUND, t)) + out * (-0.30 + 0.25 * sin(0.85 * (t - ROUND)));
+        g->kick = 0.16 * out * sin(0.7 * (t - ROUND));
+        g->squash = 0.07 * out;
+        g->smile = 1 - 0.35 * out;
+        g->joy = t < ROUND - 6;
+        return true;
+    }
     default: return false;
     }
 }
@@ -215,7 +255,7 @@ bool KdcBallGestureOf(KdcBallForm form, double t, KdcBallGesture *g)
 /* These are him, and go over into one another without a jolt. */
 static bool Himself(KdcBallForm form)
 {
-    return form == KDC_FORM_PLAIN || form == KDC_FORM_LEAPS || form == KDC_FORM_UNROLLS || form == KDC_FORM_RISES;
+    return form == KDC_FORM_PLAIN || form == KDC_FORM_JUMP || form >= KDC_FORM_LEAPS;
 }
 
 void KdcBallStep(KdcBallMotion *ball, const double at[3], const KdcBallLook *look, double heading)

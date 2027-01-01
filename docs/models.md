@@ -32,6 +32,18 @@ so [the players' colours](players.md) and the game's colour cycles show on the s
   the same frames (`KdcBallGestureOf`). He ducks, leaps with his arms up, turns over backwards, lands
   flat and springs round: a ball. Taking the stroke back is the reverse, and after a shot he hops up
   from the ball to his feet. The height is only in the picture, as in the original.
+- **Heading.** On his feet he looks where he goes, also in the air and with an ability. At rest he
+  turns to the viewer. While an ability starts he keeps the way he was going.
+- **Abilities start with a flash.** The original turns him black behind a star that changes between
+  gold and white every four frames (task `$15`). A solid ball would hide that star, so here a large one
+  turns behind him, small ones fly in to him, and he lights up in the same two colours.
+- **High jump.** In the 48 frames that the game stands still he hops out of the ball and crouches,
+  lower and lower, until he trembles. Then he springs up laughing, arms high, and turns round once;
+  two rings spread over the floor and the game's trail of stars (task `$23`) is solid. At the top he
+  goes head over heels, and comes down waving and kicking.
+- **Back after a fall.** The game draws this over the screen ([fall-return.md](fall-return.md)).
+  The solid Kirby hangs from the carrier, tumbles, bounces on his head, lands flat and shakes
+  himself. In the first part he is in front of the whole course, later hills can cover him.
 - **Characters.** Each wears something of its own: [players.md](players.md#characters).
 - **Rolling.** The ball turns by the distance it went, divided by its radius, about the axis
   across its way. It goes on turning in flight.
