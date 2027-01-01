@@ -646,3 +646,37 @@ unsigned KdcRiderParts(const KdcBallMotion *ball, const uint32_t row[16], unsign
     Blend(out, count, holds, b.count, 1 - inside);
     return count;
 }
+
+/* ---- An actor ------------------------------------------------------------------------ */
+
+unsigned KdcActorParts(const KdcActorRig *rig, const uint32_t row[16], unsigned character, KdcActorEyes eyes,
+                       unsigned frames, KdcBallPart out[KDC_BALL_PARTS])
+{
+    Build b = Begin(row, out);
+    if (!b.dark) {
+        /* Seen from the front the lamp takes the lightest shade nearly everywhere: one nearer to his own pink. */
+        b.body[0] = Mix(b.body[0], b.body[1], 0.50);
+        b.body[1] = Mix(b.body[1], b.body[2], 0.45);
+        b.body[2] = Mix(b.body[2], b.body[6], 0.25);
+    }
+    const double legs = rig->legs;
+    if (eyes == KDC_EYES_DIZZY) Dizzy(&b);
+    else Head(&b, eyes == KDC_EYES_SHUT);
+    for (int side = -1; side <= 1; side += 2) {
+        const unsigned s = side < 0;
+        KdcBallPart *foot = Skin(&b, side * (0.44 + 0.06 * legs), 0.30 + 0.06 * legs + rig->foot_fore[s] * legs,
+                                 -0.72 - 0.20 * legs + rig->foot_up[s] * legs, 0.25 + 0.10 * legs, 0.34 + 0.18 * legs, 0.22 + 0.05 * legs, true);
+        if (rig->foot_tip[s]) Lean(foot, 0, rig->foot_tip[s] * legs);
+        if (legs < 0.05) continue;
+        /* From his side, by way of a shoulder that gives a little. */
+        const double reach = rig->arm[s], up = 0.95 * reach * legs, fore = rig->arm_fore[s] * legs;
+        KdcBallPart *arm = Skin(&b, side * ((0.60 + 0.36 * legs) * cos(up) + 0.16 * fmax(0, up)) * (1 - 0.35 * fabs(fore)), 0.16 + 0.75 * fore,
+                                -0.10 + (up > 0 ? 1.16 : 0.98) * sin(up), 0.30 + 0.05 * fmax(0, reach), 0.25, 0.23, false);
+        Lean(arm, 1, -side * up);
+        Lean(arm, 2, side * 0.9 * fore);
+    }
+    for (unsigned i = 0; i < b.count; ++i)
+        if (out[i].face && !b.dark) { out[i].smile = eyes == KDC_EYES_DIZZY ? 0 : rig->smile; out[i].joy = eyes == KDC_EYES_JOY; }
+    Wear(&b, character, legs, frames, rig->worn);
+    return b.count;
+}

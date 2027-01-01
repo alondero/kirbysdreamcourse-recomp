@@ -86,12 +86,15 @@ typedef struct Piece {
     uint32_t piece_id;
     int16_t motion_x, motion_y;
     KdcSpriteView view;
+    uint16_t actor;                 /* of the list below */
 } Piece;
 typedef struct DrawList {
     Piece pieces[kMaxPieces];
     unsigned count;
     int16_t camera_x, camera_y; /* world origin of the pieces' screen positions */
     bool invalid;
+    KdcSpriteActor actors[kMaxRequests];
+    unsigned actor_count;
 } DrawList;
 
 extern Snes *g_snes;
@@ -105,6 +108,7 @@ typedef struct Request {
     bool direct, recovered;
     OrbitAnchor anchor;
     KdcSpriteView view;
+    KdcSpriteActor actor;
 } Request;
 static Request requests[kMaxRequests];
 static unsigned request_count;
@@ -114,7 +118,7 @@ static unsigned left_pixels, right_pixels;
 static unsigned recovered_left, recovered_right;
 static FILE *diagnostic;
 static FILE *orbit_diagnostic;
-static bool reported_invalid, hide_hud, hide_ride;
+static bool reported_invalid, hide_hud, hide_ride, hide_all;
 static OrbitAnchor projections[1024], task_anchors[64], pending_anchor;
 static unsigned projection_count, projection_next;
 static uint16_t anchor_map;
@@ -122,9 +126,11 @@ static bool pending_anchor_valid;
 static int16_t pending_x, pending_y;
 static uint32_t source_pc;
 static uint32_t task_generation[64];
+static const uint16_t kActorWords[4] = {TASK_WORD_A, TASK_WORD_B, TASK_DRIFT_X, TASK_DRIFT_Y};
 
 static bool Hidden(const Piece *piece)
 {
+    if (hide_all) return piece->actor >= displayed.actor_count || displayed.actors[piece->actor].type != KDC_ACTOR_STAGE_TREES;
     return (hide_hud && piece->anchor.hud) || (hide_ride && piece->anchor.ride);
 }
 
@@ -690,9 +696,13 @@ static void Expand(const CpuState *cpu, const Request *request)
             flags & 1, request->bucket, request->recovered, request->anchor,
             (bank << 16) | layout,
             (int16_t)(request->world_x - request->anchor.origin_x),
-            (int16_t)(request->world_y - request->anchor.origin_y), request->view
+            (int16_t)(request->world_y - request->anchor.origin_y), request->view,
+            (uint16_t)building.actor_count
         };
-        if (flags & 0x80) return;
+        if (flags & 0x80) {
+            if (building.actor_count < kMaxRequests) building.actors[building.actor_count++] = request->actor;
+            return;
+        }
         layout = (uint16_t)(layout + 5);
     }
     building.invalid = true; /* invalid pointer, cycle, or host capacity */
@@ -717,6 +727,16 @@ static void Capture(const CpuState *cpu, unsigned bank, uint16_t layout,
     };
     request->anchor = ResolveAnchor(cpu, request->world_x, request->world_y);
     unsigned task = DirectWord(cpu, DP_TASK);
+    request->actor = (KdcSpriteActor){.slot = -1, .x = (int16_t)x, .y = (int16_t)y, .layout = layout, .bucket = (uint8_t)bucket};
+    if (task < 128 && !(task & 1)) {
+        request->actor.slot = (int16_t)task;
+        request->actor.type = AbsoluteWord(cpu, TASK_TYPE + task);
+        request->actor.clone = AbsoluteWord(cpu, TASK_CLONE_NUMBER + task);
+        request->actor.animation = AbsoluteWord(cpu, TASK_ANIMATION + task);
+        request->actor.layouts = AbsoluteWord(cpu, TASK_LAYOUTS + task);
+        for (unsigned i = 0; i < 4; ++i) request->actor.word[i] = AbsoluteWord(cpu, kActorWords[i] + task);
+        request->actor.generation = task_generation[task / 2];
+    }
     bool used_pending = false;
     if (direct) {
         request->anchor.world = request->anchor.unresolved = false;
@@ -830,7 +850,7 @@ void KdcObserveSprites(const CpuState *cpu, uint32_t pc)
         return;
     }
     if (address == NEAR(KdcSpriteQueueReset)) {
-        building.count = 0;
+        building.count = building.actor_count = 0;
         building.invalid = false;
         begun = true;
         request_count = 0;
@@ -1154,12 +1174,13 @@ void KdcResetSprites(Ppu *ppu)
 }
 
 /* The native picture draws from OAM: move the same pieces out of it. */
-void KdcHideSprites(Ppu *ppu, bool hud, bool ride)
+void KdcHideSprites(Ppu *ppu, bool hud, bool ride, bool all)
 {
     enum { FAR_AWAY = 2000 };
     hide_hud = hud;
     hide_ride = ride;
-    if ((!hud && !ride) || displayed.invalid) return;
+    hide_all = all;
+    if ((!hud && !ride && !all) || displayed.invalid) return;
     for (unsigned i = 0; i < displayed.count; ++i) {
         const Piece *piece = &displayed.pieces[i];
         if (!Hidden(piece)) continue;
@@ -1197,6 +1218,20 @@ void KdcVisitOrbitSprites(const Ppu *ppu, const uint8_t *ram,
             visitor(&sprite, context);
         }
     }
+}
+
+bool KdcSceneSprites(KdcSceneSpriteVisitor visitor, void *context)
+{
+    if (displayed.invalid) return false;
+    for (unsigned bucket = 0; bucket < 10; ++bucket)
+        for (unsigned i = 0; i < displayed.count; ++i) {
+            const Piece *piece = &displayed.pieces[i];
+            if (piece->bucket != bucket || piece->actor >= displayed.actor_count) continue;
+            const KdcScenePiece seen = {(int16_t)(piece->world_x - displayed.camera_x), (int16_t)(piece->world_y - displayed.camera_y),
+                                        piece->attributes, piece->large != 0};
+            visitor(&displayed.actors[piece->actor], piece->actor, &seen, context);
+        }
+    return true;
 }
 
 void KdcReportSprites(int frame)

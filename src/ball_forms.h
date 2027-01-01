@@ -25,6 +25,8 @@ typedef struct KdcBallPart {
     uint32_t colors[KDC_PROP_COLORS];
     float opacity, glow, gloss;
     bool round, ramp, face, asleep;
+    float smile;                    /* of an actor's face: 0 is the small mouth of his picture, 1 a wide laugh */
+    bool joy;                       /* and his eyes shut with laughing */
     uint8_t role;                   /* the same in all forms that have it: a head, an arm, a foot; or 0 */
 } KdcBallPart;
 
@@ -45,5 +47,21 @@ unsigned KdcBallParts(const KdcBallMotion *ball, const uint32_t row[16], unsigne
  * `inside` from 0 to 1: he looks out of the window of a large one instead, and waves. */
 unsigned KdcRiderParts(const KdcBallMotion *ball, const uint32_t row[16], unsigned character, unsigned seat,
                        double on, double rush, double inside, KdcBallPart out[KDC_BALL_PARTS]);
+
+/* ---- An actor ---- */
+
+typedef enum { KDC_EYES_OPEN, KDC_EYES_SHUT, KDC_EYES_DIZZY, KDC_EYES_JOY } KdcActorEyes;
+/* His own shape with every limb free, for a scene that plays him: right is [0], left [1]. */
+typedef struct KdcActorRig {
+    float legs;                     /* 0 rolled up, 1 out */
+    float arm[2];                   /* -1 hanging, 0 out to the side, 1 straight up */
+    float arm_fore[2];              /* radii forwards */
+    float foot_fore[2], foot_up[2]; /* radii */
+    float foot_tip[2];              /* radians, the toes up */
+    float smile;                    /* 0 to 1: his mouth wide open */
+    float worn;                     /* radians backwards, of what he wears */
+} KdcActorRig;
+unsigned KdcActorParts(const KdcActorRig *rig, const uint32_t row[16], unsigned character, KdcActorEyes eyes,
+                       unsigned frames, KdcBallPart out[KDC_BALL_PARTS]);
 
 #endif

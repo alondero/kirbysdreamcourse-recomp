@@ -7,6 +7,7 @@
 #include "course_sprites.h"
 #include "course_view.h"
 #include "launcher_settings.h"
+#include "stage_scene.h"
 #include "snes/ppu.h"
 #include "snes/snes.h"
 
@@ -194,5 +195,6 @@ unsigned KdcHdScale(void)
                 (unsigned long long)s.lookups, (unsigned long long)s.misses,
                 (unsigned)s.cached_tiles);
     }
-    return fill && !native_scene ? kKdcHdScale : 1;
+    /* A scene of solids gets a backdrop as sharp as a course: stage_backdrop.c makes it of the native picture. */
+    return fill && (!native_scene || KdcStageShows()) ? kKdcHdScale : 1;
 }

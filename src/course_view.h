@@ -18,6 +18,9 @@ enum {
 struct Ppu;
 /* Live gameplay, excluding the finale and scorecards. */
 bool KdcIsCourse(const struct Ppu *ppu);
+/* The scene before the first hole of a course, and the award ceremony with its dances. */
+bool KdcIsCourseIntro(const struct Ppu *ppu);
+bool KdcIsCourseDance(const struct Ppu *ppu);
 /* The end of a solo course: its last hole stays on BG1/BG2 while the star
  * wallpaper replaces the scenery and HUD in BG3. USA registers and WRAM. */
 bool KdcIsSoloFinale(const struct Ppu *ppu, const uint8_t *ram);

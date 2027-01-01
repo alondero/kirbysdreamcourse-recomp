@@ -10,7 +10,13 @@
 typedef struct {
     unsigned course, hole, map, pack, pack_course;
     int enabled, raw, multiplayer, extra, has_pack;
+    enum { START_HOLE, START_INTRO, START_DANCE } scene;
+    unsigned lead;                  /* of a dance: 0 player one, 1 player two, 2 a tie */
 } DevStart;
+
+/* In the middle of their routines, where the original calls the introduction of a course and the
+ * dance of the dance menu: CourseChooseAndStart and TitleChoiceRun in decomp_game_flow.c. */
+enum { CALLS_COURSE_INTRO = 0x80f23f, CALLS_MENU_DANCE = 0x80f14a };
 
 static DevStart target;
 static int pending;
@@ -25,6 +31,12 @@ static void Help(void)
          "  --dev-hole pack:ID:COURSE:HOLE        Course pack hole (1P context)\n"
          "  --dev-hole pack-2p:ID:COURSE:HOLE     Course pack hole (2P context)\n"
          "  --dev-hole demo:NUMBER                Attract-mode holes 1-4 (playable)\n"
+         "  --dev-hole intro:COURSE               Introduction of a course 1-8, then its first hole\n"
+         "  --dev-hole intro-2p:COURSE            The same of a two-player course 1-4\n"
+         "  --dev-hole intro-extra:COURSE         The same of an extra course 1-8\n"
+         "  --dev-hole intro-2p-extra:COURSE      The same of an extra two-player course 1-4\n"
+         "  --dev-hole dance:COURSE               Dance after a course 1-8, then the title\n"
+         "  --dev-hole dance-2p:COURSE:LEAD       After a match on course 1-4; LEAD 1 or 2 won, 3 a tie\n"
          "  --dev-hole map:ID                     Raw ROM map slot 0-255\n"
          "  --dev-two-player                      Two players with map:ID\n"
          "  --course-pack PATH                    Load an external IPS course pack\n"
@@ -66,6 +78,20 @@ static int ParseTarget(const char *text, DevStart *out)
         result.course = result.map / 8;
         result.hole = result.map % 8;
         result.extra = result.course >= 8;
+    } else if ((length == 5 && (!strncmp(text, "intro", length) || !strncmp(text, "dance", length))) ||
+               (length == 8 && (!strncmp(text, "intro-2p", length) || !strncmp(text, "dance-2p", length))) ||
+               (length == 11 && !strncmp(text, "intro-extra", length)) ||
+               (length == 14 && !strncmp(text, "intro-2p-extra", length))) {
+        unsigned course, lead = 1;
+        result.scene = text[0] == 'i' ? START_INTRO : START_DANCE;
+        result.multiplayer = length == 8 || length == 14;
+        result.extra = length >= 11;
+        if (!Number(&numbers, &course) || course < 1 || course > (result.multiplayer ? 4u : 8u)) return 0;
+        if (result.scene == START_DANCE && result.multiplayer && (*numbers++ != ':' || !Number(&numbers, &lead))) return 0;
+        if (*numbers || lead < 1 || lead > 3) return 0;
+        result.lead = lead - 1;
+        result.course = course - 1 + (result.multiplayer ? 16 : 0) + (result.extra ? 8 : 0);
+        result.map = result.course * 8;
     } else if ((length == 4 && !strncmp(text, "pack", length)) ||
                (length == 7 && !strncmp(text, "pack-2p", length))) {
         const char *sep = strchr(numbers, ':');
@@ -187,7 +213,14 @@ static void Observe(CpuState *cpu, uint32_t pc)
         Word(cpu, COURSE_WORD, target.course * 2);
         Word(cpu, HOLE, target.hole);
         Word(cpu, HOLE_WORD, target.hole * 2);
-        KdcFlowRedirect(AT(KdcFlowLoadHole));
+        if (target.scene == START_DANCE) {
+            Word(cpu, MATCH_LEAD, target.lead);
+            fprintf(stderr, "Developer start: dance of course %u\n", target.course % 8 + 1);
+            pending = 0;
+            KdcFlowRedirect(CALLS_MENU_DANCE);
+        } else {
+            KdcFlowRedirect(target.scene == START_INTRO ? (uint32_t)CALLS_COURSE_INTRO : AT(KdcFlowLoadHole));
+        }
         break;
     case KDC_SITE(KdcFlowMapSelected):
         /* B0A4 has computed the map-table indices. Raw slots keep a valid

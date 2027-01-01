@@ -53,6 +53,11 @@ last hole of a course the star swells into a little ship: he dives through its w
 
 The score card is a flat scene with no course in it. Its stars, their riders and their sparks are solids too, drawn over the window by `src/card_ride.c` (`docs/star-ride.md`).
 
+## Introductions and dances
+
+The scene before the first hole of a course and the ceremony after the last one are played by the same solids:
+[stage-actors.md](stage-actors.md).
+
 ## Your own models
 
 No model comes with this project. A pack is a folder of your own files and one `manifest.json`:
@@ -101,6 +106,7 @@ Packs are untrusted files. `src/model_pack.c` checks every number before it uses
 | `src/course_3d_props.c` | Motion of a ball, the shapes, the face |
 | `src/ball_forms.c` | What a ball looks like in every form, and what a character wears |
 | `src/ball_figure.c` | The same on a canvas, for the [character screen](players.md#choosing-on-the-screen) |
+| `src/stage_*.c` | [Introductions and dances](stage-actors.md) |
 | `src/course_props.c` | Which sprites and floors become shapes |
 | `src/model_pack.c` | Manifest and `.glb` files |
 | `src/game_models.c` | Which pack is in use |

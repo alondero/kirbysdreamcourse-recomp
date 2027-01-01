@@ -17,9 +17,27 @@ void KdcResetSprites(struct Ppu *ppu);
 void KdcPrepareSprites(struct Ppu *ppu, const uint8_t *ram, int extra);
 void KdcReportSprites(int frame);
 /* Leave out the shot panel, the number over the ball and the portraits (`hud`), and the stars with
- * their riders on the score card (`ride`), in the native picture
+ * their riders on the score card (`ride`), or `all`, in the native picture
  * and for KdcVisitOrbitSprites, until told otherwise. Call after KdcPrepareHud. */
-void KdcHideSprites(struct Ppu *ppu, bool hud, bool ride);
+void KdcHideSprites(struct Ppu *ppu, bool hud, bool ride, bool all);
+
+/* One draw request of a task, as the game made it for the sprites that are on the screen now. */
+typedef struct KdcSpriteActor {
+    int16_t slot;                   /* of its task, in steps of two, or -1 */
+    int16_t x, y;                   /* on the screen */
+    uint16_t type, clone, animation, layouts, layout;
+    uint16_t word[4];               /* TASK_WORD_A, TASK_WORD_B, TASK_DRIFT_X, TASK_DRIFT_Y */
+    uint8_t bucket;
+    uint32_t generation;            /* goes up when its slot is used again */
+} KdcSpriteActor;
+typedef struct KdcScenePiece { int16_t x, y; uint16_t attributes; bool large; } KdcScenePiece;
+typedef void (*KdcSceneSpriteVisitor)(const KdcSpriteActor *actor, unsigned index, const KdcScenePiece *piece, void *context);
+/* The task of the trees on the stage of the dances. A curtain of the background comes down in front of them,
+ * so they stay in the native picture when `all` others are hidden. */
+enum { KDC_ACTOR_STAGE_TREES = 0x90 };
+/* All sprites on the screen of a scene without a course, those in front first, hidden or not.
+ * False if the list is not to be trusted. */
+bool KdcSceneSprites(KdcSceneSpriteVisitor visitor, void *context);
 
 /* Piece graphics retain their original OBJ attributes. World pieces are
  * camera-facing billboards at cell coordinates, with elevation in 16-pixel

@@ -132,7 +132,7 @@ static bool IsMembers(const Ppu *ppu)
            !(ppu->bgmode & 0x70);
 }
 
-static bool IsCourseDance(const Ppu *ppu)
+bool KdcIsCourseDance(const Ppu *ppu)
 {
     /* USA best-score comparison: BG1 dance stage, BG2 star wallpaper,
      * and BG3 score headings over a gradient background. */
@@ -153,10 +153,10 @@ static bool IsRecords(const Ppu *ppu)
 bool KdcIsScoreScene(const Ppu *ppu)
 {
     return view.usa_course && view.ppu == ppu &&
-           (IsCourseFinale(ppu) || IsCourseDance(ppu) || IsRecords(ppu));
+           (IsCourseFinale(ppu) || KdcIsCourseDance(ppu) || IsRecords(ppu));
 }
 
-static bool IsCourseIntro(const Ppu *ppu)
+bool KdcIsCourseIntro(const Ppu *ppu)
 {
     return PPU_mode(ppu) == 1 && ppu->bgXsc[0] == 0x50 &&
            ppu->bgXsc[1] == 0x58 && ppu->bgXsc[2] == 0x3c &&
@@ -173,7 +173,7 @@ static bool IsJapaneseStory(const Ppu *ppu)
 bool KdcCanWidenMenu(const Ppu *ppu)
 {
     return KdcIsTitle(ppu) || IsMembers(ppu) || IsCourseSelect(ppu) ||
-           IsVersusSelect(ppu) || IsCourseIntro(ppu) || IsJapaneseStory(ppu) ||
+           IsVersusSelect(ppu) || KdcIsCourseIntro(ppu) || IsJapaneseStory(ppu) ||
            (PPU_mode(ppu) == 1 && IsLessonSelect(ppu));
 }
 
@@ -209,7 +209,7 @@ static uint16_t MenuTile(const Ppu *ppu, int screen_x, uint32_t scrolled_y,
     unsigned column = KdcReflectedColumn(screen_x, scroll_x, &flip) & 31;
     unsigned row = (scrolled_y >> 3) & 31;
     const uint16_t *vram = PpuRenderVram(ppu);
-    if (IsCourseIntro(ppu))
+    if (KdcIsCourseIntro(ppu))
         return IntroWallpaper(vram, column, row) ^ (flip ? 0x4000 : 0);
     /* Title: one checkerboard frame in the native field, surrounded by
      * stars. Reflect the visible star strip vertically above its own top
@@ -281,11 +281,11 @@ static uint16_t CourseTile(int layer, int screen_x, uint32_t scrolled_y,
     }
     if (layer < 2 && source->japanese_title && KdcIsTitle(ppu))
         return JapaneseTitleTile(ppu, layer, screen_x, scrolled_y, scroll_x);
-    if (layer == 1 && (KdcIsTitle(ppu) || IsCourseIntro(ppu)))
+    if (layer == 1 && (KdcIsTitle(ppu) || KdcIsCourseIntro(ppu)))
         return MenuTile(ppu, screen_x, scrolled_y, scroll_x);
     bool selection = IsCourseSelect(ppu);
     bool finale = source->usa_course && IsCourseFinale(ppu);
-    bool dance = source->usa_course && IsCourseDance(ppu);
+    bool dance = source->usa_course && KdcIsCourseDance(ppu);
     bool records = source->usa_course && IsRecords(ppu);
     if (dance && layer == 1 && (screen_x < 0 || screen_x >= 256))
         return DanceTile(ppu, screen_x, scrolled_y, scroll_x);
@@ -350,7 +350,7 @@ static void PrepareView(Ppu *ppu, const uint8_t *ram, int extra,
     bool lessons = PPU_mode(ppu) == 1 && IsLessonSelect(ppu);
     /* Scorecards retain course scenery even though terrain is not live. */
     bool scenery = selection || story || members || versus || lessons ||
-                   (usa_course && (HasCourseLayout(ppu) || finale || IsCourseDance(ppu) || records));
+                   (usa_course && (HasCourseLayout(ppu) || finale || KdcIsCourseDance(ppu) || records));
     PpuSetWidescreenBg3Widen(ppu, extra && scenery ? 1 : 0);
     /* This ROM still emits ordinary signed 9-bit OAM coordinates. Do not
      * reinterpret left-edge sprites as right-margin objects, or include

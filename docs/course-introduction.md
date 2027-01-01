@@ -2,6 +2,7 @@
 
 Before the first hole of a course the game shows a short scene: Kirby, the course's foes
 and its special features, with the name of the course. All of it is C lifted from bank `$86`.
+With solid shapes on, [stage-actors.md](stage-actors.md) tells how it is drawn.
 
 | File | Contents |
 | --- | --- |
@@ -67,12 +68,16 @@ his height.
 
 ## Other finds
 
+- Task `$C4` is the logo of the game in the corner. It is the only actor outside the framed picture: everything else
+  is cut off at its edges, which are at 24 and 232 across and at 23 and 159 down.
+- The small object of solo course 3 is the dots and the arrow of the aim.
+- Task `$4B` shows nothing. Its sprites have the lowest priority and come first, so they hide the Kirby behind them: that is how he sinks into the cup.
+
 - `$86:8000` shows the message for a console of the wrong region. Only reset jumps to it.
 - `IntroRiderFallsOff` is the entry of all courses that never create a rider: probably unused.
 - Entries 0-15 of the second Kirby's table lead back to its own start; no solo scene creates him.
 
 ## Open questions
 
-- What the fixed picture of task `$C4` shows, and the small object of solo course 3.
 - The flickering shapes and colors of the second Kirby in the first and third scene.
 - Names of poses come from sprites drawn from the ROM, not from a comparison with the running game.

@@ -40,6 +40,7 @@
 
 #include "beam_frame_driver.h"
 #include "card_ride.h"
+#include "stage_scene.h"
 #include "cpu_state.h"
 #include "snes/interp_bridge.h"
 #include "snes/snes.h"
@@ -287,7 +288,8 @@ void GameDrawPpuFrame(void)
     const bool no_hud = modern_hud || KdcFlyoverRunning() || KdcPhotoOpened();
     KdcModernHudHide(KdcFlyoverRunning() || KdcPhotoOpened());
     if (no_hud) KdcHideHud(g_snes->ppu, g_ram);
-    KdcHideSprites(g_snes->ppu, no_hud, KdcCardRideFrame(g_snes->ppu, g_ram, looks));
+    const bool stage = KdcStageFrameBegin(g_snes->ppu, g_ram);
+    KdcHideSprites(g_snes->ppu, no_hud, KdcCardRideFrame(g_snes->ppu, g_ram, looks), stage);
     KdcPrepareSelectSky(ppu, rom, rom_size);
     if (skip_raster) {
         /* Orbit HD with an interface pack overwrites 100% of g_hd_surface and
@@ -317,6 +319,7 @@ static void UsaStateLoaded(void)
         KdcShotPreviewReset();
         KdcAudioTempoReset();
         KdcGameAudioLoaded();
+        KdcStageStateLoaded();
     }
     /* A quick retry goes back within the same session, whose hole transitions stay fast:
      * KdcTransitionsReset would end that. None runs on a hole that can be retried. */
