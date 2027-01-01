@@ -32,12 +32,25 @@ unsigned KdcRules(void);
 void KdcRulesPlayback(bool playing, unsigned rules);
 /* Is this where the player's progress is kept, by the ordinary rules or by others? */
 bool KdcRulesSaveRoot(const char *root);
+/* Does battery memory hold the player's progress now? Not before a save was chosen at boot: the
+ * ordinary file stays untouched when the rules then want another. */
+bool KdcRulesProgressOpen(void);
 /* May the characters still be chosen? Only while their rule is in force, and by the player:
  * not in a replay and not online. Their save was opened at the title and does not depend on
  * who is chosen. */
 bool KdcRulesCharactersOpen(void);
 /* Play on with the characters of the settings. Between holes only. */
 void KdcRulesTakeCharacters(void);
+/* The game restarts itself to apply some settings, and goes on from a state of that moment.
+ * The state holds battery memory but not whose save it is, so the one that closes leaves that
+ * in its environment for the next. Call the first before anything that is open closes. */
+void KdcRulesLeaveForRestart(void);
+/* A state was loaded, other than by a rollback: if it is the one the last run left, go on in
+ * the save and by the rules it was played with. */
+void KdcRulesStateLoaded(void);
+/* Before each frame. True once if that run was watching a replay or the like, which is not the
+ * player's to go on with: the game must start from its title instead. */
+bool KdcRulesResumeRefused(void);
 /* How the netplay identity names the rules: both players must agree. */
 const char *KdcRulesNetplayIdentity(void);
 

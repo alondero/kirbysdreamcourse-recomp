@@ -1,5 +1,6 @@
 /* The modern HUD without a ROM: what it reads, where it stands at every window, and how it moves. */
 #include "course_view.h"
+#include "decomp_ability_names.h"
 #include "decomp_routines.h"
 #include "decomp_scene_memory.h"
 #include "modern_hud.h"
@@ -82,6 +83,23 @@ static void Reading(void)
     CHECK(s.player[0].stars == 12 && s.player[1].stars == 9 && s.player[0].hole_stars == 2);
     CHECK(s.player[1].energy == 5 && s.player[1].energy_max == 6 && s.player[1].hurt && !s.player[1].ability);
 
+    /* The UFO's seconds, only while it flies and has touched nothing. */
+    Hole(false);
+    Put(PLAYER_EFFECT, UFO); Put(ABILITY_COUNT, 600);
+    CHECK(Capture().player[0].seconds == -1);    /* still being announced */
+    Put(ABILITY_TIME, 615);
+    CHECK(Capture().player[0].seconds == 10);
+    Put(ABILITY_COUNT, 59);
+    CHECK(Capture().player[0].seconds == 0);
+    Put(ABILITY_COUNT, 0xffff);
+    CHECK(Capture().player[0].seconds == 0);
+    Put(ABILITY_COUNT, 300); Put(UFO_CONTACT, 1);
+    CHECK(Capture().player[0].seconds == -1);
+    Put(UFO_CONTACT, 0); Put(PLAYER_EFFECT, STONE);
+    CHECK(Capture().player[0].seconds == -1);
+
+    Hole(true);
+    Put(TURN_PLAYER, 2);
     Put(HOLE_WINNER, 2); /* what stands in the ability then is not a reaction */
     s = Capture();
     CHECK(s.player[1].won && !s.player[0].won && !s.player[1].hurt && !s.player[1].present);
