@@ -100,6 +100,8 @@ on Windows and Linux. To prepare the same pinned framework locally, run
 `python -m unittest discover -s tests -p 'test_*.py' -v`. CI sets
 `KDC_REQUIRE_NATIVE=1`, so a missing compiler or framework fails instead of
 skipping, and Linux also builds the whole host with `tools/setup.py --rom-free`.
+`python tools/setup.py --framework-only --android --name android` checks that the
+whole Android patch stack applies; it needs no ROM or NDK, and compiles nothing.
 `build-release.yml` has the ROM, so it also runs the tests that compare C
 replacements with original code; pull requests skip those.
 

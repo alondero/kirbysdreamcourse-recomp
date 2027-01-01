@@ -337,6 +337,8 @@ def main():
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--sdl-source")
     parser.add_argument("--android-ndk", help="Cross-compile the shared game library for Android arm64")
+    parser.add_argument("--android", action="store_true",
+                        help="With --framework-only, include the Android patches; needs no NDK")
     parser.add_argument("--version", default="dev")
     parser.add_argument("--name", help="Build directory prefix (default: guarded, or romfree with --rom-free)")
     parser.add_argument("--jobs", type=int, default=8)
@@ -352,12 +354,14 @@ def main():
     mode.add_argument("--rom-free", action="store_true",
                       help="Compile and link the whole host without a ROM; it opens the launcher but cannot play")
     args = parser.parse_args()
+    if args.android and not args.framework_only:
+        parser.error("--android requires --framework-only; use --android-ndk to build")
     args.name = args.name or ("romfree" if args.rom_free else "guarded")
     try:
         if not re.fullmatch(r"[A-Za-z0-9_-]+", args.name):
             raise ValueError("Unsupported build name")
         if args.framework_only:
-            framework = prepare_framework(args.name, android=bool(args.android_ndk),
+            framework = prepare_framework(args.name, android=args.android or bool(args.android_ndk),
                                           apu_boundary_sync=args.apu_boundary_sync)
             print(f"Prepared {framework}")
         else:

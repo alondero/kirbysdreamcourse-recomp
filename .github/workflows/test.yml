@@ -39,6 +39,9 @@ jobs:
       - name: Prepare the pinned test framework
         run: python tools/setup.py --framework-only
 
+      - name: Apply the whole Android patch stack
+        run: python tools/setup.py --framework-only --android --name android
+
       - name: Compile and link the whole host without a ROM
         if: runner.os == 'Linux'
         run: |
