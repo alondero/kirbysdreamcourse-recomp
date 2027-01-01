@@ -1,14 +1,50 @@
 diff --git a/runner/src/desktop/host_main.c b/runner/src/desktop/host_main.c
-index 08586d0e..c171c5b8 100644
+index 3f44ec38..f0381fc4 100644
 --- a/runner/src/desktop/host_main.c
 +++ b/runner/src/desktop/host_main.c
-@@ -2181,6 +2181,26 @@ static bool PadGesturePressed(PadGesture *g) {
+@@ -2025,6 +2025,10 @@ static void RunTitleScreen(bool *running) {
+   g_turbo = false;
+   g_overlay_modal = true;
+   SetAudioPaused(true);
++#ifdef __ANDROID__
++  if (g_game->set_gameplay_controls_visible)
++    g_game->set_gameplay_controls_visible(0);
++#endif
+   while (*running && g_game->screen_open()) {
+     SDL_Event event;
+     while (SDL_PollEvent(&event)) {
+@@ -2044,6 +2048,10 @@ static void RunTitleScreen(bool *running) {
+     SDL_Delay(4);
+     frames++;
+   }
++#ifdef __ANDROID__
++  if (*running && g_game->set_gameplay_controls_visible)
++    g_game->set_gameplay_controls_visible(1);
++#endif
+   g_overlay_modal = false;
+   ResetAudioTimeline();
+   SetAudioPaused(g_paused);
+@@ -2078,6 +2086,13 @@ static void PumpOverlayEvents(bool *running, void (*key_down)(int key, int mod,
+       *running = false;
+       break;
+     case SDL_KEYDOWN:
++#ifdef __ANDROID__
++      /* Back sends the Menu key while the touch controls show, as they do over a panel. */
++      if (SNESRECOMP_SDL_EVENT_KEY(event) == SDLK_MENU) {
++        key_down(SDLK_ESCAPE, 0, SNESRECOMP_SDL_EVENT_REPEAT(event));
++        break;
++      }
++#endif
+       /* The browser consumes SNES control bits too. Dispatch only controls;
+        * slot/reset hotkeys must not change the guest behind a modal panel. */
+       if (forward_controls) {
+@@ -2191,6 +2206,26 @@ static bool PadGesturePressed(PadGesture *g) {
    return pressed;
  }
  
 +#ifdef __ANDROID__
-+/* A controller can reach Settings even before it is assigned to player one. */
-+static bool AndroidLauncherShortcut(const SDL_Event *event) {
++/* A controller can reach the menu even before it is assigned to player one. */
++static bool AndroidMenuShortcut(const SDL_Event *event) {
 +  if (event->type == SDL_EVENT_KEY_DOWN)
 +    return event->key.key == SDLK_MENU && !event->key.repeat;
 +  if (event->type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) return false;
@@ -29,7 +65,7 @@ index 08586d0e..c171c5b8 100644
  /* Pad self-test (SNESRECOMP_OVERLAY_SELFTEST_PAD=<frame>, off by default).
   *
   * Attaches a VIRTUAL gamepad and drives the overlays with it, so the whole
-@@ -3841,7 +3861,12 @@ static void RunInGameLauncher(bool *running, const char **exit_reason) {
+@@ -3869,7 +3904,12 @@ static void RunInGameLauncher(bool *running, const char **exit_reason) {
        ? ReadWholeFile(g_mod_state_path, &mods_before_len) : NULL;
    g_overlay_modal = true;
    SetAudioPaused(true);
@@ -42,7 +78,7 @@ index 08586d0e..c171c5b8 100644
    /* This process keeps running after the launcher's window closes. */
    recomp_launcher_set_preserve_sdl(1);
    RecompLauncherCSettings ls;
-@@ -3857,11 +3882,13 @@ static void RunInGameLauncher(bool *running, const char **exit_reason) {
+@@ -3885,11 +3925,13 @@ static void RunInGameLauncher(bool *running, const char **exit_reason) {
                           rom[0] ? rom : "(unchanged)");
    if (act != RECOMP_LAUNCHER_RESULT_UNAVAILABLE)
      LauncherCommit(&ls, g_active_config_file);
@@ -56,7 +92,7 @@ index 08586d0e..c171c5b8 100644
    /* The launcher's ImGui backend shows the cursor every frame. */
    snesrecomp_sdl_show_cursor(g_cursor);
    if (g_renderer_funcs.Reconfigure) g_renderer_funcs.Reconfigure();
-@@ -3930,6 +3957,16 @@ static void RunInGameLauncher(bool *running, const char **exit_reason) {
+@@ -3958,6 +4000,16 @@ static void RunInGameLauncher(bool *running, const char **exit_reason) {
      }
    }
    free(mods_before);
@@ -73,7 +109,7 @@ index 08586d0e..c171c5b8 100644
    g_overlay_modal = false;
    ResetAudioTimeline();
    SetAudioPaused(g_paused);
-@@ -4241,6 +4278,15 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+@@ -4269,6 +4321,15 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
        }
  
        if (want_launcher) {
@@ -89,7 +125,7 @@ index 08586d0e..c171c5b8 100644
          host_report_breadcrumb("launcher: opening GUI");
          RecompLauncherCSettings ls;
          RecompLauncherCGameInfo gi;
-@@ -4593,8 +4639,12 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+@@ -4621,8 +4682,12 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
  #endif
  
    /* SDL3 dropped the x/y arguments from SDL_CreateWindow. */
@@ -104,7 +140,7 @@ index 08586d0e..c171c5b8 100644
    if(window == NULL) {
      host_report_breadcrumb("SDL_CreateWindow FAILED: %s", SDL_GetError());
      printf("Failed to create window: %s\n", SDL_GetError());
-@@ -4703,6 +4753,11 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+@@ -4731,6 +4796,11 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
    if (g_config.autosave && !g_netplay_session)
      HandleCommand(kKeys_Load + 0, true);
  
@@ -116,22 +152,21 @@ index 08586d0e..c171c5b8 100644
    /* --resume-state: the in-game launcher restarted this game to apply a
     * setting a live session cannot take, and saved the moment it left. The
     * file is one-shot -- a later plain launch must not resume it again. */
-@@ -4795,6 +4850,14 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
+@@ -4823,6 +4893,13 @@ int snesrecomp_desktop_main(const SnesDesktopHostGame *game, int argc, char **ar
  
      double event_profile_start = ProfileStart();
      while (SDL_PollEvent(&event)) {
 +#ifdef __ANDROID__
-+      /* Before the title: its menu would take the key, and has no way back for it.
-+       * A request opens the launcher itself; the command would open that menu. */
-+      if (game->in_game_launcher && AndroidLauncherShortcut(&event)) {
-+        snesrecomp_desktop_request(kSnesDesktopRequest_Launcher);
++      /* As the hotkey: the title's own menu, or the launcher where there is none. */
++      if (game->in_game_launcher && AndroidMenuShortcut(&event)) {
++        g_open_launcher_hotkey = 1;
 +        continue;
 +      }
 +#endif
        const bool taken = TitleEvent(&event);
        if (HandleDeviceEvent(&event) || (taken && event.type != SDL_QUIT))
          continue;
-@@ -5631,7 +5694,14 @@ static void OpenOneGamepad(int i) {
+@@ -5667,7 +5744,14 @@ static void OpenOneGamepad(int i) {
      OpenOneJoystick(i);
      return;
    }
@@ -147,7 +182,7 @@ index 08586d0e..c171c5b8 100644
    if (!controller) {
      fprintf(stderr, "Could not open gamepad %d: %s\n", i, SDL_GetError());
      return;
-@@ -5639,6 +5709,9 @@ static void OpenOneGamepad(int i) {
+@@ -5675,6 +5759,9 @@ static void OpenOneGamepad(int i) {
  
    uint32 joystick_id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller));
    if (GetGamepadInfo(joystick_id) || SelftestPadExcludes(joystick_id)) {
@@ -158,7 +193,7 @@ index 08586d0e..c171c5b8 100644
      return;
    }
 diff --git a/runner/src/desktop/host_main.h b/runner/src/desktop/host_main.h
-index 205ce6a9..cf98e175 100644
+index 97108c8e..5dfb6203 100644
 --- a/runner/src/desktop/host_main.h
 +++ b/runner/src/desktop/host_main.h
 @@ -191,6 +191,10 @@ typedef struct SnesDesktopHostGame {
@@ -166,7 +201,7 @@ index 205ce6a9..cf98e175 100644
     * exactly where they left off. Zero keeps today's behaviour exactly. */
    int in_game_launcher;
 +#ifdef __ANDROID__
-+  /* Hide the Android touch controls while the shared launcher owns the surface. */
++  /* Hide the Android touch controls while the shared launcher or a screen of the title shows. */
 +  void (*set_gameplay_controls_visible)(int visible);
 +#endif
  

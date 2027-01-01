@@ -12,6 +12,7 @@ typedef struct {
     Rect rect;
     KdcUiBox box;
     KdcUiPaint *paint;
+    float unit;
     size_t at, size;
 } Widget;
 typedef struct {
@@ -19,7 +20,6 @@ typedef struct {
     int count;
     _Alignas(16) unsigned char arena[ARENA];
     size_t used;
-    float unit;
 } List;
 
 static List lists[2], *now = &lists[0], *before = &lists[1];
@@ -68,7 +68,6 @@ void KdcUiBegin(KdcUi *ui, int window_width, int window_height, KdcUiBox safe, K
     ui->milliseconds = milliseconds;
     now->count = 0;
     now->used = 0;
-    now->unit = ui->unit;
     if (width != ui->width || height != ui->height) {
         const size_t need = (size_t)ui->width * (size_t)ui->height;
         if (need > room) {
@@ -90,7 +89,6 @@ void KdcUiBegin(KdcUi *ui, int window_width, int window_height, KdcUiBox safe, K
 
 void KdcUiAdd(const KdcUi *ui, KdcUiBox box, KdcUiPaint *paint, const void *context, size_t size)
 {
-    (void)ui;
     if (now->count >= WIDGETS_MAX || size > KDC_UI_CONTEXT_MAX || now->used + size > ARENA || !width) return;
     Widget *w = &now->widgets[now->count];
     /* Bytes that a comparison sees must not be left over from another frame. */
@@ -100,6 +98,7 @@ void KdcUiAdd(const KdcUi *ui, KdcUiBox box, KdcUiPaint *paint, const void *cont
                          (int)ceilf(box.y + box.h)}, (Rect){0, 0, width, height});
     if (Empty(w->rect)) return;
     w->paint = paint;
+    w->unit = ui->unit;
     w->at = now->used;
     w->size = size;
     if (size) memcpy(now->arena + now->used, context, size);
@@ -109,7 +108,7 @@ void KdcUiAdd(const KdcUi *ui, KdcUiBox box, KdcUiPaint *paint, const void *cont
 
 static bool Same(const Widget *a, const Widget *b)
 {
-    return a->paint == b->paint && a->size == b->size && !memcmp(&a->box, &b->box, sizeof(a->box)) &&
+    return a->paint == b->paint && a->unit == b->unit && a->size == b->size && !memcmp(&a->box, &b->box, sizeof(a->box)) &&
            !memcmp(now->arena + a->at, before->arena + b->at, a->size);
 }
 
@@ -151,10 +150,8 @@ bool KdcUiEnd(KdcUiPicture *out)
     int parts = 0;
     /* The lists are in painting order. What is equal at either end did not change. */
     int head = 0, a = now->count, b = before->count;
-    if (now->unit == before->unit) {
-        while (head < a && head < b && Same(&now->widgets[head], &before->widgets[head])) ++head;
-        while (a > head && b > head && Same(&now->widgets[a - 1], &before->widgets[b - 1])) --a, --b;
-    }
+    while (head < a && head < b && Same(&now->widgets[head], &before->widgets[head])) ++head;
+    while (a > head && b > head && Same(&now->widgets[a - 1], &before->widgets[b - 1])) --a, --b;
     if (a - head == b - head) {
         for (int i = head; i < a; ++i)
             if (!Same(&now->widgets[i], &before->widgets[i])) {
@@ -176,7 +173,7 @@ bool KdcUiEnd(KdcUiPicture *out)
             KdcCanvas canvas = {.pixels = pixels, .stride = width, .width = width, .height = height,
                                 .aspect = 1, .clip_y0 = cut.y0, .clip_y1 = cut.y1,
                                 .clip_x0 = (float)cut.x0, .clip_x1 = (float)cut.x1, .layer = true};
-            w->paint(&canvas, w->box, now->unit, now->arena + w->at);
+            w->paint(&canvas, w->box, w->unit, now->arena + w->at);
         }
         const int part[4] = {r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0};
         memcpy(out->changed[i], part, sizeof(part));

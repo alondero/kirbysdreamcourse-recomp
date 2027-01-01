@@ -28,7 +28,8 @@ typedef struct {
 typedef void KdcUiPaint(KdcCanvas *c, KdcUiBox box, float unit, const void *context);
 
 /* Adds a widget over the earlier ones. It is painted again when its place or any byte of its
- * context differs, so clear a context's padding: start it with memset. */
+ * context differs, so clear a context's padding: start it with memset. `ui->unit` is what it
+ * paints with, so a screen can draw itself larger through a copy of `ui`. */
 void KdcUiAdd(const KdcUi *ui, KdcUiBox box, KdcUiPaint *paint, const void *context, size_t size);
 
 /* ---- Common widgets ---- */

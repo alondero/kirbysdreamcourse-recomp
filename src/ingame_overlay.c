@@ -95,6 +95,9 @@ static What asked;                 /* an action that wants a second press */
 static bool asking, dirty;
 static uint32_t asked_at;
 static int dragging = -1;          /* a slider under the pointer */
+static bool touching, swiped;      /* a finger on the rows, and whether it has scrolled them */
+static float touch_y, row_step;    /* where it came down, and the height of a row */
+static int touch_first;            /* the topmost row then */
 /* Where the last picture had things, for the pointer. */
 static KdcUiBox tab_boxes[TABS], row_boxes[ROWS_MAX], value_boxes[ROWS_MAX];
 static int row_box_first, row_box_count, visible_rows = 8;
@@ -256,10 +259,22 @@ static void Choose(int index)
     if (first[tab] > rows - visible_rows) first[tab] = rows > visible_rows ? rows - visible_rows : 0;
 }
 
+/* The chosen row stays in view. */
+static void Scroll(int to)
+{
+    const int most = Rows(tab) - visible_rows;
+    to = to > most ? most : to;
+    to = to < 0 ? 0 : to;
+    if (to != first[tab]) asking = false;
+    first[tab] = to;
+    if (row[tab] < to) row[tab] = to;
+    if (row[tab] > to + visible_rows - 1) row[tab] = to + visible_rows - 1;
+}
+
 static void Tab(int to)
 {
     tab = (to + TABS) % TABS;
-    asking = false;
+    asking = touching = false;
     dragging = -1;
     row_box_count = 0;
     Choose(row[tab]);
@@ -279,7 +294,7 @@ static void Slide(int index, float x)
 
 static void Open(void)
 {
-    dirty = asking = false;
+    dirty = asking = touching = false;
     dragging = -1;
     row_box_count = 0;
     tab = 0;
@@ -291,6 +306,52 @@ static void Close(void)
 {
     if (dirty && game.save) game.save();
     dirty = false;
+}
+
+static void Click(int i, const KdcUiInput *in)
+{
+    const int index = row_box_first + i;
+    const Row *r = At(tab, index);
+    if (!r) return;
+    const KdcSettingRow v = Read(r);
+    if (r->kind == ROW_ACTION) Activate(r, in->milliseconds);
+    else if (v.number) {
+        dragging = index;
+        Slide(index, in->x);
+    } else Step(r, KdcUiInside(value_boxes[i], in->x, in->y) &&
+                   in->x < value_boxes[i].x + value_boxes[i].w * 0.5f ? -1 : 1);
+}
+
+/* A finger scrolls the rows by moving, so it chooses only when it leaves. Sliders follow it at once. */
+static void Touch(const KdcUiInput *in)
+{
+    int at = -1;
+    for (int i = 0; i < row_box_count; ++i) if (KdcUiInside(row_boxes[i], in->x, in->y)) at = i;
+    if (in->click) {
+        touching = at >= 0;
+        swiped = false;
+        touch_y = in->y;
+        touch_first = first[tab];
+        if (at < 0) return;
+        Choose(row_box_first + at);
+        const Row *r = At(tab, row_box_first + at);
+        if (r && r->kind != ROW_ACTION && Read(r).number && KdcUiInside(value_boxes[at], in->x, in->y)) {
+            touching = false;
+            Click(at, in);
+        }
+        return;
+    }
+    if (!touching) return;
+    if (in->down) {
+        const int rows = row_step > 0 ? (int)lroundf((touch_y - in->y) / row_step) : 0;
+        if (rows) swiped = true;
+        if (swiped) Scroll(touch_first + rows);
+        return;
+    }
+    touching = false;
+    if (swiped || at < 0 || row_box_first + at != row[tab]) return;
+    const Row *r = At(tab, row[tab]);
+    if (r && (r->kind == ROW_ACTION || !Read(r).number)) Click(at, in);
 }
 
 static void Tick(const KdcUiInput *in)
@@ -316,14 +377,13 @@ static void Tick(const KdcUiInput *in)
         if (!KdcScreenCurrent()) return;
     }
     if (in->wheel != 0 && rows > visible_rows) {
-        int to = first[tab] - (in->wheel > 0 ? 1 : -1);
-        to = to < 0 ? 0 : to > rows - visible_rows ? rows - visible_rows : to;
-        first[tab] = to;
-        if (row[tab] < to) row[tab] = to;
-        if (row[tab] > to + visible_rows - 1) row[tab] = to + visible_rows - 1;
+        Scroll(first[tab] - (in->wheel > 0 ? 1 : -1));
         return;
     }
-    if (!in->pointer) return;
+    if (!in->pointer) {
+        touching = false;
+        return;
+    }
     if (!in->down) dragging = -1;
     if (dragging >= 0) {
         Slide(dragging, in->x);
@@ -335,20 +395,15 @@ static void Tick(const KdcUiInput *in)
                 Tab(i);
                 return;
             }
+    if (in->touch) {
+        Touch(in);
+        return;
+    }
     for (int i = 0; i < row_box_count; ++i) {
         if (!KdcUiInside(row_boxes[i], in->x, in->y)) continue;
         const int index = row_box_first + i;
         if ((in->moved || in->click) && index != row[tab]) Choose(index);
-        if (!in->click) break;
-        r = At(tab, index);
-        if (!r) break;
-        const KdcSettingRow v = Read(r);
-        if (r->kind == ROW_ACTION) Activate(r, in->milliseconds);
-        else if (v.number) {
-            dragging = index;
-            Slide(index, in->x);
-        } else Step(r, KdcUiInside(value_boxes[i], in->x, in->y) &&
-                       in->x < value_boxes[i].x + value_boxes[i].w * 0.5f ? -1 : 1);
+        if (in->click) Click(i, in);
         break;
     }
 }
@@ -437,8 +492,12 @@ static void PaintHelp(KdcCanvas *c, KdcUiBox b, float u, const void *context)
     }
 }
 
-static void Draw(const KdcUi *ui)
+static void Draw(const KdcUi *window)
 {
+    /* On a telephone held upright the menu takes the whole width: rows for fingers. */
+    KdcUi larger = *window;
+    larger.unit = fmaxf(window->unit, fminf(window->safe.w / 492, window->safe.h / 720));
+    const KdcUi *ui = &larger;
     const float u = ui->unit, margin = 20 * u;
     const float w = fminf(452 * u, ui->safe.w - 2 * margin), h = ui->safe.h - 2 * margin;
     const KdcUiBox p = {ui->safe.x + margin, ui->safe.y + margin, w, h};
@@ -464,6 +523,7 @@ static void Draw(const KdcUi *ui)
     }
     y += 46 * u;
     const float footer = 118 * u, step = 40 * u;
+    row_step = step;
     const int rows = Rows(tab);
     visible_rows = (int)((p.y + p.h - footer - y) / step);
     if (visible_rows < 1) visible_rows = 1;

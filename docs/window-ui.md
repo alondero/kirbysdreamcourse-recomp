@@ -12,6 +12,11 @@ closes: widescreen, and what only OpenGL can draw while the game runs on SDL. Fo
 game restarts where it was (`patches/snesrecomp-restart-request.patch`). Pad, keyboard, mouse and touch work; the hints below show the buttons of the
 device used last.
 
+On Android, Back, the touch Menu button, Guide and Select with the left stick on any pad
+open it; the [shared launcher](android.md) is one of its rows. The touch controls are hidden
+while a screen is open, and Back goes back like `Esc`. A finger scrolls the rows by swiping,
+and a row acts when the finger leaves it. Held upright, the menu takes the whole width.
+
 | Tab | What is there |
 | --- | --- |
 | Quick actions | Resume, quick retry, [photo mode](photo-and-flyover.md), replays, [career](career-stats.md), [daily challenge](daily-challenge.md), [community courses](community-courses.md), save states and rewind, the full launcher, title, quit |
@@ -45,5 +50,6 @@ and keys. They are plain shapes with letters, and no maker's artwork.
 ## Tests
 
 `tests/test_ingame_overlay.py` goes through every row with every device and compares
-work RAM and save with a run without the menu. `KDC_SCREEN_SCRIPT=<file>` operates
+work RAM and save with a run without the menu. It also closes the menu and photo mode
+with the key that Android's Back sends. `KDC_SCREEN_SCRIPT=<file>` operates
 screens without anybody at the controls; `src/window_host.c` describes its lines.
