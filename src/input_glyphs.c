@@ -17,7 +17,8 @@ void KdcGlyphBindings(KdcPadButton (*pad)(int), const char *(*key)(int))
 
 KdcPadButton KdcGlyphConfirm(KdcPadFamily family)
 {
-    return family == KDC_PAD_SWITCH ? KDC_BUTTON_EAST : KDC_BUTTON_SOUTH;
+    (void)family;
+    return KDC_BUTTON_EAST;
 }
 
 /* B Y Select Start Up Down Left Right A X L R, as SNES_PAD_* counts them. */
@@ -35,7 +36,7 @@ KdcPadButton KdcGlyphButton(KdcPadFamily family, KdcGlyph glyph)
     }
     switch (glyph) {
     case KDC_GLYPH_CONFIRM: return KdcGlyphConfirm(family);
-    case KDC_GLYPH_BACK: return family == KDC_PAD_SWITCH ? KDC_BUTTON_SOUTH : KDC_BUTTON_EAST;
+    case KDC_GLYPH_BACK: return KDC_BUTTON_SOUTH;
     case KDC_GLYPH_EXTRA: return KDC_BUTTON_NORTH;
     case KDC_GLYPH_OTHER: return KDC_BUTTON_WEST;
     case KDC_GLYPH_TABS: return KDC_BUTTON_L1;

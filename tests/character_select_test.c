@@ -91,6 +91,24 @@ static void Start(int one, int two)
     CHECK(KdcSettingsSave(&s));
 }
 
+static void Buttons(void)
+{
+    /* Like the game's own screens: the right-hand button confirms and the lower one goes back. */
+    static const struct { KdcPadFamily family; const char *confirm, *back; } pads[] = {
+        {KDC_PAD_XBOX, "B", "A"}, {KDC_PAD_PLAYSTATION, "Circle", "Cross"},
+        {KDC_PAD_SWITCH, "A", "B"}, {KDC_PAD_DECK, "B", "A"},
+    };
+    for (size_t i = 0; i < sizeof(pads) / sizeof(pads[0]); ++i) {
+        const KdcPadFamily family = pads[i].family;
+        CHECK(KdcGlyphConfirm(family) == KDC_BUTTON_EAST);
+        CHECK(KdcGlyphButton(family, KDC_GLYPH_CONFIRM) == KDC_BUTTON_EAST);
+        CHECK(KdcGlyphButton(family, KDC_GLYPH_BACK) == KDC_BUTTON_SOUTH);
+        KdcGlyphUse(family);
+        CHECK(!strcmp(KdcGlyphText(KDC_GLYPH_CONFIRM), pads[i].confirm));
+        CHECK(!strcmp(KdcGlyphText(KDC_GLYPH_BACK), pads[i].back));
+    }
+}
+
 static void Words(void)
 {
     /* What the bars say is what the ball does. */
@@ -263,6 +281,7 @@ static void Pointer(void)
 
 int main(void)
 {
+    Buttons();
     Words();
     Colors();
     static const int windows[][2] = {{1280, 720}, {960, 720}, {1280, 800}, {3440, 1440}, {1080, 2400}, {640, 480}};
