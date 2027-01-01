@@ -73,7 +73,9 @@ its read-only system. Settings, bindings and saves remain beside the executable;
 preserve them during updates. The owner adds non-Steam shortcuts personally:
 choose `start.sh` as the target and its directory as Start In.
 
-The pinned framework defaults to LLE frame composition, LLE audio time
-advancement and byte CRC on Linux, versus Windows' HLE/native/slice8 paths.
-These implementation choices are retained. Platform comparison evidence and
+The pinned framework defaults to LLE frame composition and LLE audio time
+advancement on Linux, versus Windows' HLE/native paths. These implementation
+choices are retained. The framework's byte CRC default is replaced with the
+slice8 one Windows has: the values are equal, and rewind checksums a save state
+of 374 KB every six frames ([hd-performance.md](hd-performance.md)). Platform comparison evidence and
 remaining gaps are recorded in [compatibility](compatibility.md).

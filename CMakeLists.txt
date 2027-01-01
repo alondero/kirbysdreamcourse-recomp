@@ -27,6 +27,9 @@ if(NOT GIT_RESULT EQUAL 0 OR NOT FRAMEWORK_REV STREQUAL "147b55e252dcb3e7680a99c
     message(FATAL_ERROR "SNESRecomp revision does not match the tested pin")
 endif()
 set(SNESRECOMP_ENABLE_MODS ON CACHE BOOL "Framework desktop host requires mod support" FORCE)
+# Rewind checksums a whole save state every few frames. The framework picks the fast
+# implementation only for Windows x64; the values are the same, so use it everywhere.
+set(SNESRECOMP_CRC32_IMPL SLICE8 CACHE STRING "IEEE CRC implementation (BYTE or SLICE8)")
 include(${SNESRECOMP_ROOT}/runner/runner.cmake)
 file(STRINGS "${SNESRECOMP_ROOT}/runner/src/snes/ws_shadow.h" KDC_TILE_PROVIDER_API
      REGEX "WsShadowResolveTile8x8" LIMIT_COUNT 1)
