@@ -1157,7 +1157,7 @@ unsigned KdcPropsTake(KdcOrbitSprite *sprites, unsigned count, const KdcPropsVie
         KdcOrbitSprite *s = &sprites[i];
         const unsigned tile = s->attributes & 0x1ff;
         bool take = false;
-        if (back.here) {
+        if (back.here && balls[back.seat][1].valid) {
             const unsigned slot = (unsigned)(s->motion_id & 0xffffffffu) - 0x10000u, page = BALL_TILE + back.seat * 0x20;
             const unsigned type = !s->world && s->motion_id && slot < 2 * TASKS ? KdcReadWord(view->ram, TASK_TYPE + slot) : 0;
             /* All pictures of him, which the ball's own task draws at last. */
