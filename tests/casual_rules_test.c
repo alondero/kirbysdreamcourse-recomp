@@ -139,7 +139,9 @@ static void Falls(void)
 
 static void Saves(void)
 {
+    CHECK(!KdcRulesProgressOpen());          /* none chosen yet */
     Title(false);
+    CHECK(KdcRulesProgressOpen());
     memset(sram, 0x11, SRAM);
     Title(true);                             /* starts from a copy of the ordinary progress */
     CHECK(!strcmp(root, "saves/casual") && sram[0] == 0x11 && SavedByte("saves/save.srm") == 0x11);
@@ -165,6 +167,7 @@ static void Saves(void)
     write_fails = false;
     RtlSetSaveRoot("saves/practice");
     Title(true);
+    CHECK(!KdcRulesProgressOpen());
     CHECK(!strcmp(root, "saves/practice") && !(KdcRules() & KDC_RULE_CASUAL));
     RtlSetSaveRoot("saves");
     netplay = true;
@@ -282,6 +285,13 @@ static void Sharing(void)
     CHECK(!strcmp(root, "saves/casual"));
     KdcRulesPlayback(false, 0);
     CHECK(KdcRules() == KDC_RULE_CASUAL);
+    /* What a restart passes on: the rules, or that the save in use is not the player's. */
+    KdcRulesLeaveForRestart();
+    CHECK(!strcmp(getenv("KDC_RESTART_RULES"), "1"));
+    RtlSetSaveRoot("saves/replay");
+    KdcRulesLeaveForRestart();
+    CHECK(!strcmp(getenv("KDC_RESTART_RULES"), "other"));
+    RtlSetSaveRoot("saves/casual");
     /* Netplay compares the identity: different rules, different text. */
     char original[64];
     settings.hold_ability = false;
@@ -290,10 +300,54 @@ static void Sharing(void)
     CHECK(strcmp(original, KdcRulesNetplayIdentity()));
 }
 
-int main(void)
+static void Fill(const char *path, int value)
+{
+    static uint8_t image[SRAM];
+    memset(image, value, SRAM);
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(image, 1, SRAM, f) == SRAM && !fclose(f));
+}
+
+/* What the run before left is in the environment: see test_casual_rules.py. */
+static void Resumed(const char *how)
+{
+    RtlSetSaveRoot("saves/casual");
+    RtlEnsureSaveDir();
+    RtlSetSaveRoot("saves");
+    Fill("saves/save.srm", 0x11);
+    Fill("saves/casual/save.srm", 0x22);
+    settings.casual = true;
+    RtlReadSram();
+    memset(sram, 0x55, SRAM);                /* the state's battery memory */
+    KdcRulesStateLoaded();
+    const bool own = !strcmp(how, "casual"), other = !strcmp(how, "replay");
+    CHECK(sram[0] == (other ? 0x11 : 0x55));
+    CHECK(!strcmp(root, own ? "saves/casual" : "saves"));
+    CHECK(!!(KdcRules() & KDC_RULE_CASUAL) == own);
+    CHECK(KdcRulesResumeRefused() == other && !KdcRulesResumeRefused());
+    if (own) {
+        CHECK(RtlWriteSram() && SavedByte("saves/save.srm") == 0x11);
+        Title(true);                         /* what the title used to replace */
+        CHECK(sram[0] == 0x55 && !strcmp(root, "saves/casual"));
+        memset(sram, 0x66, SRAM);
+        KdcRulesStateLoaded();               /* a later state is an ordinary one */
+        CHECK(sram[0] == 0x66 && !strcmp(root, "saves/casual"));
+        Title(false);
+        CHECK(sram[0] == 0x11 && SavedByte("saves/casual/save.srm") == 0x66);
+    } else if (other) {
+        Title(true);
+        CHECK(sram[0] == 0x22 && SavedByte("saves/save.srm") == 0x11);
+    }
+}
+
+int main(int argc, char **argv)
 {
     cpu.ram = ram;
     KdcRulesInitialize();
+    if (argc == 2) {
+        Resumed(argv[1]);
+        return 0;
+    }
     Saves();                                 /* first: the others leave a casual save */
     Characters();
     Energy();

@@ -18,6 +18,7 @@ enum { KDC_HUD_FOES = 16, KDC_HUD_MAP_CELLS = 0x800 };
 typedef struct {
     int energy, energy_max, lives, stars, hole_stars;
     unsigned ability;                  /* of decomp_shot_state.h; 0 is none */
+    int seconds;                       /* left of the UFO's flight, as the original counts; -1: none */
     bool ability_spent, turn, rolling, hurt, won;
     bool present;                      /* its ball lies on the course */
     float x, y;                        /* cells */

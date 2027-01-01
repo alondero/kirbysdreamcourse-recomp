@@ -61,6 +61,7 @@
 #include "replay.h"
 #include "stage_scene.h"
 #include "snes/snes.h"
+#include "casual_rules.h"
 #include "replay_draw.h"
 #include "photo_mode.h"
 #include "share_host.h"
@@ -319,6 +320,7 @@ static int NetplayReady(char *reason, size_t size)
 
 static void Shutdown(void)
 {
+    KdcRulesLeaveForRestart();
     if (KdcPracticeCurrentView()->screen >= KDC_EDITOR_BOARD && !KdcEditorCourseSave())
         fputs("Editor: the open course could not be saved\n", stderr);
     KdcReplayShutdown();
