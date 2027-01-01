@@ -434,8 +434,13 @@ bool KdcWindowEvent(const void *sdl_event)
     const bool open = KdcScreenCurrent() != NULL;
     switch (event->type) {
     case SDL_EVENT_KEY_DOWN: {
-        /* Android's Back is no keyboard: the hints keep the buttons of the pad in hand. */
-        if (event->key.scancode != SDL_SCANCODE_MENU) KdcGlyphUse(KDC_PAD_KEYBOARD);
+        /* Android's Back is no keyboard: the hints keep the buttons of the pad in hand.
+         * GameActivity.java sends Menu during play and Escape while the touch controls are hidden. */
+        bool back = event->key.scancode == SDL_SCANCODE_MENU;
+#ifdef __ANDROID__
+        back = back || event->key.scancode == SDL_SCANCODE_ESCAPE;
+#endif
+        if (!back) KdcGlyphUse(KDC_PAD_KEYBOARD);
         if (open) {
             pointer_last = false;
             if (!event->key.repeat) latched |= KeyAction(event->key.scancode, event->key.mod);

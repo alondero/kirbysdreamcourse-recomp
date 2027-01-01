@@ -6,9 +6,9 @@ The shared launcher follows the device orientation before the game starts. Use *
 
 Gameplay follows Android's rotation lock and auto-rotate setting. In portrait, the game picture sits in the upper part of the screen and the touch controls fill the space below it; in landscape, the picture fills the screen behind the controls. The layout respects system bars and display cutouts in both orientations.
 
-During play, tap **Menu** below the game picture in portrait (or in the upper-right corner in landscape) or use Android **Back** to open the shared launcher over the game. A controller can open it with **Guide/Home** when Android passes that button to the app, or with **Select+L3** (Back plus a left-stick click by default) if the pad is not assigned to player one. On player one's pad, **Select+L3** opens the [in-game menu](window-ui.md#the-in-game-menu) instead, which has the shared launcher under **Quick actions**. In the in-game menu and the screens it leads to, such as photo mode, **Back** and **Menu** go back, as `Esc` does on PC.
+During play, tap **Menu** below the game picture in portrait (or in the upper-right corner in landscape) or use Android **Back** to open the [in-game menu](window-ui.md#the-in-game-menu). Any controller can open it with **Select+L3** (Back plus a left-stick click by default) or with **Guide/Home** when Android passes that button to the app. The touch controls are hidden while it is open. Swipe to scroll its rows. **Resume** or Android **Back** returns to the game, and **Quit game** to the ROM screen. **Back** also leaves the screens that the menu opens, such as photo mode, save states and rewind.
 
-In the shared launcher, swipe vertically to scroll the menu. **Resume** or Android **Back** applies changes and resumes play. **Quit Game** returns to the ROM screen. Renderer and audio sample rate are available in the startup launcher, as on PC.
+**Full launcher and netplay** in that menu opens the shared launcher over the game. Swipe vertically to scroll it; **Resume** or Android **Back** applies changes and resumes play. During an online match the in-game menu does not open. Renderer and audio sample rate are available in the startup launcher, as on PC.
 
 Slide your left thumb around the D-pad for eight-way movement. The right-hand diamond has X above, B below, Y on the left and A on the right. You can hold a direction and a face button together. L and R sit above the two clusters, with Select and Start at the bottom center. The on-screen SNES controls hide when Android detects a gamepad or joystick and return when the last one disconnects. The **Menu** button stays available during play.
 
@@ -40,6 +40,8 @@ Keep a private backup of the keystore, alias and password together in encrypted 
 For GitHub Actions, configure `ANDROID_KEYSTORE_BASE64` with the base64-encoded keystore and set the same three password/alias secrets in the Kirby repository. The Linux release job materializes the keystore in the runner's temporary directory for the signing step. A dry run uses the Android debug identity. A publishing run requires the release key and uploads the signed APK alongside the two desktop ZIPs. The release verification step compares all three downloads with the build outputs.
 
 ## Device evidence
+
+The runs below are from before Back, **Menu**, **Guide/Home** and **Select+L3** opened the in-game menu. That menu, its touch scrolling and hiding the touch controls behind it still need testing on a device.
 
 The shared launcher was tested on an Android 15 emulator using the arm64 debug APK. The startup launcher, touch Menu, Android Back, swipe scrolling, Select+L3, Guide/Home, Resume and Quit Game were exercised. Controller shortcuts used an Android virtual gamepad. A startup sample-rate edit and an in-game volume edit persisted. With **Skip launcher on boot** enabled, **Play** went directly to the game and **Settings** on the ROM screen still opened the launcher.
 

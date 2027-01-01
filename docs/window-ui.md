@@ -12,9 +12,10 @@ closes: widescreen, and what only OpenGL can draw while the game runs on SDL. Fo
 game restarts where it was (`patches/snesrecomp-restart-request.patch`). Pad, keyboard, mouse and touch work; the hints below show the buttons of the
 device used last.
 
-On Android only Select with the left stick on player one's pad opens this menu; Back, the
-touch Menu button and Guide open the [shared launcher](android.md). While a screen is
-open, Back and the Menu button arrive as SDL's Menu key, which goes back like `Esc`.
+On Android, Back, the touch Menu button, Guide and Select with the left stick on any pad
+open it; the [shared launcher](android.md) is one of its rows. The touch controls are hidden
+while a screen is open, and Back goes back like `Esc`. A finger scrolls the rows by swiping,
+and a row acts when the finger leaves it. Held upright, the menu takes the whole width.
 
 | Tab | What is there |
 | --- | --- |

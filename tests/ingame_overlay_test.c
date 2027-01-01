@@ -95,6 +95,7 @@ static void Press(uint32_t button)
     if (KdcScreenCurrent()) Draw();
 }
 
+static bool finger;
 static void Point(float x, float y, bool click, bool down)
 {
     KdcUiInput in;
@@ -104,6 +105,7 @@ static void Point(float x, float y, bool click, bool down)
     in.x = x;
     in.y = y;
     in.click = click;
+    in.touch = finger;
     in.down = down;
     KdcScreensTick(&in);
     if (KdcScreenCurrent()) Draw();
@@ -293,6 +295,53 @@ int main(void)
     Point(0, 0, false, false);
     volume = 0;
     Press(KDC_UI_BACK);
+
+    /* A finger: rows act when it leaves, and it scrolls to those that do not fit. */
+    finger = true;
+    room = 480;                                /* five rows */
+    const float fifth = y + 4 * 40;
+    Open();
+    Point(100, y, true, true);
+    CHECK(KdcScreenCurrent());                 /* on Resume, but not yet */
+    Point(100, y + 4, false, true);
+    Point(100, y + 4, false, false);
+    CHECK(!KdcScreenCurrent());
+    const int quits = quitted;
+    Open();
+    Point(100, fifth, true, true);
+    CHECK(View().row == 4);
+    Point(100, fifth - 400, false, true);      /* up, past the end */
+    Point(100, y, false, true);                /* and back where it began, less four rows */
+    Point(100, fifth - 400, false, true);
+    Point(100, y, false, false);               /* leaving after a swipe does nothing */
+    CHECK(KdcScreenCurrent() && quitted == quits);
+    for (int i = 0; i < 2; ++i) {              /* Quit is last in view now, and wants to be sure */
+        CHECK(quitted == quits && KdcScreenCurrent());
+        Point(100, fifth, true, true);
+        CHECK(!strcmp(View().label, "Quit game"));
+        Point(100, fifth, false, false);
+    }
+    CHECK(quitted == quits + 1 && !KdcScreenCurrent());
+    room = 0;
+    Go(2, "Master volume");
+    Point(start + bar * 0.5f, y, true, true);
+    CHECK(volume == 50);
+    Point(start + bar, y + 200, false, true);
+    CHECK(volume == 100);
+    Point(start + bar, y + 200, false, false);
+    volume = 0;
+    Press(KDC_UI_BACK);
+
+    /* Held upright, a telephone gives the menu its whole width. */
+    width = 1080;
+    height = 2340;
+    Open();
+    KdcUiBox first_box[1];
+    CHECK(KdcUiBoxes(first_box, 1) > 1 && first_box[0].w > 0.9f * (float)picture.width);
+    Press(KDC_UI_BACK);
+    width = 1280;
+    height = 720;
+    finger = false;
 
     /* A frame in which nothing changes paints nothing. */
     Open();
