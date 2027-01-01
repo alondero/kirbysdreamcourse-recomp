@@ -25,6 +25,8 @@ typedef struct {
     const char *cpu;                     /* the computer's level, or NULL */
     bool (*second_pad)(void);            /* can player 2 choose with their own hands? */
     void (*chosen)(void);                /* the settings hold the choice now */
+    const uint8_t *rom;                  /* the verified cartridge, for the face, or NULL */
+    size_t rom_size;
 } KdcCast;
 void KdcCharacterSelectOpen(const KdcCast *cast);
 /* Each picture: the screen before a network match opens and closes with the wait for a choice. */

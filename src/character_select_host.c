@@ -10,9 +10,13 @@
 #include "window_host.h"
 #include "window_screens.h"
 #include "kdc_config.h"
+#include "common_rtl.h"
+#include "snes/snes.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+
+extern Snes *g_snes;
 
 /* The title was shown since the last choice, so a mode is chosen anew. */
 static bool due;
@@ -37,6 +41,8 @@ static void Observe(CpuState *cpu, uint32_t pc)
         .cpu = levels[level & 3],
         .second_pad = SecondPad,
         .chosen = KdcRulesTakeCharacters,
+        .rom = g_snes->cart->rom,
+        .rom_size = g_snes->cart->romImageSize,
     };
     KdcCharacterSelectOpen(&cast);
 }
@@ -54,7 +60,7 @@ void KdcCharacterSelectOnline(void)
     static bool shown;
     const bool waits = KdcNetplayAwaitsCharacter();
     if (waits && !KdcScreenCurrent()) {
-        const KdcCast cast = {.mode = KDC_CAST_ONLINE, .chosen = ChosenOnline};
+        const KdcCast cast = {.mode = KDC_CAST_ONLINE, .chosen = ChosenOnline, .rom = g_snes->cart->rom, .rom_size = g_snes->cart->romImageSize};
         KdcCharacterSelectOpen(&cast);
         shown = true;
     } else if (!waits && shown) {              /* the match ended before a choice */

@@ -16,6 +16,7 @@ class CharacterSelectTest(RealGame):
     def test_the_screen(self):
         with tempfile.TemporaryDirectory() as directory:
             executable = self.build(directory, 'character_select_test', 'src/character_select.c', 'src/ball_art.c',
+                                    'src/ball_figure.c', 'src/ball_forms.c', 'src/course_3d_props.c', 'src/course_geometry.c', 'src/host_parallel.c',
                                     'src/window_ui.c', 'src/window_screens.c', 'src/input_glyphs.c',
                                     'src/editor_canvas.c', 'src/kdc_config.c', 'src/player_cosmetics.c',
                                     'src/character_archetypes.c', jobs=3)
