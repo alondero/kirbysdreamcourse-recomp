@@ -74,7 +74,7 @@ static KdcUi Ui(uint32_t now)
 }
 
 /* Pixels that are painted, and that none is outside of the picture of the game. */
-static unsigned Painted(void)
+static unsigned PaintedWithin(int x0, int x1)
 {
     KdcUiPicture p;
     unsigned count = 0;
@@ -82,11 +82,13 @@ static unsigned Painted(void)
     for (int y = 0; y < p.height; ++y)
         for (int x = 0; x < p.width; ++x) {
             const bool painted = p.pixels[y * p.width + x] != 0;
-            CHECK(!painted || (x >= 160 && x < 1120));
+            CHECK(!painted || (x >= x0 && x < x1));
             count += painted;
         }
     return count;
 }
+
+static unsigned Painted(void) { return PaintedWithin(160, 1120); }
 
 static void Cards(void)
 {
@@ -200,6 +202,16 @@ static void Title(void)
     CHECK(!strcmp(next.row[0].text, "1PLAY GAME") && !strcmp(next.row[1].text, "1P VS CPU") && next.row[1].line == 11);
     KdcTitleStep(&t, &next);
     CHECK(next.age == 1 && next.menu_share > 0 && next.menu_share < 0.1f);
+    /* On its way aside the plaque is wider than a picture of square pixels, and stays within it; with its
+     * letters or before they came. */
+    for (unsigned i = 0; i < 2; ++i) {
+        KdcTitleScene moving = next;
+        moving.age = i ? 200 : 30;
+        KdcUi between;
+        KdcUiBegin(&between, WIDTH, HEIGHT, (KdcUiBox){0, 0, WIDTH, HEIGHT}, (KdcUiBox){228, 0, 824, HEIGHT}, 1, 5 + i);
+        KdcTitlePaint(&between, &moving, &style);
+        CHECK(PaintedWithin(228, 1052) == 824 * HEIGHT);
+    }
     for (unsigned i = 0; i < 90; ++i) { t = next; KdcTitleCapture(ram, &v, &next); KdcTitleStep(&t, &next); }
     CHECK(next.menu_share == 1 && next.pointer == 1);
     KdcUi ui = Ui(3);

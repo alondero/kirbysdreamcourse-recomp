@@ -193,7 +193,8 @@ void KdcFrontDraw(const KdcUi *ui)
 void KdcFrontBehind(float *blur, float *dim)
 {
     *blur = *dim = 0;
-    if (scene != CARDS || !KdcUseUsEnhancements()) return;
+    /* The replay browser is drawn into the picture, and would be blurred with it. */
+    if (scene != CARDS || KdcReplayBrowserOpen() || !KdcUseUsEnhancements()) return;
     /* The others have a field of their own. */
     if ((cards[1].kind != KDC_CARD_SOLO && cards[1].kind != KDC_CARD_MATCH) || cards[1].best) return;
     *blur = 0.45f;

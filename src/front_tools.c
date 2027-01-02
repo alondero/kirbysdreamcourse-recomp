@@ -220,7 +220,8 @@ void KdcFrontStillFree(KdcFrontStill *still)
     still->pixels = NULL;
 }
 
-typedef struct { const KdcFrontStill *still; uint32_t number; int x, y; float scale; } StillContext;
+/* `number` is for the window alone, which compares contexts: a still made anew is painted again. */
+typedef struct { const KdcFrontStill *still; uint32_t number; int x, y; float left, top, scale; } StillContext;
 
 static void PaintStill(KdcCanvas *c, KdcUiBox box, float unit, const void *context)
 {
@@ -245,12 +246,12 @@ static void PaintStill(KdcCanvas *c, KdcUiBox box, float unit, const void *conte
 
 static void PaintScaledStill(KdcCanvas *c, KdcUiBox box, float unit, const void *context)
 {
-    (void)unit;
+    (void)box; (void)unit;
     const StillContext *k = context;
     const KdcFrontStill *s = k->still;
     if (!s->pixels) return;
     const KdcImage image = {.width = s->width, .height = s->height, .levels = {s->pixels}};
-    KdcCanvasImage(c, &image, box.x, box.y, k->scale, k->scale, 1);
+    KdcCanvasImage(c, &image, k->left, k->top, k->scale, k->scale, 1);
 }
 
 void KdcFrontStillAdd(const KdcUi *ui, const KdcFrontStill *still, float x, float y)
@@ -272,5 +273,8 @@ void KdcFrontStillAddScaled(const KdcUi *ui, const KdcFrontStill *still, float x
     k.number = still->number;
     k.scale = scale;
     const float w = (float)still->width * scale, h = (float)still->height * scale;
-    KdcUiAdd(ui, (KdcUiBox){x - w / 2, y - h / 2, w, h}, PaintScaledStill, &k, sizeof(k));
+    /* The box is cut to the picture, and the place of the still is not. */
+    k.left = x - w / 2;
+    k.top = y - h / 2;
+    KdcFrontAdd(ui, (KdcUiBox){k.left, k.top, w, h}, PaintScaledStill, &k, sizeof(k));
 }

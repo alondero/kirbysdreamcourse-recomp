@@ -16,7 +16,7 @@ enum {
     PICTURE_MAP = 0x4000, TEXT_MAP = 0x5800, TILE_WORDS = 16, MAP_COLUMNS = 32,
     /* Entries that only the title of the USA game has: the lettering, and the first line of the copyright. */
     LOGO_ROW = 3, LOGO_COLUMN = 7, LOGO_ENTRY = 0x0c10, RIGHTS_ROW = 23, RIGHTS_COLUMN = 4, RIGHTS_ENTRY = 0x24df,
-    LOGO_ROWS = 15, LOGO_WIDTH = 256, LOGO_HEIGHT = LOGO_ROWS * 8 + 8, LOGO_SCALE = 6, LOGO_TILES = 0x200,
+    LOGO_ROWS = 15, LOGO_WIDTH = 256, LOGO_HEIGHT = LOGO_ROWS * 8 + 8, LOGO_SCALE = 6,
     /* Entries of the drawn Kirby have this palette. */
     KIRBY_PALETTE = 5, FIRST_WORD = 3, LOGO_COLORS = 16,
     TEXT_ROWS = 22, CHARACTER_MASK = 0x3ff, BLANK = 0, SPACE = 31,
@@ -131,8 +131,12 @@ bool KdcTitleLogo(const KdcFrontVideo *v)
         [3] = {[2] = 15, [3] = 3, [4] = 15, [5] = 7, [6] = 10, [7] = 15, [8] = 15, [9] = 14, [10] = 7, [11] = 8},
     };
     uint64_t hash = 0xcbf29ce484222325ull;
-    for (unsigned i = 0; i < LOGO_ROWS * MAP_COLUMNS; ++i) hash = (hash ^ v->vram[PICTURE_MAP + i]) * 0x100000001b3ull;
-    for (unsigned i = 0; i < LOGO_TILES * TILE_WORDS; ++i) hash = (hash ^ v->vram[i]) * 0x100000001b3ull;
+    for (unsigned i = 0; i < LOGO_ROWS * MAP_COLUMNS; ++i) {
+        const unsigned entry = v->vram[PICTURE_MAP + i];
+        const uint16_t *tile = v->vram + (entry & CHARACTER_MASK) * TILE_WORDS;
+        hash = (hash ^ entry) * 0x100000001b3ull;
+        for (unsigned word = 0; word < TILE_WORDS; ++word) hash = (hash ^ tile[word]) * 0x100000001b3ull;
+    }
     if (logo_known && hash == logo_hash) return true;
     unsigned found = 0;
     for (unsigned y = 0; y < LOGO_ROWS * 8; ++y) {
@@ -579,13 +583,14 @@ void KdcTitlePaint(const KdcUi *ui, const KdcTitleScene *t, const KdcFrontStyle 
     /* The plaque drops in, then the letters come; for the menu both are small. */
     const float drop = KdcFrontPop(t->age / PLAQUE_COMES), letters = KdcFrontPop((t->age - LETTERS_START) / LETTERS_COME);
     const float scale = (1 - (1 - SMALL_PLAQUE) * away) * u, py = p.top + ((1 - drop) * -420 + 240 + (143 - 240) * away) * u;
-    if (away >= 1) KdcFrontStillAdd(ui, &small_plaque, middle - (float)small_plaque.width / 2, py - (float)small_plaque.height / 2);
-    else if (away > 0) KdcFrontStillAddScaled(ui, &plaque, middle, py, scale / u);
+    /* The menu may open before all letters are there. */
+    if (away >= 1 && letters >= 1) KdcFrontStillAdd(ui, &small_plaque, middle - (float)small_plaque.width / 2, py - (float)small_plaque.height / 2);
+    else if (away > 0) KdcFrontStillAddScaled(ui, letters >= 1 ? &plaque : &bare_plaque, middle, py, scale / u);
     else KdcFrontStillAdd(ui, letters >= 1 ? &plaque : &bare_plaque, middle - (float)plaque.width / 2, py - (float)plaque.height / 2);
     const float wide = logo_box[2] - logo_box[0], high = logo_box[3] - logo_box[1];
     if (letters > 0) {
         const PlaqueContext l = LettersOn(middle, py, scale, letters);
-        if (letters < 1 && away <= 0) KdcFrontAdd(ui, (KdcUiBox){l.x - 0.52f * wide * l.scale, l.y - 0.53f * high * l.scale, 1.04f * wide * l.scale, 1.06f * high * l.scale}, PaintLogo, &l, sizeof(l));
+        if (letters < 1) KdcFrontAdd(ui, (KdcUiBox){l.x - 0.52f * wide * l.scale, l.y - 0.53f * high * l.scale, 1.04f * wide * l.scale, 1.06f * high * l.scale}, PaintLogo, &l, sizeof(l));
         /* Light catches on the letters, here and there. */
         static const float at[6][2] = {{-0.30f, -0.36f}, {0.35f, 0.10f}, {0.02f, -0.30f}, {-0.43f, 0.20f}, {0.22f, -0.40f}, {-0.12f, 0.22f}};
         const float turn = (t->age - 70) / 52;
