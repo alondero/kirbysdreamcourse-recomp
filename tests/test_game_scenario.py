@@ -33,7 +33,7 @@ class GameScenarioTest(unittest.TestCase):
         output = self.root / 'run'
         output.mkdir()
         args = SimpleNamespace(exe=exe, rom=self.root / 'rom', renderer='SDL',
-                               fallback=False, windowed=False, paced=False, companion_rom=None,
+                               fallback=False, stage4=None, trace=False, windowed=False, paced=False, companion_rom=None,
                                title_region=None, intro_region=None, preset=None)
         result = {'rom_sha256': 'usa'}
         scenario = self.scenario(host_script=script.name, widescreen=True, orbit_sprite_log=True,

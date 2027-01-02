@@ -37,6 +37,7 @@ extern Snes *g_snes;
 /* ---- Instruction boundaries -------------------------------------------- */
 
 static inline void GuestBoundary(CpuState *cpu, uint16_t pc) {
+    if (GuestQuiet(cpu)) return;
     if (interp_bridge_interrupt_boundary(cpu, ((uint32_t)cpu->PB << 16) | pc)) return;
     bool due = GuestDeadlineDue(cpu);
     if (g_snes && g_snes->inIrq && !cpu->_flag_I) due = true;
@@ -44,6 +45,13 @@ static inline void GuestBoundary(CpuState *cpu, uint16_t pc) {
         g_guest_yield_pc = ((uint32_t)cpu->PB << 16) | pc;
         longjmp(g_guest_yield_env[g_guest_yield_depth - 1], 1);
     }
+}
+
+/* Clocks for a byte of the program. The runtime's answer, without the call. */
+static inline unsigned FetchClocks(const CpuState *cpu, uint16_t pc) {
+    if (g_guest_memory.rom && pc >= 0x8000)
+        return cpu->PB & 0x80 ? g_guest_memory.fast_rom_clocks : SNES_CYC_SLOW;
+    return cpu_region_speed(((uint32_t)cpu->PB << 16) | pc);
 }
 
 /* Abandon the C body and continue in the interpreter at the original PC. Used
@@ -82,8 +90,7 @@ static inline void OpBegin(CpuState *cpu, uint16_t pc, uint8_t op, bool taken) {
     unsigned length = OpLength(cpu, op);
     g_guest_op_start_master = cpu->master_cycles;
     cpu->cycles += (uint64_t)cycles;
-    cpu->master_cycles += (uint64_t)length *
-        cpu_region_speed(((uint32_t)cpu->PB << 16) | pc);
+    cpu->master_cycles += (uint64_t)length * FetchClocks(cpu, pc);
     g_guest_op_internal_cycles = cycles - (int)length;
 }
 
@@ -97,14 +104,45 @@ static inline void OpEnd(CpuState *cpu) {
 static inline bool IsRegister(uint32_t ea) {
     return (ea & 0x400000) == 0 && (uint16_t)ea >= 0x2000 && (uint16_t)ea < 0x6000;
 }
+/* Work RAM and ROM make up nearly all accesses and have no side effects. */
+static inline bool DirectRead(CpuState *cpu, uint32_t ea, uint8_t *value) {
+    if (!g_guest_memory.rom) return false;
+    const int32_t ram = cpu_wram_offset((uint8_t)(ea >> 16), (uint16_t)ea);
+    if (ram >= 0) {
+        *value = cpu->ram[ram];
+        cpu->master_cycles += SNES_CYC_SLOW;
+    } else {
+        /* LoROM: the upper half of each bank, and again from bank $80. */
+        const uint32_t at = (ea >> 16 & 0x7f) << 15 | (ea & 0x7fff);
+        if ((ea & 0x408000) != 0x8000 || at >= g_guest_memory.rom_size) return false;
+        *value = g_guest_memory.rom[at];
+        cpu->master_cycles += ea & 0x800000 ? g_guest_memory.fast_rom_clocks : SNES_CYC_SLOW;
+    }
+    *g_guest_memory.bus_address = ea;
+    cpu->open_bus = *value;
+    return true;
+}
+static inline bool DirectWrite(CpuState *cpu, uint32_t ea, uint8_t value) {
+    if (!g_guest_memory.rom) return false;
+    const int32_t ram = cpu_wram_offset((uint8_t)(ea >> 16), (uint16_t)ea);
+    if (ram < 0) return false;
+    cpu->ram[ram] = value;
+    cpu->master_cycles += SNES_CYC_SLOW;
+    *g_guest_memory.bus_address = ea;
+    cpu->open_bus = value;
+    return true;
+}
 static inline uint8_t BusRead(CpuState *cpu, uint32_t ea) {
+    uint8_t value;
     --g_guest_op_internal_cycles;
+    if (DirectRead(cpu, ea, &value)) return value;
     if (IsRegister(ea)) return (uint8_t)GuestRegisterRead(cpu, ea, true);
     return cpu_read8_paced(cpu, (uint8_t)(ea >> 16), (uint16_t)ea);
 }
 
 static inline void BusWrite(CpuState *cpu, uint32_t ea, uint8_t value) {
     --g_guest_op_internal_cycles;
+    if (DirectWrite(cpu, ea, value)) return;
     if (IsRegister(ea)) GuestRegisterWrite(cpu, ea, true, value);
     else cpu_write8_paced(cpu, (uint8_t)(ea >> 16), (uint16_t)ea, value);
 }

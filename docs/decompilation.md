@@ -131,11 +131,35 @@ runtime plumbing. A complete decompilation can initially continue through
 with native objects is a separate architectural migration and should not be
 pretended to happen automatically at 100% source coverage.
 
+Recovered C charges and checks the clock before each instruction, because an HDMA
+slot, NMI or IRQ may fall between any two. Stage 4 drops that work where the beam has
+nothing to say. `KDC_STAGE4_NATIVE=0` turns all of it off for a comparison; recovered C
+then settles every instruction and uses the runtime's bus. Interpreter fallback runs no
+recovered C, so nothing here affects it.
+
+#### Quiet windows and direct memory
+
+These apply to every unit on `src/decomp_65816.h` without a change to the unit:
+
+- **Quiet window.** When `GuestDeadlineDue` finds nothing due, it notes the clock of
+  the next DRAM refresh, HDMA slot or end of the field. Until then `GuestBoundary`
+  returns at once. There is no window in an interrupt handler or while an IRQ is armed
+  or an NMI is queued. An access to `$2000`-`$5FFF` ends the window, because it may
+  change any of that, after it has brought the beam up to the instruction.
+- **Direct memory.** `BusRead` and `BusWrite` access work RAM and LoROM ROM themselves.
+  They charge the same clocks and leave the same value on the bus. Registers, cartridge
+  RAM and unmapped addresses still go to the runtime, and so does everything in a trace
+  build or with a memory log on.
+
+A body may not carry a window across the interpreter: `GuestEnter` starts without one,
+and `GuestRunOriginal` drops it. A unit with its own yield stack calls `GuestBeginBody`.
+
+`src/decomp_stage4_entries.c` adds entries inside two routines that the interpreter
+otherwise finishes: the waits for a frame, and the scheduler's pass after each task.
+
 #### Stage 4 spans
 
-Recovered C charges and checks the clock before each instruction, because an HDMA
-slot, NMI or IRQ may fall between any two. A hot loop can do without that where
-the beam has nothing to say. `src/decomp_sprite_queue_native.h` is the example:
+A hot loop can go further. `src/decomp_sprite_queue_native.h` is the example:
 
 1. **Cut the loop into spans** well below a scanline (1,364 master clocks). A span
    may touch only WRAM and ROM, never a register.
@@ -151,7 +175,8 @@ the beam has nothing to say. `src/decomp_sprite_queue_native.h` is the example:
 The instruction-level body stays as the reference. The oracle compares it with the
 original code, then compares both forms on random input interrupted at random
 clocks: they must stop before the same instruction in the same state. It also
-checks that the spans really ran. Interpreter fallback does not change.
+checks that the spans really ran. `tests/test_stage4_oracles.py` does the same for
+quiet windows, direct memory and the added entries, over every recovered unit.
 
 Profile before choosing a loop: [guest-performance.md](guest-performance.md#recovered-c-on-the-bridge-issue-223)
 shows that the busiest code was not the code we expected.

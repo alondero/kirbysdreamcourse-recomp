@@ -340,8 +340,8 @@ static RecompReturn ContextRestore(CpuState *cpu) {
 
 /* $80:8463. End the main program's frame: clear LAG, which lets the next NMI run
  * the services above, and wait for it. With NMIs off, wait for the start of
- * vertical blank instead. The interpreter runs the polls; the port replays an
- * idle one to the frame's deadline in one step. */
+ * vertical blank instead. src/decomp_stage4_entries.c has the polls; without it
+ * the interpreter runs them, and replays an idle one to the frame's deadline. */
 static RecompReturn FrameWait(CpuState *cpu) {
     Php(cpu, 0x8463);
     Rep(cpu, 0x8464, 0x20);

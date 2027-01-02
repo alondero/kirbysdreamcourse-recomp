@@ -3,9 +3,10 @@
  *
  * The real frame driver and the real src/decomp_guest.c run random guest programs
  * against a small beam model: DMA that crosses slots, raster IRQs, late NMIs, waits
- * and HDMA that steals bus time. Each program runs three times: unwinding at every
- * slot, continuing past slots, and continuing with Stage 4 spans. Everything the
- * hardware could observe, with its clock, must be the same. */
+ * and HDMA that steals bus time. Each program runs four times: unwinding at every
+ * slot, continuing past slots, continuing with Stage 4 spans, and with quiet windows,
+ * in which the boundary between two instructions is skipped. Everything the hardware
+ * could observe, with its clock, must be the same. */
 #include <stdio.h>
 #include <string.h>
 
@@ -41,7 +42,7 @@ static uint32_t below(uint32_t limit) {
 
 typedef struct Event { uint64_t clock; uint32_t kind, value; } Event;
 typedef struct Trace { unsigned count; Event events[LOG]; } Trace;
-static Trace s_traces[3], *s_trace;
+static Trace s_traces[4], *s_trace;
 static void observe(char kind, uint32_t value) {
     if (s_trace->count < LOG)
         s_trace->events[s_trace->count] = (Event){g_cpu.master_cycles, (uint8_t)kind, value};
@@ -105,7 +106,7 @@ void snes_refresh_exempt(void) {
 }
 
 static struct {
-    unsigned continued, native, irq_in_transfer, nmi_in_transfer, field_ended, slot_passed, irqs, nmis;
+    unsigned continued, native, irq_in_transfer, nmi_in_transfer, field_ended, slot_passed, irqs, nmis, skipped;
 } s_seen;
 static uint32_t s_hdma_seed;
 static void queue_nmi(void) {
@@ -129,12 +130,16 @@ uint32_t dma_doHdmaCounted(Dma *dma) { (void)dma; return hdma('H'); }
 typedef enum Kind { WORK, STORE, DMA, ARM_IRQ, DISARM_IRQ, SEI, CLI, LATE_NMI, WAIT } Kind;
 typedef struct Op { Kind kind; uint32_t value; } Op;
 static Op s_ops[OPS];
-static int s_run;                       /* 0 unwinds, 1 continues, 2 adds spans */
+static int s_run;                       /* 0 unwinds, 1 continues, 2 adds spans, 3 quiet windows */
 static uint32_t s_resume;
 static unsigned s_polls;
 static const char *s_failure;
 
 static void guest_op(const Op *op) {
+    g_guest_op_start_master = g_cpu.master_cycles;
+    /* These act through registers, which is what ends a quiet window. */
+    if (op->kind == STORE || (op->kind >= DMA && op->kind <= DISARM_IRQ) || op->kind == LATE_NMI)
+        GuestRegisterWrite(&g_cpu, 0x804200, true, 0);
     g_cpu.master_cycles += op->kind == WORK ? op->value : 24;
     switch (op->kind) {
     case WORK: g_cpu.X = (uint16_t)(g_cpu.X * 5 + op->value); break;
@@ -172,10 +177,23 @@ static void check_quiet_window(uint64_t until) {
     if (until + 40 > g_cpu.master_cycles + LINE) s_failure = "quiet for more than a line";
 }
 
+/* The next boundary is about to be skipped: it must have had nothing to do. */
+static void check_skipped_boundary(void) {
+    bool init;
+    ++s_seen.skipped;
+    if (s_snes.lateNmiQueued) s_failure = "skipped with an NMI queued";
+    if (s_snes.inIrq || s_snes.hIrqEnabled || s_snes.vIrqEnabled)
+        s_failure = "skipped with an IRQ armed";
+    if (interp_bridge_lle_master_deadline_reached(&g_cpu)) s_failure = "skipped a deadline";
+    if (g_cpu.master_cycles >= snes_beam_frame_driver_next_hdma_event(&init)) s_failure = "skipped a slot";
+    if (s_refresh_phase + g_cpu.master_cycles - s_refresh_upto >= LINE) s_failure = "skipped a refresh";
+}
+
 /* Samples only the deadline before an instruction, like the older units. */
 static RecompReturn guest_body(CpuState *cpu) {
     unsigned at = s_resume & (OPS - 1);
     for (;;) {
+        if (GuestQuiet(cpu)) check_skipped_boundary();
         if (GuestDeadlineDue(cpu)) {
             g_guest_yield_pc = 0x808000u | at;
             longjmp(g_guest_yield_env[g_guest_yield_depth - 1], 1);
@@ -303,7 +321,10 @@ RecompReturn interp_tier_run_call_frame(CpuState *cpu, uint32 target, uint32 sou
 uint8_t snes_read(Snes *snes, uint32_t address) { (void)snes; (void)address; return 0x80; }
 void snes_set_hdma_beam_enabled(Snes *snes, bool enabled) { (void)snes; (void)enabled; }
 void snes_set_raster_irq_beam_enabled(bool enabled) { (void)enabled; }
-void snes_refresh_state_get(uint64_t *phase, uint64_t *upto) { *phase = 0; *upto = UINT64_MAX; }
+void snes_refresh_state_get(uint64_t *phase, uint64_t *upto) {
+    *phase = s_refresh_phase;
+    *upto = s_run == 3 ? s_refresh_upto : UINT64_MAX;        /* or no window opens */
+}
 void snes_refresh_state_set(uint64_t phase, uint64_t upto) { (void)phase; (void)upto; }
 void cart_sync_coprocessors(Cart *cart, uint64_t clock) { (void)cart; (void)clock; }
 int cx4_irq_pending(const Cx4 *cx4) { (void)cx4; return 0; }
@@ -385,7 +406,7 @@ int main(void) {
         random_program();
         s_hdma_seed = below(UINT32_MAX);
         const bool nmi = below(2);
-        for (int run = 0; run < 3; ++run) {
+        for (int run = 0; run < 4; ++run) {
             run_program(run, nmi);
             if (s_trace->count > LOG) s_failure = "trace overflow";
             if (run) failures += compare(program, run);
@@ -397,14 +418,15 @@ int main(void) {
         }
     }
     /* Equal traces prove nothing about cases that never came up. */
-    if (s_seen.continued < 10000 || s_seen.native < 10000 || s_seen.irq_in_transfer < 20 ||
+    if (s_seen.continued < 10000 || s_seen.native < 10000 || s_seen.skipped < 100000 || s_seen.irq_in_transfer < 20 ||
         s_seen.nmi_in_transfer < 100 || s_seen.slot_passed < 1000 || s_seen.irqs < 1000 ||
         s_seen.nmis < 1000) {
         printf("FAIL coverage\n");
         ++failures;
     }
     printf("continued=%u native=%u irq-in-transfer=%u nmi-in-transfer=%u field-ended=%u slot-passed=%u "
-           "irqs=%u nmis=%u\n", s_seen.continued, s_seen.native, s_seen.irq_in_transfer,
-           s_seen.nmi_in_transfer, s_seen.field_ended, s_seen.slot_passed, s_seen.irqs, s_seen.nmis);
+           "irqs=%u nmis=%u skipped=%u\n", s_seen.continued, s_seen.native, s_seen.irq_in_transfer,
+           s_seen.nmi_in_transfer, s_seen.field_ended, s_seen.slot_passed, s_seen.irqs, s_seen.nmis,
+           s_seen.skipped);
     return failures != 0;
 }

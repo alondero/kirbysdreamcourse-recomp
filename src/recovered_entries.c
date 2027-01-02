@@ -8,6 +8,7 @@
 #include "decomp_course_flow.h"
 #include "decomp_enemy_effects.h"
 #include "decomp_frame_core.h"
+#include "decomp_guest.h"
 #include "decomp_projection.h"
 #include "decomp_script_vm.h"
 #include "decomp_sound.h"
@@ -15,6 +16,7 @@
 #include "decomp_sprite_finish.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_sprite_submit.h"
+#include "decomp_stage4_entries.h"
 #include "decomp_task_scheduler.h"
 #include "snes/interp_bridge.h"
 #ifdef KDC_SCENES
@@ -22,7 +24,7 @@
 #endif
 
 /* {PC, bytes its routine's return pops, flags, body}, by PC. */
-static const struct {
+static const struct Entry {
     uint32_t pc;
     uint8_t frame_size;
     unsigned flags;
@@ -147,6 +149,34 @@ static const struct {
     { 0x86fc95, 3, 0, KdcFlowCourseIntro },
 };
 enum { ENTRY_COUNT = sizeof(entries) / sizeof(entries[0]) };
+
+/* Only with GuestStage4(). These are places inside routines that have their own rows
+ * elsewhere, so they are not written as rows and the tools do not count them. No option
+ * acts at one, so KdcRecoveredEntryActive does not know them. */
+#define INSIDE(pc, frame_size, body) { pc, frame_size, 0, body }
+static const struct Entry stage4_entries[] = {
+    INSIDE(0x808471, 2, KdcHleFramePoll),
+    INSIDE(0x808474, 2, KdcHleFramePoll),
+    INSIDE(0x8084cc, 2, KdcHleBlankPoll),
+    INSIDE(0x8084cf, 2, KdcHleBlankPoll),
+    INSIDE(0x80e19f, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e1d0, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e201, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e232, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e263, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e291, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e2ab, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e2d9, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e2f3, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e321, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e33b, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e369, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e383, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e3b1, 3, KdcHleTaskFrameReturn),
+    INSIDE(0x80e3cb, 3, KdcHleTaskFrameReturn),
+};
+#undef INSIDE
+enum { STAGE4_ENTRY_COUNT = sizeof(stage4_entries) / sizeof(stage4_entries[0]) };
 static bool installed;
 
 static void Register(uint32_t pc, uint8_t frame_size, unsigned flags, InterpRecoveredBody body)
@@ -162,6 +192,9 @@ void KdcRecoveredEntriesInstall(void)
     if (!interp_bridge_recovered_code_enabled()) return;
     for (unsigned i = 0; i < ENTRY_COUNT; ++i)
         Register(entries[i].pc, entries[i].frame_size, entries[i].flags, entries[i].body);
+    for (unsigned i = 0; GuestStage4() && i < STAGE4_ENTRY_COUNT; ++i)
+        Register(stage4_entries[i].pc, stage4_entries[i].frame_size, stage4_entries[i].flags,
+                 stage4_entries[i].body);
     for (unsigned i = 0; i < kdc_special_floor_entry_count; ++i) {
         const KdcFloorEntry *floor = &kdc_special_floor_entries[i];
         Register(floor->pc, floor->frame_size, 0, floor->body);

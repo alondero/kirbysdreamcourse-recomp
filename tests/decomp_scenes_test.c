@@ -164,6 +164,9 @@ static void interp_write(void *mem, uint32_t adr, uint8_t value) {
 int interp816_opcode_hook(uint32_t addr) { (void)addr; return 0; }
 
 /* DRAM refresh: 40 clocks per scanline, settled after every instruction. */
+void snes_refresh_state_get(uint64_t *phase, uint64_t *upto) {
+    *phase = g_m->refresh_phase; *upto = g_m->refresh_upto;
+}
 void snes_refresh_charge(void) {
     uint64_t *clock = &g_m->cpu.master_cycles;
     g_m->refresh_phase += *clock - g_m->refresh_upto;

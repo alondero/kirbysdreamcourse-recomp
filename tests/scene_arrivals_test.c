@@ -123,6 +123,8 @@ uint8_t sdd1_read(Sdd1 *sdd1, uint16_t addr) { (void)sdd1; (void)addr; return 0;
 void debug_on_block_enter(uint32_t pc, uint32_t a, uint32_t x, uint32_t y) { (void)pc; (void)a; (void)x; (void)y; }
 void ppudma_note_interrupt(int is_nmi) { (void)is_nmi; }
 void snes_refresh_charge(void) {}
+/* No DRAM refresh here, so no quiet window either. */
+void snes_refresh_state_get(uint64_t *phase, uint64_t *upto) { *phase = 0; *upto = UINT64_MAX; }
 void snes_catchupApu(Snes *snes) { (void)snes; }
 void snes_sync_master_clock(Snes *snes, uint64_t clock) { (void)snes; (void)clock; }
 void cart_sync_coprocessors(Cart *cart, uint64_t clock) { (void)cart; (void)clock; }

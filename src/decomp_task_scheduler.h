@@ -6,6 +6,7 @@
 RecompReturn KdcHleTaskCreate(CpuState *cpu);
 RecompReturn KdcHleTaskFree(CpuState *cpu);
 RecompReturn KdcHleTaskRunFrame(CpuState *cpu);
+RecompReturn KdcTaskFrameContinue(CpuState *cpu);      /* the body of KdcHleTaskFrameReturn */
 RecompReturn KdcHleTaskSuspendAll(CpuState *cpu);
 RecompReturn KdcHleTaskResumeOne(CpuState *cpu);
 RecompReturn KdcHleTaskResumeAll(CpuState *cpu);

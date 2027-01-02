@@ -9,7 +9,8 @@
  * Tasks run on the caller's guest stack: the scheduler JSLs a dispatcher at
  * $80:E434, and the yield primitive at $80:E437 stores the task's resume PC and
  * returns to the scheduler. Both stay in the interpreter because a yield
- * discards the task's own return frame. */
+ * discards the task's own return frame. The pass therefore leaves C at each call,
+ * and the interpreter enters it again at KdcHleTaskFrameReturn when the task is done. */
 #include "decomp_task_scheduler.h"
 
 #include "course_sprites.h"
@@ -173,7 +174,9 @@ static RecompReturn TaskFree(CpuState *cpu) {
 static RecompReturn DispatchTask(CpuState *cpu, uint16_t pc) {
     StxDp(cpu, pc, DP_CURRENT_SLOT);
     Txy(cpu, (uint16_t)(pc + 2));
-    return JslGuest(cpu, (uint16_t)(pc + 3), AT(TaskDispatch));
+    const RecompReturn result = JslGuest(cpu, (uint16_t)(pc + 3), AT(TaskDispatch));
+    GuestBeginBody();                /* the interpreter ran the dispatcher */
+    return result;
 }
 
 /* Call an optional per-task routine; X = slot. */
@@ -207,11 +210,15 @@ static bool NextEntry(CpuState *cpu, uint16_t pc, const PriorityList *list) {
     return Bne(cpu, (uint16_t)(pc + 0x8));
 }
 
+/* Where a pass over one list goes on after a task it called. */
+enum { AFTER_RESUME = 0x27, AFTER_CALLBACK = 0x24, AFTER_DRAW = 0x3e };
+
 /* $80:E178 + $31*n: count down delays and resume the tasks that expired. */
 static RecompReturn ResumeExpired(CpuState *cpu, uint16_t pc,
-                                  const PriorityList *list) {
-    if (!BeginList(cpu, pc, list)) return RECOMP_RETURN_NORMAL;
+                                  const PriorityList *list, unsigned after) {
+    if (!after && !BeginList(cpu, pc, list)) return RECOMP_RETURN_NORMAL;
     do {
+        if (after) { after = 0; continue; }
         LdxAbsY(cpu, (uint16_t)(pc + 0x0c), list->slots);
         if (Bmi(cpu, (uint16_t)(pc + 0x0f))) continue;
         DecAbsX(cpu, (uint16_t)(pc + 0x11), TASK_DELAY);
@@ -221,26 +228,31 @@ static RecompReturn ResumeExpired(CpuState *cpu, uint16_t pc,
         LdaAbsX(cpu, (uint16_t)(pc + 0x1b), TASK_RESUME_BANK);
         StaDp(cpu, (uint16_t)(pc + 0x1e), DP_TASK_ENTRY_BANK);
         GUEST_STEP(DispatchTask(cpu, (uint16_t)(pc + 0x20)));
-    } while (NextEntry(cpu, (uint16_t)(pc + 0x27), list));
+    } while (NextEntry(cpu, (uint16_t)(pc + AFTER_RESUME), list));
     return RECOMP_RETURN_NORMAL;
 }
 
 /* $80:E26D + $48*n: per-frame callback, then draw callback. The entry is read
  * again in between because the first callback may free the task. */
 static RecompReturn RunCallbacks(CpuState *cpu, uint16_t pc,
-                                 const PriorityList *list) {
-    if (!BeginList(cpu, pc, list)) return RECOMP_RETURN_NORMAL;
+                                 const PriorityList *list, unsigned after) {
+    if (!after && !BeginList(cpu, pc, list)) return RECOMP_RETURN_NORMAL;
     do {
-        LdxAbsY(cpu, (uint16_t)(pc + 0x0c), list->slots);
-        if (!Bmi(cpu, (uint16_t)(pc + 0x0f)))
-            GUEST_STEP(RunOptional(cpu, (uint16_t)(pc + 0x11),
-                                   TASK_CALLBACK_PC, TASK_CALLBACK_BANK));
-        LdyDp(cpu, (uint16_t)(pc + 0x24), list->cursor);
+        const unsigned from = after;
+        after = 0;
+        if (from == AFTER_DRAW) continue;
+        if (!from) {
+            LdxAbsY(cpu, (uint16_t)(pc + 0x0c), list->slots);
+            if (!Bmi(cpu, (uint16_t)(pc + 0x0f)))
+                GUEST_STEP(RunOptional(cpu, (uint16_t)(pc + 0x11),
+                                       TASK_CALLBACK_PC, TASK_CALLBACK_BANK));
+        }
+        LdyDp(cpu, (uint16_t)(pc + AFTER_CALLBACK), list->cursor);
         LdxAbsY(cpu, (uint16_t)(pc + 0x26), list->slots);
         if (!Bmi(cpu, (uint16_t)(pc + 0x29)))
             GUEST_STEP(RunOptional(cpu, (uint16_t)(pc + 0x2b),
                                    TASK_DRAW_PC, TASK_DRAW_BANK));
-    } while (NextEntry(cpu, (uint16_t)(pc + 0x3e), list));
+    } while (NextEntry(cpu, (uint16_t)(pc + AFTER_DRAW), list));
     return RECOMP_RETURN_NORMAL;
 }
 
@@ -300,6 +312,34 @@ static RecompReturn GatherTasks(CpuState *cpu) {
     }
 }
 
+enum { RESUME_BLOCKS = 0xe178, RESUME_STRIDE = 0x31, CALLBACK_BLOCKS = 0xe26d, CALLBACK_STRIDE = 0x48 };
+
+/* Passes over the lists until one creates no tasks. Goes on in the middle of the
+ * first if `from`, an address inside one of the blocks, is not zero. */
+static RecompReturn RunPasses(CpuState *cpu, uint16_t from) {
+    const bool in_callbacks = from >= CALLBACK_BLOCKS;
+    unsigned resume = 0, callback = 0, after = 0;
+    if (from) {
+        const unsigned offset = from - (in_callbacks ? CALLBACK_BLOCKS : RESUME_BLOCKS);
+        const unsigned stride = in_callbacks ? CALLBACK_STRIDE : RESUME_STRIDE;
+        resume = in_callbacks ? PRIORITY_COUNT : offset / stride;
+        callback = in_callbacks ? offset / stride : 0;
+        after = offset % stride;
+    }
+    do {
+        for (; resume < PRIORITY_COUNT; ++resume, after = 0)
+            GUEST_CALL(ResumeExpired(cpu, Unrolled(RESUME_BLOCKS, RESUME_STRIDE, resume),
+                                     &kLists[resume], after));
+        for (; callback < PRIORITY_COUNT; ++callback, after = 0)
+            GUEST_CALL(RunCallbacks(cpu, Unrolled(CALLBACK_BLOCKS, CALLBACK_STRIDE, callback),
+                                    &kLists[callback], after));
+        resume = callback = 0;
+    } while (AdvanceLists(cpu));
+    LdaImm(cpu, 0xe402, 0xffff);
+    StaAbs(cpu, 0xe405, SCHEDULER_STATE);
+    return Rtl(cpu, 0xe408);
+}
+
 /* $80:E0C0: one frame of every scheduled task, highest priority first. */
 static RecompReturn TaskRunFrame(CpuState *cpu) {
     LdaAbs(cpu, 0xe0c0, ACTIVE_COUNT);
@@ -315,15 +355,15 @@ static RecompReturn TaskRunFrame(CpuState *cpu) {
         LdaDp(cpu, Unrolled(0xe164, 4, i), kLists[i].end);
         StaDp(cpu, Unrolled(0xe166, 4, i), kLists[i].insert);
     }
-    do {
-        for (unsigned i = 0; i < PRIORITY_COUNT; ++i)
-            GUEST_CALL(ResumeExpired(cpu, Unrolled(0xe178, 0x31, i), &kLists[i]));
-        for (unsigned i = 0; i < PRIORITY_COUNT; ++i)
-            GUEST_CALL(RunCallbacks(cpu, Unrolled(0xe26d, 0x48, i), &kLists[i]));
-    } while (AdvanceLists(cpu));
-    LdaImm(cpu, 0xe402, 0xffff);
-    StaAbs(cpu, 0xe405, SCHEDULER_STATE);
-    return Rtl(cpu, 0xe408);
+    return RunPasses(cpu, 0);
+}
+
+/* A task that the pass called has returned. g_guest_resume_pc is the address after the
+ * call, which says what was running. */
+RecompReturn KdcTaskFrameContinue(CpuState *cpu) {
+    const uint16_t from = g_guest_resume_pc;
+    g_guest_resume_pc = 0;
+    return RunPasses(cpu, from);
 }
 
 /* ---- Suspension --------------------------------------------------------- */

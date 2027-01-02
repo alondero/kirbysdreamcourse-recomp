@@ -48,6 +48,8 @@ uint32_t snes_master_clocks_until_irq(const Snes *snes) {
 
 /* Not modeled here. decomp_guest_units_test.c runs these entries with refresh. */
 void snes_refresh_charge(void) {}
+/* No DRAM refresh here, so no quiet window either. */
+void snes_refresh_state_get(uint64_t *phase, uint64_t *upto) { *phase = 0; *upto = UINT64_MAX; }
 uint64_t g_apu_last_sync_master;
 void RtlApuLock(void) {}
 void RtlApuUnlock(void) {}

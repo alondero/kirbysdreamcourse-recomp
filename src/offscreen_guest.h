@@ -80,6 +80,7 @@ static inline void BusStore(CpuState *cpu, uint32_t ea, bool bank0, bool byte, u
 
 static inline void GuestBoundary(CpuState *cpu, uint16_t pc) { (void)cpu; (void)pc; }
 static inline bool GuestDeadlineDue(CpuState *cpu) { (void)cpu; return false; }
+static inline void GuestBeginBody(void) {}
 static inline void OpBegin(CpuState *cpu, uint16_t pc, uint8_t op, bool taken) {
     (void)cpu; (void)pc; (void)op; (void)taken;
 }
