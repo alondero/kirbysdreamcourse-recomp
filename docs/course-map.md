@@ -1,7 +1,8 @@
 # The course map
 
 The screen on which the player chooses a course. `src/decomp_course_map.c` has the screen,
-`src/decomp_course_map_actors.c` the tasks that move on it.
+`src/decomp_course_map_actors.c` the tasks that move on it. With solid shapes
+Kirby, the sky and the panel are painted by the host: `docs/front-scenes.md`.
 
 ## Order of events
 

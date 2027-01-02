@@ -132,8 +132,11 @@ static uint32_t source_pc;
 static uint32_t task_generation[64];
 static const uint16_t kActorWords[4] = {TASK_WORD_A, TASK_WORD_B, TASK_DRIFT_X, TASK_DRIFT_Y};
 
+static bool (*hides_task)(unsigned type);
+
 static bool Hidden(const Piece *piece)
 {
+    if (hides_task && piece->actor < displayed.actor_count && hides_task(displayed.actors[piece->actor].type)) return true;
     if (hide_all) return piece->actor >= displayed.actor_count || displayed.actors[piece->actor].type != KDC_ACTOR_STAGE_TREES;
     return (hide_hud && piece->anchor.hud) || (hide_ride && piece->anchor.ride);
 }
@@ -1184,6 +1187,8 @@ void KdcResetSprites(Ppu *ppu)
     if (ppu) KdcPrepareSprites(ppu, NULL, 0);
 }
 
+void KdcHideSpriteTasks(bool (*hides)(unsigned type)) { hides_task = hides; }
+
 /* The native picture draws from OAM: move the same pieces out of it. */
 void KdcHideSprites(Ppu *ppu, bool hud, bool ride, bool all)
 {
@@ -1191,7 +1196,7 @@ void KdcHideSprites(Ppu *ppu, bool hud, bool ride, bool all)
     hide_hud = hud;
     hide_ride = ride;
     hide_all = all;
-    if ((!hud && !ride && !all) || displayed.invalid) return;
+    if ((!hud && !ride && !all && !hides_task) || displayed.invalid) return;
     for (unsigned i = 0; i < displayed.count; ++i) {
         const Piece *piece = &displayed.pieces[i];
         if (!Hidden(piece)) continue;

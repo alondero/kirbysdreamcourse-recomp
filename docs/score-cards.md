@@ -2,7 +2,7 @@
 
 Code: `src/decomp_cup_camera.c` (camera and winner at the cup), `src/decomp_score_card.c` (the card),
 `src/decomp_game_over.c` (game over and the question to continue). The star that carries the winner away is in
-`docs/star-ride.md`.
+`docs/star-ride.md`. With solid shapes the window paints the cards: `docs/front-scenes.md`.
 
 ## Order of events after a hole
 
