@@ -120,7 +120,7 @@ static unsigned s_sprite_submit_yield_depth;
 static uint32_t s_sprite_submit_yield_pc;
 
 static void SpriteSubmitInstructionBoundary(CpuState *cpu, uint16 pc) {
-    if (GuestDeadlineDue(cpu) && s_sprite_submit_yield_depth) {
+    if (!GuestQuiet(cpu) && GuestDeadlineDue(cpu) && s_sprite_submit_yield_depth) {
         s_sprite_submit_yield_pc = ((uint32_t)cpu->PB << 16) | pc;
         longjmp(s_sprite_submit_yield_env[s_sprite_submit_yield_depth - 1], 1);
     }
@@ -132,6 +132,7 @@ static void SpriteSubmitReturnBoundary(CpuState *cpu) {
 
 static RecompReturn SpriteSubmitRunProtected(CpuState *cpu,
                                              RecompReturn (*body)(CpuState *)) {
+    GuestBeginBody();
     if (s_sprite_submit_yield_depth >= SPRITE_SUBMIT_YIELD_DEPTH)
         return body(cpu);
     unsigned slot = s_sprite_submit_yield_depth++;

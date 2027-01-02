@@ -127,7 +127,7 @@ static unsigned s_deadline_yield_depth;
 static uint32_t s_deadline_yield_pc;
 
 static void BeamInstructionBoundary(CpuState *cpu, uint16 pc) {
-    if (GuestDeadlineDue(cpu) && s_deadline_yield_depth) {
+    if (!GuestQuiet(cpu) && GuestDeadlineDue(cpu) && s_deadline_yield_depth) {
         s_deadline_yield_pc = ((uint32_t)cpu->PB << 16) | pc;
         longjmp(s_deadline_yield_env[s_deadline_yield_depth - 1], 1);
     }
@@ -138,6 +138,7 @@ static void BeamReturnBoundary(CpuState *cpu) {
 }
 
 static RecompReturn RunProtected(CpuState *cpu, RecompReturn (*body)(CpuState *)) {
+    GuestBeginBody();
     if (s_deadline_yield_depth >= DEADLINE_YIELD_DEPTH)
         return body(cpu);
     unsigned slot = s_deadline_yield_depth++;

@@ -12,7 +12,7 @@ from tools.build_routine_addresses import routines
 UNITS = ('guest', 'sprite_queue', 'sprite_submit', 'projection', 'player_state',
          'task_scheduler', 'upload_queue', 'sprite_finish', 'camera_scroll', 'enemy_effects',
          'course_flow', 'math', 'sound', 'frame_core', 'script_vm', 'ball_physics', 'obstacle',
-         'special_floors', 'aim_controls', 'aim_preview')
+         'special_floors', 'aim_controls', 'aim_preview', 'stage4_entries')
 SHARDS = 4
 
 
@@ -54,8 +54,9 @@ def unrecovered_calls(source, names, replaced, seen):
             yield match[1], target
 
 
-class DecompGuestUnitsTest(NativeTest):
-    def test_recovered_units_match_original_65816_oracle(self):
+class UnitOracle(NativeTest):
+    def run_oracle(self, *options):
+        """The output of every shard of decomp_guest_units_test."""
         rom = self.usa_rom()
         called = compiled_call_targets()
         self.assertIn('03dd22', called)
@@ -63,10 +64,15 @@ class DecompGuestUnitsTest(NativeTest):
             executable = self.build(
                 directory, 'decomp_guest_units_test',
                 *(f'src/decomp_{unit}.c' for unit in UNITS), 'runner/snes/interp816.c',
-                includes=['runner/snes'], strict=False, flags=['-O2'])
+                includes=['runner/snes'], strict=False, flags=['-O2'], jobs=SHARDS)
             with ThreadPoolExecutor(SHARDS) as pool:
-                list(pool.map(lambda shard: self.execute(executable, rom, shard, SHARDS, *called),
-                              range(SHARDS)))
+                return list(pool.map(lambda shard: self.execute(executable, *options, rom, shard, SHARDS,
+                                                                *called).stdout, range(SHARDS)))
+
+
+class DecompGuestUnitsTest(UnitOracle):
+    def test_recovered_units_match_original_65816_oracle(self):
+        self.run_oracle()
 
     def test_recovered_code_calls_only_recovered_routines(self):
         """The interpreter below a recovered body does not charge HDMA time, so a call from

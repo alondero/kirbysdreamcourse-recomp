@@ -136,6 +136,11 @@ def stage_run(scenario, args, output, result):
                    SNESRECOMP_APU_BEAM_ELAPSED='1', SNESRECOMP_APU_HANDOFF='1',
                    SNESRECOMP_APU_ABSOLUTE_PREANCHOR='1',
                    SNESRECOMP_LLE_BOUNCE='0' if args.fallback else '1')
+    if args.stage4 is not None:
+        managed['KDC_STAGE4_NATIVE'] = args.stage4
+    if args.trace:
+        managed.update(SNESRECOMP_STATE_TRACE=str(output / 'state.csv'),
+                       KDC_FRAME_LOG=str(output / 'frame.log'))
     if not args.windowed:
         managed['SDL_VIDEODRIVER'] = 'dummy'
     if scenario['screenshot'] is not None:
@@ -347,6 +352,10 @@ def main():
     parser.add_argument('--preset', choices=('classic', 'modern'),
                         help='play with a preset; the scenario\'s preferences still supply other options')
     parser.add_argument('--fallback', action='store_true', help='use interpreter fallback')
+    parser.add_argument('--stage4', choices=('0', '1'),
+                        help='turn Stage 4 native execution off or on (KDC_STAGE4_NATIVE)')
+    parser.add_argument('--trace', action='store_true',
+                        help='log registers, clocks and a WRAM checksum for every frame')
     parser.add_argument('--windowed', action='store_true', help='use a desktop window and real-time pacing')
     parser.add_argument('--paced', action='store_true', help='use real-time pacing with dummy video')
     parser.add_argument('--renderer', choices=('SDL', 'SDL-Software', 'OpenGL'), default='SDL')

@@ -50,9 +50,11 @@ that takes too long therefore keeps the last picture, with no half-made updates.
 
 The handler shell at `$80:819E` stays original because it ends in RTI, which a C
 body cannot do. The services it calls are registered with
-`INTERP_RECOVERED_IN_INTERRUPT`. The idle polls at `$80:8471` and
-`$80:84CC` also stay original: the framework replays an idle poll up to the
-frame's deadline in one step. `$80:841A` and `$80:843E` save and restore a stack
+`INTERP_RECOVERED_IN_INTERRUPT`. The waits hand the idle polls at `$80:8471` and
+`$80:84CC` to the interpreter, which enters them again in
+`src/decomp_stage4_entries.c`; that charges the turns up to the next event in one
+step. With `KDC_STAGE4_NATIVE=0` they stay original and the framework replays them.
+`$80:841A` and `$80:843E` save and restore a stack
 context, like `setjmp` and `longjmp`; the soft reset is one user of the second.
 
 ## Math library

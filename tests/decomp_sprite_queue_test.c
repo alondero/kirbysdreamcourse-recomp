@@ -87,6 +87,9 @@ uint32_t snes_master_clocks_until_irq(const Snes *snes) {
 static CpuState *g_refresh_cpu;
 static uint64_t g_refresh_upto, g_refresh_phase;
 static unsigned g_boundaries;
+void snes_refresh_state_get(uint64_t *phase, uint64_t *upto) {
+    *phase = g_refresh_phase; *upto = g_refresh_cpu ? g_refresh_upto : UINT64_MAX;
+}
 void snes_refresh_charge(void) {
     ++g_boundaries;
     if (!g_refresh_cpu) return;

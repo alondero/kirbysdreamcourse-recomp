@@ -889,3 +889,89 @@ python tools/count_guest_instructions.py --jobs 4 <old> <new>
 `count_guest_instructions.py` needs Valgrind. Its counts repeat to within a few
 instructions, which makes it the better judge of a small change. It also shows
 whether a new path runs at all; equal state does not.
+
+## Quiet windows and direct memory (issue #223)
+
+The change above removed most of the interpreting. This one removes most of what
+recovered C still did before each instruction.
+
+### What the profile showed
+
+Of 7.29 million host instructions outside the audio processor in a `shot` frame
+(frames 380–500), `GuestDeadlineDue` took 2.3 million in about 4,000 calls, nearly
+all of which found nothing to do. The interpreter still ran 1,342 instructions: about
+700 in the wait for a frame and 640 in the task scheduler, which it had to finish after
+each task. The units that the issue names were negligible again, so the change is in
+the layer that they all share.
+
+### What changed
+
+- **Quiet windows** skip the boundary between two instructions while nothing is due.
+- **Direct memory** keeps work RAM and ROM accesses out of the runtime's bus.
+- **The waits and the scheduler's pass** stay in C after an interrupt or a task.
+
+[decompilation.md](decompilation.md#quiet-windows-and-direct-memory) describes them.
+`KDC_STAGE4_NATIVE=0` turns them off, along with the spans of the sprite expander.
+
+### Results
+
+Intel Xeon at 2.10 GHz (4 virtual cores), Linux 6.18, GCC 13.3, ordinary release flags
+with `-g`. Baseline is `34d3b5c`. Milliseconds of guest time per frame, frames 350–1100,
+pinned to one core, median and range of the paired runs:
+
+| Scenario | Policy | Runs | Baseline | Changed | Difference |
+| --- | --- | ---: | ---: | ---: | ---: |
+| shot | recovered C | 15 | 1.250 (1.017–1.332) | 0.854 (0.733–0.911) | −31.7% |
+| still | recovered C | 6 | 1.262 (0.988–1.286) | 0.807 (0.800–0.816) | −36.1% |
+| orbit | recovered C | 6 | 1.315 (1.175–1.352) | 0.874 (0.868–0.894) | −33.6% |
+| shot | fallback | 5 | 2.341 (2.283–2.579) | 2.340 (1.848–2.372) | 0.0%, ranges overlap |
+
+The machine is shared. Two more pinned campaigns of 15 `shot` runs, on builds that
+differ only in details, gave −34.1% and −33.4% without overlap. Six runs without pinning
+gave −39.7%, but their ranges overlapped (1.308–1.980 and 0.877–1.330).
+
+Host instructions per guest frame in `shot`, frames 380–500, from Callgrind:
+
+| Build | Total | Audio processor | Everything else | Interpreted 65816 instructions |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 11.31 M | 4.02 M | 7.29 M | 1,342 |
+| Changed | 6.64 M | 3.99 M | 2.64 M | 37 |
+
+The audio processor is now 60% of a guest frame, so recovered C has little left to
+give. About 0.39 million of the rest is the host's copy of work RAM for the sprites.
+
+### Validation
+
+- `tests/test_stage4_oracles.py` runs every recovered unit from random states with
+  interrupts at random clocks: the original bytes, C with Stage 4 off and C with it on.
+  Registers, flags, WRAM and clocks are equal at each interrupt and at the end, and so
+  is the value on the bus at each register access and yield. The test uses a quarter of
+  the cases; all 96,669 passed once. It fails if the shortcuts are not taken. Boundaries
+  settled fall from 59.5 to 6.0 million and bus calls from 67.6 to 5.3 million.
+- `tests/test_beam_slot.py` checks with the real frame driver that none of 4.9 million
+  skipped boundaries had a refresh, slot, interrupt or deadline to meet.
+- `tools/validate_stage4.py` compares Stage 4 on, off and fallback. `hole-shot`,
+  `menu-to-hole`, `solo-finale`, `gordo-reload` and `handicap`: registers, clocks and
+  WRAM checksum of all 15,501 frames, captured WRAM, final SRAM and screenshot are equal.
+  Seven more scenarios with 17,802 frames are equal too.
+- `shot` with `--full-state`: all 751 WRAM dumps equal the baseline. `checkpoint.sav`
+  first differs at byte 305983, the clock of a coprocessor that this cartridge does not
+  have. The other differences are the interpreter's own counters and the CRC.
+- `validate_high_refresh.py --rates 120` against the baseline: state is equal.
+
+The spans of the sprite expander do not note the address of their last access, which the
+cartridge keeps for an SA-1. The oracle of the lifted scenes has no beam, so it runs them
+without quiet windows; only the scenarios cover them with windows.
+
+Not measured: Windows, Android arm64, Steam Deck, and the cost of rollback resimulation.
+
+### Reproduce
+
+```bash
+python tools/profile_guest.py --baseline <old> --executable <new> --scenario shot --repeat 15 --warmup 1 --modes timing --bounce 1
+python tools/count_guest_instructions.py --jobs 4 <old> <new>
+python tools/validate_stage4.py --exe <new>
+python -m unittest tests.test_stage4_oracles tests.test_beam_slot
+```
+
+On Linux, `taskset -c 2` before the first command pins it to one core.

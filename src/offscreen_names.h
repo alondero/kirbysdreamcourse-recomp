@@ -437,6 +437,8 @@ RecompReturn KdcHleUploadQueue(CpuState *cpu);
 RecompReturn KdcHleVblankCallback(CpuState *cpu);
 #define KdcHleVramRequestsUpload OffscreenKdcHleVramRequestsUpload
 RecompReturn KdcHleVramRequestsUpload(CpuState *cpu);
+#define KdcTaskFrameContinue OffscreenKdcTaskFrameContinue
+RecompReturn KdcTaskFrameContinue(CpuState *cpu);
 #define PortraitUfoCountdown OffscreenPortraitUfoCountdown
 RecompReturn PortraitUfoCountdown(CpuState *cpu);
 #define ReturnPointsLoad OffscreenReturnPointsLoad

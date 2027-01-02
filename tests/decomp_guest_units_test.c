@@ -16,6 +16,10 @@
  * can make either program hang) are discarded, and every entry must still
  * reach full instruction coverage of its original bytes from completed cases.
  *
+ * With --stage4, a quarter of the cases run a third time, with the shortcuts of Stage 4 on: quiet
+ * windows, direct memory and the entries of decomp_stage4_entries.c. That run must match
+ * the original too, and what it leaves on the bus must match the run without them.
+ *
  * No ROM bytes are embedded in this file. */
 #include <stdbool.h>
 #include <stdint.h>
@@ -46,6 +50,7 @@
 #include "decomp_sprite_finish.h"
 #include "decomp_sprite_queue.h"
 #include "decomp_sprite_submit.h"
+#include "decomp_stage4_entries.h"
 #include "decomp_task_scheduler.h"
 #include "decomp_upload_queue.h"
 #include "interp816.h"
@@ -106,8 +111,41 @@ static uint64_t g_bus_master;
 static unsigned g_bus_count;
 static unsigned g_c_calls, g_c_yields;
 
-Snes *g_snes;                    /* set only by hdma_boundary() */
+Snes *g_snes;                    /* set only by hdma_boundary() and for Stage 4 */
 uint8_t g_memsel;
+
+/* ---- Stage 4 ----------------------------------------------------------------- */
+
+static bool g_stage4_oracle;     /* run cases a third time */
+static Cart g_cart;
+static Snes g_stage4_snes;
+static uint32_t g_entered_pc;
+/* What C leaves on the bus, at each access to a register and at each yield. */
+static uint64_t g_bus_hash, g_bus_address_hash;
+static unsigned g_settled, g_bus_calls, g_inside_entered;
+static struct { unsigned settled[2], bus_calls[2]; } g_cost;     /* Stage 4 off, on */
+
+/* The two polls for a frame and the returns to the pass over the tasks. */
+enum { POLLS = 4, LISTS = 5, INSIDE_COUNT = POLLS + 3 * LISTS };
+static unsigned g_inside_hits[INSIDE_COUNT];
+static uint32_t inside_pc(unsigned i) {
+    static const uint32_t kPolls[POLLS] = { 0x808471, 0x808474, 0x8084cc, 0x8084cf };
+    if (i < POLLS) return kPolls[i];
+    i -= POLLS;
+    if (i < LISTS) return 0x80e178 + 0x31 * i + 0x27;
+    i -= LISTS;
+    return 0x80e26d + 0x48 * (i / 2) + (i & 1 ? 0x3e : 0x24);
+}
+
+static void note_bus(const CpuState *cpu) {
+    g_bus_address_hash = (g_bus_address_hash ^ g_cart.cpuBusAddress) * 1099511628211ull;
+    g_bus_hash = (g_bus_hash ^ cpu->open_bus) * 1099511628211ull;
+    g_bus_hash = (g_bus_hash ^ cpu->master_cycles) * 1099511628211ull;
+}
+static void on_bus(CpuState *cpu, uint32_t adr, uint8_t value) {
+    g_cart.cpuBusAddress = adr;
+    cpu->open_bus = value;
+}
 
 /* ---- Bus -------------------------------------------------------------------- */
 
@@ -263,18 +301,28 @@ static void bus_write(uint32_t adr, uint8_t value) {
 static uint8_t interp_read(void *mem, uint32_t adr) {
     (void)mem;
     g_bus_master += speed(adr); ++g_bus_count;
-    return bus_read(adr);
+    const uint8_t value = bus_read(adr);
+    on_bus(&g_m->cpu, adr, value);
+    return value;
 }
 static void interp_write(void *mem, uint32_t adr, uint8_t value) {
     (void)mem;
     g_bus_master += speed(adr); ++g_bus_count;
+    on_bus(&g_m->cpu, adr, value);
     bus_write(adr, value);
 }
 
+static void note_register(const CpuState *cpu, uint32_t adr) {
+    ++g_bus_calls;
+    if (!(adr & 0x400000) && (uint16_t)adr >= 0x2000 && (uint16_t)adr < 0x6000) note_bus(cpu);
+}
 uint8 cpu_read8_paced(CpuState *cpu, uint8 bank, uint16 addr) {
     uint32_t adr = ((uint32_t)bank << 16) | addr;
+    note_register(cpu, adr);
     cpu->master_cycles += speed(adr);
-    return bus_read(adr);
+    const uint8_t value = bus_read(adr);
+    on_bus(cpu, adr, value);
+    return value;
 }
 /* The SPC must have run up to the start of the instruction that writes a port. */
 static uint64_t g_apu_synced;
@@ -295,20 +343,26 @@ static void check_apu_synced(uint8_t bank, uint16_t addr) {
 void cpu_write8_paced(CpuState *cpu, uint8 bank, uint16 addr, uint8 value) {
     check_apu_synced(bank, addr);
     uint32_t adr = ((uint32_t)bank << 16) | addr;
+    note_register(cpu, adr);
     cpu->master_cycles += speed(adr);
+    on_bus(cpu, adr, value);
     bus_write(adr, value);
 }
 
 uint16 cpu_read16_paced(CpuState *cpu, uint8 bank, uint16 addr) {
     const uint32_t low = (uint32_t)bank << 16 | addr, high = (uint32_t)bank << 16 | (uint16_t)(addr + 1);
+    note_register(cpu, low);
     cpu->master_cycles += speed(low) + speed(high);     /* both, then the access */
-    uint8_t value = bus_read(low);
-    return (uint16)(value | bus_read(high) << 8);
+    const uint8_t value = bus_read(low), upper = bus_read(high);
+    on_bus(cpu, low, upper);
+    return (uint16)(value | upper << 8);
 }
 void cpu_write16_paced(CpuState *cpu, uint8 bank, uint16 addr, uint16 value) {
     check_apu_synced(bank, addr);
     const uint32_t low = (uint32_t)bank << 16 | addr, high = (uint32_t)bank << 16 | (uint16_t)(addr + 1);
+    note_register(cpu, low);
     cpu->master_cycles += speed(low) + speed(high);
+    on_bus(cpu, low, (uint8_t)(value >> 8));
     bus_write(low, (uint8_t)value);
     bus_write(high, (uint8_t)(value >> 8));
 }
@@ -334,7 +388,16 @@ SnesBeamSlot snes_beam_frame_driver_continue_past_slot(bool init, uint64_t event
     if (g_hdma_continue) snes_beam_frame_driver_service_hdma_event(init, event);
     return g_hdma_continue ? SNES_BEAM_SLOT_CONTINUE : SNES_BEAM_SLOT_REFUSED;
 }
-uint64_t snes_beam_frame_driver_quiet_until(void) { return 0; }
+/* The next slot or interrupt; the window itself also stops at the next refresh. */
+uint64_t snes_beam_frame_driver_quiet_until(void) {
+    bool init;
+    const uint64_t slot = snes_beam_frame_driver_next_hdma_event(&init);
+    return g_m->nmi_period && g_m->next_nmi < slot ? g_m->next_nmi : slot;
+}
+void snes_refresh_state_get(uint64_t *phase, uint64_t *upto) {
+    *phase = g_m->refresh_phase; *upto = g_m->refresh_upto;
+}
+uint32_t interp_bridge_recovered_pc(void) { return g_entered_pc; }
 int interp816_opcode_hook(uint32_t addr) { (void)addr; return 0; }
 
 /* DRAM refresh: 40 clocks per scanline, the stall itself included. The original
@@ -354,11 +417,12 @@ static bool nmi_due(void) {
 }
 int interp_bridge_lle_master_deadline_reached(const CpuState *cpu) {
     (void)cpu;
+    ++g_settled;
     g_at_boundary = true;
     return nmi_due();
 }
 RecompReturn interp_bridge_lle_yield_unwind(CpuState *cpu, uint32 pc24) {
-    (void)cpu;
+    note_bus(cpu);
     g_yield_pc = pc24;
     g_yield_deadline = nmi_due();
     g_at_boundary = false;
@@ -489,7 +553,22 @@ static bool index_units(void) {
     }
     return true;
 }
+static Unit g_inside_units[INSIDE_COUNT];
+static const Unit *find_inside(uint32_t pc) {
+    for (unsigned i = 0; i < INSIDE_COUNT; ++i) {
+        if (((inside_pc(i) ^ pc) & 0x7fffff) != 0) continue;
+        ++g_inside_entered; ++g_inside_hits[i];
+        g_inside_units[i] = (Unit){ .name = "inside", .pc = inside_pc(i), .frame = i < POLLS ? 2 : 3,
+            .fn = i < 2 ? KdcHleFramePoll : i < POLLS ? KdcHleBlankPoll : KdcHleTaskFrameReturn };
+        return &g_inside_units[i];
+    }
+    return NULL;
+}
 static const Unit *find_unit(uint32_t pc) {
+    if (g_stage4_oracle && g_use_replacements && GuestStage4()) {
+        const Unit *inside = find_inside(pc);
+        if (inside) return inside;
+    }
     pc &= 0x7fffff;
     if (!(g_is_unit[pc >> 3] >> (pc & 7) & 1)) return NULL;
     for (unsigned i = 0; i < kUnitCount; ++i)
@@ -696,6 +775,7 @@ static RecompReturn run_frame(uint8_t frame, bool outermost, bool suppress) {
         const bool compiled = g_compiled_call;
         g_compiled_call = false;
         const uint8_t entry_pb = g_m->cpu.PB = (uint8_t)(g_m->pc >> 16);
+        g_entered_pc = entry_pc;
         ++g_c_calls;
         RecompReturn r = unit->fn(&g_m->cpu);
         if (r == RECOMP_RETURN_NORMAL) {
@@ -2442,7 +2522,12 @@ static void make_case(const Unit *unit, uint64_t seed) {
 
 static bool run_case(const Unit *unit, Machine *m, bool replaced, bool compiled, unsigned budget) {
     *m = g_start;
+    m->cpu.ram = m->wram;
     g_m = m;
+    g_bus_hash = g_bus_address_hash = 0;
+    g_settled = g_bus_calls = g_inside_entered = 0;
+    g_stage4_snes.beamMasterLast = 0;
+    g_cart.cpuBusAddress = 0;
     g_use_replacements = replaced;
     g_step_budget = budget;
     g_trace = replaced ? g_trace_replaced : g_trace_original;
@@ -2486,7 +2571,8 @@ static bool same(const Unit *unit, uint64_t seed) {
                 (unsigned long long)seed, g_original.log_count, g_replaced.log_count);
         return false;
     }
-    for (unsigned i = 0; i < g_trace_count || i < g_trace_original_count; ++i)
+    /* Within a quiet window the C does not name the PCs that it passes. */
+    for (unsigned i = 0; !GuestStage4() && (i < g_trace_count || i < g_trace_original_count); ++i)
         if (i >= g_trace_count || i >= g_trace_original_count ||
             g_trace_original[i] != g_trace_replaced[i]) {
             fprintf(stderr, "%s seed %llu: instruction %u is %06X, replaced %06X\n",
@@ -2497,8 +2583,43 @@ static bool same(const Unit *unit, uint64_t seed) {
     return memcmp(g_original.wram, g_replaced.wram, WRAM_SIZE) == 0;
 }
 
+/* Coverage and the share of discarded cases need all the cases, so they are checked only
+ * without --stage4. */
+static unsigned case_count(unsigned cases) { return g_stage4_oracle ? (cases + 3) / 4 : cases; }
+static bool mostly_discarded(unsigned done, unsigned cases) { return !g_stage4_oracle && done * 2 < cases; }
+
+/* Run the C of a case whose original run completed and compare the two. */
+static bool replaced_matches(const char *name, const Unit *unit, uint64_t seed, bool compiled,
+                             unsigned budget) {
+    /* The spans of decomp_sprite_queue_native.h do not note addresses. */
+    const bool spans = (unit->pc & 0x7fffff) >= 0x8800 && (unit->pc & 0x7fffff) < 0x8c80;
+    uint64_t bus = 0, address = 0;
+    for (int stage4 = 0; stage4 <= (g_stage4_oracle ? 1 : 0); ++stage4) {
+        GuestSetStage4(stage4);
+        if (!run_case(unit, &g_replaced, true, compiled, budget) || g_replaced.failed) {
+            fprintf(stderr, "%s %06X seed %llu: replacement did not return\n", name,
+                    (unsigned)unit->pc, (unsigned long long)seed);
+            return false;
+        }
+        g_cost.settled[stage4] += g_settled; g_cost.bus_calls[stage4] += g_bus_calls;
+        if (!same(unit, seed)) {
+            fprintf(stderr, "  (%s from %06X, Stage 4 %s)\n", name, (unsigned)unit->pc,
+                    stage4 ? "on" : "off");
+            return false;
+        }
+        if (!stage4) { bus = g_bus_hash; address = g_bus_address_hash; }
+        else if (!g_inside_entered && (bus != g_bus_hash || (!spans && address != g_bus_address_hash))) {
+            fprintf(stderr, "%s %06X seed %llu: Stage 4 leaves another value or address on the bus\n",
+                    name, (unsigned)unit->pc, (unsigned long long)seed);
+            return false;
+        }
+    }
+    return true;
+}
+
 static unsigned report_uncovered(const Unit *unit) {
     unsigned missing = 0;
+    if (g_stage4_oracle) return 0;
     for (unsigned r = 0; r < RANGES; ++r) {
         uint32_t first = 0;
         for (uint32_t pc = unit->range[r][0]; pc <= unit->range[r][1]; ++pc) {
@@ -2600,8 +2721,9 @@ static unsigned port_clock(void) {
  * before the observer runs, or resuming at the same PC observes twice. That
  * holds whether the driver takes the slot or lets the body continue past it,
  * which has to bring the SPC up to date as a yield does. */
-static unsigned hdma_boundary(bool continues) {
+static unsigned hdma_boundary(bool continues, bool stage4) {
     static Snes snes;
+    GuestSetStage4(stage4);
     make_case(&kUnits[0], 1);
     g_start.pc = 0x80dfba;
     start()->PB = 0x80; start()->P = 0; cpu_p_to_mirrors(start());
@@ -2623,8 +2745,8 @@ static unsigned hdma_boundary(bool continues) {
     if (r == YIELD && g_yield_pc == 0x80dfc0 && g_hdma_served == 1 && g_start.log_count == 0 &&
         (g_apu_synced != 0) == continues)
         return 0;
-    fprintf(stderr, "hdma boundary (%d): result %d resume %06X served %u observations %u\n",
-            continues, (int)r, g_yield_pc, g_hdma_served, g_start.log_count);
+    fprintf(stderr, "hdma boundary (%d, %d): result %d resume %06X served %u observations %u\n",
+            continues, stage4, (int)r, g_yield_pc, g_hdma_served, g_start.log_count);
     return 1;
 }
 
@@ -2640,7 +2762,7 @@ static unsigned floor_group(unsigned group, unsigned *total) {
         const Unit *unit = &g_floor_units[u];
         const uint16_t pc = (uint16_t)unit->pc;
         if (pc < from || pc >= to || !is_handler(unit->pc)) continue;
-        for (unsigned i = 0, bad = 0; i < kFloorGroups[group].cases && bad < 3; ++i) {
+        for (unsigned i = 0, bad = 0; i < case_count(kFloorGroups[group].cases) && bad < 3; ++i) {
             uint64_t seed = (uint64_t)unit->pc << 32 | i;
             ++cases;
             make_case(unit, seed);
@@ -2648,11 +2770,7 @@ static unsigned floor_group(unsigned group, unsigned *total) {
             if (!run_case(unit, &g_original, false, false, 100000)) continue;
             ++done;
             for (unsigned j = 0; j < sizeof(g_covered); ++j) g_covered[j] |= g_pending[j];
-            if (!run_case(unit, &g_replaced, true, false, 300000) || g_replaced.failed) {
-                fprintf(stderr, "%s %06X seed %llu: replacement did not return\n", name,
-                        (unsigned)unit->pc, (unsigned long long)seed);
-                ++bad; ++failures;
-            } else if (!same(unit, seed)) { ++bad; ++failures; }
+            if (!replaced_matches(name, unit, seed, false, 300000)) { ++bad; ++failures; }
         }
     }
     Unit code = { .name = name, .pc = 0x828000 };
@@ -2664,11 +2782,11 @@ static unsigned floor_group(unsigned group, unsigned *total) {
         }
     for (unsigned u = 0; u < kdc_special_floor_entry_count; ++u) {
         const uint16_t pc = (uint16_t)g_floor_units[u].pc;
-        if (pc < from || pc >= to || g_floor_entered[u]) continue;
+        if (g_stage4_oracle || pc < from || pc >= to || g_floor_entered[u]) continue;
         fprintf(stderr, "%s: entry %06X never taken\n", name, (unsigned)g_floor_units[u].pc);
         ++failures;
     }
-    if (done * 2 < cases) {
+    if (mostly_discarded(done, cases)) {
         fprintf(stderr, "%s: too many discarded cases\n", name);
         ++failures;
     }
@@ -2706,7 +2824,7 @@ static unsigned aim_group(unsigned group, unsigned *total) {
         const Unit *unit = u < entries ? &g_aim_units[u] : find_unit(kFlow[u - entries]);
         if (!in_group(group, unit->pc)) continue;
         unsigned finished = 0;
-        for (unsigned i = 0, bad = 0; i < kAimGroups[group].cases && bad < 3; ++i) {
+        for (unsigned i = 0, bad = 0; i < case_count(kAimGroups[group].cases) && bad < 3; ++i) {
             uint64_t seed = (uint64_t)unit->pc << 32 | i;
             ++cases;
             make_case(unit, seed);
@@ -2714,16 +2832,9 @@ static unsigned aim_group(unsigned group, unsigned *total) {
             if (!run_case(unit, &g_original, false, false, 400000)) continue;
             ++done; ++finished;
             for (unsigned j = 0; j < sizeof(g_covered); ++j) g_covered[j] |= g_pending[j];
-            if (!run_case(unit, &g_replaced, true, false, 1000000) || g_replaced.failed) {
-                fprintf(stderr, "%s %06X seed %llu: replacement did not return\n", name,
-                        (unsigned)unit->pc, (unsigned long long)seed);
-                ++bad; ++failures;
-            } else if (!same(unit, seed)) {
-                fprintf(stderr, "  (%s from %06X)\n", name, (unsigned)unit->pc);
-                ++bad; ++failures;
-            }
+            if (!replaced_matches(name, unit, seed, false, 1000000)) { ++bad; ++failures; }
         }
-        if (finished * 2 < kAimGroups[group].cases) {
+        if (mostly_discarded(finished, kAimGroups[group].cases)) {
             fprintf(stderr, "%s %06X: too many discarded cases\n", name, (unsigned)unit->pc);
             ++failures;
         }
@@ -2740,6 +2851,10 @@ static unsigned aim_group(unsigned group, unsigned *total) {
 }
 
 int main(int argc, char **argv) {
+    if (argc > 1 && strcmp(argv[1], "--stage4") == 0) {
+        g_stage4_oracle = true;
+        --argc; ++argv;
+    }
     if (argc < 2) return 2;
     FILE *f = fopen(argv[1], "rb");
     if (!f || fread(g_rom, 1, ROM_SIZE, f) != ROM_SIZE) return 2;
@@ -2754,29 +2869,33 @@ int main(int argc, char **argv) {
     if (!index_units()) return 2;
     index_task_types();
     unsigned failures = shard == 0 ? indexed_timing() + port_clock() +
-                                       hdma_boundary(false) + hdma_boundary(true) : 0, total = 0;
+                                       hdma_boundary(false, false) + hdma_boundary(true, false) +
+                                       hdma_boundary(false, true) + hdma_boundary(true, true)
+                                     : 0, total = 0;
+    GuestSetStage4(false);
+    if (g_stage4_oracle) {
+        g_cart.type = CART_LOROM; g_cart.rom = g_rom; g_cart.romSize = ROM_SIZE;
+        g_stage4_snes.cart = &g_cart;
+        g_snes = &g_stage4_snes;
+    }
     for (unsigned u = 0; u < kUnitCount; ++u) {
         if (u % shards != shard) continue;
         const Unit *unit = &kUnits[u];
         unsigned done = 0, bad = 0, yields = g_c_yields;
         memset(g_covered, 0, sizeof(g_covered));
-        for (unsigned i = 0; i < unit->cases && bad < 3; ++i) {
+        for (unsigned i = 0; i < case_count(unit->cases) && bad < 3; ++i) {
             uint64_t seed = (uint64_t)unit->pc << 32 | i;
             make_case(unit, seed);
             memset(g_pending, 0, sizeof(g_pending));
             if (!run_case(unit, &g_original, false, false, 400000)) continue;
             ++done;
             for (unsigned j = 0; j < sizeof(g_covered); ++j) g_covered[j] |= g_pending[j];
-            if (!run_case(unit, &g_replaced, true, (i & 1) && is_called(unit->pc), 1000000) || g_replaced.failed) {
-                fprintf(stderr, "%s seed %llu: replacement did not return\n", unit->name,
-                        (unsigned long long)seed);
-                ++bad;
-            } else if (!same(unit, seed)) ++bad;
+            if (!replaced_matches(unit->name, unit, seed, (i & 1) && is_called(unit->pc), 1000000)) ++bad;
         }
         unsigned missing = report_uncovered(unit);
-        printf("%-28s %4u/%u cases, %u yields\n", unit->name, done, unit->cases,
+        printf("%-28s %4u/%u cases, %u yields\n", unit->name, done, case_count(unit->cases),
                g_c_yields - yields);
-        if (done * 2 < unit->cases) {
+        if (mostly_discarded(done, unit->cases)) {
             fprintf(stderr, "%s: too many discarded cases\n", unit->name);
             ++failures;
         }
@@ -2787,6 +2906,12 @@ int main(int argc, char **argv) {
         if (i % shards == shard) failures += floor_group(i, &total);
     for (unsigned i = 0; i < sizeof(kAimGroups) / sizeof(kAimGroups[0]); ++i)
         if (i % shards == shard) failures += aim_group(i, &total);
+    if (g_stage4_oracle) {
+        printf("stage4: boundaries %u %u bus-calls %u %u inside", g_cost.settled[0], g_cost.settled[1],
+               g_cost.bus_calls[0], g_cost.bus_calls[1]);
+        for (unsigned i = 0; i < INSIDE_COUNT; ++i) printf(" %u", g_inside_hits[i]);
+        printf("\n");
+    }
     printf("%u cases, %u replacement calls, %u yields, %u failures\n", total, g_c_calls,
            g_c_yields, failures);
     return failures != 0;

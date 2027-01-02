@@ -102,13 +102,14 @@ static unsigned s_projection_yield_depth;
 static uint32_t s_projection_yield_pc;
 
 static void ProjectionBeamBoundary(CpuState *cpu, uint16 pc) {
-    if (GuestDeadlineDue(cpu) && s_projection_yield_depth) {
+    if (!GuestQuiet(cpu) && GuestDeadlineDue(cpu) && s_projection_yield_depth) {
         s_projection_yield_pc = ((uint32_t)cpu->PB << 16) | pc;
         longjmp(s_projection_yield_env[s_projection_yield_depth - 1], 1);
     }
 }
 
 static RecompReturn ProjectionRunProtected(CpuState *cpu, RecompReturn (*body)(CpuState *)) {
+    GuestBeginBody();
     if (s_projection_yield_depth >= PROJECTION_DEADLINE_YIELD_DEPTH)
         return body(cpu);
     unsigned slot = s_projection_yield_depth++;
