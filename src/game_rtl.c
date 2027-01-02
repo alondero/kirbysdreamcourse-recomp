@@ -40,6 +40,7 @@
 
 #include "beam_frame_driver.h"
 #include "card_ride.h"
+#include "front_scenes.h"
 #include "stage_scene.h"
 #include "cpu_state.h"
 #include "snes/interp_bridge.h"
@@ -289,6 +290,8 @@ void GameDrawPpuFrame(void)
     KdcModernHudHide(KdcFlyoverRunning() || KdcPhotoOpened());
     if (no_hud) KdcHideHud(g_snes->ppu, g_ram);
     const bool stage = KdcStageFrameBegin(g_snes->ppu, g_ram);
+    const bool front = KdcFrontFrame(g_snes->ppu, g_ram, looks, !alternate_title);
+    KdcHideSpriteTasks(front ? KdcFrontHides : NULL);
     KdcHideSprites(g_snes->ppu, no_hud, KdcCardRideFrame(g_snes->ppu, g_ram, looks), stage);
     KdcPrepareSelectSky(ppu, rom, rom_size);
     if (skip_raster) {
@@ -299,6 +302,7 @@ void GameDrawPpuFrame(void)
     } else {
         snes_beam_frame_driver_draw_ppu_frame();
     }
+    KdcFrontRestore(ppu);
     KdcCosmeticsRestore(ppu);
     if (alternate_title) KdcRegionalRestoreTitleArt(ppu);
     KdcOrbitNoteNativeRasterSkipped(skip_raster);
@@ -320,6 +324,7 @@ static void UsaStateLoaded(void)
         KdcAudioTempoReset();
         KdcGameAudioLoaded();
         KdcStageStateLoaded();
+        KdcFrontStateLoaded();
     }
     /* A quick retry goes back within the same session, whose hole transitions stay fast:
      * KdcTransitionsReset would end that. None runs on a hole that can be retried. */

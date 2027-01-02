@@ -2,6 +2,7 @@
 
 #include "aim_modern_input.h"
 #include "card_ride.h"
+#include "front_scenes.h"
 #include "stage_scene.h"
 #include "config.h"
 #include "course_view.h"
@@ -798,12 +799,17 @@ bool KdcWindowDraw(int width, int height, const SnesDisplayViewport *picture, do
     ui_height = (float)ui.height;
     float blur, dim;
     KdcStageDraw(&ui);
+    KdcFrontDraw(&ui);
     KdcCardRideDraw(&ui);
     KdcModernHudDraw(&ui);
     KdcFlyoverDraw(&ui);
     MenuHints(&ui);
     KdcCharacterSelectOnline();
     KdcScreensDraw(&ui, &blur, &dim);
+    float front_blur, front_dim;
+    KdcFrontBehind(&front_blur, &front_dim);
+    blur = fmaxf(blur, front_blur);
+    dim = 1 - (1 - dim) * (1 - front_dim);
     dim = (float)(1 - (1 - dim) * (1 - KdcOrbitDarkness()));
     KdcUiPicture done;
     const bool any = KdcUiEnd(&done);

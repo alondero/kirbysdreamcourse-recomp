@@ -64,6 +64,7 @@ twice, lands flat and gets up towards his first shot, while the star whirls and 
 last hole of a course the star swells into a little ship: he dives through its window and waves.
 
 The score card is a flat scene with no course in it. Its stars, their riders and their sparks are solids too, drawn over the window by `src/card_ride.c` (`docs/star-ride.md`).
+The card itself, the title and the course map are painted anew with them: [front-scenes.md](front-scenes.md).
 
 ## Introductions and dances
 

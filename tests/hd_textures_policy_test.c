@@ -32,6 +32,7 @@ static int meter_sprite_x = 100;
 bool KdcHdTexturesEnabled(void) { return true; }
 static bool stage_shows;
 bool KdcStageShows(void) { return stage_shows; }
+bool KdcFrontShows(void) { return false; }
 bool KdcCheckerNeedsContext(const uint16_t words[16]) { (void)words; return false; }
 bool KdcOrbitComposing(void) { return false; }
 static bool pack_available;

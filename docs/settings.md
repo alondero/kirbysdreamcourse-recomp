@@ -62,7 +62,7 @@ leaves the old file.
 | `sky_360` | `off`, `on` | [A sky all around](diorama.md#sky) instead of the wallpaper |
 | `particles` | `off`, `on` | [Dust, sparks and confetti](diorama.md#particles) |
 | `ball_trail` | `off`, `subtle`, `vibrant`, `ability` | [Trail behind a moving ball](diorama.md#trails) |
-| `props_3d` | `off`, `on` | [A solid ball, stars, cup, bumpers and warps](models.md) |
+| `props_3d` | `off`, `on` | [A solid ball, stars, cup, bumpers and warps](models.md), and the [title, course map and score cards](front-scenes.md) to go with them |
 | `smooth_edges` | `off`, `2x`, `4x` | [Clean edges of the course](diorama.md#edges) |
 | `player_colors`, `player1_color`, `player2_color` | `off`, `on`; `original`, `pink`, `yellow`, `shadow`, `navy`, `royal`, `mint`, `ice`, `coral`, `custom` | [Colors of the players](players.md#colors) |
 | `player1_hue`, `player2_hue`; `player1_tint`, `player2_tint` | `0` to `359`; `0` to `100` | The custom color |

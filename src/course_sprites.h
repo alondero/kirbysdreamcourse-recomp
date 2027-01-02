@@ -20,6 +20,8 @@ void KdcReportSprites(int frame);
  * their riders on the score card (`ride`), or `all`, in the native picture
  * and for KdcVisitOrbitSprites, until told otherwise. Call after KdcPrepareHud. */
 void KdcHideSprites(struct Ppu *ppu, bool hud, bool ride, bool all);
+/* Besides these, all sprites of the tasks that `hides` names, or NULL. Call it first. */
+void KdcHideSpriteTasks(bool (*hides)(unsigned type));
 
 /* One draw request of a task, as the game made it for the sprites that are on the screen now. */
 typedef struct KdcSpriteActor {
